@@ -13,8 +13,10 @@ calling a secret URL. It works for Default and Docker Swarm clusters.
 - You need `webhook.manage` on the workspace (MFA-guarded) and the right to
   deploy the target: `deploy` on the service, or `stack.manage` on the
   stack's environment.
-- A delivery runs with **your** permissions, checked again every time. If you
-  lose the right to deploy, the webhook stops working.
+- By default a delivery runs with **your** permissions, checked again every
+  time. If you lose the right to deploy, the webhook stops working. To keep
+  it independent of a person, let it run as a service account (see
+  [Who a delivery runs as](#who-a-delivery-runs-as)).
 
 ## Steps
 
@@ -32,7 +34,13 @@ calling a secret URL. It works for Default and Docker Swarm clusters.
    the URL, because the signature does not cover the query. For a stack,
    reference the tag in the compose file first (see
    [Deploy a tag to a stack](#deploy-a-tag-to-a-stack)).
-4. Select **Create**. Copy the **URL** and the **Secret** now: they are shown
+4. Optionally choose **Run as**: **You**, an existing service account, or
+   **New service account for this webhook** (see
+   [Who a delivery runs as](#who-a-delivery-runs-as)).
+
+   ![The Create webhook dialog for the orders stack with a GitHub signature, the tag pattern v* and the Run as list open, offering You, the existing service accounts and New service account for this webhook](../../../assets/screenshots/deploy-webhooks-run-as.webp)
+
+5. Select **Create**. Copy the **URL** and the **Secret** now: they are shown
    only once.
 
 :::caution
@@ -40,6 +48,35 @@ Treat the URL as a password. Anyone with it (and the secret, when set) can
 deploy the target. If it leaks, select **Rotate**: the old URL stops working
 at once.
 :::
+
+## Who a delivery runs as
+
+A delivery deploys as one user, whose permissions are checked again every
+time:
+
+- **You** (the default): the person who created the webhook or last changed
+  or rotated it. If that person leaves or loses the right to deploy, the
+  webhook stops working.
+- **An existing service account**: pick one under **Run as**, or pass
+  `--run-as <service-account>` to `forge webhooks create`. It needs its own
+  access to the target (see [Run automation as a service account](/docs/guides/access-profiles/#run-automation-as-a-service-account)).
+- **A new service account for this webhook**: **Run as → New service account
+  for this webhook**, or `--run-as new`. Forge creates
+  `svc-wh-<webhook name>-<6 hex>`, owned by you, and gives it the built-in
+  **Developer** profile only at the target: the service itself, or, for a
+  stack, the stack's environment. A stack has no permission scope of its
+  own, so the account can also deploy the environment's other services and
+  stacks; give a stack its own environment when that matters.
+
+Choosing a service account needs `access.manage`. Making a new one also
+needs `user.manage` on the target and every Developer action there, since
+you can only hand out what you hold. After that, changing or rotating the
+webhook needs `access.manage` too: whoever holds the URL acts as the account.
+
+The audit log records each delivery with the service account as the actor;
+its details keep the webhook (`via.webhook`) and the person who answers for
+it (`via.created_by`). The new account and its assignment are audited as
+`service_account.create` and `access.assign`.
 
 ## Call it from CI
 
@@ -183,8 +220,8 @@ With **GitLab**, send a new `X-Gitlab-Event-UUID`.
 
 - The webhook's **Deliveries** list shows the call as **accepted** with its
   job.
-- The service's deployment history shows the deploy, made by you through the
-  webhook.
+- The service's deployment history shows the deploy, made through the
+  webhook by you or by the service account it runs as.
 
 ## Troubleshooting
 
@@ -196,7 +233,7 @@ With **GitLab**, send a new `X-Gitlab-Event-UUID`.
 | `404` | Wrong or rotated URL | Use the current URL |
 | `422` | A tag was sent but the webhook has no pattern, the tag does not match, or a signed webhook got `?tag=` | Set a tag pattern, send a matching tag, and put it in the JSON body |
 | `503` | Forge could not record the replay marker | Try again; check the server log and database |
-| `403` | The webhook is disabled, or its creator can no longer deploy | Enable it, or recreate it as someone who can |
+| `403` | The webhook is disabled, or the user it runs as (its creator or its service account) is gone, disabled or can no longer deploy | Enable it, give that user access again, or change **Run as** |
 | `403` `…; privileged settings of this service: …` | The service needs `stack.privileged` and no MFA-approved deploy of the current definition exists on that node (the service changed since, or was never deployed with MFA) | Have an administrator deploy the service once with MFA (see [Privileged settings](#privileged-settings)) |
 | `422` `the stack's compose file does not use ${FORGE_TAG}` | A stack delivery sent a tag, and no image uses it | Write the images as `image: <repo>:${FORGE_TAG}` (see [Deploy a tag to a stack](#deploy-a-tag-to-a-stack)) |
 | `429` | Too many calls | Slow down; at most 10 per minute per webhook |

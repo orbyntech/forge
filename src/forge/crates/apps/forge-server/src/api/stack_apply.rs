@@ -4,7 +4,7 @@
 //!   side effects besides the `stack.plan` audit entry.
 //! * `POST /api/v1/stacks/apply` — create or update the stack (a revision
 //!   noted `apply <sha256 of the document>[:12]`), then start a
-//!   `stack.rollout` job.
+//!   `stack.rollout` job, recorded in the deployments feed (D-286).
 //!
 //! Both need `stack.manage` on the environment and `server.manage` on every
 //! node the stack runs on, as the stack editor does; host-access settings
@@ -19,6 +19,7 @@ use axum::http::StatusCode;
 use forge_api_types::stack::PlanInput;
 use forge_catalog::stack_doc::{self, MAX_HEALTH_TIMEOUT, MIN_HEALTH_TIMEOUT, RolloutOrder, StackDoc};
 use forge_catalog::stacks as cat;
+use forge_core::deploy_feed::DeploySource;
 use forge_core::model::{Environment, NewJob};
 use forge_core::stacks::{Stack, StackKind};
 use forge_core::{Action, DomainError, EntityKind, EntityRef, ServerId, StackId};
@@ -26,7 +27,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::stacks::{
-    CreateInput, UpdateInput, check_dir, create_stack, deps, env_input, ns_ref, plan_for, sha256, update_stack,
+    CreateInput, UpdateInput, check_dir, create_stack, deps, env_input, note_deploy, ns_ref, plan_for, sha256,
+    update_stack,
 };
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::{Caller, Ws};
@@ -378,6 +380,7 @@ pub async fn apply(
             max_attempts: 3,
         })
         .await?;
+    note_deploy(&state, &caller, &stack, DeploySource::Stack, std::slice::from_ref(&job)).await;
     let v = view(&p, next, order, timeout);
     caller
         .audit(

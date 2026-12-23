@@ -7,9 +7,9 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::lookup::{cluster_id, enc};
 use crate::support::resolve::resolve_stack;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 
 use super::commands::{StackCmd, StackRef};
 use super::common::{job_or_wait, show};
@@ -52,7 +52,9 @@ pub(super) async fn stacks(g: &Global, api: &mut Api, cmd: StackCmd) -> Result<(
         }
         StackCmd::Rm { stack, yes, wait } => {
             let (id, s) = stack_id(api, &stack).await?;
-            confirm(g, yes, &format!("Remove stack {} from the swarm? Its volumes stay.", s["name"]))?;
+            let name = s["name"].as_str().unwrap_or(&id);
+            let what = format!("Remove stack {name} from the swarm? Its volumes stay.");
+            confirm_delete(g, &DeletePrompt { what: &what, expected: name, yes })?;
             let v = api.post(&format!("/api/v1/stacks/{id}/swarm/remove"), &json!({})).await?;
             job_or_wait(g, api, v, wait).await
         }

@@ -3,14 +3,17 @@
 // service status word, KPI illustrations, the shared service table and the
 // deployments timeline.
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Box, ChevronRight, Clock, Layers, Lock, Plus, Rocket, Server as ServerIcon, Ship, Workflow } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { Box, ChevronRight, Clock, Layers, Loader2, Lock, Plus, Rocket, Server as ServerIcon, Ship, Workflow } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import type { WorkloadRow } from "../../api/explorer";
+import { usePrincipals } from "../../api/principals";
 import type { Cluster } from "../../api/types";
-import { projectColor, type FeedDeployment } from "../../api/workloads";
+import { DEPLOY_SOURCE_LABEL, feedDeployActive, projectColor, type FeedDeployment } from "../../api/workloads";
 import type { TreeEnv, TreeService } from "../../lib/explorerTree";
 import { ago, time } from "../../lib/format";
+import { FeedDeploymentDrawer } from "../deploy/FeedDeploymentDrawer";
+import { PrincipalName } from "../PrincipalName";
 import { DataTable, type Column, type GroupLevel } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge, type FTone } from "../ui/forge";
 
@@ -174,6 +177,7 @@ export function ServicesTable({
   deployed?: { latest: ReadonlyMap<string, FeedDeployment>; error?: boolean };
 }) {
   const navigate = useNavigate();
+  const who = usePrincipals();
   const columns: Column<WorkloadRow>[] = [
     {
       id: "name",
@@ -237,7 +241,7 @@ export function ServicesTable({
               const d = deployed.latest.get(r.s.id);
               if (!d) return <span className="faint sm" title={deployed.error ? "Deploy history unavailable" : "No release deploy recorded (or older than the latest 200)"}>—</span>;
               return (
-                <span className={`sm ${deployTone(d.status) === "bad" ? "text-bad" : "muted"}`} title={[time(d.created_at), d.status.replace(/_/g, " "), d.release && `release ${d.release}`, d.principal && `by ${d.principal}`].filter(Boolean).join(" · ")}>
+                <span className={`sm ${deployTone(d.status) === "bad" ? "text-bad" : "muted"}`} title={[time(d.created_at), d.status.replace(/_/g, " "), d.release && `release ${d.release}`, d.principal && `by ${who(d.principal).name}`].filter(Boolean).join(" · ")}>
                   {ago(d.created_at)}
                 </span>
               );
@@ -389,32 +393,37 @@ export function AddServiceCard({ environmentId, label = "Add a service" }: { env
 
 const deployTone = (status: string) => (["succeeded", "success"].includes(status) ? "ok" : ["failed", "aborted"].includes(status) ? "bad" : status === "rolled_back" ? "warn" : "");
 
-/** Deployments as a timeline: service, where, status, release, who and when. */
+/** Deployments as a timeline: target, where, status, trigger, release, who and when. A name opens the deploy's live view. */
 export function DeployTimeline({ rows, envName, empty = "No deployments yet." }: { rows: FeedDeployment[]; envName?: (id: string) => string | undefined; empty?: string }) {
+  const [open, setOpen] = useState<FeedDeployment>();
   if (!rows.length) return <FEmpty icon={<Rocket className="i" />} title={empty} />;
   return (
     <div className="timeline">
       {rows.map((d) => (
         <div key={d.id} className={`ev2 ${deployTone(d.status)}`}>
           <div className="row wrap">
-            {d.service_id ? (
-              <Link to="/services/$serviceId" params={{ serviceId: d.service_id }}>
-                <b>{d.service_name}</b>
-              </Link>
-            ) : (
-              <b>{d.service_name}</b>
-            )}
+            <button type="button" className="linkbtn" style={{ fontSize: "inherit" }} onClick={() => setOpen(d)} title={`Open the deploy of ${d.target_name}`}>
+              <b>{d.stack_id ? `stack ${d.target_name}` : d.target_name}</b>
+            </button>
             {envName?.(d.environment_id) && <span className="faint sm">{envName(d.environment_id)}</span>}
             <span className="grow" />
+            {feedDeployActive(d) && <Loader2 className="i animate-spin" aria-label="In progress" />}
             <StatusBadge status={d.status} />
           </div>
           <div className="sm muted">
-            {d.release ? <span className="mono">release {d.release}</span> : "no release"}
-            {d.principal && <> · by {d.principal}</>} · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
+            {DEPLOY_SOURCE_LABEL[d.source]}
+            {d.release ? <span className="mono"> · release {d.release}</span> : d.source === "release" ? " · no release" : ""}
+            {d.principal && (
+              <>
+                {" · by "}
+                <PrincipalName value={d.principal} />
+              </>
+            )} · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
             {d.finished_at && d.finished_at >= d.created_at && <> · took {Math.max(1, Math.round((d.finished_at - d.created_at) / 1000))}s</>}
           </div>
         </div>
       ))}
+      {open && <FeedDeploymentDrawer row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(undefined)} />}
     </div>
   );
 }

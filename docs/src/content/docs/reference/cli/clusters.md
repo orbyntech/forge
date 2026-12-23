@@ -152,18 +152,19 @@ forge -o json clusters get lab | jq -r '.result.id'
 
 **Output**
 
+The default output prints one `key  value` line per field, in key order.
+Empty fields (here `environment_id`, `icon` and `region`) are left out, and
+`created_at` shows in your local zone:
+
 ```text
 $ forge clusters get lab
-{
-  "abbr": "LB",
-  "created_at": 1794554342323,
-  "description": "Lab cluster (node-01, node-02)",
-  "icon": null,
-  "id": "01900000-0000-7000-8000-000000000005",
-  "name": "lab",
-  "environment_id": null,
-  "workspace_id": "01900000-0000-7000-8000-000000000001"
-}
+abbr          LB
+created_at    2026-11-13 07:19:02 UTC
+description   Lab cluster (node-01, node-02)
+id            01900000-0000-7000-8000-000000000005
+mode          default
+name          lab
+workspace_id  01900000-0000-7000-8000-000000000001
 ```
 
 ```json
@@ -173,15 +174,20 @@ $ forge -o json clusters get lab
     "abbr": "LB",
     "created_at": 1794554342323,
     "description": "Lab cluster (node-01, node-02)",
+    "environment_id": null,
     "icon": null,
     "id": "01900000-0000-7000-8000-000000000005",
+    "mode": "default",
     "name": "lab",
-    "environment_id": null,
+    "region": null,
     "workspace_id": "01900000-0000-7000-8000-000000000001"
   },
   "schema": "forge.cli/v1"
 }
 ```
+
+`mode` is `default` or `swarm` and is fixed when the cluster is created.
+`region` is free text such as `eu-west`, or `null` when unset.
 
 `get` has no `node_count` or `nodes_online`; use
 [`forge clusters list`](#forge-clusters-list) for those.
@@ -303,6 +309,8 @@ configuration. A cluster that still holds environments cannot be deleted; move
 them first with
 [`forge environments move`](/docs/reference/cli/tenants-environments/#forge-environments-move).
 Needs `workspace.manage` on the cluster. Audited as `cluster.delete`.
+Before it runs, it asks you to type the cluster as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -315,7 +323,6 @@ forge clusters delete [OPTIONS] <CLUSTER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<cluster>` | cluster id, name or abbreviation | — | yes | The cluster to delete | `edge-eu` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 :::caution
 Deleting a cluster removes its ingress profile and its cluster-network
@@ -325,10 +332,8 @@ settings from Forge. Move or remove what runs on it first.
 **Examples**
 
 ```sh
-# Delete, with a confirmation prompt
+# Delete; type `edge-eu` when asked
 forge clusters delete edge-eu
-# Delete without prompting
-forge clusters delete edge-eu --yes
 ```
 
 **Output**
@@ -341,8 +346,9 @@ The table output prints nothing. With `-o json`:
 
 Shape from the server's schema; not captured on a live system.
 
-Exit codes: `0` deleted; `1` you did not confirm; `2` an ambiguous name, or
-no `--yes` where no prompt is possible; `3` not signed in; `4` permission
+Exit codes: `0` deleted; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed in; `4` permission
 denied; `6` no such cluster; `7` the cluster still has environments (the
 message names them); `9` server unreachable.
 
@@ -382,9 +388,6 @@ forge -o json clusters live lab | jq '.result.edges | map_values(select(.status 
 
 ```text
 $ forge clusters live lab
-{
-  "edges": {}
-}
 ```
 
 ```json
@@ -398,14 +401,18 @@ $ forge -o json clusters live lab
 ```
 
 The capture comes from a cluster without an ingress profile, so `edges` is
-empty. With edges, each key is an edge node id (shape from the server's
-schema):
+empty and the default output prints nothing. With edges, each key is an edge
+node id (shape from the server's schema):
 
 ```json
+$ forge -o json clusters live lab
 {
-  "edges": {
-    "<edge-node-id>": { "status": "succeeded", "error": null, "state": { "…": "…" } }
-  }
+  "result": {
+    "edges": {
+      "<edge-node-id>": { "status": "succeeded", "error": null, "state": { "…": "…" } }
+    }
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
@@ -840,8 +847,8 @@ Takes the ingress configuration off the cluster's edge nodes. An edge that
 reports `removed` leaves the profile, so the node can then move to another
 cluster. An edge that failed, or did not answer in time, stays in the
 profile so you can run the command again. The profile's other settings
-(mode, Nginx tuning, VRRP, DNS) are kept. Asks first unless you pass
-`--yes`. Audited as `cluster.profile.remove`.
+(mode, Nginx tuning, VRRP, DNS) are kept. Before it runs, it asks you to type the cluster as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Audited as `cluster.profile.remove`.
 
 Needs `view` on the cluster and `proxy.manage` on every edge, with an
 MFA-verified session.
@@ -857,7 +864,6 @@ forge clusters ingress remove [OPTIONS] <CLUSTER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<cluster>` | cluster id, name or abbreviation | — | yes | The cluster | `lab` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 :::caution
 The sites served from these edges stop answering.
@@ -866,10 +872,8 @@ The sites served from these edges stop answering.
 **Examples**
 
 ```sh
-# Remove, with a confirmation prompt
+# Remove; type `lab` when asked
 forge clusters ingress remove lab
-# Remove in a script
-forge clusters ingress remove lab --yes
 ```
 
 **Output**
@@ -898,9 +902,10 @@ lab-c  removed  -      <job-id>
 When an edge failed, the command exits with `10` (`ingress_failed`) after
 the table; with `-o json`, stdout holds only the error document.
 
-Exit codes: `0` every edge is `removed` or `pending`; `1` you did not
-answer `yes`; `2` the cluster has no profile or the profile has no edge, an
-ambiguous name, or no `--yes` where no prompt is possible; `3` not signed
+Exit codes: `0` every edge is `removed` or `pending`; `1` the text you
+typed did not match (`cancelled`); `2` the cluster has no profile or the
+profile has no edge, an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed
 in; `4` no `view` on the cluster or no `proxy.manage` on an edge; `5` an
 MFA-verified session is needed; `6` no such cluster; `9` server
 unreachable; `10` an edge failed (`ingress_failed`).
@@ -1143,8 +1148,8 @@ session; `6` no such cluster or node, or the cluster has no network.
 ### forge clusters network remove
 
 Removes the cluster network. When it was applied, each online member first
-loses its container network, then its mesh interface. Asks first unless you
-pass `--yes`. Needs `workspace.manage` on the cluster and, once applied,
+loses its container network, then its mesh interface. Before it runs, it asks you to type the cluster as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `workspace.manage` on the cluster and, once applied,
 `server.command` on every member with an MFA-verified session. Audited as
 `fabric.delete`.
 
@@ -1159,13 +1164,12 @@ forge clusters network remove [OPTIONS] <CLUSTER>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<cluster>` | cluster id, name or abbreviation | — | yes | The cluster | `lab` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Remove the network from every node
-forge clusters network remove lab --yes
+# Remove the network from every node; type `lab` when asked
+forge clusters network remove lab
 ```
 
 **Output**
@@ -1176,7 +1180,8 @@ not_cleaned  [lab-c]
 
 `not_cleaned` names the members that were offline or did not answer; they
 keep a dead interface until you remove it by hand. Exit codes: `0` success;
-`1` you did not answer `yes`; `4` no `workspace.manage` or
+`1` the text you typed did not match (`cancelled`); `2` no terminal to
+confirm on (`confirmation_needs_terminal`); `4` no `workspace.manage` or
 `server.command`; `5` needs an MFA-verified session; `6` no such cluster.
 
 ## Cluster spec
@@ -1355,7 +1360,8 @@ forge clusters swarm join <cluster> lab-c --role manager --wait
 
 ### forge clusters swarm leave
 
-Remove a node from the swarm
+Remove a node from the swarm. Before it runs, it asks you to type the node as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -1370,17 +1376,16 @@ forge clusters swarm leave [OPTIONS] <CLUSTER> <NODE>
 | `<cluster>` | string | - | yes | Cluster id or name | - |
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `--force` | flag | - | no | Leave even when the node is unreachable or the last manager | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 | `--wait` | flag | - | no | Wait for the job to finish (exit 10 when it fails) | - |
 | `--timeout` | integer | `900` | no | Seconds `--wait` waits | - |
 
 **Examples**
 
 ```sh
-# Take a node out of the swarm
-forge clusters swarm leave <cluster> lab-b --yes --wait
+# Take a node out of the swarm; type `lab-b` when asked
+forge clusters swarm leave <cluster> lab-b --wait
 # Force a node that cannot leave cleanly
-forge clusters swarm leave <cluster> lab-b --force --yes
+forge clusters swarm leave <cluster> lab-b --force
 ```
 
 ### forge clusters swarm node

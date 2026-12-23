@@ -102,7 +102,8 @@ forge swarm join <cluster> lab-c --role manager --wait
 
 ### forge swarm leave
 
-Removes a node from the swarm.
+Removes a node from the swarm. Before it runs, it asks you to type the node as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -117,13 +118,12 @@ forge swarm leave [OPTIONS] <CLUSTER> <NODE>
 | `<cluster>` | string | Cluster |
 | `<node>` | string | Node |
 | `--force` | flag | Leave even when unreachable or the last manager |
-| `--yes` | flag | Skip the confirmation |
 | `--wait` | flag | Wait for the job |
 | `--timeout` | seconds | How long `--wait` waits |
 
 ```sh
 # Take a node out of the swarm
-forge swarm leave <cluster> lab-b --yes --wait
+forge swarm leave <cluster> lab-b --wait
 ```
 
 ### forge swarm nodes
@@ -431,7 +431,8 @@ forge swarm stacks deploy <stack> --environment <environment> --revision 3 --yes
 
 ### forge swarm stacks rm
 
-Removes the stack from the swarm. Volumes stay.
+Removes the stack from the swarm. Volumes stay. Before it runs, it asks you to type the stack's name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -445,13 +446,12 @@ forge swarm stacks rm [OPTIONS] <STACK>
 | --- | --- | --- |
 | `<stack>` | string | Stack |
 | `--environment` | string | Environment |
-| `--yes` | flag | Skip the confirmation |
 | `--wait` | flag | Wait for the job |
 | `--timeout` | seconds | How long `--wait` waits |
 
 ```sh
 # Remove a stack from the swarm
-forge swarm stacks rm <stack> --environment <environment> --yes --wait
+forge swarm stacks rm <stack> --environment <environment> --wait
 ```
 
 ### forge swarm stacks diff
@@ -648,7 +648,8 @@ printf '%s' "$DB_PASSWORD" | forge swarm secrets rotate <cluster> db_password --
 
 ### forge swarm secrets rm
 
-Removes one version (`<name>.v<N>`) no service uses.
+Removes one version (`<name>.v<N>`) no service uses. Before it runs, it asks you to type the Docker name, such as `db_password.v1`; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -662,16 +663,16 @@ forge swarm secrets rm [OPTIONS] <CLUSTER> <DOCKER_NAME>
 | --- | --- | --- |
 | `<cluster>` | string | Cluster |
 | `<docker-name>` | string | For example `db_password.v1` |
-| `--yes` | flag | Skip the confirmation |
 
 ```sh
 # Remove one Docker secret version
-forge swarm secrets rm <cluster> <docker-name> --yes
+forge swarm secrets rm <cluster> <docker-name>
 ```
 
 ### forge swarm secrets prune
 
-Removes old versions no service uses.
+Removes old versions no service uses. Before it runs, it asks you to type the cluster as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -684,11 +685,10 @@ forge swarm secrets prune [OPTIONS] <CLUSTER>
 | Name | Type | Description |
 | --- | --- | --- |
 | `<cluster>` | string | Cluster |
-| `--yes` | flag | Skip the confirmation |
 
 ```sh
 # Remove versions no stack uses
-forge swarm secrets prune <cluster> --yes
+forge swarm secrets prune <cluster>
 ```
 
 ### forge swarm configs ls
@@ -762,7 +762,8 @@ forge swarm configs rotate <cluster> nginx_conf --value-file ./nginx.conf
 
 ### forge swarm configs rm
 
-Removes one version (`<name>.v<N>`) no service uses.
+Removes one version (`<name>.v<N>`) no service uses. Before it runs, it asks you to type the Docker name, such as `app_conf.v1`; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -776,16 +777,16 @@ forge swarm configs rm [OPTIONS] <CLUSTER> <DOCKER_NAME>
 | --- | --- | --- |
 | `<cluster>` | string | Cluster |
 | `<docker-name>` | string | For example `db_password.v1` |
-| `--yes` | flag | Skip the confirmation |
 
 ```sh
 # Remove one Docker config version
-forge swarm configs rm <cluster> <docker-name> --yes
+forge swarm configs rm <cluster> <docker-name>
 ```
 
 ### forge swarm configs prune
 
-Removes old versions no service uses.
+Removes old versions no service uses. Before it runs, it asks you to type the cluster as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -798,11 +799,10 @@ forge swarm configs prune [OPTIONS] <CLUSTER>
 | Name | Type | Description |
 | --- | --- | --- |
 | `<cluster>` | string | Cluster |
-| `--yes` | flag | Skip the confirmation |
 
 ```sh
 # Remove versions no stack uses
-forge swarm configs prune <cluster> --yes
+forge swarm configs prune <cluster>
 ```
 
 ### forge swarm networks ls
@@ -1012,7 +1012,8 @@ forge swarm services rollback <service> --environment <environment> --yes --wait
 
 ### forge swarm services remove
 
-Removes the Swarm service; the Forge service stays.
+Removes the Swarm service; the Forge service stays. Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -1026,13 +1027,12 @@ forge swarm services remove [OPTIONS] <SERVICE>
 | --- | --- | --- |
 | `<service>` | string | Service id or name |
 | `--environment` | string | The service's environment |
-| `--yes` | flag | Skip the confirmation |
 | `--wait` | flag | Wait for the job |
 | `--timeout` | seconds | How long `--wait` waits |
 
 ```sh
 # Remove the service from the swarm
-forge swarm services remove <service> --environment <environment> --yes --wait
+forge swarm services remove <service> --environment <environment> --wait
 ```
 
 ### forge swarm services logs

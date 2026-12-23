@@ -68,7 +68,8 @@ pub(crate) enum Cmd {
     /// Prints the effective configuration.
     Config,
     /// Whether MFA is required on this server: `status`, `on` or `off`.
-    /// Edits `[security] require_mfa` in forge.toml; restart to apply.
+    /// Edits `[security] require_mfa` in forge.toml and clears the setting
+    /// made in the console; restart to apply.
     Mfa {
         #[arg(value_enum, default_value = "status")]
         action: MfaAction,

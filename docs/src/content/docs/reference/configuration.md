@@ -41,7 +41,7 @@ sign-in needs a login challenge. Both are on by default. See
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `security.require_mfa` | boolean | `false` | MFA is each user's choice either way: a user with an enrolled factor is always asked for it at sign-in. `true`: actions under the `guard:sensitive-requires-mfa` guardrail need an MFA-verified session, and revoking a node asks for an authenticator code. `false` (the default) counts every browser session and API key as MFA-verified, in any environment: no action asks for MFA or step-up. MCP connector sessions never count as MFA-verified. Change it with `forge-server mfa on\|off` and restart. Env: `FORGE_REQUIRE_MFA` (`false`, `0`, `off` or `no` turn it off; any other value turns it on). Installer: `--mfa required\|off` |
+| `security.require_mfa` | boolean | `false` | MFA is each user's choice either way: a user with an enrolled factor is always asked for it at sign-in. `true`: actions under the `guard:sensitive-requires-mfa` guardrail need an MFA-verified session, and revoking a node asks for an authenticator code. `false` (the default) counts every browser session and API key as MFA-verified, in any environment: no action asks for MFA or step-up. MCP connector sessions never count as MFA-verified. A platform admin can override it at runtime in **Profile → Sign-in & MFA policy** (`/profile/sign-in`, or `PUT /api/v1/server/mfa`); see [MFA policy at runtime](#mfa-policy-at-runtime). `forge-server mfa on\|off` changes it here, clears that override, and applies after a restart. Env: `FORGE_REQUIRE_MFA` (`false`, `0`, `off` or `no` turn it off; any other value turns it on). Installer: `--mfa required\|off` |
 | `security.login_challenge` | boolean | `true` | Password sign-in (`POST /api/v1/auth/login`) needs a solved proof-of-work challenge from `GET /api/v1/auth/challenge`. Passkey and SSO sign-in are not affected. Env: `FORGE_LOGIN_CHALLENGE` (`false`, `0`, `off` or `no` turn it off; any other value turns it on) |
 | `security.captcha_after_failures` | integer (failed sign-ins) | `2` | After this many failed password sign-ins for a sign-in name, or from one client address, within 15 minutes, the next sign-in also needs the characters from an image CAPTCHA (`GET /api/v1/auth/captcha`). Failures count per name and per address, loopback included; a successful sign-in clears the name's count, not the address's. `0` turns it off. Passkey and SSO sign-in are not affected. Env: `FORGE_CAPTCHA_AFTER_FAILURES` |
 | `security.refresh_token_days` | integer (days) | `30` | Absolute lifetime of an app's refresh token, counted from the original sign-in. Refreshing gives new tokens but never extends it; after it the app must sign in again. `1` to `365` |
@@ -61,9 +61,32 @@ trusted_proxies = ["127.0.0.1"]
 See [Reverse proxy headers](#reverse-proxy-headers) for proxy snippets.
 
 At every start the server logs an `MFA policy` info line with
-`required_for_guarded_actions`. When the setting differs from the last start, the audit
-log records `config.mfa` with `old` and `new` (`required` or `off`), as actor
-`system:forge`.
+`required_for_guarded_actions` and `source` (`Setting` or `Config`). When the
+value from `forge.toml` and the environment differs from the last start, the
+audit log records `config.mfa` with `old` and `new` (`required` or `off`), as
+actor `system:forge`.
+
+#### MFA policy at runtime
+
+The runtime setting `server.require_mfa` overrides `require_mfa` from the
+file and the environment while it is set. The server reads it at start and
+applies a change at once, to every session and token, without a restart.
+
+| Where | How | Who |
+| --- | --- | --- |
+| Console | **Profile → Sign-in & MFA policy** (`/profile/sign-in`), the **MFA on this server** switch | Platform admin: `system.update` on the platform and an MFA-verified session |
+| API | `PUT /api/v1/server/mfa` with `{"required": true}` | Same |
+| Server host | `forge-server mfa on\|off`: edits `forge.toml` and clears the setting at the next start | Root |
+
+- Turning it on is refused with `409` `mfa_not_enrolled` while you have no
+  authenticator app or passkey of your own, so you cannot lock yourself out.
+- Each change is audited as `server.mfa_required.update` with `from` and
+  `to`; refusals are audited as `denied`. A clear by `forge-server mfa` is
+  audited as `server.mfa_required.clear`, actor `system:forge`.
+- The generic settings editor (`PUT /api/v1/settings/{key}`) refuses
+  `server.` keys.
+- `forge-server mfa status` shows the file value, an environment override,
+  the runtime setting and the effective value.
 
 :::caution
 With `require_mfa = false`, one stolen password gives root on every node that
@@ -238,6 +261,17 @@ client-supplied values out. `X-Forwarded-Proto` must be `http` or `https`.
 List only your proxies. A broad range such as `10.0.0.0/8` lets any machine
 in it claim any host and scheme. `0.0.0.0/0` and `::/0` are refused.
 :::
+
+#### Proxy warnings
+
+Forge logs a warning (it still starts) for settings that work but are
+probably not what you meant:
+
+| Warning | When | Fix |
+| --- | --- | --- |
+| `public_url is https:// but cookie_secure = false` | At start: `public_url` starts with `https://` and `cookie_secure = false` | Set `cookie_secure = true`. Until then session cookies get `Secure` only when a trusted proxy sends `X-Forwarded-Proto: https` |
+| `Forge listens on loopback and public_url is an https:// name …` | At start: `trusted_proxies` is empty, `public_url` is an `https://` URL that is not loopback, and `api_listen` is a loopback address, so a proxy on this machine fronts Forge | Add `trusted_proxies = ["127.0.0.1"]` under `[security]` and restart |
+| `a request from this machine carries X-Forwarded-For or X-Forwarded-Proto, but [security] trusted_proxies is empty …` | Once per server run: the first request from a loopback peer that carries one of these headers while `trusted_proxies` is empty | The same. Without it every client looks like `127.0.0.1` (one rate-limit and sign-in-limit bucket for everyone, `source_ip` in the audit log) and Forge does not see that the browser used HTTPS |
 
 ### Agent TLS
 

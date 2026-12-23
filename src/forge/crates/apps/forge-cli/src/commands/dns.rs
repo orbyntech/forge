@@ -40,6 +40,7 @@ pub enum SuffixCmd {
         suffix: String,
     },
     /// Clear the runtime setting and go back to the config file's suffix.
+    /// Asks you to type the current suffix at the terminal first.
     Reset,
 }
 
@@ -99,6 +100,13 @@ pub async fn dns(g: &Global, cmd: DnsCmd) -> Result<()> {
                     api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&suffix_body(suffix)?)).await?
                 }
                 SuffixCmd::Reset => {
+                    let now = api.get("/api/v1/names/suffix").await?;
+                    let current = now["suffix"].as_str().filter(|s| !s.is_empty()).unwrap_or("reset");
+                    let config = now["config_suffix"].as_str().unwrap_or("the config file's suffix");
+                    let what = format!(
+                        "Reset the local name suffix from {current} to {config}? Names ending in {current} stop resolving."
+                    );
+                    confirm_delete(g, &DeletePrompt { what: &what, expected: current, yes: false })?;
                     api.call(reqwest::Method::PUT, "/api/v1/names/suffix", Some(&suffix_body(String::new())?)).await?
                 }
             };

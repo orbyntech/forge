@@ -1,7 +1,8 @@
 //! Person accounts managed by an administrator, and a person's own
 //! sessions.
 //!
-//! * `GET /api/v1/users`: every account with `disabled` and `last_active`.
+//! * `GET /api/v1/users`: every account with `disabled`, `last_active` and
+//!   `kind` (`person` or `service`: a service account signs in with tokens).
 //! * `PATCH /api/v1/users/{id}` `{ disabled?, display_name? }` and
 //!   `DELETE /api/v1/users/{id}`: `user.manage` on the platform; disable
 //!   and delete need an MFA-verified session. Never yourself, never the

@@ -28,10 +28,12 @@
 
 use std::collections::BTreeMap;
 
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
 use forge_core::model::{AuditEvent, AuditOutcome};
 use forge_core::ports::SettingsRepository;
 use forge_core::stacks::{Stack, StackRedeploy};
-use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp};
+use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp, WorkspaceId};
+use forge_deploy_log::DeployRequest;
 use futures::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
@@ -283,6 +285,8 @@ async fn check_one(
             Ok(jobs) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
+                let entry = feed_entry(stack.workspace_id, DeployTarget::Stack(stack.id), &w);
+                state.deploy_log.note(entry).await;
                 let details = json!({ "stack": stack.name, "images": images, "digest": digest, "jobs": jobs });
                 record(state, &stack, AUDIT_REDEPLOY, AuditOutcome::Success, details).await;
             }
@@ -319,6 +323,14 @@ async fn redeploy(
     let req = StackRedeploy { principal: &w.by, digest, attempt: w.deploy_failures, pins };
 
     state.stack_plans.redeploy(stack, req).await.map_err(|e| e.0)
+}
+
+/// The deployments feed's record of a service or stack watch's redeploy:
+/// the jobs it started, as the watch's owner.
+pub(crate) fn feed_entry(workspace: WorkspaceId, target: DeployTarget, w: &Watch) -> DeployRequest {
+    let (source, jobs, by) = (DeploySource::TagWatch, w.triggered_jobs.clone(), w.by.clone());
+
+    DeployRequest { workspace, target, source, jobs, by }
 }
 
 async fn record(state: &TagWatchPorts, stack: &Stack, action: &str, outcome: AuditOutcome, details: Value) {

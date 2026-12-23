@@ -150,11 +150,13 @@ and covered by tests. For gaps that are still open, see
   a code first.
 - **Require MFA in production.** By default MFA is each user's choice: it
   protects their sign-in, and no action asks for it. On a Forge that clients
-  or production systems depend on, run
-  `forge-server --config /etc/forge/forge.toml mfa on` and restart the
+  or production systems depend on, turn on **MFA on this server** in
+  **Settings → Sign-in & MFA policy** (platform admin; applies at once), or
+  run `forge-server --config /etc/forge/forge.toml mfa on` and restart the
   server, or install with `install.sh --mfa required`. Guarded actions then
-  need an MFA-verified session. Each change is recorded as `config.mfa` in
-  the audit log. AI connectors never count as MFA-verified. See
+  need an MFA-verified session. A console change is recorded as
+  `server.mfa_required.update` in the audit log, a change in `forge.toml` as
+  `config.mfa`. AI connectors never count as MFA-verified. See
   [MFA is your choice](/docs/security/#mfa-is-your-choice).
 
 :::caution

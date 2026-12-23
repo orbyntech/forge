@@ -210,3 +210,65 @@ async fn a_gitlab_delivery_needs_its_event_id() {
     assert_eq!(s, StatusCode::CONFLICT, "replayed: {out}");
     assert_eq!(out["error"], "this delivery was already received: send a new X-Gitlab-Event-UUID");
 }
+
+#[tokio::test]
+async fn a_webhook_runs_as_its_own_service_account() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (sid, _) = service(&admin, "api").await;
+    let (_, tok) = admin.post("/api/v1/enrollment-tokens", json!({"ttl_minutes": 10})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let facts = HostFacts { hostname: "lab-b".into(), os: "linux".into(), arch: "x86_64".into() };
+    let node = enroll(
+        &StatePaths::new(dir.path()),
+        AgentConfig::new(h.agent_url.clone()),
+        tok["token"].as_str().unwrap(),
+        facts,
+    )
+    .await
+    .unwrap()
+    .server_id;
+    let (s, e) = admin.put(&format!("/api/v1/services/{sid}/instances"), json!([{"server_id": node}])).await;
+    assert!(s.is_success(), "{e}");
+    step_up(&mut admin).await;
+    let target = json!({"kind": "service", "id": sid});
+
+    // A person is never a webhook's run-as account.
+    let (_, me) = admin.get("/api/v1/me").await;
+    let me = me["user"].clone();
+    assert!(me["id"].is_string(), "{me}");
+    let person = json!({"name": "p", "target": target, "run_as": me["id"]});
+    let (s, out) = admin.post("/api/v1/webhooks", person).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{out}");
+    let both = json!({"name": "b", "target": target, "run_as": me["id"], "create_service_account": true});
+    let (s, _) = admin.post("/api/v1/webhooks", both).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // A new account for the webhook may act only at the target.
+    let (s, minted) =
+        admin.post("/api/v1/webhooks", json!({"name": "ci", "target": target, "create_service_account": true})).await;
+    assert_eq!(s, StatusCode::CREATED, "{minted}");
+    let sa = minted["webhook"]["run_as"].as_str().unwrap().to_owned();
+    let (_, accounts) = admin.get("/api/v1/service-accounts").await;
+    assert!(accounts.as_array().unwrap().iter().any(|a| a["id"] == sa.as_str()), "{accounts}");
+    let (_, assignments) = admin.get("/api/v1/access/assignments").await;
+    let mine: Vec<&Value> = assignments.as_array().unwrap().iter().filter(|a| a["user_id"] == sa.as_str()).collect();
+    assert_eq!(mine.len(), 1, "{assignments}");
+    assert_eq!(mine[0]["scope"], json!({"kind": "service", "id": sid}), "{assignments}");
+
+    // A delivery deploys as the account; the audit keeps the webhook and its creator.
+    let token = minted["token"].as_str().unwrap();
+    let (s, out) = post(&h.base, &format!("/hooks/{token}"), &[], "{}").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{out}");
+    let (_, audit) = admin.get("/api/v1/audit?limit=300").await;
+    let delivered = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "webhook.deliver")
+        .unwrap_or_else(|| panic!("no delivery in {audit}"));
+    assert!(delivered["actor"].as_str().unwrap().contains(&sa), "{delivered}");
+    assert_eq!(delivered["details"]["via"]["webhook"], minted["webhook"]["id"], "{delivered}");
+    assert_eq!(delivered["details"]["via"]["created_by"]["id"], me["id"], "{delivered}");
+    assert!(audit.to_string().contains("service_account.create"), "{audit}");
+}

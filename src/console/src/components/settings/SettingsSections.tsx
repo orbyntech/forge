@@ -31,6 +31,7 @@ import {
 } from "../../api/settings";
 import { errorText, useToast } from "../../app/toast";
 import { TokenAccess, type ScopeGrant } from "../access/TokenAccess";
+import { MfaPolicyControl } from "./MfaPolicyControl";
 import {
   Badge,
   Button,
@@ -169,21 +170,7 @@ export function SignInPanel() {
             )
           }
         />
-        <Row
-          k="MFA on this server"
-          v={
-            req === undefined ? (
-              <span className="text-faint">—</span>
-            ) : req ? (
-              <Badge tone="ok">required for sensitive actions</Badge>
-            ) : (
-              <span className="text-xs text-muted">
-                each user's choice: protects their sign-in, not required for
-                actions
-              </span>
-            )
-          }
-        />
+        <Row k="MFA on this server" v={<MfaPolicyControl required={req} />} />
         <Row k="MFA adoption" v={`${withMfa} of ${users} users (${pct}%)`} />
         <Row
           k="Actions that need MFA"
@@ -209,9 +196,11 @@ export function SignInPanel() {
       </dl>
       <p className="border-t border-line px-4 py-2 text-xs text-muted">
         Users turn on MFA for their own sign-in in{" "}
-        <Mono>Profile → Password &amp; security</Mono>. To also require it for
-        sensitive actions, run <Mono>forge-server mfa on</Mono> on the control
-        plane host, then restart. Elevated tokens are allowed or refused by{" "}
+        <Mono>Profile → Password &amp; security</Mono>. A platform admin can
+        also require it for sensitive actions with the switch above; it applies
+        at once. On the control plane host,{" "}
+        <Mono>forge-server mfa on|off</Mono> sets it in <Mono>forge.toml</Mono>{" "}
+        and clears the switch (takes effect after a restart). Elevated tokens are allowed or refused by{" "}
         <Mono>[security] allow_elevated_tokens</Mono> in <Mono>forge.toml</Mono>
         .
       </p>

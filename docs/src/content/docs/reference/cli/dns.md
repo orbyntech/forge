@@ -181,6 +181,11 @@ Clears the runtime setting. Names go back to `[names] suffix` from
 `forge.toml`, or `local` when that is not set. Same permission, MFA and
 audit as [`forge dns suffix set`](#forge-dns-suffix-set).
 
+Names that end in the current suffix stop resolving, so the command asks you
+to type the current suffix at the terminal before it runs, or the word
+`reset` when the server reports none (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
+
 **Synopsis**
 
 ```text
@@ -194,6 +199,7 @@ None besides the [global flags](/docs/reference/cli/#global-flags).
 **Examples**
 
 ```sh
+# Type the current suffix when asked
 forge dns suffix reset
 ```
 
@@ -201,6 +207,8 @@ forge dns suffix reset
 
 ```text
 $ forge dns suffix reset
+Reset the local name suffix from lab to local? Names ending in lab stop resolving.
+Type `lab` to confirm: lab
 SUFFIX  SOURCE   CONFIG  DEFAULT
 local   default  local   local
 ```
@@ -208,6 +216,8 @@ local   default  local   local
 Exit codes:
 
 - `0`: success.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `4`: you lack `system.update` on the platform.
 - `5`: the session is not MFA-verified and no code was given (`step_up_required`).

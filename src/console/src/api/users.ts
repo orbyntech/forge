@@ -16,6 +16,12 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
 /** The name a user signs in with: username, else email. */
 export const loginOf = (u: Pick<User, "id" | "username" | "email">) => u.username ?? u.email ?? u.id.slice(0, 8);
 
+/** How an account signs in: single sign-on, a password, or (service accounts) API tokens only. */
+export type SignIn = "sso" | "password" | "token";
+
+/** How `u` signs in. A service account never signs in interactively, whatever else is set. */
+export const signInOf = (u: Pick<User, "kind" | "oidc_subject">): SignIn => (u.kind === "service" ? "token" : u.oidc_subject ? "sso" : "password");
+
 /** `GET /users` normalized: rows without an id are dropped, every field defaulted. */
 export function normUsers(raw: unknown): User[] {
   if (!Array.isArray(raw)) return [];
@@ -33,6 +39,7 @@ export function normUsers(raw: unknown): User[] {
         oidc_subject: str(o.oidc_subject),
         created_at: num(o.created_at) ?? 0,
         last_active: num(o.last_active),
+        kind: o.kind === "service" ? ("service" as const) : ("person" as const),
       },
     ];
   });

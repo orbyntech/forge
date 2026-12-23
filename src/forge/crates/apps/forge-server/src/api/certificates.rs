@@ -66,20 +66,12 @@ async fn usage(
 }
 
 pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Value>>> {
-    // `view` on the workspace shows every certificate. Any other member of
-    // the workspace sees the certificates the endpoints they may view serve
-    // (and only those endpoints in "used by"). Without any role here the
-    // request is refused (and recorded).
+    // `view` on the workspace shows every certificate. Anyone else with a
+    // role or an access profile in the workspace sees the certificates the
+    // endpoints they may view serve (and only those endpoints in "used by").
+    // Without either here the request is refused (and recorded).
     let whole = caller.can(Action::View, EntityRef::workspace(ws)).await;
-    if !whole
-        && !forge_identity::console_access::is_member(
-            state.bindings.as_ref(),
-            state.resolver.as_ref(),
-            caller.session.user.id,
-            ws,
-        )
-        .await?
-    {
+    if !whole && !state.reach.reaches(caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 

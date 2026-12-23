@@ -672,7 +672,7 @@ many of them read:
 
 ## D-064 MFA is the operator's choice per installation; self-hosted login challenge
 
-**Status.** In force. Supersedes D-026. Changed or extended later by D-097 and D-134.
+**Status.** In force. Supersedes D-026. Changed or extended later by D-097, D-134 and D-285.
 **Decision.** `[security] require_mfa` (default `true`, env `FORGE_REQUIRE_MFA`) sets whether MFA-guarded actions need MFA. The installer takes `--mfa required|off`, and `forge-server mfa status|on|off` edits `forge.toml`; a restart applies it. With MFA off, browser sessions and API keys count as MFA-verified, but connector sessions never do (D-063). Changes are audited as `config.mfa`. `dev_skip_mfa` is a deprecated alias of `require_mfa = false`. Password sign-in also needs a proof-of-work challenge (`[security] login_challenge`, default `true`, `GET /auth/challenge`) of 17 bits, plus up to 7 for recent failures.
 **Why.** Installations differ in risk, so the operator decides and the choice is visible and audited. The challenge slows password guessing without a third-party CAPTCHA.
 **Notes.** Passkeys, SSO and API keys need no challenge.
@@ -1490,7 +1490,7 @@ many of them read:
 
 ## D-159 Deploy webhooks
 
-**Status.** In force. Changed or extended later by D-168.
+**Status.** In force. Changed or extended later by D-168 and D-288.
 **Decision.** A deploy webhook is a secret URL, `POST /hooks/<token>`, that CI calls to deploy a service or a compose stack. The token (`whk_…`, 256 bits) is stored as its SHA-256. An optional sealed signature secret adds a second factor: `github` (`X-Hub-Signature-256`), `gitlab` (`X-Gitlab-Token`) or `forge` (`X-Forge-Signature` over `<timestamp>.<body>`, with `X-Forge-Timestamp` within five minutes). A delivery runs as the webhook's creator with permissions re-checked each time, never counts as MFA, and is audited as `webhook.deliver`. A delivery may pick the image tag (`?tag=` or JSON `"tag"`) only when the webhook has a tag pattern.
 **Why.** CI needs one call that deploys without holding a user's token, and a single-target URL credential is narrower than a service-account token.
 **Notes.** Deliveries are rate-limited per source address and per webhook. The newest 100 deliveries per webhook are kept. `GET /hooks/<token>/jobs/<id>` reports only that webhook's jobs.
@@ -1985,6 +1985,51 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force.
 **Decision.** `PolicyEngine` keeps the disabled users and each service account's owner in memory (loaded at start-up, updated by disable, enable and delete) and denies every decision for a disabled or deleted user, and for a service account whose owner is one, before any policy runs. Disabling also cancels the user's queued and running jobs and revokes the SFTP grants they own. `JobHandler::retryable` defaults to `false`; only kinds safe to re-run as stored opt in. Retries are limited to 7 days, and someone else's job needs `workspace.manage`.
 **Why.** Grants, jobs and plugins act as their principal through Cedar alone, so the denial must live where every check passes, without a query per check. Kinds guarded where they start would skip those checks on a replay.
+
+## D-285 The MFA requirement can be switched at runtime
+
+**Status.** In force. Amends D-064.
+**Decision.** A platform admin switches "require MFA for protected actions" in the console (`PUT /api/v1/server/mfa`, `system.update` on the platform plus MFA). The value is stored as `server.require_mfa` and, while set, overrides `[security] require_mfa` and `FORGE_REQUIRE_MFA`. It is read live from one `forge_identity::mfa_policy::MfaPolicy`. Turning it on is refused while the caller has no factor. `forge-server mfa on|off` edits `forge.toml` and leaves a marker; the server clears the stored value at its next start.
+**Why.** Operators asked to change the policy without shell access. The enrolment check prevents lock-out; the marker lets a root command override the console without writing the database.
+
+## D-286 Every deploy appears in the deployments feed
+
+**Status.** In force.
+**Decision.** Deploys that are not release rollouts (manual or webhook service deploys, stack deploys, tag-watch redeploys) are recorded as deploy runs (`deploy_runs`, `deploy_run_jobs`, migration 0021) by the `forge-deploy-log` service. The feed and stats read rollouts and runs in one `UNION ALL` query; each row has a `source` (`release`, `manual`, `webhook`, `stack`, `tag_watch`). A run's status is derived from its jobs at read time, never stored.
+**Why.** Overview counted only release rollouts, so most deploys were invisible. Deriving status needs no follower loop; a separate table leaves release locking and resume untouched.
+**Notes.** A failed record is logged, not returned, because the jobs already run.
+
+## D-287 CLI deletes need the name typed at a terminal
+
+**Status.** In force.
+**Decision.** Every CLI delete, remove, revoke, purge, prune and leave (and `forge api` DELETE, `dns suffix reset`, `contexts remove`) asks the person to retype the resource's name, or its id or a scope word when it has none. The answer is read from the controlling terminal, never stdin. `--yes` is accepted but ignored with a notice; with no terminal the command refuses (`confirmation_needs_terminal`). Other mutations keep `--yes`.
+**Why.** Deletes need a person's agreement, not a piped answer or a habitual flag. A program driving the terminal can still type the name; console approval is the stronger guard.
+
+## D-288 A webhook can run as a service account
+
+**Status.** In force. Amends D-159.
+**Decision.** A webhook may name a service account (`run_as`, migration 0022) or have Forge create one owned by the caller, holding the built-in Developer profile only at the target: the service, or the stack's environment, since stacks have no scope of their own. Choosing an account needs `access.manage`; creating one also needs `user.manage` at that scope, MFA and no escalation. Deliveries act as the account; the audit keeps `via.webhook` and `via.created_by`.
+**Why.** The audit log separates automation from people, and deploys keep working when a person leaves.
+**Notes.** Account creation compensates (the account is disabled on failure).
+
+## D-289 Viewer is the display name of the `customer` role
+
+**Status.** In force.
+**Decision.** The console, CLI help and docs call the read-only role **Viewer**. The stored and Cedar id stays `customer`; `viewer` is accepted on input (serde alias, `Role::from_str`, and the CLI sends `customer`).
+**Why.** Two names for one role confused people, and renaming the id would mean migrating bindings, Cedar templates and API clients.
+
+## D-290 Workspace-scoped audit view in the console
+
+**Status.** In force.
+**Decision.** `GET /me/capabilities` sets `audit_view` for `audit.read` on the platform or on a workspace's audit log, and adds `audit_platform`. Without platform access the console sends `?workspace=` on the audit list, histogram, actions and export, and disables chain verification.
+**Why.** Workspace Auditors and Admins hold `audit.read` but could not open the page. The hash chain links entries from every workspace, so verifying it stays platform-only.
+
+## D-291 An access-profile assignment counts as reaching the workspace
+
+**Status.** In force.
+**Decision.** A user reaches a workspace through a role binding or an unexpired access-profile assignment (direct or through a group) on the platform, the workspace or anything inside it. `forge_identity::console_access::WorkspaceReach` is the one check; the names, clusters, sites, certificates and service-ports lists use it, and console capabilities count the actions of the latest revision of each active assigned profile. The CLI names users by login and the server looks them up, so a workspace Admin can run `forge access grant` and `effective` without `GET /users`.
+**Why.** Profile-only users were treated as strangers, and workspace Admins got 403 from platform-only lookups.
+**Notes.** Each list still filters rows by `view`. `/access/effective` checks permission before revealing whether a login exists.
 
 ## D-292 One MCP endpoint speaks the legacy and 2026-07-28 protocol eras
 

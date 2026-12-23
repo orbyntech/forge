@@ -11,6 +11,28 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## The CLI asks for a typed confirmation before every delete
+
+- **Scripts that delete through `forge` stop working.** Commands that
+  delete, remove, revoke, purge or prune ask you to type the name of what
+  goes (or its id when it has no name), and read the answer from the
+  terminal, never from standard input. `--yes` no longer skips this
+  question: it is ignored and prints a one-line note. Without a terminal
+  (CI, cron, `--non-interactive`) the command exits `2` with the code
+  `confirmation_needs_terminal`, and nothing is deleted.
+- **What to change.** Remove things in the console, or have a person run
+  the command at a terminal. Changes that are not deletes (apply, deploy,
+  update, `settings set`, rotate, disable, archive, redeploy) keep `--yes`.
+- **Also covered.** `forge stacks down --volumes`, and `forge contexts
+  remove` and `forge dns suffix reset`, which did not ask before, now ask
+  the same way. `forge api
+  request DELETE` and `forge api call` on a `DELETE` operation ask you to
+  type the request path.
+- **New command.** `forge environments delete` deletes an empty
+  environment.
+
+See [Deletes need a typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation).
+
 ## Service output is collected only for marked services
 
 - **Nodes stop collecting service output after the update.** Container

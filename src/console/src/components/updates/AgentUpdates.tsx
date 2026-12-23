@@ -106,7 +106,7 @@ export function AgentUpdates() {
               <RefreshCw className={`size-4 ${q.isFetching ? "animate-spin" : ""}`} />
             </Button>
             <Button
-              variant="primary"
+              variant={ready.length ? "primary" : undefined}
               disabled={!outdated.length}
               title={ready.length ? "Roll the new agent out in batches, canary first" : outdated.length ? "No outdated node can update itself now; open to see why" : "Every agent is current"}
               onClick={() => setRolloutOpen(true)}

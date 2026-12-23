@@ -4,6 +4,7 @@ import { Container, Cpu, MemoryStick } from "lucide-react";
 import type { ContainerSummary } from "../../../api/hooks";
 import { useStack } from "../../../api/stacks";
 import type { Server } from "../../../api/types";
+import { nsSlug } from "../../../lib/nsSlug";
 import { isStackService } from "../../stacks/StackBadge";
 import { Badge, CopyIcon, bytes } from "../../ui";
 import { Ports } from "./PortMapping";
@@ -11,17 +12,6 @@ import type { Ctx, Row } from "./types";
 import { fromPublished, parsePorts, type Port } from "./utils/ports";
 
 /** Container names of a service on this node: Forge's naming for apps, the stack's last `compose ps` for compose services. */
-/** The server's `ns_slug`: an environment name as used in Compose project names. */
-export function nsSlug(name: string): string {
-  const s = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "-")
-    .split("-")
-    .filter(Boolean)
-    .join("-");
-  return /^[0-9]/.test(s) ? `ns-${s}` : s;
-}
-
 export function useContainerNames(
   r: Row,
   node: Server,

@@ -68,7 +68,7 @@ out at every assignable scope.
 
 ## Actions
 
-| Action | platform_admin | workspace_admin | operator | developer | dba | auditor | customer |
+| Action | platform_admin | workspace_admin | operator | developer | dba | auditor | customer (Viewer) |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | `view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `audit.read` | ✓ | ✓ | | | | ✓ | |

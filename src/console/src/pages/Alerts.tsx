@@ -36,6 +36,7 @@ import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel } from "../compone
 import { Confirm, Drawer, ErrorNote, Field, Mono, Skeleton, Switch, TextArea, ago, duration, short, time } from "../components/ui";
 import { type Column, DataTable } from "../components/ui/datatable";
 import { FEmpty, type FTone, Kpi, PageHead, StatusBadge, TabBar } from "../components/ui/forge";
+import { PrincipalName } from "../components/PrincipalName";
 
 const DAY = 86_400_000;
 const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info: 3 };
@@ -392,7 +393,12 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
                 <b>{e.kind}</b>
                 <div className="sm muted">
                   <span title={time(e.at)}>{ago(e.at)}</span>
-                  {e.actor && ` · ${e.actor}`}
+                  {e.actor && (
+                    <>
+                      {" · "}
+                      <PrincipalName value={e.actor} />
+                    </>
+                  )}
                 </div>
                 {e.detail?.note && <p className="sm" style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>{e.detail.note}</p>}
                 {e.detail?.reason && <p className="sm muted" style={{ margin: "2px 0 0" }}>{e.detail.reason}</p>}

@@ -24,7 +24,7 @@ import { fmtPct } from "../../charts/TimeSeries";
 import { isStackService } from "../../stacks/StackBadge";
 import { Select } from "../../ui";
 import { FEmpty, Hint, Pill, TabBar, type TabDef } from "../../ui/forge";
-import { nsSlug } from "../services/ContainerRuntime";
+import { nsSlug } from "../../../lib/nsSlug";
 import type { OwnerIndex, OwnerService } from "./owner";
 import { Performance } from "./Performance";
 import { Processes } from "./Processes";

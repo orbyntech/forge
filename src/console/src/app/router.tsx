@@ -224,7 +224,7 @@ const node = createRoute({
   }),
   component: lazyRouteComponent(() => import("../pages/NodeDetail"), "NodeDetail"),
 });
-const CONTAINER_TABS = ["overview", "logs", "shell", "environment"] as const;
+const CONTAINER_TABS = ["overview", "logs", "environment", "labels"] as const;
 export type ContainerTab = (typeof CONTAINER_TABS)[number];
 // One Docker container on a node; `containerId` is a Docker id or name.
 const containerDetail = createRoute({

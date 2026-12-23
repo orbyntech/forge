@@ -193,7 +193,7 @@ export function Dns() {
             </div>
             <div className="fsearch" style={{ margin: "0 6px 6px" }}>
               <Search className="i" />
-              <input value={ui.zq} onChange={(e) => patch({ zq: e.target.value })} placeholder="Filter zones" aria-label="Filter zones" />
+              <input value={ui.zq} onChange={(e) => patch({ zq: e.target.value })} placeholder="Filter zones" aria-label="Filter zones" data-bare />
             </div>
             {zonesQ.isError ? (
               <ErrorNote error={zonesQ.error} />

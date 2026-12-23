@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::error::{CliError, Result};
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -38,7 +38,8 @@ pub enum ClusterAdminCmd {
     /// Delete a cluster.
     Delete {
         cluster: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Live state: nodes, ingress, fabric.
@@ -94,7 +95,10 @@ pub async fn cluster_admin(g: &Global, cmd: ClusterAdminCmd) -> Result<()> {
         }
         ClusterAdminCmd::Delete { cluster, yes } => {
             let id = cluster_id(&mut api, &cluster).await?;
-            confirm(g, yes, &format!("Delete cluster {cluster} on {}?", t.server))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Delete cluster {cluster} on {}?", t.server), expected: &cluster, yes },
+            )?;
             let v = api.call(Method::DELETE, &format!("/api/v1/clusters/{id}"), None).await?;
             show(g, &v, None)
         }

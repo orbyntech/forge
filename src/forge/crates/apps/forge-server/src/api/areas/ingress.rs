@@ -7,7 +7,6 @@ use std::sync::Arc;
 use axum::extract::FromRef;
 use forge_audit::AuditLog;
 use forge_core::Clock;
-use forge_core::ports::{ResourceResolver, RoleBindingRepository};
 use forge_ingress::tls_certificates::Certificates;
 use forge_secrets::Envelope;
 
@@ -30,10 +29,9 @@ pub struct IngressArea {
     pub endpoints: Arc<forge_ingress::endpoints::EndpointService>,
     /// Uploaded TLS certificates.
     pub certificates: Arc<Certificates>,
-    /// Role bindings and the resource resolver, for the workspace-member
-    /// check of the certificate list.
-    pub bindings: Arc<dyn RoleBindingRepository>,
-    pub resolver: Arc<dyn ResourceResolver>,
+    /// Whether a user holds a role or a profile in the workspace, for the
+    /// site and certificate lists.
+    pub reach: Arc<forge_identity::console_access::WorkspaceReach>,
     /// Edge traffic samples, for site traffic.
     pub telemetry: Arc<Telemetry>,
     /// Cluster ingress profiles and their DNS.

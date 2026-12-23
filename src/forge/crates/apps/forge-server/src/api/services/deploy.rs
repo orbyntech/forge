@@ -3,15 +3,17 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
 use forge_core::model::{Job, Service};
 use forge_core::ports::{InstallationRepository, ServiceRepository};
-use forge_core::{Action, ServerId, ServiceId};
+use forge_core::{Action, ServerId, ServiceId, WorkspaceId};
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
+use forge_deploy_log::DeployRequest;
 
 use super::*;
 
@@ -65,17 +67,40 @@ pub async fn deploy(
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
-    deploy_service(&state, &caller, id, Approvals::Caller).await
+    deploy_service(&state, &caller, id, Approvals::Caller, DeploySource::Manual).await
 }
 
-/// Deploys service `id` on its nodes as `caller`; `approvals` says whether
-/// an earlier approval of its privileged settings may stand in.
+/// Deploys service `id` on its nodes as `caller` and records the deploy in
+/// the deployments feed as started by `source`; `approvals` says whether an
+/// earlier approval of its privileged settings may stand in.
 pub(crate) async fn deploy_service(
     state: &WorkloadsState,
     caller: &Caller,
     id: ServiceId,
     approvals: Approvals,
+    source: DeploySource,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    let (workspace, jobs) = submit_deploy(state, caller, id, approvals).await?;
+    let req = DeployRequest {
+        workspace,
+        target: DeployTarget::Service(id),
+        source,
+        jobs: jobs.iter().map(|j| j.id).collect(),
+        by: caller.principal(),
+    };
+    state.deploy_log.note(req).await;
+
+    Ok((StatusCode::ACCEPTED, Json(jobs)))
+}
+
+/// Submits the jobs of [`deploy_service`]; returns them and the service's
+/// workspace.
+async fn submit_deploy(
+    state: &WorkloadsState,
+    caller: &Caller,
+    id: ServiceId,
+    approvals: Approvals,
+) -> ApiResult<(WorkspaceId, Vec<Job>)> {
     let (state, caller) = (state.clone(), caller.clone());
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
@@ -93,7 +118,7 @@ pub(crate) async fn deploy_service(
             crate::jobs::swarm_service::ServiceAction::Deploy,
         )
         .await?;
-        return Ok((StatusCode::ACCEPTED, Json(vec![job])));
+        return Ok((app.workspace_id, vec![job]));
     }
 
     let instances = state.store.list_instances(id).await?;
@@ -196,7 +221,7 @@ pub(crate) async fn deploy_service(
         )
         .await;
 
-    Ok((StatusCode::ACCEPTED, Json(jobs)))
+    Ok((app.workspace_id, jobs))
 }
 
 /// Starts installs of the runtimes `app` needs on `nodes` where they are

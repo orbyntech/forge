@@ -147,6 +147,8 @@ bar and account menu, the shared tables and drawers, the
    **Logs**. The menu button at the top left slides the sidebar in; a back
    button next to it goes up one breadcrumb. Tables turn into cards.
 
+![The console with the sidebar, the top bar and the command palette open, showing results grouped by kind](../../../assets/screenshots/navigate-the-console-command-palette.webp)
+
 ## Open tools and app consoles from Applications
 
 **Applications** (`/apps`) gathers what you can open, as tiles:
@@ -170,19 +172,22 @@ A heading with none of your pages is hidden. A role on one cluster or one
 environment is enough to see the fleet pages; their lists show only what that
 role covers. **Overview**, **Approvals** and your profile are always there.
 
-| Role (example scope) | Pages beyond the always-shown ones |
+| Role (role id), example scope | Pages beyond the always-shown ones |
 | --- | --- |
-| `platform_admin` (platform) | Every page |
-| `workspace_admin` (workspace) | Fleet pages, **Templates**, **Terminal**, **Alerts**, **Team & access**, **Tunnels & SFTP**, **Updates**. Not **Audit log**, **Secrets & registries**, **Plugins** or **Settings** |
-| `operator` (a cluster) | Fleet pages, **Templates**, **Terminal**, **Tunnels & SFTP**, **Updates** |
-| `developer` (an environment) | Fleet pages, **Tunnels & SFTP** |
-| `auditor` (workspace) | Fleet pages, **Alerts** |
-| `customer` (an environment) | Fleet pages |
+| **Platform admin** (`platform_admin`), platform | Every page |
+| **Admin** (`workspace_admin`), workspace | Fleet pages, **Templates**, **Terminal**, **Alerts**, **Audit log** (this workspace's entries), **Team & access**, **Tunnels & SFTP**, **Updates**. Not **Secrets & registries**, **Plugins** or **Settings** |
+| **Operator** (`operator`), a cluster | Fleet pages, **Templates**, **Terminal**, **Tunnels & SFTP**, **Updates** |
+| **Developer** (`developer`), an environment | Fleet pages, **Tunnels & SFTP** |
+| **DBA** (`dba`), an environment | Fleet pages |
+| **Auditor** (`auditor`), workspace | Fleet pages, **Alerts**, **Audit log** (this workspace's entries) |
+| **Viewer** (`customer`), an environment | Fleet pages |
 
 Fleet pages are **Applications**, **Projects**, **Services**,
 **Clusters**, **Nodes**, **Networks**, **Docker**, **Ingress**, **DNS**,
-**Logs** and **Jobs**. **Audit log** needs `audit.read` on the platform, so
-an `auditor` bound at platform scope sees it. If you open the address of a
+**Logs** and **Jobs**. **Audit log** needs `audit.read` on the platform or
+on the workspace. With it on the platform you see the whole log and can verify
+the chain; with it on the workspace only, you see that workspace's entries
+and **Verify chain** is disabled, because the chain covers every workspace. If you open the address of a
 page you can't use, the console shows **You don't have access to this page**.
 
 :::note
@@ -191,12 +196,43 @@ request against your roles. The full mapping of pages to Cedar actions is in
 the [REST reference](/docs/reference/rest-api/#console-capabilities).
 :::
 
+## The same lists from the CLI
+
+Most pages have a `forge` command that prints the same list, filtered by
+the same roles, which helps in scripts and over SSH:
+
+| Page | Command |
+| --- | --- |
+| **Projects** | `forge projects list` |
+| **Services** | `forge services list` |
+| **Clusters** | `forge clusters list` |
+| **Nodes** | `forge nodes list` |
+| **Jobs** | `forge jobs list` |
+| **Audit log** | `forge audit list` |
+| **Logs** | `forge logs` |
+
+`forge auth whoami` shows who you are signed in as and your role bindings,
+which explains what the sidebar shows. It prints role ids, so **Viewer**
+appears as `customer`.
+
 ## Verify
 
 - The page you open is highlighted in the sidebar and named in the
   breadcrumbs.
 - After you reload a table, its view (layout, density, columns, page size)
   is the same.
+
+## Common mistakes
+
+- **Looking for your profile in the sidebar.** It is in the account menu at
+  the top right.
+- **Bookmarking `/members`, `/access` or `/vault`.** They still work, but
+  they redirect; bookmark the tab you land on.
+- **Reading a hidden page as "no permission anywhere".** The sidebar hides
+  pages you cannot use at all; a role on one environment still shows the
+  fleet pages, with only that environment's items.
+- **Expecting the command palette to search logs or jobs.** It finds nodes,
+  services, projects, clusters, pins, pages and actions only.
 
 ## Troubleshooting
 

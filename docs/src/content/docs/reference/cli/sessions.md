@@ -96,12 +96,13 @@ Exit codes:
 
 Ends an open session within a second. You can end your own sessions; ending
 someone else's needs `user.manage` on the platform. Audited as
-`terminal.revoke`. The CLI asks you to type `yes` unless you pass `--yes`.
+`terminal.revoke`. Before it runs, it asks you to type the session id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
 ```text
-forge sessions revoke [--yes] <ID>
+forge sessions revoke <ID>
 ```
 
 **Arguments and flags**
@@ -109,7 +110,6 @@ forge sessions revoke [--yes] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | id | — | yes | The session id from [`forge sessions list`](#forge-sessions-list) | `365286e7038834c998d3eec380bb1dc2` |
-| `--yes` | flag | off | no | Skips the confirmation prompt. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 The user whose session ends sees it close: `forge nodes terminal` and
 `forge nodes exec` exit with `1` and the code `revoked`.
@@ -117,11 +117,8 @@ The user whose session ends sees it close: `forge nodes terminal` and
 **Examples**
 
 ```sh
-# End one of your sessions after a confirmation prompt
+# End one of your sessions; type the session id when asked
 forge sessions revoke <session-id>
-
-# End a session without a prompt
-forge sessions revoke <session-id> --yes
 ```
 
 **Output**
@@ -152,8 +149,8 @@ without the wrapper:
 Exit codes:
 
 - `0`: the session is ending.
-- `1`: you did not type `yes` at the prompt (`cancelled`).
-- `2`: no `--yes` in non-interactive use.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `3`: not signed in.
 - `6`: no open session with this id. Someone else's session that you may not
   end gives the same answer, so its existence is not revealed.

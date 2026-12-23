@@ -450,8 +450,14 @@ Shows or changes whether MFA-guarded actions need an MFA-verified session
 (`[security] require_mfa`, off by default). Users who enrolled MFA are asked
 for it at sign-in either way. `on` and `off` edit `forge.toml` in place:
 comments, owner and mode are kept, the file is replaced atomically, and a
-deprecated `dev_skip_mfa` line is set to `false`. Restart the server to apply
-a change. Run it as root or the service user, with write access to the file.
+deprecated `dev_skip_mfa` line is set to `false`. They also ask the server to
+clear the [runtime setting](/docs/reference/configuration/#mfa-policy-at-runtime)
+a platform admin made in the console (a file in the data directory), so the
+file decides again: this is the way back in when nobody can pass the MFA check.
+Restart the server to apply a change; the start clears the setting and audits
+it as `server.mfa_required.clear`. Run it as root or the service user, with
+write access to the file. The command never writes the database; `status`
+reads it read-only.
 
 ```text
 Usage: forge-server mfa [OPTIONS] [ACTION]
@@ -477,18 +483,25 @@ sudo systemctl restart forge-server
 
 ```text
 $ forge-server --config /etc/forge/forge.toml mfa status
-MFA is not required (/etc/forge/forge.toml).
+forge.toml (/etc/forge/forge.toml): not required
+Console setting: required
+Effective: MFA is required for protected actions (from the console setting).
 
 $ forge-server --config /etc/forge/forge.toml mfa on
 MFA is now required in /etc/forge/forge.toml.
+Any MFA setting made in the console is cleared when forge-server starts.
 Restart forge-server to apply it: systemctl restart forge-server
 ```
 
-When `FORGE_REQUIRE_MFA` or `FORGE_DEV_SKIP_MFA` disagrees with the file,
-`status` adds `The file says …; an environment variable overrides it.` and
-`on`/`off` add `Note: FORGE_REQUIRE_MFA or FORGE_DEV_SKIP_MFA is set and
-overrides the file.` Running it again with the same value prints `MFA is
-already … in <path>.`
+`status` prints one line each for the file, the environment (only when
+`FORGE_REQUIRE_MFA` or `FORGE_DEV_SKIP_MFA` is set), the console setting
+(`not set`, `required`, `not required`, or `unknown` when the database cannot
+be read) and the effective value. While a clear waits for the next start it
+adds `The console setting is cleared at the next start of forge-server`, and
+the effective value is the file's. `on`/`off` add `Note: FORGE_REQUIRE_MFA or
+FORGE_DEV_SKIP_MFA is set and overrides the file.` when one is set. Running
+it again with the same value prints `MFA is already … in <path>.` and still
+asks for the clear.
 
 Without `--config` it fails with exit code `1`:
 
@@ -923,16 +936,27 @@ sudo runuser -u forge -- /opt/forge/forge-server --config /etc/forge/forge.toml 
 
 **Sample output**
 
+`server` is the full answer of PostgreSQL's `SELECT version()`; SQLite
+databases have no `server` line. `contents` is one of these sentences:
+
+| Contents | Line printed |
+| --- | --- |
+| `missing` | ``missing; `--create` (or the first start) creates it``, or, when the role may not create databases, `missing, and this role may not create databases. Ask an administrator to run: CREATE DATABASE <name> OWNER <role>;` |
+| `empty` | `empty; Forge will create its tables` |
+| `forge` | `Forge database with <n> tables; migrations bring it up to date` |
+| `forge_newer` | `Forge tables from a newer Forge build; upgrade this server first` |
+| `foreign` | `<n> tables that are not Forge's; pass --allow-shared to put Forge's tables next to them` |
+
 ```text
 $ forge-server --config /etc/forge/forge.toml db check --create
 database: postgres://forge:***@db1:5432/forge_op
-server:   PostgreSQL 16.4 on x86_64-pc-linux-gnu
+server:   PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.2.0, 64-bit
 created:  forge_op
 contents: empty; Forge will create its tables
 usable:   yes
 
 $ forge-server --config /etc/forge/forge.toml db check --json
-{"created":false,"report":{"can_create":null,"contents":"forge","engine":"postgres","server_version":"PostgreSQL 16.4","tables":96},"usable":true}
+{"created":false,"report":{"can_create":null,"contents":"forge","engine":"postgres","server_version":"PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.2.0, 64-bit","tables":96},"usable":true}
 ```
 
 ### forge-server db show

@@ -95,9 +95,12 @@ console. The console hides an entry, and shows "You don't have access to
 this page" on its route, when the flag is `false`. The flags are hints: the
 endpoints behind each page still authorize every request.
 
-Flags marked **anywhere** are `true` when one of your role bindings grants
-the action at any scope, so a role on a single cluster or environment is
-enough; the lists on those pages show only what you can see. The other flags
+Flags marked **anywhere** are `true` when one of your role bindings, or one
+of your unexpired access-profile assignments (direct or through a group),
+grants the action at any scope, so a role or a profile on a single cluster or
+environment is enough; the lists on those pages show only what you can see.
+A profile counts with the actions of its latest revision; an archived
+profile counts for nothing. The other flags
 ask the authorizer about the workspace or the platform, the resource the
 page's main endpoint checks. Every flag is computed as if the session were
 MFA-verified: a session without MFA still sees the entry and is asked to step
@@ -114,7 +117,8 @@ up when it acts.
 | `alerts_view` | boolean | `alert.view` on the workspace | **Alerts** |
 | `alerts_manage` | boolean | `alert.manage` on the workspace | (actions on **Alerts**) |
 | `notifications_manage` | boolean | `notification.manage` on the workspace | (notification channels) |
-| `audit_view` | boolean | `audit.read` on the platform | **Audit log** |
+| `audit_view` | boolean | `audit.read` on the platform or on the workspace's audit log | **Audit log** |
+| `audit_platform` | boolean | `audit.read` on the platform | (the whole log and **Verify chain**; without it the page sends `?workspace=` and shows that workspace's entries) |
 | `users_manage` | boolean | `user.manage` on the workspace | **Team & access** (adding and managing users) |
 | `access_manage` | boolean | `access.manage` on the workspace | **Team & access** (access profiles, groups, service accounts) |
 | `vault` | boolean | a `platform_admin` role binding | **Secrets & registries** (**Vault** and **Node logins** tabs) |
@@ -130,7 +134,7 @@ user sees them. A sidebar item with several flags shows when any of them is
 ```json
 {"fleet_view": true, "terminal": true, "package_install": true, "software_updates": true,
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
- "notifications_manage": false, "audit_view": false, "users_manage": false,
+ "notifications_manage": false, "audit_view": false, "audit_platform": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false, "plugins": false,
  "platform_settings": false}
 ```
@@ -742,7 +746,7 @@ request is queued; the audit log keeps the record.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/workspace` | `view` — the deployment's single workspace |
+| GET | `/workspace` | `view` on the workspace, or any role binding or access-profile assignment inside it (a CI service account scoped to one service, for example) — the deployment's single workspace: its id and name |
 | GET / POST | `/tenants` | `view` / `workspace.manage` on the workspace |
 | GET | `/projects` | `view` (filtered per project) — the projects (products) with their environments. See [Projects](#projects) |
 | POST | `/projects` | `workspace.manage` on the workspace → `201` |
@@ -757,13 +761,13 @@ request is queued; the audit log keeps the record.
 | POST | `/environments/{id}/redeploy` | `deploy` on the environment (each service deploy authorizes itself) → `{job_ids, skipped}`. See [Environments](#environments) |
 | PUT | `/environments/{id}/cluster` | `workspace.manage` on the environment and on the target cluster → `200`. See [Environments](#environments) |
 | PUT | `/environments/{id}/project` | `workspace.manage` on the environment and on the project — move an environment to another project, or attach one that has none → `200` |
-| DELETE | `/environments/{id}` | `workspace.manage` on the environment → `204`; `409` while it still has services or stacks |
+| DELETE | `/environments/{id}` | `workspace.manage` on the environment → `204`; `409` while it is protected or still has services or stacks |
 | GET / POST / PUT / DELETE | `/vault/items`, `/vault/items/{id}` | platform administrators only ([Credential vault](/docs/guides/credential-vault/)) |
 | POST | `/vault/items/{id}/reveal` | platform administrator + `secret.read` (step-up MFA), browser session |
 | POST | `/clusters/{id}/fabric/apply`, `/clusters/{id}/fabric/nodes/{node}/resync` | `workspace.manage` + `server.command` (MFA) on the members |
 | GET / PUT / DELETE | `/clusters/{id}/fabric` | `view` / `workspace.manage` on the cluster ([Cluster network](/docs/guides/cluster-network/)). `PUT` → `{leases, restarts_containers, redeploy_nodes}`: with a new subnet, `restarts_containers` is `true` when some node's container network was up and `redeploy_nodes` names those nodes (their stacks must be redeployed). `DELETE` removes each node's container network before its interface → `{not_cleaned}`. In `GET`, each node's status carries `network` (`ok`, `unsupported` or `waiting for a block`; absent before the first try and on Windows), `network_error` and `docker_version` |
 | POST | `/clusters/{id}/fabric/suggest`, `/fabric/suggest` | `view`: next free subnet and default domain |
-| GET | `/users` | `user.manage` on platform — every account: `[{id, username, email, display_name, oidc_subject, disabled, created_at, last_active}]`. `last_active` (epoch ms or `null`) is the account's last authenticated request with a session or an API key, to within a minute |
+| GET | `/users` | `user.manage` on platform — every account: `[{id, username, email, display_name, oidc_subject, disabled, created_at, last_active, kind}]`. `last_active` (epoch ms or `null`) is the account's last authenticated request with a session or an API key, to within a minute. `kind` is `person` or `service` (a service account, which signs in with API tokens only) |
 | POST | `/users` | `user.manage` on platform **and** an MFA-verified session (`403` `step_up_required`; denials audited as `user.create`) |
 | PATCH | `/users/{id}` | `user.manage` on platform; disabling also needs an MFA-verified session (`403` `step_up_required`) — `{disabled?, display_name?}` → `200` with the user. `disabled: true` denies the person every action at once at every enforcement point, including their running jobs, SFTP grants and the tokens of service accounts they own (D-284); it ends their sessions, deletes their API keys, ends their terminals and event streams, cancels their queued and running jobs and revokes the SFTP grants they own. Enabling again does not restore the keys, jobs or grants. When ending sessions or keys fails after the account was disabled, the disable is audited as a failure with the reason. `display_name` is 1–100 characters. `409` when disabling yourself or the last enabled platform administrator (the refusal is audited); `404` for an unknown person (service accounts use `/service-accounts/{id}`). Audited (`user.disable`, `user.enable`, `user.update`) |
 | DELETE | `/users/{id}` | `user.manage` on platform **and** an MFA-verified session (`403` `step_up_required`) → `204`. Deletes the person with their sessions, API keys, passkeys, pins, tunnels and grants, connector connections and role bindings in one transaction. `409` for yourself, for the last enabled platform administrator, and while the person owns service accounts, holds access profile assignments or is in an access group (remove those first; the message says which); `404` for an unknown person. Audited (`user.delete`, also when refused) |
@@ -785,7 +789,7 @@ request is queued; the audit log keeps the record.
 | DELETE | `/access/groups/{id}` | `access.manage` (MFA) on the workspace → `204`. Deletes the group, its memberships and its assignments in one transaction; every member loses access through it at once. Audited (`access.group.delete`, with `assignments_removed`) |
 | PUT | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace **and** an MFA-verified session → `204`; idempotent. You must hold every action the group holds over each scope where it is assigned (`403` `escalation`, naming the scope and the missing actions; the denial is audited). `404` for an unknown group or user. Audited (`access.group.member.add`) |
 | DELETE | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace; no MFA → `204`; idempotent. Access through the group ends at once. Audited (`access.group.member.remove`) |
-| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>` | `user.manage` on the scope, unless `user_id` is yourself. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). → `{user_id, scope, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name}` with `via` `direct` or `group`. Role bindings are counted in `actions` but not listed in `sources` |
+| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>`, `/access/effective?login=<username-or-email>&scope=…` | `user.manage` on the scope, unless the user is yourself. Name the user by `user_id` or by `login`, exactly one (`422` otherwise); an unknown login is `404` only for a caller who passed the check, anyone else gets `403`. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). → `{user_id, scope, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name}` with `via` `direct` or `group`. Role bindings are counted in `actions` but not listed in `sources` |
 | GET | `/service-accounts` | `view` on the workspace — `{id, name, description, disabled, owner_id, owner, owner_inactive, tokens, last_used_at, created_by, created_at}` |
 | POST | `/service-accounts` | `access.manage` (MFA), not with an API key — `{name, description?, owner?}`: user `svc-<name>`, no sign-in factors. Audited (`service_account.create`) |
 | PATCH | `/service-accounts/{id}` | `access.manage` (MFA) — `{disabled}`: disabling revokes all its tokens and ends its sessions and streams at once; enabling does not restore tokens. `404` for people. Audited (`service_account.disable` / `.enable`) |
@@ -801,11 +805,14 @@ request is queued; the audit log keeps the record.
 | DELETE | `/role-bindings/{id}` | `user.manage` on the binding's scope. No MFA needed: removing access is never held up |
 
 `POST /role-bindings` takes `{"email": "<username-or-email>", "role": "<role>", "scope": "<scope>"}`
-(or `user_id` instead of `email`). `scope` is `platform:root`,
+(`login` is accepted for `email`; or `user_id` instead). The server looks the
+login up, so a workspace admin, who may not read `GET /users`, can grant by
+name; `404` when no account has that username or email. `scope` is `platform:root`,
 `workspace:<id>`, `tenant:<id>`, `cluster:<id>`, `project:<id>` or
 `environment:<id>`; any
 other kind returns `400`. `platform_admin` is accepted only on
-`platform:root`.
+`platform:root`. `role` also accepts `viewer`, stored and returned as
+`customer`.
 
 Creating accounts and granting roles need an MFA-verified session even
 though `user.manage` itself is not under the MFA guardrail. Otherwise a
@@ -875,8 +882,9 @@ Needs `workspace.manage` on the environment and on the project. Body
 `environment.set_project`.
 
 **`DELETE /environments/{id}`** removes an empty environment. Needs
-`workspace.manage` on the environment. `409` while services or stacks still
-exist in it: remove those first. Audited as `environment.delete`.
+`workspace.manage` on the environment. `409` while it is protected (lift the
+protection first, which needs MFA) or while services or stacks still exist in
+it: remove those first. Audited as `environment.delete`.
 
 **`PUT /environments/{id}/cluster`** moves an environment, with its
 services, into another cluster. Needs `workspace.manage` on the environment
@@ -996,7 +1004,7 @@ environment of the project and their services.
 | PUT | `/servers/{id}/name` | `server.rename` — `{name}` sets the console display name (empty restores the hostname); the machine hostname is unchanged. A node that has no local name yet takes it from this name; an existing local name does not change. Audited as `server.rename` |
 | PUT | `/servers/{id}/dns-name` | `server.rename` — `{label}` sets the node's DNS label; empty goes back to a derived label that no other node has. Audited as `server.dns_rename`. [Details](#local-names) |
 | GET | `/names?workspace=<id>&stack=<id>` | `view` per node — the [local names](#local-names) of nodes and services on nodes you can see. `stack` keeps only that compose stack's `stack-service` and `replica` names and needs `view` on its environment |
-| GET | `/names/suffix` | `view` on the workspace — the suffix of every local name and where it comes from. [Details](#local-names) |
+| GET | `/names/suffix` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it — the suffix of every local name and where it comes from. [Details](#local-names) |
 | PUT | `/names/suffix` | `system.update` on the platform, MFA-verified session — `{suffix}` sets the suffix of every local name; empty clears the runtime setting. Audited as `names.suffix.update`. [Details](#local-names) |
 | GET | `/servers/{id}/metrics?since=<ms>` | `view` — in-memory samples newer than `since` and the node's mounted `volumes`; marks the node as watched (its agent then reports every few seconds) |
 | GET | `/metrics/latest` | `view` per node — newest sample of each visible node |
@@ -1480,7 +1488,7 @@ with a fatal error. See [Update agents](/docs/guides/update-agents/).
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/system/update` | signed in → `{current, latest, available, checked_at, state, message, enabled, can_update, target, feed_url}`. `state` is `idle`, `downloading`, `verifying`, `installing`, `restarting` or `failed` |
+| GET | `/system/update` | signed in → `{current, latest, available, checked_at, state, message, enabled, can_update, target, asset_target, feed_url}`. `target` is the target triple the running server was built for (`x86_64-unknown-linux-gnu` for a glibc build); `asset_target` is the release platform updates are downloaded for (`x86_64-unknown-linux-musl`). `state` is `idle`, `downloading`, `verifying`, `installing`, `restarting` or `failed` |
 | POST | `/system/update/check` | `system.update` on the platform (MFA) — asks the feed now → the same object |
 | GET | `/system/update/releases` | `view` on the platform → `{current, releases: [{version, published_at, notes, url, current}]}`: releases newer than or equal to the running version, newest first. Older versions are never listed. Drafts and prereleases are left out unless the server runs a prerelease. `400` when the feed cannot be reached |
 | POST | `/system/update/apply` | `system.update` on the platform (MFA) — `{version, agents?, batch?}` → `202 {version, agents, state: "downloading"}`. `version` is any listed release strictly newer than the running one (`1.0.0` is newer than `1.0.0-rc-01`); Forge never downgrades (`409`, audited as denied). `agents` is `rollout` (default) or `none`; `batch` is 1–100 (default `1`). Audited as `system.update` with `from`, `to`, `agents` and `batch` |
@@ -1609,7 +1617,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, config}` |
+| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, mfa, config}` |
 | PUT | `/server/public-address` | `system.update` on the platform, MFA-verified session — `{value}` pins the public address. Audited as `server.public_address.update` (refusals as `denied`) |
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
@@ -1617,6 +1625,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 | PUT | `/server/system-email` | platform administrator role (`system.update` on the platform from another access profile is not enough), MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
 | DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
 | POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person, then `429`. Audited as `server.system_email.test`; a throttled refusal once per person and minute |
+| PUT | `/server/mfa` | `system.update` on the platform, MFA-verified session (or MFA not required now) — `{required: bool}` sets whether MFA-guarded actions need a verified second factor; overrides `[security] require_mfa` and applies at once to every session and token. `true` while you have no authenticator app or passkey of your own is `409` `mfa_not_enrolled`. Audited as `server.mfa_required.update` with `from` and `to` (refusals as `denied`). See [MFA policy at runtime](/docs/reference/configuration/#mfa-policy-at-runtime) |
 
 `PUT` and `DELETE /server/public-address` answer with the `public_address`
 object:
@@ -1638,6 +1647,29 @@ object:
 | --- | --- | --- |
 | `hosts` | string[] | The patterns |
 | `any` | boolean | Whether `*` is in the list |
+
+`GET /server/settings` and `PUT /server/mfa` give the MFA policy as the `mfa`
+object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `required` | boolean | Whether MFA-guarded actions need a verified second factor now |
+| `source` | `setting` or `config` | Where `required` comes from: the runtime setting, or `forge.toml` and the environment |
+| `configured` | boolean | `[security] require_mfa` from `forge.toml` and the environment |
+| `setting` | boolean or `null` | The runtime setting (`server.require_mfa`) |
+
+There is no `DELETE`: `forge-server mfa on|off` on the server host clears the
+setting at the next start.
+
+```sh
+curl -sS -X PUT https://<forge-host>/api/v1/server/mfa \
+  -H "Authorization: Bearer $FORGE_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"required":true}'
+```
+
+```json
+{"required":true,"source":"setting","configured":false,"setting":true}
+```
 
 `config` holds `public_url` (string or `null`), `node_public_url`,
 `agent_public_url`, `cookie_secure` and `trusted_proxies` from `forge.toml`,
@@ -1895,7 +1927,7 @@ with `details.reason` and `details.detail`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET / POST | `/clusters` | `view` / `workspace.manage` |
+| GET / POST | `/clusters` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it (the list then holds only the clusters you may view) / `workspace.manage` |
 | GET / PUT / DELETE | `/clusters/{id}` | `view` / `workspace.manage` |
 | PATCH | `/clusters/{id}` | `workspace.manage` on the cluster — `{region?}`: free text up to 64 characters (`400` with control characters or longer); `""` or `null` clears it; left out changes nothing → `200` with the cluster. Audited (`cluster.update`, with `name` and `region`) |
 
@@ -1957,10 +1989,10 @@ labels (`forge.*`) and Docker's or Forge's own networks (`bridge`, `host`,
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/registries` | `view` on the workspace: `[{id, workspace_id, name, kind, host, username, created_by, created_at, updated_at, last_status, last_checked}]` (never the secret). `last_status` and `last_checked` are the latest `POST /registries/{id}/test`, `null` before the first |
+| GET | `/registries` | `view` on the workspace: `[{id, workspace_id, name, kind, host, username, allow_push, created_by, created_at, updated_at, last_status, last_checked}]` (never the secret). `last_status` and `last_checked` are the latest `POST /registries/{id}/test`, `null` before the first |
 | POST | `/registries/{id}/test` | `registry.manage` (MFA) on the workspace: the server signs in to the registry with the stored credential (`GET https://<host>/v2/`, then basic or token authentication; HTTPS only, no redirects, 15 s timeout, a token realm only on the registry's own domain). The secret never leaves the server and is never logged. → `{ok, status, message, checked_at}`: `status` is `ok`, `unauthorized`, `unreachable` or `error`, `message` says what happened; connection and TLS failures all read `<host> could not be reached`. The host (and a token realm's host) is resolved first: when any address is loopback, link-local (including `169.254.0.0/16` cloud metadata and `fe80::/10`), unspecified, broadcast or multicast, nothing is sent and `status` is `error`; private ranges are allowed. The connection goes to the address that was checked. One check per registry every 5 seconds: sooner is `429` (`throttled`). Stores `last_status` and `last_checked`. Audited (`registry.test`, with the status) |
 | POST | `/registries` | `registry.manage` (MFA): `{name, kind, host, username, secret, allow_push}` → `201` the registry |
-| PUT | `/registries/{id}` | `registry.manage` (MFA): the same body; without `secret` the stored one stays, unless `host`, `kind` or `username` changes (`422`) |
+| PUT | `/registries/{id}` | `registry.manage` (MFA): the same body, replacing every field (a missing `allow_push` is `false`); without `secret` the stored one stays, unless `host`, `kind` or `username` changes (`422`) |
 | DELETE | `/registries/{id}` | `registry.manage` (MFA) → `204` |
 
 `kind` is `docker_hub`, `ghcr`, `gitlab`, `ecr` or `custom`. `host` is
@@ -1974,15 +2006,43 @@ image's host with `allow_push` (default `false`).
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/webhooks` | `view` on the workspace (never the token or secret) |
-| POST | `/webhooks` | `webhook.manage` (MFA) and `deploy` on the service (or `stack.manage` on the stack's environment): `{name, target, signature, tag_pattern, enabled}` → `201 {webhook, token, secret}` (shown once) |
-| PUT | `/webhooks/{id}` | The same: changes `name`, `tag_pattern`, `enabled`; the target and signature stay |
-| POST | `/webhooks/{id}/rotate` | The same: new token and secret → `{webhook, token, secret}` |
+| POST | `/webhooks` | `webhook.manage` (MFA) and `deploy` on the service (or `stack.manage` on the stack's environment), plus what `run_as` needs (below): `{name, target, signature, tag_pattern, enabled, run_as?, create_service_account?}` → `201 {webhook, token, secret}` (shown once) |
+| PUT | `/webhooks/{id}` | The same, and `access.manage` on the workspace when the webhook runs as a service account: the whole body again; changes `name`, `tag_pattern`, `enabled` and `run_as` (left out: back to the creator); the target and signature stay |
+| POST | `/webhooks/{id}/rotate` | As for `PUT`: new token and secret → `{webhook, token, secret}` |
 | DELETE | `/webhooks/{id}` | The same → `204` |
 | GET | `/webhooks/{id}/deliveries` | `view`: the newest 100 deliveries `{at, outcome, reason, job_id, tag, source_ip}` |
 | POST | `/hooks/{token}` | The secret URL (no session); body at most 64 KiB → `202 {jobs, status_url}` |
 | GET | `/hooks/{token}/jobs/{job}` | The secret URL: `{id, kind, status, error}` of a job this webhook started |
 
 `target` is `{"kind": "service", "id"}` or `{"kind": "stack", "id"}`.
+The webhook object also carries `created_by` (`user:<id>`, who created or
+last changed it) and `run_as` (a service account's user id, or `null`).
+
+**Who a delivery runs as.** By default a delivery deploys as `created_by`,
+whose permissions are checked again at every delivery. A webhook can run
+as a service account instead:
+
+- `run_as: "<user id>"`: an existing service account. Needs `access.manage`
+  on the workspace. A person's id, a disabled account or one whose owner is
+  disabled answers `422`.
+- `create_service_account: true`: the server makes a service account for
+  the webhook, `svc-wh-<webhook name>-<6 hex>`, owned by the caller, and
+  gives it the built-in **Developer** profile (the narrowest built-in role
+  with both `deploy` and `stack.manage`) only at the target: the service,
+  or, for a stack, the stack's environment (a stack has no permission scope
+  of its own; `stack.manage` is decided at its environment). Needs
+  `access.manage` on the workspace, `user.manage` at that scope with an
+  MFA-verified session, and every Developer action at that scope (`403`
+  `escalation` otherwise), as assigning a profile does. Not with an API key
+  (`403`). Audited as `service_account.create` and `access.assign` besides
+  `webhook.create` or `webhook.update`. If the webhook cannot then be
+  stored, the account is disabled and its assignment removed.
+- Both together answer `400`.
+
+A delivery of such a webhook is audited with the service account as the
+actor and `via: {webhook, created_by}` in the details. Changing or rotating
+it needs `access.manage` too, since whoever holds the URL acts as the
+account.
 `signature` is `none`, `github` (`X-Hub-Signature-256: sha256=<hmac(body)>`),
 `gitlab` (`X-Gitlab-Token: <secret>` and a required, unique
 `X-Gitlab-Event-UUID`) or `forge` (`X-Forge-Timestamp:
@@ -2023,7 +2083,8 @@ not reuse approvals. `GET /services/{id}/privileged-approvals` shows each
 node's approval and whether it still matches.
 
 Answers: `400` GitLab delivery without `X-Gitlab-Event-UUID`, `401` bad
-signature, `403` disabled, the creator can no longer deploy, or a privileged
+signature, `403` disabled, the creator (or the service account it runs
+as) is gone or disabled, or a privileged
 setting without an approval, `404` unknown URL, `409` replayed delivery,
 `422` refused tag (including `?tag=` on a signed webhook, and a stack whose
 compose file does not use `FORGE_TAG`), `429` rate limit (10 per minute per
@@ -2262,7 +2323,7 @@ rm -f report-header
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET / POST | `/sites` | `view` / `workspace.manage` — body `{name, domains, http_port?, https_port?, placement?, kind?, targets?, standby_targets?, upstreams?, standby, balance, proxy?, redirect?, static_root?, rules?, tls, acme_email, cert_id?, force_https, hsts?, websockets, max_body_mb, rate_limit, rate_burst?, cache?, gzip?, access?, redirects?, custom, dns?}`. `placement`: `{kind: nodes, server_ids: [..]}` (nodes with Nginx) or `{kind: cluster, cluster_id}` (the cluster's ingress profile decides the edges; `400` without a profile); the older `edges` and `cluster_id` fields are still read when `placement` is absent. `kind` (the default `/` rule): `proxy` (default), `balancer`, `redirect` (needs `redirect: {to, code: 301\|302\|307\|308 = 301, keep_path = true}`) or `static` (needs `static_root: {root, index = "index.html", spa = false}`; `root` must be inside an approved file root on every edge and the caller needs `file.read` there). `proxy`: `{preserve_host = true, strip_prefix = false, read_timeout_s = 300 (1–3600), connect_timeout_s = 5 (1–300), buffering = true}`. `rules` (≤ 50, matched before `/`): `{path, match_kind: prefix\|exact\|regex, kind, targets?, standby_targets?, upstreams?, standby?, balance, websockets, proxy?, redirect?, static_root?}`. `http_port` 80 and `https_port` 443 by default (`acme` needs 80). `hsts` defaults to `true`; `rate_burst` 0–100000 (0 = twice `rate_limit`); `max_body_mb` 1–10240 (25). `cache`: `{key = "$scheme$request_method$host$request_uri", extensions = [], ttl_minutes = 60, ignore_headers = false, max_size_mb = 1024}`. `gzip`: `{level = 5 (1–9), types}`. `access`: `{deny: [ip\|cidr], allow: [ip\|cidr], basic_auth?: {realm = "Restricted", users: [{user, password?}]}, hotlink?: {referers, extensions}}`. `redirects` (≤ 100): `{from: <one of the domains>\|/path, to: <url>, code = 301, keep_path = true}`. Basic-auth passwords are hashed (SHA-512 crypt) on save; hashes and passwords are never returned. Send `{user}` to keep a user's stored password, `{user, password}` to set a new one. `targets` are `{kind: app, service_id, port}`, `{kind: node, server_id, port}` or `{kind: external, address}`, resolved into `upstreams` on save and every apply; a proxy or balancer that ends up with no upstream is refused with `400`. `tls`: `off`, `acme` or `uploaded` (with `cert_id`, which must cover every domain). Unknown fields are refused. `409 domain_taken` when another site of the workspace already lists one of the domains (compared without regard to case or a trailing dot) |
+| GET / POST | `/sites` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it (the list then holds only the sites whose cluster or an edge node you may view) / `workspace.manage` — body `{name, domains, http_port?, https_port?, placement?, kind?, targets?, standby_targets?, upstreams?, standby, balance, proxy?, redirect?, static_root?, rules?, tls, acme_email, cert_id?, force_https, hsts?, websockets, max_body_mb, rate_limit, rate_burst?, cache?, gzip?, access?, redirects?, custom, dns?}`. `placement`: `{kind: nodes, server_ids: [..]}` (nodes with Nginx) or `{kind: cluster, cluster_id}` (the cluster's ingress profile decides the edges; `400` without a profile); the older `edges` and `cluster_id` fields are still read when `placement` is absent. `kind` (the default `/` rule): `proxy` (default), `balancer`, `redirect` (needs `redirect: {to, code: 301\|302\|307\|308 = 301, keep_path = true}`) or `static` (needs `static_root: {root, index = "index.html", spa = false}`; `root` must be inside an approved file root on every edge and the caller needs `file.read` there). `proxy`: `{preserve_host = true, strip_prefix = false, read_timeout_s = 300 (1–3600), connect_timeout_s = 5 (1–300), buffering = true}`. `rules` (≤ 50, matched before `/`): `{path, match_kind: prefix\|exact\|regex, kind, targets?, standby_targets?, upstreams?, standby?, balance, websockets, proxy?, redirect?, static_root?}`. `http_port` 80 and `https_port` 443 by default (`acme` needs 80). `hsts` defaults to `true` and applies only with TLS (the header is sent on the HTTPS server; with `tls: off` it is accepted and ignored); `rate_burst` 0–100000 (0 = twice `rate_limit`); `max_body_mb` 1–10240 (25). `cache`: `{key = "$scheme$request_method$host$request_uri", extensions = [], ttl_minutes = 60, ignore_headers = false, max_size_mb = 1024}`. `gzip`: `{level = 5 (1–9), types}`. `access`: `{deny: [ip\|cidr], allow: [ip\|cidr], basic_auth?: {realm = "Restricted", users: [{user, password?}]}, hotlink?: {referers, extensions}}`. `redirects` (≤ 100): `{from: <one of the domains>\|/path, to: <url>, code = 301, keep_path = true}`. Basic-auth passwords are hashed (SHA-512 crypt) on save; hashes and passwords are never returned. Send `{user}` to keep a user's stored password, `{user, password}` to set a new one. `targets` are `{kind: app, service_id, port}`, `{kind: node, server_id, port}` or `{kind: external, address}`, resolved into `upstreams` on save and every apply; a proxy or balancer that ends up with no upstream is refused with `400`. `tls`: `off`, `acme` or `uploaded` (with `cert_id`, which must cover every domain). Unknown fields are refused. `409 domain_taken` when another site of the workspace already lists one of the domains (compared without regard to case or a trailing dot) |
 | GET / PUT / DELETE | `/sites/{id}` | `view` / `workspace.manage`; a non-empty `custom` also needs `server.command` (MFA) on every edge, and a static directory `file.read` on every edge plus an approved root. `config` returns `spec` (with basic-auth users as `{user}` only), `placement`, `edges`, `cluster_id`, `targets`, `standby_targets` and `dns`. Sites of another workspace return `404`. `PUT` answers `409 domain_taken` like `POST`; `DELETE` answers `409` while the site is applied on an edge, naming `forge sites remove <name>` |
 | POST | `/sites/preview` | `view` on the workspace — the same body as `POST /sites`; resolves edges and targets exactly as save and apply do, stores nothing and contacts no node. → `{variant, config, http, https, custom, custom_error, edges, upstreams, standby, targets: [{target, standby, upstreams: [{address, standby, server_id, state}]}]}`. `variant` is `https` with TLS and `http` when `tls` is `off`; `config` is that variant's main configuration (read-only; Forge rewrites it on every apply); `https` is `null` when `tls` is `off`; `custom` is the custom file as written to the edges. `custom_error` is `null`, or `{line, directive, message}` (`directive` is `null` when none was read) for the first refused custom line; the other fields are then rendered without the custom file. Basic-auth hashes in the preview are placeholders. `400` when the rest of the spec is invalid, a service or node target is not in this workspace, or a service is not placed yet |
 | POST | `/sites/{id}/apply` | `view` on the workspace + `proxy.manage` (MFA) on every edge (and the DNS node); a non-empty `custom` also `server.command` (MFA) on every edge; a static directory also `file.read` and an approved root on every edge; `tls: uploaded` also `certificate.use` (MFA). `400` without edges |
@@ -2275,7 +2336,7 @@ rm -f report-header
 | POST | `/clusters/{id}/profile/remove` | `proxy.manage` (MFA) on every edge; `400` without edges. → `{edges}` with a `status` per edge (`removed`, `failed`, `pending`) and its `job_id`. An edge that is connected gets up to 120 seconds to answer; an offline edge (or one whose agent holds no link to this server) answers `pending` after about a second, and its job runs when the edge reconnects. Edges reporting `removed` are dropped from the profile's edge list, so they no longer block a move out of the cluster; failed or pending edges keep the role. Mode, Nginx, VRRP and DNS settings are kept, so adding an edge again restores them; an empty edge list means no edge. Removal edits the stored profile without `workspace.manage`: `view` on the cluster plus `proxy.manage` (MFA) on every edge is enough, because only edges whose removal succeeded are cleared |
 | GET | `/clusters/{id}/live` | `view`; per edge (where the caller has `server.manage`): Nginx, keepalived, VIPs held |
 | GET | `/clusters/{id}/routing` | `view` — `{endpoints, profile}`. `profile`: `true` when the cluster has an ingress profile. Per endpoint: `id`, `name`, `domains`, `tls`, `edges`, `targets` (internal names and resolved upstreams), `source` and `linked`. `source` is `profile` for endpoints linked to this cluster (`cluster_id`), and `edges` for endpoints of the same workspace with no `cluster_id` whose explicit edges include a node of this cluster (`linked: false`) |
-| GET / POST | `/certificates` | `view` / `workspace.manage` — POST `{name, chain_pem, key_pem}`; validated (key match, expiry, names); the key is sealed and never returned |
+| GET / POST | `/certificates` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it (then only the certificates the sites you may view serve) / `workspace.manage` — POST `{name, chain_pem, key_pem}`; validated (key match, expiry, names); the key is sealed and never returned |
 | DELETE | `/certificates/{id}` | `workspace.manage`; refused while an endpoint uses it |
 | POST | `/servers/{id}/dns` | `{op: zones\|records\|create_zone\|delete_zone\|set_records\|delete_records, …}` — reads `server.manage`, changes `proxy.manage` (MFA) |
 
@@ -2294,7 +2355,7 @@ rm -f report-header
 | PUT | `/services/{id}/instances` | `deploy` + `server.manage` on each node — `[{server_id, role: active\|standby}]`. For a `systemd` service, each newly added Linux node gets an `app.action` job with action `prepare`: the node creates the service's account and folder `/srv/forge/apps/<environment>/<service>`, and Forge approves a writable service file root on it, so you can upload code before the first deploy. Removing a placement that was never deployed removes that root |
 | POST | `/services/{id}/deploy` | `deploy` on the service (a grant on its environment covers it) → `202` with the array of jobs started: first the `package.action` install jobs, then one `app.action` job per node. Installs: for a container, Docker Engine (package `docker`) on each Linux node that has no Docker Engine installation from the App Store (installed or being installed) and that answers that Docker is not available (the server asks the connected node, read-only, and waits up to 15 seconds; an engine installed outside Forge, or a node that does not answer, gets no install); then one per node and runtime of the definition's `dependencies` that the node lacks (not installed in that version, and not being installed). Starting an install needs `package.manage` (MFA) on that node; otherwise `403` and nothing starts. Each `app.action` job waits for its node's installs. `409` when the service is placed on no node (`the service is not placed on any node yet: choose its nodes first (forge services place <service> --node <node>, or Placement in the console)`). Audited as `service.deploy` with `nodes`, `privileged_mounts`, `runtime_installs` (the number of install jobs started) and `approved_by_jobs` (the earlier approvals a webhook delivery reused, `[{job, by, server_id}]`; see [Deploy webhooks](#deploy-webhooks)). A container volume whose host path lies outside `/srv/forge/apps/<environment>/<service>/` and the node's approved file roots also needs `stack.privileged` (MFA); otherwise `403` and no job starts. Only read-write directory roots count here: a read-only root and the whole-node root (`/`) approve no bind mount. A read-only mount inside `/etc` is privileged even inside an approved root. The `403` message lists the settings: `…; privileged settings of this service: <list> (a host path outside its folder and the approved read-write directory roots, or an added capability, device or sysctl). A webhook or watched tag can deploy them only while the definition matches an MFA-approved deploy except for the image tag: deploy it once from a verified session`. The same applies to added capabilities (`cap_add`), `devices` and `sysctls`. The job payload lists all of these in `privileged_mounts` (`cap_add:NET_ADMIN`, `device:/dev/fuse`, `sysctl:net.core.somaxconn`). A deploy of a service that uses `restart_policy` or any container option fails on a node whose agent does not report the `container_options` fact (agents older than this release). Likewise a service with `secret_files` fails on an agent without the `service_files` fact ("update the agent first"). The deploy step unseals the vault items and sends the values only in the signed command; no response, job or audit record carries them |
 | POST | `/services/{id}/instances/{server_id}/actions` | `{action, tail?, cursor?}`: `prepare`, `deploy`, `start`, `stop`, `restart`, `remove` (`deploy`); `status`, `logs`, `follow` (`view`), checked on the service, so a grant at one service is enough. Another action answers `400`. Each action runs as an `app.action` job on the service, which also needs `job.create` there. `tail` is clamped to 0–5000. `follow` returns one segment of new lines (about 50 s) and the `cursor` to pass to the next call. `deploy` has the same volume rule as `/services/{id}/deploy` and installs nothing |
-| POST | `/services/plan` | `deploy` on the environment — `{environment_id, file, prune?}`: what applying the [services file](/docs/reference/services-yaml/) `file` (YAML text) would do. Writes nothing; audited as `services.plan`. Answers `{environment, source, changes:[{service, action: create\|update\|move\|remove\|unchanged, fields, nodes, added_nodes, removed_nodes, privileged, deploys}]}`. A refused file answers `422` with the dotted key path (`services.web.build: …`) |
+| POST | `/services/plan` | `deploy` on the environment — `{environment_id, file, prune?}`: what applying the [services file](/docs/reference/services-yaml/) `file` (YAML text) would do. Writes nothing; audited as `services.plan`. Answers `{environment, source, changes:[{service, action: create\|update\|move\|remove\|unchanged, fields, nodes, added_nodes, removed_nodes, privileged, deploys}]}`. `fields` names the spec keys that change, compared with the service as its own exported file would store it, so defaults stored differently are not listed; a console-made service taken up by an unnamed file does not list `source`. A refused file answers `422` with the dotted key path (`services.web.build: …`) |
 | POST | `/services/apply` | as `/services/plan`, plus `server.manage` on every node a service is added to and `stack.privileged` (MFA) for privileged settings or mounts. Creates and changes the services, places them (one copy per node), submits one `app.action` `deploy` job per node that needs it and a `remove` job per node a service leaves. With `prune` (default `true`), services this file applied before and no longer lists are removed. Answers the plan plus `jobs`. `409` when a service changed since the plan or is managed by another file, a stack or Swarm. Audited as `services.apply` |
 | POST | `/services/{id}/scale` | `deploy` on the service and its environment, `server.manage` on new nodes — `{replicas}` (1–1000): sets `deploy.replicas` and places the service again. Answers like `/services/apply`; a global service answers `422`. Audited as `service.scale` |
 | GET | `/services/{id}/export` | `view` on the service — `{yaml}`: the service as a services file. Secret variables are left out |
@@ -2528,7 +2589,7 @@ under `/services` is the service's id.
 | POST | `/deployments/validate` | Signed in — `{yaml, environment?}` → `{valid, service, environment, runtime, artifact, policy}`. Checks the schema, artifact and policy only; changes nothing. `400` with a dotted path on an invalid document |
 | POST | `/deployments/plan` | As `POST /deployments` — `{yaml, environment?}` → the [plan view](#plan-view). Starts nothing |
 | POST | `/deployments` | `deploy` on the service (on its environment when the document creates it); `server.manage` on each node the placement adds or removes; `stack.privileged` (MFA) on the environment for container volumes outside the app folder — `{yaml, environment?}` → `202` `{deployment, plan, installs}`. `installs` are the runtime install jobs started first (Docker Engine, App Store runtimes), as for `POST /services/{id}/deploy`. `409` when the service has a deployment running. Audited as `deployment.apply` |
-| GET | `/deployments?project=&environment=&service=&since=&before=&limit=&workspace=` | `view` on each row's service — the [deployments feed](#deployments-feed), newest first. `limit` 1–200, default 50 |
+| GET | `/deployments?project=&environment=&service=&since=&before=&limit=&workspace=` | `view` on each row's service (a stack deploy: its environment) — the [deployments feed](#deployments-feed), newest first: release rollouts and every other deploy. `limit` 1–200, default 50 |
 | GET | `/deployments/stats?since=&bucket=hour\|day&project=&environment=&workspace=` | `view` on the environment, else the project, else the workspace — `{buckets: [{t, total, failed, rolled_back}]}` |
 | GET | `/services/{id}/releases?limit=` | `view` on the service — releases, newest first. `limit` 1–200, default 200 |
 | GET | `/services/{id}/releases/{number}` | `view` — one release. `404` when there is no such number |
@@ -2551,18 +2612,36 @@ The rollout job (`deploy.rollout`) also audits `deployment.succeeded`,
 
 ### Deployments feed
 
-`GET /deployments` lists the deployments of every service in the workspace
-(default: the server's), newest first. Each row is checked with `view` on its
-service, in one batch per page; a deployment of a deleted service needs
-`view` on the workspace. The server reads on until the page is full or the
+`GET /deployments` lists every deploy in the workspace (default: the
+server's), newest first. That covers release rollouts and every other
+deploy, each with its `source`:
+
+| `source` | Started by |
+| --- | --- |
+| `release` | A release rollout: `POST /deployments`, a redeploy, a rollback or an automatic rollback |
+| `manual` | `POST /services/{id}/deploy` (the console's **Deploy**, `forge services deploy`), `POST /environments/{id}/redeploy`, and `POST /services/{id}/swarm` with `deploy` or `rollback` (a Swarm service) |
+| `webhook` | A deploy webhook, to a service or a stack |
+| `stack` | `POST /stacks/{id}/deploy`, `POST /stacks/{id}/swarm/deploy` and creating a container with `start` |
+| `tag_watch` | A service or stack tag watch saw a new image |
+
+A row that is not a release rollout lists the jobs the deploy submitted, and
+its `status` comes from them when the feed is read: `running` while one is
+queued or running, then `failed` when one failed, `aborted` when one was
+cancelled, else `succeeded`. Its `finished_at` is the last job's last update.
+A job pruned since no longer counts.
+
+Each row is checked with `view` on its service, or on a stack's environment,
+in one batch per page; a deploy of a deleted service or stack needs `view` on
+the workspace. Deploy runs are deleted with their service or stack, as
+release rollouts are. The server reads on until the page is full or the
 deployments run out, at most 20 store pages. Parameters, all optional:
 
 | Parameter | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `workspace` | string | the server's | The workspace |
-| `project` | string | none | Only services in this project's environments |
-| `environment` | string | none | Only services in this environment |
-| `service` | string | none | Only this service |
+| `project` | string | none | Only services and stacks in this project's environments |
+| `environment` | string | none | Only services and stacks in this environment |
+| `service` | string | none | Only this service (stack deploys drop out) |
 | `since` | integer | none | Epoch ms; only deployments created at or after it |
 | `before` | integer | none | Epoch ms; only deployments created before it. Pass the `created_at` of the last row |
 | `limit` | integer | `50` | Clamped to `1`–`200` |
@@ -2571,17 +2650,20 @@ Each row:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `id` | string | Deployment id |
-| `service_id` | string | The service |
-| `service_name`, `environment_id`, `project_id` | string or null | Where the service lives; `null` once it is deleted |
+| `id` | string | A release rollout's deployment id (`GET /deployments/{id}`), or the deploy run's id |
+| `source` | string | `release`, `manual`, `webhook`, `stack`, `tag_watch` |
+| `service_id` | string or null | The service; `null` for a stack deploy |
+| `stack_id` | string or null | The stack; `null` for a service deploy |
+| `service_name`, `stack_name`, `environment_id`, `project_id` | string or null | Where the service or stack lives; `null` once it is deleted |
 | `status` | string | `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`, `failed`, `aborted`, `rolled_back` |
-| `kind` | string | `apply`, `rollback`, `auto_rollback` |
-| `release` | integer | The release number rolled out |
-| `principal` | string | Who started it, `user:<id>` |
+| `kind` | string or null | `apply`, `rollback`, `auto_rollback`; `null` unless `source` is `release` |
+| `release` | integer or null | The release number rolled out; `null` unless `source` is `release` |
+| `jobs` | array of strings | The job ids the deploy submitted, in order (`GET /jobs/{id}`); empty for `release` |
+| `principal` | string | Who it ran as, `user:<id>`: the caller, the webhook's owner or the watch's owner |
 | `created_at` | integer | Epoch ms |
 | `finished_at` | integer or null | Epoch ms; `null` while it runs |
 
-`GET /deployments/stats` counts deployments per UTC `hour` or `day` (the
+`GET /deployments/stats` counts the feed's deploys, every source, per UTC `hour` or `day` (the
 default) from `since` (default 48 hours back for `hour`, 30 days for `day`)
 to now. Every bucket is listed, empty ones included, oldest first, at most
 200; `t` is the bucket's start in epoch ms. `failed` counts deployments that
@@ -2884,6 +2966,7 @@ grant's open sessions at once. Other changes apply to new sessions.
 | --- | --- | --- |
 | POST | `/servers/{id}/containers` | `{op, id?, image?, tail?}` — reads (`info`, `list`, `images`, `inspect`, `logs`, `stats`) need `server.manage`; `start`, `stop`, `restart`, `remove`, `pull` need `container.manage`. Returns `{job_id, status, result?, error?}` |
 | POST | `/servers/{id}/containers` with `{op: "runtime", ids}` | `server.manage` on the node — reads the network addresses, CPU and memory of 1–100 containers (`ids`: ids or names) in one call: one container list plus at most 8 stats reads at a time on the node. `result` is `[{id, running, network_ips: [{name, ip}], cpu_percent?, memory_bytes?, memory_limit?}]`; a container that is not running has `running: false` and no figures. `400` for an empty or longer list or an invalid id. Agents that predate it fail the job with `unknown container operation` |
+| POST | `/servers/{id}/containers` with `{op: "inspect", id}` | `server.manage` on the node — `result` describes one container: `id`, `name`, `image`, `state`, `restart_policy`, `ports`, `mounts` (`[{type, name, source, destination, mode, rw}]`; `name` is set for named volumes), `networks` (names), `network_ips` (`[{name, ip}]`), `mesh_ip`, `env_keys`, `labels`, `user` and `created`. The entrypoint and command are left out, because their arguments can hold passwords. Agents that predate it leave out `network_ips` and a mount's `type`, `name` and `rw` |
 | POST | `/servers/{id}/containers` with `{op: "inspect", id, reveal_env: true}` | `container.inspect_env` (MFA) — `inspect` normally returns `env_keys` only. With `reveal_env` the result also carries `env: [{key, value}]`. The values are not stored with the job. Audited as `container.env.reveal` with the node and container id, never the values. `409` with code `agent_update_required` when the node's agent predates this. Denials and MFA step-up come back as `403` before any job runs |
 | GET (WebSocket) | `/servers/{id}/containers/{container_id}/shell?cols=&rows=&login=` | `container.exec` (no MFA) — an interactive shell inside a running container, same frames as [`/servers/{id}/terminal`](#terminal-browser-ssh). **Without `login`** (the default) it runs through the node's agent and root helper: no terminal account is needed; the shell runs as the image's default user with `bash`, or `sh` when the image has no bash. `ready` carries `session`, `container` and `path: "agent"`; `closed` adds `exit_code` (number, or `null` when unknown); a node-side failure (for example `no container `<id>` on this node`, or Docker refusing a stopped container) arrives as `error`. `409` when the node runs Windows (`container shell is not supported on Windows nodes`), is offline, has not reported its facts yet, runs an agent without container shells (code `agent_update_required`), or when you (8) or the node (8) are at the limit; an agent that does not answer within 15 s gives `error` `the agent did not answer: update the agent …`. **With `login=<account>`** it takes the SSH path instead: Forge logs in as that account and runs `sudo -n docker exec -it <id>`; without passwordless `sudo` the shell prints the reason and exits; `ready` carries `login`, `host` and `session`. `container_id` is a Docker id or name (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, `400` otherwise). Sessions appear in `/terminal-sessions` with kind `container`. Audited as `container.exec` and `container.exec_close` |
 | GET | `/servers/{id}/containers/{container_id}/shell/check?cols=&rows=&login=` | Same checks as opening the shell, as JSON: `200 {ok, path: "agent"}` without `login`, `200 {ok, path: "ssh", host, port, login}` with it; or `400` (invalid id), `403` (denied), `409` (the agent-path reasons above, or SSH endpoint conflicts) |
@@ -2992,8 +3075,8 @@ returned; responses carry `env_keys` only.
 | POST | `/stacks/{id}/expose` | `stack.manage` + `workspace.manage` | `{service, port, domains, tls?, acme_email?, cert_id?, edges, cluster_id?}` → `201 {site}`: a site whose upstream is the service. Apply it from **Ingress** |
 
 **Stack**: `{id, environment_id, name, kind: compose|container, default_server, dir, revision, deployed_revision, env_keys, created_by, created_at, updated_at}`.
-**Node part**: `{stack_id, server_id, services, selected, revision, status, state: [{service, name, number, state, health, status, image, exit_code, ports, mesh_ip?}], last_job_id, last_error}`; `status` is `pending`, `deploying`, `deployed`, `failed`, `stopping`, `starting`, `pulling` or `removing`.
-**Preview**: `{services: [{name, image, command, ports: [{host_ip, published, target, protocol, public}], volumes, environment: [{key, value}], depends_on, healthcheck, restart, expose, nodes, policy: allowed|privileged|blocked, findings, mesh}], nodes: [{server_id, hostname, services, internal_ip, ports, findings}], findings, privileged, blocked}`. Values of secret-looking variables are masked; `${VAR}` references are shown as written. `mesh` is `true` when the service joins the [cluster network](/docs/reference/compose-extensions/#cluster-network) on some node, `false` when it does not, or `"off (x-forge.mesh)"` / `"off (network_mode)"`. In a state row, `number` is the Compose container number and `mesh_ip` the container's address on the cluster network (absent when not attached). Every field comes from the file as written, and `.env` values are replaced by `${VAR}` in `findings`, `ports` and errors.
+**Node part**: `{stack_id, server_id, services, selected, revision, status, state: [{service, name, number, state, health, status, image, exit_code, ports, mesh_ip?, started_at?}], last_job_id, last_error}`; `status` is `pending`, `deploying`, `deployed`, `failed`, `stopping`, `starting`, `pulling` or `removing`.
+**Preview**: `{services: [{name, image, command, ports: [{host_ip, published, target, protocol, public}], volumes, environment: [{key, value}], depends_on, healthcheck, restart, expose, nodes, policy: allowed|privileged|blocked, findings, mesh}], nodes: [{server_id, hostname, services, internal_ip, ports, findings}], findings, privileged, blocked}`. Values of secret-looking variables are masked; `${VAR}` references are shown as written. `mesh` is `true` when the service joins the [cluster network](/docs/reference/compose-extensions/#cluster-network) on some node, `false` when it does not, or `"off (x-forge.mesh)"` / `"off (network_mode)"`. In a state row, `number` is the Compose container number and `mesh_ip` the container's address on the cluster network (absent when not attached). `status` is Docker's text (`Up 2 seconds`) as of the last `docker compose ps`; `started_at` (epoch ms) is when a running container started, so a client can compute its uptime. Both are dropped when a later state report changes the row's `state`, and agents that predate `started_at` leave it out. `ports` is Compose's list of `{URL, TargetPort, PublishedPort, Protocol}`; `PublishedPort` 0 means exposed but not published. Every field comes from the file as written, and `.env` values are replaced by `${VAR}` in `findings`, `ports` and errors.
 **Create container** `container`: `{name, image, command?, entrypoint?, ports: [{container, host?, protocol = tcp, public = false}], env: [{key, value}], volumes: [{source, target, read_only}], restart = unless-stopped, cpus?, memory_mb?, network?, healthcheck?: {test, interval = "30s"}, labels?, expose?: http|https}`. `network: host` or `none` becomes `network_mode`; `host` needs `stack.privileged` to start. Variables are stored in the sealed `.env` and referenced as `${KEY}`.
 
 ### Stack plan
@@ -3092,7 +3175,7 @@ each node's SSH endpoint (22 when none is set). Nothing is typed by hand.
 
 | Method | Path | Authorization and behaviour |
 | --- | --- | --- |
-| GET | `/service-ports?service=&kind=&environment=` | `view` on the workspace — an array of entries on nodes the caller may view. `service` matches the id, name, `<environment>/<name>` or `<stack>/<service>`; `kind` is `app`, `stack`, `package` or `ssh`; `environment` a name or id |
+| GET | `/service-ports?service=&kind=&environment=` | `view` on the workspace, any role binding or unexpired access-profile assignment in it, or an active tunnel grant (then only the entries it covers) — an array of entries on nodes the caller may view. `service` matches the id, name, `<environment>/<name>` or `<stack>/<service>`; `kind` is `app`, `stack`, `package` or `ssh`; `environment` a name or id |
 | GET | `/servers/{id}/service-ports` | `view` on the node — `{server_id, ports: [entries]}` |
 
 **Entry fields:** `kind`, `id` (the reference tunnels and grants store: the
@@ -3359,7 +3442,7 @@ returned.
 | `channels` | list of channel ids | `[]` | Up to 10 channels of the workspace. At least one unless `email_users` or `email_roles` is set |
 | `email_channel` | channel id | None | The `email` channel of the workspace that sends to `email_users` and `email_roles` (`422` for another kind). Required when either is set; dropped when both are empty. Its own `to` addresses are not added |
 | `email_users` | list of user ids | `[]` | Up to 100 users, each with a role on the platform, this workspace or something in it (`422` otherwise). A user is emailed only while they hold `alert.view` on the alarm's resource, the account is enabled and has an email address |
-| `email_roles` | list of role names | `[]` | Up to 20 of `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `customer`. Everyone who holds the role on the alarm's resource or on any of its ancestors (environment, cluster, workspace, platform) is emailed, with the same checks as `email_users`. A binding on a sibling resource does not count |
+| `email_roles` | list of role names | `[]` | Up to 20 of `platform_admin`, `workspace_admin`, `operator`, `developer`, `dba`, `auditor`, `customer` (`viewer` is accepted and stored as `customer`). Everyone who holds the role on the alarm's resource or on any of its ancestors (environment, cluster, workspace, platform) is emailed, with the same checks as `email_users`. A binding on a sibling resource does not count |
 
 ```json
 {

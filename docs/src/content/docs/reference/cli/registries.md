@@ -55,7 +55,7 @@ forge registries add [OPTIONS] --kind <KIND> --host <HOST> --username <USERNAME>
 | `--host` | string | - | no | `host[:port]`, e.g. `ghcr.io` | - |
 | `--username` | string | - | no | User name (required) | - |
 | `--secret-stdin` | flag | - | no | Read the password or token from stdin (never from a flag) | - |
-| `--allow-push` | flag | - | no | Images may be pushed to it | - |
+| `--allow-push <BOOL>` | `true` or `false` | `false` | no | Images may be pushed to it; `--allow-push` alone means `true` | `--allow-push`, `--allow-push false` |
 
 **Examples**
 
@@ -68,12 +68,16 @@ printf %s "$REGISTRY_PASSWORD" | forge registries add internal --kind custom --h
 
 ### forge registries update
 
-Replace a registry's settings; without `--secret-stdin` the stored secret stays (only while host, kind and user name stay the same)
+Change a registry's settings. A flag left out keeps the registry's current
+value: the CLI reads the registry first and sends it back with only your
+changes, because `PUT /api/v1/registries/{id}` replaces every field. Without
+`--secret-stdin` the stored secret stays (only while host, kind and user name
+stay the same).
 
 **Synopsis**
 
 ```text
-forge registries update [OPTIONS] --kind <KIND> --host <HOST> --username <USERNAME> <REGISTRY> <NAME>
+forge registries update [OPTIONS] <REGISTRY> [NAME]
 ```
 
 **Arguments and flags**
@@ -81,18 +85,24 @@ forge registries update [OPTIONS] --kind <KIND> --host <HOST> --username <USERNA
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<registry>` | string | - | yes | Registry id or name | - |
-| `<name>` | string | - | yes | Name | - |
-| `--kind` | enum: docker-hub \| ghcr \| gitlab \| ecr \| custom | - | no | docker-hub, ghcr, gitlab, ecr or custom (required) | - |
-| `--host` | string | - | no | `host[:port]`, e.g. `ghcr.io` | - |
-| `--username` | string | - | no | User name (required) | - |
-| `--secret-stdin` | flag | - | no | Read the password or token from stdin (never from a flag) | - |
-| `--allow-push` | flag | - | no | Images may be pushed to it | - |
+| `<name>` | string | keep | no | A new name | - |
+| `--kind` | enum: docker-hub \| ghcr \| gitlab \| ecr \| custom | keep | no | docker-hub, ghcr, gitlab, ecr or custom | - |
+| `--host` | string | keep | no | `host[:port]`, e.g. `ghcr.io` | - |
+| `--username` | string | keep | no | User name | - |
+| `--secret-stdin` | flag | - | no | Read a new password or token from stdin (never from a flag) | - |
+| `--allow-push <BOOL>` | `true` or `false` | keep | no | Images may be pushed to it; `--allow-push` alone means `true`, `--allow-push false` turns pushes off | `--allow-push false` |
+
+`--allow-push` takes an optional value, so put it after the positional
+arguments: `forge registries update ghcr --allow-push`, not
+`forge registries update --allow-push ghcr`.
 
 **Examples**
 
 ```sh
 # Rotate the stored secret; the new token is read from stdin
-printf %s "$GHCR_TOKEN" | forge registries update <registry> ghcr --kind ghcr --host ghcr.io --username <user> --secret-stdin
+printf %s "$GHCR_TOKEN" | forge registries update <registry> --secret-stdin
+# Stop pushes to a registry; everything else stays
+forge registries update <registry> --allow-push false
 ```
 
 ### forge registries test
@@ -160,7 +170,8 @@ unreachable.
 
 ### forge registries remove
 
-Remove a registry and its stored credentials
+Remove a registry and its stored credentials. Before it runs, it asks you to type the registry as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -173,12 +184,11 @@ forge registries remove [OPTIONS] <REGISTRY>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<registry>` | string | - | yes | Registry id or name | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 
 **Examples**
 
 ```sh
-# Remove a registry without prompting
-forge registries remove <registry> --yes
+# Remove a registry; type its id or name when asked
+forge registries remove <registry>
 ```
 

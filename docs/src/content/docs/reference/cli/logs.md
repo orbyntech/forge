@@ -133,13 +133,16 @@ instance's journal or Docker log, read live from the node),
 Deletes stored log events (`POST /api/v1/logs/purge`): one service's
 events with `--service`, or every stored event, node and container lines
 included, with `--all`. Pass exactly one of the two. With `--before`, only
-events whose event time is earlier. It asks first unless you pass `--yes`,
-and it cannot be undone. The audit log is never touched. Works on DuckDB
+events whose event time is earlier. It cannot be undone. Before it runs, it asks
+you to type the service as you gave it in `--service`, or the word `purge`
+with `--all`; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). The audit log is never touched. Works on DuckDB
 and ClickHouse.
 
 With `--service`, it needs `log.manage` on the service; with `--all`,
-`analytics.configure` on the platform. Both need an MFA-verified session:
-in a script, run [`forge auth step-up`](/docs/reference/cli/auth/) first. Audited
+`analytics.configure` on the platform. Both need an MFA-verified session;
+the command asks for your code when it needs one, or run
+[`forge auth step-up`](/docs/reference/cli/auth/) first. Audited
 as `logs.purge` with the service, `before` and the number deleted.
 
 **Synopsis**
@@ -156,18 +159,17 @@ forge logs purge [OPTIONS] <--service <SERVICE>|--all>
 | `--all` | flag | off | one of `--service` and `--all` | Every stored event, of all services and nodes | `--all` |
 | `--environment <ENVIRONMENT>` | environment id or name | none | no | The environment the `--service` name is looked up in | `--environment shop-prod` |
 | `--before <TIME>` | RFC 3339, epoch ms, or a duration back from now (`90s`, `15m`, `12h`, `7d`) | none (whatever their time) | no | Only events before this time. A duration counts back from your machine's clock | `--before 7d` |
-| `--yes` | flag | off | no | Delete without asking | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete one service's events older than a week
-forge logs purge --service api --environment shop-prod --before 7d --yes
+# Delete one service's events older than a week; type `api` when asked
+forge logs purge --service api --environment shop-prod --before 7d
 
 # Delete one service's events before a fixed time
 forge logs purge --service api --before 2026-11-01T00:00:00Z
 
-# Delete every stored event (asks first)
+# Delete every stored event; type `purge` when asked
 forge logs purge --all
 ```
 
@@ -176,7 +178,7 @@ forge logs purge --all
 ```text
 $ forge logs purge --service api --environment shop-prod --before 7d
 Delete the log events of api before 2026-11-25 10:02:11 UTC (https://forge.example.test)? This cannot be undone.
-Type `yes` to continue: yes
+Type `api` to confirm: api
 Deleted 1832 log events.
 ```
 
@@ -195,9 +197,10 @@ retries. With `-o json`,
 On DuckDB, the day files stay and their space is reused by later writes;
 empty ones go with the retention.
 
-Exit codes: `0` success; `1` you did not answer `yes`; `2` neither or
-both of `--service` and `--all`, an invalid `--before`, an ambiguous service name, or no `--yes` where no prompt is
-possible; `3` not signed in; `4` no `log.manage` or `analytics.configure`;
+Exit codes: `0` success; `1` the text you typed did not match
+(`cancelled`); `2` neither or both of `--service` and `--all`, an invalid
+`--before`, an ambiguous service name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not signed in; `4` no `log.manage` or `analytics.configure`;
 `5` an MFA-verified session is required (`step_up_required`); `6` no such
 service; `9` analytics is off, busy or unreachable (`503`).
 

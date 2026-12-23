@@ -63,6 +63,14 @@ fn ps_rows_get_replica_number_and_mesh_address() {
 }
 
 #[test]
+fn start_time_comes_from_inspect_and_zero_time_is_none() {
+    let started = json!({ "State": { "StartedAt": "2026-01-01T00:00:01.250000000Z" } });
+    assert_eq!(started_at_ms(&started), Some(1_767_225_601_250));
+    assert_eq!(started_at_ms(&json!({ "State": { "StartedAt": "0001-01-01T00:00:00Z" } })), None);
+    assert_eq!(started_at_ms(&json!({})), None);
+}
+
+#[test]
 fn states_group_by_stack_with_health_and_mesh_address() {
     let list = json!([
         { "Names": ["/p-api-1"], "State": "running", "Status": "Up 2 minutes (healthy)",

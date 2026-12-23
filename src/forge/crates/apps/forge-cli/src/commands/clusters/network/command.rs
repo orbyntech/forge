@@ -65,8 +65,8 @@ pub enum NetworkCmd {
     Remove {
         /// The cluster (id, name or abbreviation).
         cluster: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }

@@ -106,7 +106,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) ->
             "users_with_mfa": mfa,
             // Read from the guardrail policy itself, so it never drifts.
             "mfa_required_for": mfa_actions_sorted(),
-            "mfa_required": state.config.mfa_required(),
+            "mfa_required": state.sign_in.mfa_policy.required(),
             "allow_elevated_tokens": state.config.elevated_tokens_allowed(),
         },
         "tunnels": crate::api::tunnels::settings_view(&state.config.tunnels),

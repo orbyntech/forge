@@ -11,7 +11,7 @@ use crate::api::Api;
 use crate::encode::enc;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Format};
-use crate::support::{confirm, resolve_node};
+use crate::support::{DeletePrompt, confirm_delete, resolve_node};
 use crate::{Global, connect, target};
 
 use super::*;
@@ -201,7 +201,7 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
         FilesCmd::Rm { node, path, root, permanent, yes } => {
             let id = node_id(&mut api, &node).await?;
             let what = if permanent { "Permanently delete" } else { "Move to trash" };
-            confirm(g, yes, &format!("{what} {path} on {node}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("{what} {path} on {node}?"), expected: &path, yes })?;
             let v =
                 api.post(&format!("{}/delete", base(&id)), &delete_body(root.as_deref(), &path, permanent)?).await?;
             out::result(g.output, &v, None);
@@ -323,7 +323,10 @@ pub async fn run(g: &Global, cmd: FilesCmd) -> Result<()> {
 
             if matches!(action, BulkAction::Trash | BulkAction::Delete) {
                 let what = if action == BulkAction::Delete { "Permanently delete" } else { "Move to trash" };
-                confirm(g, yes, &format!("{what} {} entries on {node}?", paths.len()))?;
+                confirm_delete(
+                    g,
+                    &DeletePrompt { what: &format!("{what} {} entries on {node}?", paths.len()), expected: &node, yes },
+                )?;
             }
 
             let v = api

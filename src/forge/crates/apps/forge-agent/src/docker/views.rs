@@ -99,8 +99,34 @@ pub fn mesh_ip(networks: Option<&Value>) -> Option<&str> {
     v["IPAddress"].as_str().filter(|ip| !ip.is_empty())
 }
 
+/// One mount of a container. `name` is set for named volumes.
+fn mount_view(m: &Value) -> Value {
+    json!({
+        "type": m["Type"],
+        "name": m["Name"],
+        "source": m["Source"],
+        "destination": m["Destination"],
+        "mode": m["Mode"],
+        "rw": m["RW"],
+    })
+}
+
+/// The container's IPv4 address on each network it is attached to.
+pub(super) fn network_ips(networks: Option<&Value>) -> Vec<Value> {
+    let Some(nets) = networks.and_then(Value::as_object) else { return Vec::new() };
+
+    nets.iter()
+        .filter_map(|(name, n)| {
+            let ip = n["IPAddress"].as_str().filter(|ip| !ip.is_empty())?;
+
+            Some(json!({ "name": name, "ip": ip }))
+        })
+        .collect()
+}
+
 /// The `inspect` answer without environment values: identity, state, ports,
-/// mounts, network names, environment *names*, labels.
+/// mounts, networks, environment *names*, labels. The entrypoint and command
+/// stay out: their arguments can carry passwords.
 pub(super) fn inspect_view(v: &Value) -> Value {
     let env_keys: Vec<&str> = v
         .pointer("/Config/Env")
@@ -114,8 +140,9 @@ pub(super) fn inspect_view(v: &Value) -> Value {
         "state": v["State"],
         "restart_policy": v.pointer("/HostConfig/RestartPolicy/Name"),
         "ports": v.pointer("/NetworkSettings/Ports"),
-        "mounts": v["Mounts"].as_array().map(|m| m.iter().map(|x| json!({"source": x["Source"], "destination": x["Destination"], "mode": x["Mode"]})).collect::<Vec<_>>()),
+        "mounts": v["Mounts"].as_array().map(|m| m.iter().map(mount_view).collect::<Vec<_>>()),
         "networks": v.pointer("/NetworkSettings/Networks").and_then(Value::as_object).map(|n| n.keys().cloned().collect::<Vec<_>>()),
+        "network_ips": network_ips(v.pointer("/NetworkSettings/Networks")),
         "mesh_ip": mesh_ip(v.pointer("/NetworkSettings/Networks")),
         "env_keys": env_keys,
         "labels": v.pointer("/Config/Labels"),

@@ -1,11 +1,12 @@
 import { useSearch } from "@tanstack/react-router";
-import { ArrowRight, Eye, Hexagon, Loader2, ShieldCheck, TriangleAlert, UserRound, Zap } from "lucide-react";
+import { ArrowRight, Eye, Loader2, ShieldCheck, TriangleAlert, UserRound, Zap } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ApiError } from "../api/client";
 import { useAnswerConsent, useConsentRequest, type AgentMode, type ConnectionScope, type ConsentRequest } from "../api/connectors";
 import { useProjects } from "../api/hooks";
 import { errorText } from "../app/toast";
+import { ForgeMark } from "../components/ForgeMark";
 import { Button, CopyIcon, Skeleton, ago, time } from "../components/ui";
 
 const EXPIRED = "This sign-in request expired or was already answered. Start again from the app.";
@@ -34,7 +35,7 @@ export function Connect() {
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-8">
       <div className="w-full max-w-lg">
         <div className="mb-3 flex items-center gap-2 text-sm-dense font-semibold text-muted">
-          <Hexagon className="size-4 text-accent" /> Orbyn Forge
+          <ForgeMark className="size-4 text-accent" /> Orbyn Forge
         </div>
         <section className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
           {!id ? (

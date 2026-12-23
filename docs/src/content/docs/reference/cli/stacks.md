@@ -844,7 +844,9 @@ Exit codes: `0` success; `2` ambiguous name; `3` not signed in; `4` no
 
 Stops and removes the stack's containers on all its nodes, or on one node
 with `--node`. Files in a folder you chose with `--dir` stay. It asks first
-unless you pass `--yes`. Needs `stack.manage` on the environment.
+unless you pass `--yes`. With `--volumes` it deletes data, so it asks like
+a delete instead: you type the stack's name, and `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `stack.manage` on the environment.
 
 **Synopsis**
 
@@ -862,7 +864,7 @@ forge stacks down [OPTIONS] <STACK>
 | `--volumes` | flag | off | no | Also remove the stack's named volumes | `--volumes` |
 | `--wait` | flag | off | no | Wait for the jobs and print them when they finish | `--wait` |
 | `--wait-timeout-secs <WAIT_TIMEOUT_SECS>` | integer, seconds | `1800` | no | How long `--wait` waits. The jobs keep running after a timeout | `--wait-timeout-secs 600` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Ignored with `--volumes` | `--yes` |
 
 :::caution
 `down --volumes` deletes the data in the stack's named volumes. It cannot be
@@ -876,6 +878,8 @@ undone.
 forge stacks down <stack> --wait --yes
 # Take it down on one node only
 forge stacks down <stack> --node <node-name> --yes
+# Take it down and delete its volumes; type the stack's name when asked
+forge stacks down <stack> --volumes --wait
 ```
 
 **Output**
@@ -888,8 +892,10 @@ JOB                                   KIND          STATUS
 With `-o json`, `result` is an array of
 [job objects](/docs/reference/cli/jobs/#forge-jobs-get).
 
-Exit codes: `0` success; `1` you did not answer `yes`; `2` an ambiguous
-name, or a change without `--yes` where no prompt is possible; `3` not
+Exit codes: `0` success; `1` you did not answer `yes`, or with
+`--volumes` the text you typed did not match (`cancelled`); `2` an ambiguous
+name, a change without `--yes` where no prompt is possible, or `--volumes`
+without a terminal (`confirmation_needs_terminal`); `3` not
 signed in; `4` no `stack.manage`; `6` no such stack or node; `7` the stack is
 not deployed (on that node); `8` `--wait` timed out; `10` a job failed or was
 cancelled.
@@ -899,7 +905,8 @@ cancelled.
 ### forge stacks delete
 
 Deletes a stack and all its revisions. The stack must be down on every node
-first. It asks first unless you pass `--yes`. Needs `stack.manage` on the
+first. Before it runs, it asks you to type the stack's name; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `stack.manage` on the
 environment.
 
 **Synopsis**
@@ -914,22 +921,22 @@ forge stacks delete [OPTIONS] <STACK>
 | --- | --- | --- | --- | --- | --- |
 | `<stack>` | stack id or name | — | yes | The stack | `docs-demo` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Take the stack down, then delete it
+# Take the stack down, then delete it; type its name when asked
 forge stacks down <stack> --wait --yes
-forge stacks delete <stack> --yes
+forge stacks delete <stack>
 ```
 
 **Output**
 
 Nothing on success. With `-o json`, `result` is `null`.
 
-Exit codes: `0` success; `1` you did not answer `yes`; `2` an ambiguous
-name, or a change without `--yes` where no prompt is possible; `3` not
+Exit codes: `0` success; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not
 signed in; `4` no `stack.manage`; `6` no such stack; `7` the stack still runs
 on a node.
 

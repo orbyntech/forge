@@ -23,7 +23,7 @@ flow:
     - { label: exec (TTY) }
 ```
 
-1. You open **Shell** on a container page. The API authorizes
+1. You select **Terminal** on a container page. The API authorizes
    `container.exec` on the node, then checks three things: the node runs
    Linux, it is online, and its agent reports that it supports container shells
    (`container_exec` in its facts). An agent reports that only when its helper

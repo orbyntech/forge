@@ -893,6 +893,9 @@ the form as you type.
   **State** `running`.
 - **Logs** in the node's row opens a tab in the bottom panel with the service's output.
 - **Observe → Jobs** lists one succeeded deploy job per node.
+- **Overview → Recent deployments** lists the deploy with source **Manual**
+  (**Webhook** or **Tag watch** when one of those started it). Select it to
+  follow each node's job live.
 
 ## Troubleshooting
 

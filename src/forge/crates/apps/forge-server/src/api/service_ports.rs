@@ -35,28 +35,26 @@ pub async fn list(
     Ws(ws): Ws,
     Query(q): Query<CatalogueQuery>,
 ) -> ApiResult<Json<Vec<ServicePort>>> {
-    // Whoever may view the workspace, or holds any role inside it, sees the
-    // catalogue (each entry still needs `view` on its node). A person with
-    // no role here still sees the entries a tunnel grant gives them: the
+    // Whoever may view the workspace, or holds any role or access profile
+    // inside it, sees the catalogue (each entry still needs `view` on its
+    // node). A person with neither here still sees the entries a tunnel grant gives them: the
     // grant exists for exactly those people, and the CLI has to resolve the
     // target before it can open the tunnel.
     let now = state.clock.now();
     let user = caller.session.user.id;
 
-    let grants: Vec<forge_core::tunnels::TunnelGrant> = if caller
-        .can(Action::View, EntityRef::new(EntityKind::Workspace, ws))
-        .await
-    {
-        Vec::new()
-    } else {
-        let mine = state.store.list_tunnel_grants(Some(user)).await?;
-        let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
-        if mine.is_empty() && !forge_identity::console_access::is_member(&state.store, &state.store, user, ws).await? {
-            caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
-        }
+    let grants: Vec<forge_core::tunnels::TunnelGrant> =
+        if caller.can(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await {
+            Vec::new()
+        } else {
+            let mine = state.store.list_tunnel_grants(Some(user)).await?;
+            let mine: Vec<_> = mine.into_iter().filter(|g| g.is_active(now)).collect();
+            if mine.is_empty() && !forge_identity::console_access::reads_workspace(&state.store, user, ws, now).await? {
+                caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
+            }
 
-        mine
-    };
+            mine
+        };
 
     let granted = |e: &ServicePort| grants.iter().any(|g| g.covers(user, e.kind, &e.id, e.server_id, e.port, now));
     let all =

@@ -93,7 +93,14 @@ pub(super) async fn grants(g: &Global, api: &mut Api, cmd: GrantsCmd) -> Result<
             Ok(())
         }
         GrantsCmd::Revoke { id, yes } => {
-            crate::support::confirm(g, yes, &format!("Revoke tunnel grant {id}? Tunnels opened through it close"))?;
+            crate::support::confirm_delete(
+                g,
+                &crate::support::DeletePrompt {
+                    what: &format!("Revoke tunnel grant {id}? Tunnels opened through it close"),
+                    expected: &id,
+                    yes,
+                },
+            )?;
             api.call(reqwest::Method::DELETE, &format!("{base}/{}", crate::support::lookup::enc(&id)), None).await?;
             out::result(g.output, &json!({ "revoked": id }), None);
             Ok(())

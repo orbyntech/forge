@@ -6,6 +6,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use forge_catalog::stacks::{self as cat};
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
 use forge_core::model::{Job, JobStatus, NewJob};
 use forge_core::stacks::{Stack, StackNode};
 use forge_core::{Action, EntityKind, EntityRef, ServerId, StackId};
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use crate::api::areas::{StacksArea, StacksState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_deploy_log::DeployRequest;
 use forge_stacks::stacks::{Plan, open_env};
 
 use super::*;
@@ -110,25 +112,68 @@ pub async fn deploy(
     Path(id): Path<StackId>,
     Json(input): Json<DeployInput>,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
-    let stack = load(&state, id).await?;
+    deploy_stack(&state, &caller, id, input, DeploySource::Stack).await
+}
+
+/// Deploys stack `id` as `caller` and records the deploy in the
+/// deployments feed as started by `source`.
+pub(crate) async fn deploy_stack(
+    state: &StacksState,
+    caller: &Caller,
+    id: StackId,
+    input: DeployInput,
+    source: DeploySource,
+) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    let (stack, jobs) = submit_deploy(state, caller, id, input).await?;
+    note_deploy(state, caller, &stack, source, &jobs).await;
+
+    Ok((StatusCode::ACCEPTED, Json(jobs)))
+}
+
+/// Records a stack deploy's jobs in the deployments feed.
+pub(crate) async fn note_deploy(
+    state: &StacksArea,
+    caller: &Caller,
+    stack: &Stack,
+    source: DeploySource,
+    jobs: &[Job],
+) {
+    let req = DeployRequest {
+        workspace: stack.workspace_id,
+        target: DeployTarget::Stack(stack.id),
+        source,
+        jobs: jobs.iter().map(|j| j.id).collect(),
+        by: caller.principal(),
+    };
+
+    state.deploy_log.note(req).await;
+}
+
+/// Submits the jobs of [`deploy_stack`]; returns them and the stack.
+async fn submit_deploy(
+    state: &StacksState,
+    caller: &Caller,
+    id: StackId,
+    input: DeployInput,
+) -> ApiResult<(Stack, Vec<Job>)> {
+    let stack = load(state, id).await?;
     caller.authorize(Action::StackManage, ns_ref(stack.environment_id)).await?;
     let revision = input.revision.unwrap_or(stack.revision);
 
     // A stack in a Swarm cluster is one `docker stack deploy` (D-171).
     if state.swarm.swarm_of_environment(stack.environment_id).await?.is_some() {
         let action = forge_stacks::jobs::swarm_stack::StackAction::Deploy { revision };
-        return Ok((
-            StatusCode::ACCEPTED,
-            Json(vec![super::swarm_stacks::start(&state, &caller, &stack, action).await?]),
-        ));
+        let job = super::swarm_stacks::start(state, caller, &stack, action).await?;
+
+        return Ok((stack, vec![job]));
     }
 
     let rev =
         state.stacks.get_revision(id, revision).await?.ok_or_else(|| ApiError::not_found("revision not found"))?;
-    let ns = ns_name(&state, stack.environment_id).await?;
+    let ns = ns_name(state, stack.environment_id).await?;
     let env = open_env(&state.envelope, id, stack.env_sealed.as_deref()).map_err(internal_with_detail)?;
     let p = plan_for(
-        &state,
+        state,
         stack.workspace_id,
         stack.default_server,
         &ns,
@@ -143,7 +188,7 @@ pub async fn deploy(
         return Err(ApiError::bad_request(e));
     }
 
-    let jobs = deploy_jobs(&state, &caller, &stack, &p, revision, &input.services, input.pull).await?;
+    let jobs = deploy_jobs(state, caller, &stack, &p, revision, &input.services, input.pull).await?;
     caller
         .audit(
             forge_core::audit_actions::STACK_DEPLOY,
@@ -159,7 +204,7 @@ pub async fn deploy(
         )
         .await;
 
-    Ok((StatusCode::ACCEPTED, Json(jobs)))
+    Ok((stack, jobs))
 }
 
 pub async fn services(

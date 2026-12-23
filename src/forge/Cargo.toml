@@ -26,6 +26,7 @@ forge-nodes = { path = "crates/services/forge-nodes" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
+forge-deploy-log = { path = "crates/services/forge-deploy-log" }
 forge-file-gateway = { path = "crates/apps/forge-file-gateway" }
 forge-pki = { path = "crates/services/forge-pki" }
 forge-docker = { path = "crates/adapters/forge-docker" }

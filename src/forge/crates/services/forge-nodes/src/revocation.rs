@@ -59,8 +59,8 @@ pub struct Revocation {
     pub identity: IdentityService,
     /// Sign-in's throttle: an inline code counts as a step-up attempt.
     pub throttle: Arc<LoginThrottle>,
-    /// Whether the server requires MFA.
-    pub mfa_required: bool,
+    /// Whether the server requires MFA, read at each confirmation.
+    pub mfa_policy: forge_identity::mfa_policy::MfaPolicy,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -80,7 +80,7 @@ impl Revocation {
             ));
         }
 
-        if user.mfa_enabled() && self.mfa_required {
+        if user.mfa_enabled() && self.mfa_policy.required() {
             let code = c.totp_code.map(str::trim).unwrap_or_default();
 
             // Same throttle as step-up: an inline code is no side door for guessing.
@@ -123,7 +123,7 @@ impl Revocation {
         // A person with no authenticator has no code to give. Where MFA is
         // required they are refused, as by the other MFA-guarded actions, unless
         // the session already verified a factor (a passkey).
-        if self.mfa_required && !user.mfa_enabled() && !c.session_mfa {
+        if self.mfa_policy.required() && !user.mfa_enabled() && !c.session_mfa {
             return Err(Refused::new(
                 Some("an authenticator is required"),
                 DomainError::StepUpRequired(

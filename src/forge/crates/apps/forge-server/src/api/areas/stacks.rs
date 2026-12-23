@@ -61,6 +61,8 @@ pub struct StacksArea {
     pub registries: Arc<dyn forge_core::registries::RegistryAccess>,
     /// Cross-area: ingress, for exposing a stack's port as a site.
     pub ingress: crate::api::areas::IngressState,
+    /// Records stack deploys in the deployments feed.
+    pub deploy_log: forge_deploy_log::DeployLog,
 }
 
 impl StacksState {

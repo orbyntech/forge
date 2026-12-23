@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { type StackDetail, useRevision, useRevisions } from "../../api/stacks";
 import { Badge, Button, CopyButton, ErrorNote, Skeleton, ago, time } from "../ui";
+import { PrincipalName } from "../PrincipalName";
 import { CodeDiff } from "../CodeField";
 import { diffLines } from "./diff";
 import { YamlEditor } from "./parts";
@@ -57,7 +58,7 @@ export function RevisionsPanel({ d, onRollback }: { d: StackDetail; onRollback: 
                   {r.note ?? <span className="text-faint">no note</span>}
                 </div>
                 <div className="truncate font-mono text-[10.5px] text-faint" title={`sha256 ${r.sha256}`}>
-                  {r.author || "—"} · {r.sha256.slice(0, 12) || "—"}
+                  <PrincipalName value={r.author} /> · {r.sha256.slice(0, 12) || "—"}
                 </div>
               </button>
             </li>

@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -51,7 +51,8 @@ pub enum VaultCmd {
     /// Delete an item.
     Delete {
         item: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -120,7 +121,7 @@ pub async fn vault(g: &Global, cmd: VaultCmd) -> Result<()> {
         }
         VaultCmd::Delete { item, yes } => {
             let id = id_of(&resolve(&mut api, base, "", &["name"], "vault item", &item).await?);
-            confirm(g, yes, &format!("Delete vault item {item}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Delete vault item {item}?"), expected: &item, yes })?;
             show(g, &api.call(Method::DELETE, &format!("{base}/{id}"), None).await?, None)
         }
     }

@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 const BASE: &str = "/api/v1/me/sessions";
@@ -38,8 +38,8 @@ pub enum AuthSessionsCmd {
     Revoke {
         /// The session id from `forge auth sessions list` (or a unique prefix).
         id: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -88,7 +88,7 @@ pub async fn run(g: &Global, cmd: AuthSessionsCmd) -> Result<()> {
         AuthSessionsCmd::Revoke { id, yes } => {
             let s = Picked::deserialize(pick_session(&api.get(BASE).await?, &id)?)?;
             let what = if s.current { "this session (you will be signed out)" } else { "the session" };
-            confirm(g, yes, &format!("Sign out {what} {}?", s.id))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Sign out {what} {}?", s.id), expected: &id, yes })?;
             api.call(Method::DELETE, &format!("{BASE}/{}", enc(&s.id)), None).await?;
             out::result(g.output, &serde_json::to_value(Revoked { revoked: &s.id })?, None);
             Ok(())

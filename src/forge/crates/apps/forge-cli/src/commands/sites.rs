@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::api::Api;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::input::*;
@@ -60,7 +60,8 @@ pub enum SitesCmd {
     /// Remove the site from the ingress nodes (keeps the definition).
     Remove {
         site: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// The last lines of a site's own access or error log on one edge.
@@ -82,7 +83,8 @@ pub enum SitesCmd {
     /// Delete a site.
     Delete {
         site: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -304,7 +306,10 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
         }
         SitesCmd::Remove { site, yes } => {
             let id = site_id(&mut api, &site).await?;
-            confirm(g, yes, &format!("Take site {site} off the ingress nodes?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt { what: &format!("Take site {site} off the ingress nodes?"), expected: &site, yes },
+            )?;
             let v = api.post(&format!("/api/v1/sites/{id}/remove"), &json!({})).await?;
             site_result(g, "remove", &site, &v)
         }
@@ -316,7 +321,7 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
         }
         SitesCmd::Delete { site, yes } => {
             let id = site_id(&mut api, &site).await?;
-            confirm(g, yes, &format!("Delete site {site}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Delete site {site}?"), expected: &site, yes })?;
             show(g, &api.call(Method::DELETE, &format!("/api/v1/sites/{id}"), None).await?, None)
         }
     }

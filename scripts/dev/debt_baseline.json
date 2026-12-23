@@ -5,7 +5,7 @@
     "result_string": 4,
     "system_clock": 45,
     "too_many_arguments": 2,
-    "unwrap_or_default": 157
+    "unwrap_or_default": 156
   },
   "forge-alerts": {
     "allow_attributes": 2,
@@ -51,7 +51,7 @@
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "json_macro": 296,
+    "json_macro": 292,
     "result_string": 3,
     "system_clock": 20,
     "unwrap_or_default": 202
@@ -154,13 +154,13 @@
   },
   "forge-server": {
     "allow_attributes": 10,
-    "files_over_limit": 22,
+    "files_over_limit": 21,
     "json_macro": 555,
     "json_value": 155,
     "map_err_to_string": 29,
     "result_string": 35,
     "services_pub_fields": 42,
-    "state_store_in_api": 190,
+    "state_store_in_api": 188,
     "system_clock": 46,
     "too_many_arguments": 3,
     "unwrap_or_default": 121

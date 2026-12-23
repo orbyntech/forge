@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { useCapabilities, useMe, useRemoveServer, useRenameServer, useRevokeServer, useServer, useSetDnsName } from "../../api/hooks";
+import { mfaPolicyRequired } from "../../api/mfa";
 import { nodeName, type Server } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Field, Input, Modal } from "../ui";
@@ -37,9 +38,9 @@ export function RevokeNodeDialog({
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
-  const caps = useCapabilities().data?.capabilities ?? [];
-  const mfaCap = caps.find((c) => c.id === "security.mfa_required");
-  const devNoMfa = mfaCap ? !mfaCap.enabled : caps.some((c) => c.id === "dev.skip_mfa" && c.enabled);
+  const caps = useCapabilities().data;
+  // An unknown policy counts as required: the server decides.
+  const devNoMfa = mfaPolicyRequired(caps) === false;
   const needsCode = (me?.mfa_enrolled ?? false) && !devNoMfa;
   const matches = typed.trim() === node.hostname;
   const ready = matches && (!needsCode || /^\d{6}$/.test(code.replace(/\s/g, "")));

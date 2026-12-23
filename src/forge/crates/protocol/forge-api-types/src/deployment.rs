@@ -3,7 +3,8 @@
 //! answers of the deployments feed (`GET /deployments`, `/deployments/stats`).
 
 use forge_core::deploy::{DeploymentKind, DeploymentState};
-use forge_core::{DeploymentId, EnvironmentId, ProjectId, ServiceId, Timestamp};
+use forge_core::deploy_feed::DeploySource;
+use forge_core::{DeploymentId, EnvironmentId, JobId, ProjectId, ServiceId, StackId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// `POST /deployments/validate`, `/plan` and `/deployments`: a deployment
@@ -29,31 +30,47 @@ pub struct ReleaseInput {
     pub release: Option<i64>,
 }
 
-/// One row of `GET /deployments`: a deployment and where its service
-/// lives. The service's name, environment and project are `null` once the
-/// service is deleted.
+/// One row of `GET /deployments`: a deploy of a service or a stack and
+/// where it lives. The name, environment and project are `null` once the
+/// service or stack is deleted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DeploymentRow {
+    /// A release rollout's id (`GET /deployments/{id}`), or a deploy run's.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub id: DeploymentId,
+    /// What started it: `release` (a release rollout), `manual` (a service
+    /// deploy), `webhook`, `stack` (a stack deploy) or `tag_watch`.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
-    pub service_id: ServiceId,
+    pub source: DeploySource,
+    /// The service deployed; `null` for a stack deploy.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub service_id: Option<ServiceId>,
     pub service_name: Option<String>,
+    /// The stack deployed; `null` for a service deploy.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub stack_id: Option<StackId>,
+    pub stack_name: Option<String>,
     #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
     pub environment_id: Option<EnvironmentId>,
     #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
     pub project_id: Option<ProjectId>,
     /// `pending`, `running`, `paused`, `awaiting_approval`, `succeeded`,
-    /// `failed`, `aborted` or `rolled_back`.
+    /// `failed`, `aborted` or `rolled_back`. Other sources than `release`
+    /// take it from their jobs: `running` while one is queued or running,
+    /// then `failed`, `aborted` (one was cancelled) or `succeeded`.
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub status: DeploymentState,
-    /// `apply`, `rollback` or `auto_rollback`.
-    #[cfg_attr(feature = "schema", schemars(with = "String"))]
-    pub kind: DeploymentKind,
-    /// The release number rolled out.
-    pub release: i64,
-    /// Who started it, as `user:<id>` (the audit log's actor form).
+    /// `apply`, `rollback` or `auto_rollback`; `null` unless `release`.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub kind: Option<DeploymentKind>,
+    /// The release number rolled out; `null` unless `release`.
+    pub release: Option<i64>,
+    /// The jobs the deploy submitted, in order; empty for `release` (its
+    /// steps are `GET /deployments/{id}`).
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub jobs: Vec<JobId>,
+    /// Who it ran as, as `user:<id>` (the audit log's actor form).
     pub principal: String,
     /// Epoch milliseconds.
     #[cfg_attr(feature = "schema", schemars(with = "i64"))]

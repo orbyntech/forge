@@ -43,9 +43,9 @@ pub(crate) async fn load_visible(
     Ok(site)
 }
 
-/// `GET /sites`: any role in the workspace may list; each endpoint is shown
-/// when the caller may view its cluster or one of its edge nodes. Without
-/// any role here the request is refused (and recorded).
+/// `GET /sites`: any role or access profile in the workspace may list; each
+/// endpoint is shown when the caller may view its cluster or one of its edge
+/// nodes. Without either here the request is refused (and recorded).
 pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws) -> ApiResult<Json<Vec<Site>>> {
     let sites = state.sites.list_workspace(ws).await?;
 
@@ -55,9 +55,7 @@ pub async fn list(State(state): State<IngressState>, caller: Caller, Ws(ws): Ws)
         return Ok(Json(sites.into_iter().map(redacted).collect()));
     }
 
-    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
-        .await?
-    {
+    if !state.reach.reaches(caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     }
 

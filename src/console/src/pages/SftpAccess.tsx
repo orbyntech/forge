@@ -2,6 +2,7 @@ import { FolderLock } from "lucide-react";
 import { useState } from "react";
 
 import { useFleetGrants } from "../api/files";
+import { usePrincipals } from "../api/principals";
 import { GrantList } from "../components/files/GrantList";
 import { QueryState } from "../components/QueryState";
 import { Empty, SearchInput, Select } from "../components/ui";
@@ -15,13 +16,14 @@ export function SftpAccess() {
   const [status, setStatus] = useState("");
   const [server, setServer] = useState("");
   const grants = useFleetGrants(status);
+  const who = usePrincipals();
   const all = grants.data ?? [];
   const nodes = [...new Map(all.map((g) => [g.server_id, g.server_name ?? g.server_id])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const needle = q.trim().toLowerCase();
   const shown = all.filter(
     (g) =>
       (!server || g.server_id === server) &&
-      (!needle || [g.name, g.id, g.created_by, g.server_name ?? ""].some((f) => f.toLowerCase().includes(needle))),
+      (!needle || [g.name, g.id, g.created_by, who(g.created_by).name, g.server_name ?? ""].some((f) => f.toLowerCase().includes(needle))),
   );
 
   return (

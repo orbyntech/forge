@@ -184,7 +184,10 @@ impl StackRepository for Store {
     async fn delete_stack(&self, id: StackId) -> DomainResult<()> {
         let mut tx = self.pool().begin().await.map_err(db_err)?;
 
+        // Its deploy runs go with it.
         for q in [
+            "DELETE FROM deploy_run_jobs WHERE run_id IN (SELECT id FROM deploy_runs WHERE stack_id = $1)",
+            "DELETE FROM deploy_runs WHERE stack_id = $1",
             "DELETE FROM stack_nodes WHERE stack_id = $1",
             "DELETE FROM stack_revisions WHERE stack_id = $1",
             "DELETE FROM stacks WHERE id = $1",

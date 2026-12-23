@@ -37,12 +37,11 @@ pub async fn list(
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<Vec<serde_json::Value>>> {
-    // Any role in the workspace may list; each cluster is then filtered by
-    // `Action::View` on it, so a person with a role on one cluster sees that
-    // cluster. Without any role here the request is refused (and recorded).
-    if !forge_identity::console_access::is_member(&*state.bindings, &*state.resolver, caller.session.user.id, ws)
-        .await?
-    {
+    // Any role or access profile in the workspace may list; each cluster is
+    // then filtered by `Action::View` on it, so a person with a role or a
+    // profile on one cluster sees that cluster. Without either here the
+    // request is refused (and recorded).
+    if !state.reach.reaches(caller.session.user.id, ws).await? {
         caller.authorize(Action::View, EntityRef::new(EntityKind::Workspace, ws)).await?;
     }
 

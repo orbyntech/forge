@@ -2,16 +2,18 @@
 // and quick ways into the work. No problem list: problems live on Alerts and
 // on each object's page.
 import { Link } from "@tanstack/react-router";
-import { Bell, Box, Container, FolderKanban, LayoutGrid, Network, Plus, Rocket, Server, Workflow, Zap } from "lucide-react";
-import { useMemo } from "react";
+import { Bell, Box, Container, FolderKanban, LayoutGrid, Loader2, Network, Plus, Rocket, Server, Workflow, Zap } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { useAlarmStats, useAlarms } from "../api/alerts";
 import { useClusters, useJobs, useMe, useProjects, useServers, useServices } from "../api/hooks";
 import { type MetricsHistory, useMetricsHistory } from "../api/metrics";
 import type { Cluster, Job, Project, Server as Node, Service } from "../api/types";
-import { type DeployBucket, type FeedDeployment, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
+import { type DeployBucket, DEPLOY_SOURCE_LABEL, type FeedDeployment, feedDeployActive, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
+import { FeedDeploymentDrawer } from "../components/deploy/FeedDeploymentDrawer";
 import { liveState } from "../components/InstanceState";
+import { PrincipalName } from "../components/PrincipalName";
 import { MiniArea, MiniBars, type MiniPoint, dayLabel, hourLabel } from "../components/charts/Mini";
 import { jobAction, useJobNames } from "../components/jobMeta";
 import { Skeleton, ago, time } from "../components/ui";
@@ -54,6 +56,9 @@ export function Overview() {
   const since = hourStart() - 23 * HOUR;
   const fleet = useMetricsHistory({ spanMs: DAY, bucketMs: HOUR });
   const stats = useDeploymentStats({ since, bucket: "hour" });
+  // The same query as Recent deployments (one request): what runs now.
+  const recent = useDeploymentFeed({ since: since - 6 * DAY, limit: 6 });
+  const inProgress = (Array.isArray(recent.data) ? recent.data : []).filter(feedDeployActive).length;
   const alarmStats = useAlarmStats(7 * DAY);
 
   const nodes = useMemo(() => (Array.isArray(servers.data) ? servers.data : []), [servers.data]);
@@ -126,7 +131,20 @@ export function Overview() {
           icon={<Rocket className="i" />}
           label="Deploys today"
           value={stats.isError || stats.isLoading ? "—" : sum("total", today)}
-          sub={stats.isError ? "Deploy stats unavailable" : [`${sum("failed", today)} failed`, `${sum("rolled_back", today)} rolled back`].join(" · ")}
+          sub={
+            stats.isError ? (
+              "Deploy stats unavailable"
+            ) : (
+              <>
+                {inProgress > 0 && (
+                  <span className="row" style={{ display: "inline-flex", gap: 4 }} title="Deploys under way">
+                    <Loader2 className="i animate-spin" aria-hidden /> {inProgress} in progress ·{" "}
+                  </span>
+                )}
+                {[`${sum("failed", today)} failed`, `${sum("rolled_back", today)} rolled back`].join(" · ")}
+              </>
+            )
+          }
           art={deployBars.length ? <MiniBars points={deployBars} unit=" deploys" caption="Deploys per hour" /> : undefined}
         />
         <Kpi
@@ -274,6 +292,7 @@ function RecentDeployments({ since }: { since: number }) {
   const rows: FeedDeployment[] = Array.isArray(feed.data) ? feed.data : [];
   const recentJobs: Job[] = (Array.isArray(jobs.data) ? jobs.data : []).slice(0, 6);
   const tone = (s: string) => (s === "succeeded" || s === "success" ? "ok" : s === "failed" || s === "aborted" ? "bad" : s === "rolled_back" ? "warn" : "");
+  const [open, setOpen] = useState<FeedDeployment>();
   return (
     <Card title={fallback ? "Recent jobs" : "Recent deployments"} icon={<Rocket className="i" />} aside={<Link className="btn sm" to="/jobs">Jobs</Link>}>
       {fallback ? (
@@ -304,21 +323,28 @@ function RecentDeployments({ since }: { since: number }) {
           {rows.map((d) => (
             <div key={d.id} className={`ev2 ${tone(d.status)}`}>
               <div className="row" style={{ gap: 6, minWidth: 0 }}>
-                <Link className="trunc" style={{ fontWeight: 600 }} to="/services/$serviceId" params={{ serviceId: d.service_id }} title={d.service_name}>
-                  {d.service_name}
-                </Link>
+                <button type="button" className="linkbtn trunc" style={{ fontWeight: 600, fontSize: "inherit", textAlign: "left" }} onClick={() => setOpen(d)} title={`Open the deploy of ${d.target_name}`}>
+                  {d.stack_id ? `stack ${d.target_name}` : d.target_name}
+                </button>
                 {d.release && <span className="mono xs faint">r{d.release}</span>}
                 <span className="grow" />
+                {feedDeployActive(d) && <Loader2 className="i animate-spin" aria-label="In progress" />}
                 <StatusBadge status={d.status} />
               </div>
               <div className="sm muted">
-                <span title={time(d.created_at)}>{ago(d.created_at)}</span>
-                {d.principal ? ` · ${d.principal}` : ""}
+                <span title={time(d.created_at)}>{ago(d.created_at)}</span> · {DEPLOY_SOURCE_LABEL[d.source]}
+                {d.principal && (
+                  <>
+                    {" · "}
+                    <PrincipalName value={d.principal} />
+                  </>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
+      {open && <FeedDeploymentDrawer row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(undefined)} />}
       {fallback && <div className="xs faint mt"><Workflow className="i" /> The deployments feed needs a newer server; showing jobs.</div>}
     </Card>
   );

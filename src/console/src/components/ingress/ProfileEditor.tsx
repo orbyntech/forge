@@ -3,6 +3,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { useInstallations, useInstallPackage, useServers } from "../../api/hooks";
 import { useApplyClusterProfile, useSaveClusterProfile } from "../../api/ingress";
+import { useNeedsMfaStepUp } from "../../api/mfa";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Input, Select, UnsavedBar } from "../ui";
@@ -71,6 +72,8 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
   const toast = useToast();
   const installs = useInstallations().data ?? [];
   const install = useInstallPackage();
+  // Applying is MFA-guarded only while the server requires MFA and this session is not verified.
+  const stepUp = useNeedsMfaStepUp();
   const servers = useServers().data ?? [];
   const dnsNodes = servers.filter((n) => installs.some((i) => i.server_id === n.id && i.package === "powerdns" && i.status === "installed"));
   const saved = useMemo<ClusterProfile>(() => ({ ingress: data.profile?.ingress ?? null }), [data.profile]);
@@ -369,7 +372,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       {!dirty && (
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted">
-            <Shield className="size-3.5 shrink-0" /> Applying needs an MFA session; changes are audited.
+            <Shield className="size-3.5 shrink-0" /> {stepUp ? "Applying needs an MFA session; changes are audited." : "Changes are audited."}
           </span>
           <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Apply"}
@@ -378,7 +381,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       )}
       <UnsavedBar
         dirty={dirty}
-        summary={<span className="text-muted">Applying needs an MFA session.</span>}
+        summary={stepUp ? <span className="text-muted">Applying needs an MFA session.</span> : undefined}
         onDiscard={() => setP(saved)}
         saving={save.isPending}
         onSave={() => save.mutate(p)}

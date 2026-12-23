@@ -21,7 +21,8 @@ see [Deploy a tag to a stack](/docs/guides/deploy-webhooks/#deploy-a-tag-to-a-st
 
 ### forge webhooks list
 
-Deploy webhooks of the workspace
+Deploy webhooks of the workspace. The `RUN AS` column shows the service
+account deliveries run as, or `creator`.
 
 **Synopsis**
 
@@ -53,11 +54,12 @@ forge webhooks create [OPTIONS] --name <NAME>
 | --- | --- | --- | --- | --- | --- |
 | `<name>` | string | - | yes, unless `--name` is given | The webhook's name | `gh-release` |
 | `--name <NAME>` | string | - | no | The webhook's name, instead of the positional `<name>`. Not both | `--name gh-release` |
-| `--service` | string | - | no | Redeploy this service (id or name) … | - |
-| `--stack` | string | - | no | … or this compose stack (id) | - |
+| `--service` | string | - | one of `--service` and `--stack` | Redeploy this service (id or name). Not with `--stack` | `--service web` |
+| `--stack` | string | - | one of `--service` and `--stack` | Redeploy this compose stack (id). Not with `--service` | `--stack <stack-id>` |
 | `--signature` | string | `none` | no | none, github, gitlab or forge | - |
 | `--tag-pattern` | string | - | no | Tags a delivery may deploy (`v*`); needs a signature | - |
 | `--disabled` | flag | - | no | Create or keep it disabled | - |
+| `--run-as` | `<service-account>` or `new` | you | no | Run deliveries as this service account (id, `svc-<name>` or `<name>`), or `new` for one made for this webhook that may deploy only its target (see [Who a delivery runs as](/docs/guides/deploy-webhooks/#who-a-delivery-runs-as)). Needs `access.manage` | `--run-as new` |
 
 **Examples**
 
@@ -70,7 +72,14 @@ forge webhooks create staging-hook --service <service> --disabled
 forge webhooks create --name ci --service <service> --signature forge
 # A stack webhook whose deliveries set FORGE_TAG
 forge webhooks create --name stack-release --stack <stack-id> --signature forge --tag-pattern 'v*'
+# Run deliveries as a new service account that may deploy only this service
+forge webhooks create ci --service <service> --signature forge --run-as new
+# Run deliveries as an existing service account
+forge webhooks create ci --service <service> --signature forge --run-as svc-ci
 ```
+
+Exactly one of `--service` and `--stack` is required; giving both or
+neither is a usage error (exit 2).
 
 ### forge webhooks update
 
@@ -90,11 +99,12 @@ forge webhooks update [OPTIONS] <WEBHOOK> --name <NAME>
 | `<webhook>` | string | - | yes | Webhook id or name | - |
 | `<name>` | string | - | yes, unless `--name` is given | The webhook's name | `gh-release` |
 | `--name <NAME>` | string | - | no | The webhook's name, instead of the positional `<name>`. Not both | `--name gh-release` |
-| `--service` | string | - | no | Redeploy this service (id or name) … | - |
-| `--stack` | string | - | no | … or this compose stack (id) | - |
+| `--service` | string | - | one of `--service` and `--stack` | Redeploy this service (id or name). Not with `--stack` | `--service web` |
+| `--stack` | string | - | one of `--service` and `--stack` | Redeploy this compose stack (id). Not with `--service` | `--stack <stack-id>` |
 | `--signature` | string | `none` | no | none, github, gitlab or forge | - |
 | `--tag-pattern` | string | - | no | Tags a delivery may deploy (`v*`); needs a signature | - |
 | `--disabled` | flag | - | no | Create or keep it disabled | - |
+| `--run-as` | `<service-account>` or `new` | you | no | Run deliveries as this service account (id, `svc-<name>` or `<name>`), or `new` for one made for this webhook that may deploy only its target (see [Who a delivery runs as](/docs/guides/deploy-webhooks/#who-a-delivery-runs-as)). Needs `access.manage` | `--run-as new` |
 
 **Examples**
 
@@ -105,7 +115,13 @@ forge webhooks update <webhook> gh-release --service <service> --signature githu
 forge webhooks update <webhook> gh-release --service <service> --disabled
 # Rename it with --name
 forge webhooks update <webhook> --name gh-release-v2 --service <service> --signature github --tag-pattern 'v*'
+# Keep it running as its service account (leaving out --run-as sets it back to you)
+forge webhooks update <webhook> gh-release --service <service> --signature github --run-as svc-ci
 ```
+
+`update` sends the whole webhook again: a flag you leave out takes its
+default, so leaving out `--tag-pattern` clears the pattern and leaving out
+`--run-as` makes deliveries run as you.
 
 ### forge webhooks delete
 
@@ -122,13 +138,15 @@ forge webhooks delete [OPTIONS] <WEBHOOK>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<webhook>` | string | - | yes | Webhook id or name | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
+
+Asks you to type the webhook's name, as you gave it, at the terminal; `--yes`
+cannot skip it (see [Deletes need a typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Examples**
 
 ```sh
-# Delete a webhook without prompting
-forge webhooks delete <webhook> --yes
+# Delete a webhook (type its name when asked)
+forge webhooks delete gh-release
 ```
 
 ### forge webhooks rotate

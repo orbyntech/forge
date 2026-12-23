@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self};
-use crate::support::{confirm, resolve_node};
+use crate::support::{DeletePrompt, confirm, confirm_delete, resolve_node};
 use crate::{Global, connect, target};
 
 use crate::support::bodies::*;
@@ -55,7 +55,14 @@ pub(crate) async fn stack_edit(g: &Global, api: &mut Api, server: &str, cmd: Sta
         StackEditCmd::Delete { stack, environment, yes } => {
             let s = resolve_stack(api, &stack, environment.as_deref()).await?;
             let id = s["stack"]["id"].as_str().unwrap_or_default().to_owned();
-            confirm(g, yes, &format!("Delete stack {} and its revisions on {server}?", s["stack"]["name"]))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete stack {} and its revisions on {server}?", s["stack"]["name"]),
+                    expected: s["stack"]["name"].as_str().unwrap_or(&stack),
+                    yes,
+                },
+            )?;
             show(g, &api.call(reqwest::Method::DELETE, &format!("/api/v1/stacks/{id}"), None).await?, None)
         }
         StackEditCmd::Refresh { stack, environment } => {
@@ -221,7 +228,15 @@ pub async fn stacks(g: &Global, cmd: StacksCmd) -> Result<()> {
                 if volumes { " AND DELETE ITS VOLUMES (data is lost)" } else { "" },
                 t.server
             );
-            confirm(g, yes, &what)?;
+
+            // Deleting the volumes loses data, so it asks like a delete.
+            if volumes {
+                let name = s["stack"]["name"].as_str().unwrap_or(&stack);
+                confirm_delete(g, &DeletePrompt { what: &what, expected: name, yes })?;
+            } else {
+                confirm(g, yes, &what)?;
+            }
+
             let started = api.post(&format!("/api/v1/stacks/{id}/down"), &down_body(volumes, server)?).await?;
             jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
         }

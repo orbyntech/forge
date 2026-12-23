@@ -336,7 +336,7 @@ impl FromRequestParts<AppState> for Caller {
                 // Agents never hold MFA, not even with the development toggle.
                 session.session.mfa = false;
             } else {
-                session.session.mfa |= !state.config.mfa_required();
+                session.session.mfa |= !state.sign_in.mfa_policy.required();
                 activity::record(state, parts, &session.session, source_ip.as_ref()).await;
             }
 
@@ -358,7 +358,7 @@ impl FromRequestParts<AppState> for Caller {
         let factor_verified = session.session.mfa;
 
         // Local development only (refused at start-up for non-loopback URLs).
-        session.session.mfa |= !state.config.mfa_required();
+        session.session.mfa |= !state.sign_in.mfa_policy.required();
 
         if !is_safe(&parts.method) {
             let header = parts.headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok());

@@ -196,6 +196,39 @@ impl Store {
         Ok(unknown_versions(rows.iter().filter_map(|r| sqlx::Row::try_get::<i64, _>(r, "version").ok())))
     }
 
+    /// Reads one setting from the database at `url` without migrating or
+    /// writing anything: a SQLite file is opened read-only, and a missing
+    /// file is `None`. For commands that may run as another user than the
+    /// server (root), which must not create database files.
+    pub async fn peek_setting(url: &str, key: &str) -> Result<Option<String>, DomainError> {
+        DRIVERS.call_once(install_default_drivers);
+
+        let url = match url.strip_prefix("sqlite:") {
+            Some(rest) => {
+                let rest = rest.strip_prefix("//").unwrap_or(rest);
+                let path = rest.split('?').next().unwrap_or(rest);
+
+                if !tokio::fs::try_exists(path).await.map_err(DomainError::internal)? {
+                    return Ok(None);
+                }
+
+                format!("sqlite:{path}?mode=ro")
+            }
+            None => url.to_owned(),
+        };
+
+        let pool = AnyPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(10))
+            .connect(&url)
+            .await
+            .map_err(DomainError::internal)?;
+        let row = sqlx::query("SELECT value FROM settings WHERE key = $1").bind(key).fetch_optional(&pool).await;
+        pool.close().await;
+
+        row.map_err(db_err)?.map(|r| row::text(&r, "value")).transpose()
+    }
+
     /// SQLite only: a consistent copy of the database at `path` (`VACUUM
     /// INTO`), e.g. before an upgrade. Returns `false` for other databases.
     pub async fn backup_sqlite(&self, url: &str, path: &std::path::Path) -> forge_core::DomainResult<bool> {
@@ -258,6 +291,23 @@ mod postgres_migration_tests {
         let fk = first.sql.find("ADD CONSTRAINT servers_cluster_id_fkey").unwrap();
         assert!(col < clusters && clusters < fk);
         assert!(!first.sql.contains(PG_0001_FORWARD_REF));
+    }
+
+    /// `peek_setting` reads without creating: a missing file stays missing.
+    #[tokio::test]
+    async fn a_setting_is_peeked_without_creating_the_database() {
+        use forge_core::ports::SettingsRepository;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        let url = format!("sqlite:{}?mode=rwc", path.display());
+        assert_eq!(Store::peek_setting(&url, "server.require_mfa").await.unwrap(), None);
+        assert!(!path.exists(), "nothing created");
+
+        let store = Store::open_sqlite(&path).await.unwrap();
+        store.put_setting("server.require_mfa", "true", forge_core::Timestamp(1)).await.unwrap();
+        assert_eq!(Store::peek_setting(&url, "server.require_mfa").await.unwrap().as_deref(), Some("true"));
+        assert_eq!(Store::peek_setting(&url, "other").await.unwrap(), None);
     }
 
     /// Runs only when `FORGE_TEST_POSTGRES_URL` points at an empty database.

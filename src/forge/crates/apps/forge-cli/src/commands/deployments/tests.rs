@@ -49,10 +49,14 @@ fn feed_rows_read_well_in_a_table() {
     let mut rows = vec![
         json!({ "service_id": "0123456789", "service_name": "web", "created_at": 0 }),
         json!({ "service_id": "abcdef0123", "service_name": null, "created_at": null }),
+        json!({ "service_id": null, "stack_id": "5555555555", "stack_name": "shop", "created_at": 0 }),
+        json!({ "service_id": null, "stack_id": "5555555555", "stack_name": null, "created_at": 0 }),
     ];
     feed_rows(&mut rows);
-    assert_eq!(rows[0]["service"], "web");
+    assert_eq!(rows[0]["target"], "web");
     assert_eq!(rows[0]["created"], "1970-01-01 00:00");
-    assert_eq!(rows[1]["service"], "abcdef01 (deleted)");
+    assert_eq!(rows[1]["target"], "abcdef01 (deleted)");
     assert_eq!(rows[1]["created"], "-");
+    assert_eq!(rows[2]["target"], "stack shop");
+    assert_eq!(rows[3]["target"], "stack 55555555 (deleted)");
 }

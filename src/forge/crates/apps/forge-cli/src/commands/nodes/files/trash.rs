@@ -8,7 +8,7 @@ use crate::api::Api;
 use crate::encode::enc;
 use crate::error::Result;
 use crate::out;
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 
 use super::*;
 
@@ -36,7 +36,8 @@ pub enum TrashCmd {
         id: Option<String>,
         #[arg(long)]
         root: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -65,7 +66,14 @@ pub(super) async fn trash(g: &Global, mut api: Api, cmd: TrashCmd) -> Result<()>
         TrashCmd::Purge { node, id: entry, root, yes } => {
             let id = node_id(&mut api, &node).await?;
             let what = entry.as_deref().map_or_else(|| "the whole trash".to_owned(), |e| format!("trash entry {e}"));
-            confirm(g, yes, &format!("Permanently purge {what} on {node}?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Permanently purge {what} on {node}?"),
+                    expected: entry.as_deref().unwrap_or(&node),
+                    yes,
+                },
+            )?;
             let v = api.post(&format!("{}/trash/purge", base(&id)), &json!({ "root": root, "id": entry })).await?;
             out::result(g.output, &v, None);
         }

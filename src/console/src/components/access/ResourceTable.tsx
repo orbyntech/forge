@@ -10,6 +10,8 @@ import { byArea, useEffectiveAccess, type CatalogAction, type Profile } from "..
 import { errorText } from "../../app/toast";
 import { Button, Empty, Skeleton, Switch, ago, time } from "../ui";
 import { AddPopover, EXPIRY_OPTIONS, Tag, TagLegend } from "./AddPopover";
+import { roleLabel } from "../team/roles";
+import type { BuiltinHeld } from "./builtin";
 import { assignKey, stagedAssigns, unassignKey, type AccessModel, type Principal, type Staging } from "./model";
 import { flatScopes, KIND_LABEL, LevelChip, scopePath, ScopeLink, type ScopeIndex, type ScopeNode } from "./scopes";
 
@@ -23,6 +25,8 @@ interface Props {
   staging: Staging;
   roles: Profile[];
   catalog: CatalogAction[];
+  /** A user's built-in roles (role bindings) at a resource; read-only here. */
+  builtin?: (key: string) => BuiltinHeld[];
 }
 
 export function ResourceTable(p: Props) {
@@ -34,7 +38,7 @@ export function ResourceTable(p: Props) {
   const rows = all.filter(({ node }) => {
     if (f.level && node.kind !== f.level) return false;
     if (needle && !`${scopePath(p.idx, node)} ${node.id}`.toLowerCase().includes(needle)) return false;
-    if (f.only && !p.model.reaches(p.principal, node.key) && stagedAssigns(p.staging, p.principal, node.key).length === 0) return false;
+    if (f.only && !p.model.reaches(p.principal, node.key) && stagedAssigns(p.staging, p.principal, node.key).length === 0 && !p.builtin?.(node.key).length) return false;
     return true;
   });
   const pages = Math.max(1, Math.ceil(rows.length / f.size));
@@ -75,6 +79,7 @@ export function ResourceTable(p: Props) {
             { state: "inherited", label: "Inherited" },
             { state: "adding", label: "Staged add" },
             { state: "removing", label: "Staged removal" },
+            ...(p.builtin ? [{ state: "builtin" as const, label: "Built-in role" }] : []),
           ]}
         />
       </div>
@@ -134,9 +139,10 @@ export function ResourceTable(p: Props) {
   );
 }
 
-function ResourceRow({ principal, idx, model, staging, roles, catalog, node, depth, fullPath, open, onToggle }: Props & { node: ScopeNode; depth: number; fullPath: boolean; open: boolean; onToggle: () => void }) {
+function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, node, depth, fullPath, open, onToggle }: Props & { node: ScopeNode; depth: number; fullPath: boolean; open: boolean; onToggle: () => void }) {
   const [expiry, setExpiry] = useState("");
   const held = model.heldAt(principal, node.key);
+  const builtins = builtin?.(node.key) ?? [];
   const direct = held.filter((h) => h.direct);
   const inherited = held.filter((h) => !h.direct);
   const adding = stagedAssigns(staging, principal, node.key);
@@ -183,6 +189,15 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, node, dep
             {inherited.map((h) => (
               <Tag key={`i:${h.assignment.id}`} state="inherited" title={`${roleName(h.assignment.profile_id)} ${h.via}`}>
                 {roleName(h.assignment.profile_id)}
+              </Tag>
+            ))}
+            {builtins.map((h) => (
+              <Tag
+                key={`b:${h.binding.id}`}
+                state={h.direct ? "builtin" : "inherited"}
+                title={`Built-in role ${roleLabel(h.binding.role)}${h.direct ? " bound here" : ` ${h.via}`}. Grant and revoke built-in roles from Team › Members.`}
+              >
+                {roleLabel(h.binding.role)}
               </Tag>
             ))}
             <AddPopover

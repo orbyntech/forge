@@ -179,7 +179,11 @@ Exit codes:
 
 Calls an operation by its id. `-p` fills the path parameters, `-q` adds query
 parameters, and `--body` sends a JSON body. A call that changes state (any
-method but `GET`) asks for confirmation first. Needs whatever the operation
+method but `GET`) asks for confirmation first: `yes` for most methods, which
+`--yes` skips. A `DELETE` operation asks you to type the request path, with
+the parameters filled in and any query string, such as
+`/api/v1/environments/<environment-id>`; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs whatever the operation
 needs; see `forge api describe`.
 
 **Synopsis**
@@ -199,7 +203,7 @@ forge api call [OPTIONS] <OPERATION>
 | `--out-file <OUT_FILE>` | path | none | for `stream` operations | Writes a byte-stream answer (a download) to this file. The file must not exist yet | `--out-file backup.tar.gz` |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | string | a random key per call | no | The `Idempotency-Key` header of a change. Reuse it to retry safely after a lost answer: the server returns the stored result instead of running the change again | `--idempotency-key move-ns-<environment-id>` |
 | `--no-validate` | flag | off | no | Send the body without checking it against the operation's schema | `--no-validate` |
-| `--yes` | flag | off | no | Confirm a call that changes state. Required with `--non-interactive` | `--yes` |
+| `--yes` | flag | off | no | Confirm a call that changes state. Required with `--non-interactive`. Ignored for a `DELETE` operation | `--yes` |
 
 **Examples**
 
@@ -233,11 +237,13 @@ error, which `call` returns the same way.
 Exit codes:
 
 - `0`: success.
-- `1`: you answered anything but `yes` at the prompt.
+- `1`: you answered anything but `yes` at the prompt, or typed the wrong
+  path for a `DELETE`.
 - `2`: a missing path parameter, a `-p` the path has no `{name}` for, a `-p` or `-q` without `=`, a body that is
   not valid JSON or does not match the schema (`invalid_body`), a `stream`
   operation without `--out-file`, an `sse` or `websocket` operation (use its
-  typed command), `--yes` missing without a terminal, or a `400`/`422` answer.
+  typed command), `--yes` missing without a terminal, a `DELETE` without a
+  terminal (`confirmation_needs_terminal`), or a `400`/`422` answer.
 - `3`: not signed in.
 - `4`: the server denied the action.
 - `5`: the action needs an MFA-verified session (`step_up_required`). In a
@@ -257,7 +263,9 @@ Sends a raw request to a path on the server. Use it when you know the
 endpoint from the [REST API reference](/docs/reference/rest-api/). The body check
 runs when the path and method match an operation in the OpenAPI document. A
 request that changes state (any method but `GET`) asks for confirmation
-first.
+first: `yes` for most methods, which `--yes` skips. A `DELETE` asks you to
+type `<PATH>` as you gave it; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -274,7 +282,7 @@ forge api request [OPTIONS] <METHOD> <PATH>
 | `--body <BODY>` | JSON, `@file`, or `@-` | none | no | The JSON body: inline, read from a file, or read from stdin | `--body @-` |
 | `--idempotency-key <IDEMPOTENCY_KEY>` | string | a random key per call | no | The `Idempotency-Key` header of a change. Reuse it to retry safely after a lost answer | `--idempotency-key create-ns-web` |
 | `--no-validate` | flag | off | no | Send the body without checking it against the operation's schema | `--no-validate` |
-| `--yes` | flag | off | no | Confirm a request that changes state. Required with `--non-interactive` | `--yes` |
+| `--yes` | flag | off | no | Confirm a request that changes state. Required with `--non-interactive`. Ignored for `DELETE` | `--yes` |
 
 **Examples**
 
@@ -285,6 +293,8 @@ forge api request GET /api/v1/servers
 forge api request GET '/api/v1/audit?limit=20'
 # A change with the body from stdin
 echo '{"name": "web", "cluster_id": "<cluster-id>"}' | forge api request POST /api/v1/environments --body @- --yes
+# A delete: type the path when asked
+forge api request DELETE /api/v1/environments/<environment-id>
 ```
 
 **Output**
@@ -315,10 +325,12 @@ $ forge -o json api request POST /api/v1/environments --body '{"name": 7, "extra
 Exit codes:
 
 - `0`: success.
-- `1`: you answered anything but `yes` at the prompt.
+- `1`: you answered anything but `yes` at the prompt, or typed the wrong
+  path for a `DELETE`.
 - `2`: an unknown method, a path that does not start with `/`, a body that
   is not valid JSON or does not match the schema (`invalid_body`), `--yes`
-  missing without a terminal, or a `400`/`422` answer.
+  missing without a terminal, a `DELETE` without a terminal
+  (`confirmation_needs_terminal`), or a `400`/`422` answer.
 - `3`: not signed in.
 - `4`: the server denied the action.
 - `5`: the action needs an MFA-verified session (`step_up_required`). In a

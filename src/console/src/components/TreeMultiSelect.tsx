@@ -75,6 +75,12 @@ export const treeRules = {
     return { groups, leaves: [...others, ...mine.map((m) => ({ group: g.id, leaf: m }))] };
   },
   count: (sel: TreeSelection) => sel.groups.length + sel.leaves.length,
+  /**
+   * A row's count with its unit ("1 service", "2 nodes"). Headers count the
+   * groups under them and groups count their leaves, so the unit keeps an
+   * environment's "1 service" from reading against its service's "2 nodes".
+   */
+  countLabel: (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`,
 };
 
 type Row =
@@ -121,6 +127,8 @@ export function TreeMultiSelect({
   placeholder = "All",
   label,
   noun = "items",
+  itemNoun,
+  leafNoun = "node",
   className = "",
   searchPlaceholder = "Search services and nodes…",
 }: {
@@ -135,8 +143,13 @@ export function TreeMultiSelect({
   label: string;
   /** Plural used in the footer ("3 services"). */
   noun?: string;
+  /** Singular of `noun`, for header counts ("1 service"); defaults to `noun` without its final "s". */
+  itemNoun?: string;
+  /** Singular name of a leaf, for group counts ("2 nodes"). */
+  leafNoun?: string;
   className?: string;
 }) {
+  const one = itemNoun ?? noun.replace(/s$/, "");
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const n = treeRules.count(value);
@@ -205,7 +218,7 @@ export function TreeMultiSelect({
             style={{ width: "max(var(--radix-popover-trigger-width), 260px)" }}
             className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-sm-dense shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
-            <Panel groups={groups} value={value} onChange={onChange} label={label} noun={noun} searchPlaceholder={searchPlaceholder} />
+            <Panel groups={groups} value={value} onChange={onChange} label={label} noun={noun} one={one} leafNoun={leafNoun} searchPlaceholder={searchPlaceholder} />
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -220,6 +233,8 @@ function Panel({
   onChange,
   label,
   noun,
+  one,
+  leafNoun,
   searchPlaceholder,
 }: {
   groups: TreeGroup[];
@@ -227,6 +242,9 @@ function Panel({
   onChange: (s: TreeSelection) => void;
   label: string;
   noun: string;
+  /** Singular of `noun`. */
+  one: string;
+  leafNoun: string;
   searchPlaceholder: string;
 }) {
   const uid = useId();
@@ -427,9 +445,7 @@ function Panel({
                 <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.label}>
                   {r.label}
                 </span>
-                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${r.groups.length} ${noun}`}>
-                  {r.groups.length}
-                </span>
+                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums">{treeRules.countLabel(r.groups.length, one, noun)}</span>
               </div>
             );
           }
@@ -484,9 +500,7 @@ function Panel({
               </span>
               {r.kind === "leaf" && r.leaf.badge && <span className="shrink-0 rounded bg-panel-2 px-1 text-[10.5px] text-faint">{r.leaf.badge}</span>}
               {r.kind === "group" && (
-                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums" title={`${count} node${count === 1 ? "" : "s"}`}>
-                  {count}
-                </span>
+                <span className="shrink-0 font-mono text-2xs text-faint tabular-nums">{treeRules.countLabel(count, leafNoun)}</span>
               )}
             </div>
           );

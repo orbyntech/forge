@@ -74,6 +74,26 @@ async fn environments_are_created_and_moved_inside_clusters() {
     assert!(text.contains("environment.create") && text.contains("environment.move"));
 }
 
+/// A protected environment is never deleted directly: lifting the
+/// protection (which needs MFA) comes first.
+#[tokio::test]
+async fn a_protected_environment_is_not_deleted() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "lab"})).await;
+    let (_, shop) = admin.post("/api/v1/projects", json!({"name": "shop"})).await;
+    let body = json!({"name": "prod", "cluster_id": cl["id"], "project_id": shop["id"], "protected": true});
+    let (s, prod) = admin.post("/api/v1/environments", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{prod}");
+
+    let (s, e) = admin.call(Method::DELETE, &format!("/api/v1/environments/{}", id(&prod)), None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e.to_string().contains("protected"), "{e}");
+
+    let (_, all) = admin.get("/api/v1/environments").await;
+    assert!(all.as_array().unwrap().iter().any(|e| e["id"] == prod["id"]), "{all}");
+}
+
 /// Projects (D-102): CRUD, the environments listed with a group, rename
 /// and delete of environments, attaching legacy ones, and a binding on a
 /// group reaching its environments only.

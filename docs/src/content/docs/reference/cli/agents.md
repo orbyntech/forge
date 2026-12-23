@@ -58,13 +58,14 @@ forge -o json agents versions | jq -r '.result.nodes[] | select(.updatable) | .h
 
 **Output**
 
-The table goes to stdout; the summary line goes to stderr:
+The summary line goes to stderr first, then the table to stdout:
 
 ```text
-NODE     STATUS  OS     AGENT                      OUTDATED
-node-01  online  linux  0.1.1-dev.20261113.214755  false
-node-02  online  linux  0.1.1-dev.20261113.214755  false
+$ forge agents versions
 control plane: 0.1.1-dev.20261113.214755 · 0 outdated
+NODE     STATUS  OS     AGENT                      OUTDATED
+node-01  online  linux  0.1.1-dev.20261113.214755  no
+node-02  online  linux  0.1.1-dev.20261113.214755  no
 ```
 
 With `-o json`, the server's whole answer. `target` is the control plane's
@@ -72,6 +73,7 @@ version, `outdated` counts the outdated nodes, and `updatable` is `true` for
 an outdated Linux node. With `-o json`, `--outdated` does not filter `nodes`:
 
 ```json
+$ forge -o json agents versions
 {
   "result": {
     "nodes": [
@@ -171,12 +173,25 @@ forge agents update --all --canary 1 --wait --wait-timeout-secs 7200 --yes
 **Output**
 
 Not captured on a live system, because it restarts agents. The shapes come
-from the server's schema; the default output prints the same objects
-without the wrapper.
+from the server's schema. The default output prints each object as
+key/value lines in key order, with lists of objects as indented tables and
+empty fields left out. The examples below show `-o json`.
 
-Without `--canary` and `--wait`, the queued jobs:
+Without `--canary` and `--wait`, the queued jobs. The default output:
+
+```text
+$ forge agents update node-01 --yes
+jobs:
+  JOB_ID    SERVER_ID
+  <job-id>  <node-id>
+target  <control-plane-version>
+```
+
+With `-o json`, a node that already has an update queued is listed under
+`refused`:
 
 ```json
+$ forge -o json agents update node-01 node-02 --yes
 {
   "result": {
     "target": "<control-plane-version>",
@@ -184,7 +199,7 @@ Without `--canary` and `--wait`, the queued jobs:
       { "server_id": "<node-id>", "job_id": "<job-id>" }
     ],
     "refused": [
-      { "server_id": "<node-id>", "error": "another update of this node is queued or running (job <job-id>)" }
+      { "server_id": "<node-id-2>", "error": "another update of this node is queued or running (job <job-id-2>)" }
     ]
   },
   "schema": "forge.cli/v1"
@@ -195,6 +210,7 @@ With `--wait`, the final status of each job. `error` is the job's last error,
 or `null`:
 
 ```json
+$ forge -o json agents update --all --wait --yes
 {
   "result": {
     "target": "<control-plane-version>",
@@ -211,6 +227,7 @@ With `--canary`, the rollout job and its size. With `--canary --wait`, the
 output is `{"target": …, "rollout": <job>}` with the finished job:
 
 ```json
+$ forge -o json agents update --all --canary 2 --yes
 {
   "result": {
     "job": { "id": "<job-id>", "kind": "agent.rollout", "status": "queued", … },
@@ -319,26 +336,18 @@ forge agents auto-update --disable --yes
 
 **Output**
 
-Showing, captured on a server where the setting was never saved:
+Showing, captured on a server where the setting was never saved. The
+default output leaves out empty fields:
 
 ```text
-{
-  "batch": 0,
-  "days": [],
-  "enabled": false,
-  "enabled_at": null,
-  "enabled_by": null,
-  "end": "",
-  "expires_at": null,
-  "last_error": null,
-  "last_job": null,
-  "last_target": null,
-  "start": "",
-  "timezone": "UTC"
-}
+$ forge agents auto-update
+batch     0
+enabled   no
+timezone  UTC
 ```
 
 ```json
+$ forge -o json agents auto-update
 {
   "result": {
     "batch": 0,
@@ -359,9 +368,23 @@ Showing, captured on a server where the setting was never saved:
 ```
 
 A change prints the saved setting in the same shape. Shape from the server's
-schema; not captured on a live system:
+schema; not captured on a live system. Times show in your local zone:
+
+```text
+$ forge agents auto-update --enable --days sat,sun --start 02:00 --end 05:00 --batch 1 --yes
+batch       1
+days        sat, sun
+enabled     yes
+enabled_at  2026-11-13 17:22:05 UTC
+enabled_by  user:<user-id>
+end         05:00
+expires_at  2027-02-11 17:22:05 UTC
+start       02:00
+timezone    UTC
+```
 
 ```json
+$ forge -o json agents auto-update --enable --days sat,sun --start 02:00 --end 05:00 --batch 1 --yes
 {
   "result": {
     "enabled": true,

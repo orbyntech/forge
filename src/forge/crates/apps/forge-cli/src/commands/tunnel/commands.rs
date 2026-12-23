@@ -130,8 +130,8 @@ pub enum GrantsCmd {
         /// The grant id (from `forge tunnel grants list`).
         #[arg(value_name = "ID")]
         id: String,
-        /// Do not ask first (required with --non-interactive).
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }

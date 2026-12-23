@@ -73,14 +73,14 @@ async fn the_feed_lists_a_workspaces_deployments_newest_first_with_their_place()
     let rows = s.store.feed(&all(s.ws)).await.unwrap();
     assert_eq!(rows.len(), 6);
     assert!(rows.windows(2).all(|w| w[0].created_at > w[1].created_at));
-    assert_eq!(rows[0].service_id, s.web);
+    assert_eq!(rows[0].service_id, Some(s.web));
     assert_eq!(
         (rows[0].service_name.as_deref(), rows[0].environment_id, rows[0].project_id),
         (Some("web"), Some(s.prod), Some(s.project))
     );
-    let api = rows.iter().find(|r| r.service_id == s.api).unwrap();
+    let api = rows.iter().find(|r| r.service_id == Some(s.api)).unwrap();
     assert_eq!((api.state, api.project_id), (DeploymentState::RolledBack, None));
-    let gone = rows.iter().find(|r| r.service_id == s.gone).unwrap();
+    let gone = rows.iter().find(|r| r.service_id == Some(s.gone)).unwrap();
     assert_eq!((gone.service_name.as_deref(), gone.environment_id), (None, None));
 
     // Filters.

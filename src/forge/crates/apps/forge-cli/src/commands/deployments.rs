@@ -15,7 +15,8 @@ const PER_REQUEST: usize = 200;
 
 const FEED_COLS: &[Col] = &[
     ("ID", "/id"),
-    ("SERVICE", "/service"),
+    ("TARGET", "/target"),
+    ("SOURCE", "/source"),
     ("RELEASE", "/release"),
     ("STATUS", "/status"),
     ("KIND", "/kind"),
@@ -44,7 +45,8 @@ impl Bucket {
 
 #[derive(Subcommand, Debug)]
 pub enum DeploymentsCmd {
-    /// Deployments of every service you can see, newest first.
+    /// Deploys of every service and stack you can see, newest first:
+    /// release rollouts and manual, webhook, stack and tag-watch deploys.
     List {
         /// Only services in this project (id).
         #[arg(long)]
@@ -110,12 +112,23 @@ fn query(pairs: Vec<(&str, Option<String>)>) -> String {
 /// Readable columns for the table (JSON keeps the raw fields).
 fn feed_rows(rows: &mut [Value]) {
     for r in rows {
-        let service = r["service_name"].as_str().map_or_else(
-            || format!("{} (deleted)", r["service_id"].as_str().unwrap_or("?").chars().take(8).collect::<String>()),
-            str::to_owned,
-        );
-        r["service"] = Value::from(service);
+        r["target"] = Value::from(target_of(r));
         r["created"] = Value::from(minute(r["created_at"].as_i64()));
+    }
+}
+
+/// `web` for a service, `stack shop` for a stack; a deleted one shows its
+/// id's start and `(deleted)`.
+fn target_of(r: &Value) -> String {
+    let (prefix, name, id) = if r["stack_id"].is_string() {
+        ("stack ", &r["stack_name"], &r["stack_id"])
+    } else {
+        ("", &r["service_name"], &r["service_id"])
+    };
+
+    match name.as_str() {
+        Some(n) => format!("{prefix}{n}"),
+        None => format!("{prefix}{} (deleted)", id.as_str().unwrap_or("?").chars().take(8).collect::<String>()),
     }
 }
 

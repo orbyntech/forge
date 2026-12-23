@@ -227,8 +227,11 @@
     let left = r.left + scrollX;
     const vw = document.documentElement.clientWidth; // excludes the scrollbar, unlike innerWidth
     if (left + p.offsetWidth > vw - 8) left = vw - p.offsetWidth - 8 + scrollX;
-    let top = r.bottom + 6 + scrollY;
-    if (r.bottom + p.offsetHeight + 12 > innerHeight && r.top > p.offsetHeight + 12) top = r.top - p.offsetHeight - 6 + scrollY;
+    // Opens on the side with room, and never taller than it: the body scrolls
+    const below = innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = p.offsetHeight > below && above > below;
+    p.style.maxHeight = Math.max(120, Math.min(p.offsetHeight, up ? above : below)) + "px";
+    const top = (up ? r.top - p.offsetHeight - 6 : r.bottom + 6) + scrollY;
     p.style.left = Math.max(8, left) + "px";
     p.style.top = top + "px";
     openPop = { p, anchor };

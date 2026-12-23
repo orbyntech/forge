@@ -26,19 +26,56 @@ export interface Webhook {
   signature: WebhookSignature;
   tag_pattern: string | null;
   enabled: boolean;
+  /** Service account the deliveries run as; null: they run as `created_by`. */
+  run_as: string | null;
   created_by: string;
   created_at?: number;
   updated_at?: number;
   last_delivery_at: number | null;
 }
 
-/** Create body. On update only `name`, `tag_pattern` and `enabled` change. */
+/**
+ * Create and update body. On update `name`, `tag_pattern`, `enabled` and
+ * `run_as` change. PUT is a full replacement: a body without `run_as` makes the
+ * webhook run as its creator again. `create_service_account` makes a new
+ * account scoped to the target and never comes with `run_as`.
+ */
 export interface WebhookBody {
   name: string;
   target: WebhookTarget;
   signature: WebhookSignature;
   tag_pattern?: string | null;
   enabled: boolean;
+  run_as?: string | null;
+  create_service_account?: boolean;
+}
+
+/** Who deliveries run as: the person who saves the webhook, an existing service account, or a new one. */
+export type WebhookRunAs = { kind: "creator" } | { kind: "account"; id: string } | { kind: "new" };
+
+/** The create/edit form of a webhook. */
+export interface WebhookForm {
+  name: string;
+  signature: WebhookSignature;
+  tag_pattern: string;
+  enabled: boolean;
+  run_as: WebhookRunAs;
+}
+
+/** The run-as choice of an existing webhook. */
+export const webhookRunAs = (w: Pick<Webhook, "run_as">): WebhookRunAs => (w.run_as ? { kind: "account", id: w.run_as } : { kind: "creator" });
+
+/** Turns the form into a create or update body; always carries the run-as choice. */
+export function webhookBody(form: WebhookForm, target: WebhookTarget): WebhookBody {
+  const base = { name: form.name.trim(), target, signature: form.signature, tag_pattern: form.tag_pattern.trim() || null, enabled: form.enabled };
+  switch (form.run_as.kind) {
+    case "new":
+      return { ...base, create_service_account: true };
+    case "account":
+      return { ...base, run_as: form.run_as.id };
+    case "creator":
+      return { ...base, run_as: null };
+  }
 }
 
 /** Create and rotate: the token and secret are shown once. `secret` is null for `none`. */
@@ -82,6 +119,7 @@ function normWebhook(v: unknown): Webhook {
     signature: oneOf(o.signature, WEBHOOK_SIGNATURES, "none"),
     tag_pattern: optStr(o.tag_pattern),
     enabled: o.enabled !== false,
+    run_as: optStr(o.run_as),
     created_by: str(o.created_by),
     created_at: num(o.created_at),
     updated_at: num(o.updated_at),

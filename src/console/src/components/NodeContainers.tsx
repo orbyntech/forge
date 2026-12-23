@@ -12,10 +12,11 @@ import {
   useContainerQuery,
 } from "../api/hooks";
 import type { Server } from "../api/types";
+import { useTerminals } from "../app/terminals";
 import { errorText, useToast } from "../app/toast";
 import { useStacks } from "../api/stacks";
 import { AdoptContainerDialog, isForgeServiceContainer } from "./AdoptContainer";
-import { StoredContainerLogs } from "./containers/StoredContainerLogs";
+import { ContainerLogTab } from "./containers/ContainerLogTab";
 import { StackTable } from "./stacks/StackList";
 import { Pager, usePaged } from "./Pager";
 import { ContainerPorts } from "./containers/ContainerPorts";
@@ -41,7 +42,8 @@ export function NodeContainers({ node }: { node: Server }) {
   const [adopting, setAdopting] = useState<ContainerSummary>();
   const rm = useRowMenu();
   const navigate = useNavigate();
-  const openContainer = (c: ContainerSummary, tab?: "logs" | "shell" | "environment") =>
+  const terminals = useTerminals();
+  const openContainer = (c: ContainerSummary, tab?: "logs" | "environment") =>
     void navigate({ to: "/nodes/$nodeId/containers/$containerId", params: { nodeId: node.id, containerId: c.id }, search: tab ? { tab } : {} });
   const [stats, setStats] = useState<Record<string, { cpu_percent: number; memory_bytes: number; memory_limit: number }>>({});
 
@@ -106,7 +108,7 @@ export function NodeContainers({ node }: { node: Server }) {
     return [
       { label: "Open", icon: Container, onSelect: () => openContainer(c) },
       { label: "Logs", icon: FileText, tone: "accent", onSelect: () => openContainer(c, "logs") },
-      { label: "Shell", icon: SquareTerminal, disabled: !up, hint: up ? undefined : "The container is not running", onSelect: () => openContainer(c, "shell") },
+      { label: "Shell", icon: SquareTerminal, disabled: !up, hint: up ? undefined : "The container is not running", onSelect: () => terminals.openContainer(node, { id: c.id, name: c.name }) },
       up
         ? { label: "Stop", icon: Square, tone: "bad", disabled: busy, hint: wait, onSelect: () => run("stop", c) }
         : { label: "Start", icon: Play, tone: "ok", disabled: busy, hint: wait, onSelect: () => run("start", c) },
@@ -370,11 +372,11 @@ function CreateActions({ node, disabled }: { node: Server; disabled?: string }) 
   );
 }
 
-/** Container logs in a modal: stored history, or live with the Live toggle (the container page's Logs tab shows the same). */
+/** Container logs in a modal; the container page's Logs tab shows the same. */
 export function LogsModal({ server, container, onClose }: { server: string; container: ContainerSummary; onClose: () => void }) {
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Logs · ${container.name}`} description={container.image} wide>
-      <StoredContainerLogs server={server} name={container.name} containerId={container.id} />
+      <ContainerLogTab server={server} name={container.name} containerId={container.id} labels={container.labels} />
     </Modal>
   );
 }

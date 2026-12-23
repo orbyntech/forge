@@ -93,6 +93,14 @@ async fn a_services_file_is_planned_applied_scaled_and_exported() {
     assert_eq!(web.source, "shop");
     assert_eq!(h.app.state.store.list_instances(web.id).await.unwrap().len(), 2);
 
+    // Each deployed service is a manual run in the deployments feed (D-286).
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    let runs = feed.as_array().unwrap();
+    assert_eq!(runs.len(), 2, "{feed}");
+    assert!(runs.iter().all(|r| r["source"] == "manual"), "{feed}");
+    let web_run = runs.iter().find(|r| r["service_id"] == web.id.to_string()).unwrap();
+    assert_eq!(web_run["jobs"].as_array().unwrap().len(), 2, "{web_run}");
+
     // Applying again changes nothing.
     let (_, again) = admin.post("/api/v1/services/apply", body(FILE)).await;
     assert!(again["changes"].as_array().unwrap().iter().all(|c| c["action"] == "unchanged"), "{again}");
@@ -113,6 +121,10 @@ async fn a_services_file_is_planned_applied_scaled_and_exported() {
     assert_eq!(scaled["changes"][0]["removed_nodes"].as_array().unwrap().len(), 1, "{scaled}");
     wait_all(&admin, &scaled).await;
     assert_eq!(h.app.state.store.list_instances(web.id).await.unwrap().len(), 1);
+
+    // Scaling down deploys nothing, so no run is added.
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    assert_eq!(feed.as_array().unwrap().len(), 2, "{feed}");
 
     // Export round-trips: applying the exported service changes nothing.
     let (s, exported) = admin.get(&format!("/api/v1/services/{}/export", web.id)).await;
@@ -167,4 +179,46 @@ async fn refusals_name_the_key_and_too_few_nodes_are_refused() {
     let (s, r) = admin.post("/api/v1/services/plan", json!({ "environment_id": ns["id"], "file": many })).await;
     assert!(s.is_client_error(), "{r}");
     assert!(r.to_string().contains("3 nodes wanted, 1 eligible"), "{r}");
+}
+
+/// A service made in the console, edited in its YAML tab: changing one
+/// variable plans only `environment variables`, not the defaults the
+/// console-made spec leaves out (orchestration, restart, runtime).
+#[tokio::test]
+async fn a_console_service_edited_as_a_file_lists_only_what_changed() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let ns = environment(&admin).await;
+    node(&h, &ns, "lab-a").await;
+
+    let (s, svc) = admin
+        .post(
+            "/api/v1/services",
+            json!({
+                "environment_id": ns["id"], "name": "api", "runtime": "container", "image": "nginx:1.27",
+                "restart": false, "ports": ["8080:80"],
+                "env": [{ "key": "MODE", "value": "one", "secret": false }, { "key": "KEEP", "value": "x", "secret": false }],
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{svc}");
+    let id = svc["id"].as_str().unwrap();
+
+    let (s, exported) = admin.get(&format!("/api/v1/services/{id}/export")).await;
+    assert_eq!(s, StatusCode::OK, "{exported}");
+    let yaml = exported["yaml"].as_str().unwrap();
+    let plan = |file: String| {
+        let admin = &admin;
+        let env = ns["id"].clone();
+        async move { admin.post("/api/v1/services/plan", json!({ "environment_id": env, "file": file })).await }
+    };
+
+    let (s, same) = plan(yaml.to_owned()).await;
+    assert_eq!(s, StatusCode::OK, "{same}");
+    assert_eq!(same["changes"][0]["fields"], json!([]), "{same}\n{yaml}");
+
+    assert!(yaml.contains("one"), "{yaml}");
+    let (s, one) = plan(yaml.replacen("one", "two", 1)).await;
+    assert_eq!(s, StatusCode::OK, "{one}");
+    assert_eq!(one["changes"][0]["fields"], json!(["environment variables"]), "{one}\n{yaml}");
 }

@@ -190,7 +190,8 @@ pub enum ServicesCmd {
         app: String,
         #[arg(long)]
         environment: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Create a service from flags, from a JSON definition (`--file app.json`,
@@ -310,7 +311,8 @@ pub enum ServicesCmd {
         node: Option<String>,
         #[arg(long)]
         environment: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Files in the service's folder on every node it is placed on (or

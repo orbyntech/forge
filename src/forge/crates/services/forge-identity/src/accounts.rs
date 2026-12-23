@@ -1,9 +1,10 @@
-//! Person accounts as an administrator manages them: the account list with
-//! each account's last activity, disabling and enabling an account, and
-//! deleting one (`/api/v1/users`). Nobody may disable or delete their own
-//! account or the last enabled platform administrator.
+//! Accounts as an administrator manages them: the account list with each
+//! account's last activity and kind (person or service account), disabling
+//! and enabling an account, and deleting one (`/api/v1/users`). Nobody may
+//! disable or delete their own account or the last enabled platform
+//! administrator.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use forge_core::model::{RoleBinding, User};
@@ -11,6 +12,16 @@ use forge_core::permissions::{PermissionRepository, PrincipalLiveness};
 use forge_core::ports::{ApiKeyRepository, RoleBindingRepository, SessionRepository, UserRepository};
 use forge_core::{DomainError, DomainResult, Role, Timestamp, UserId};
 use serde::Serialize;
+
+/// What kind of account a row is, and so how it signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    /// A person: password, passkey or single sign-on.
+    Person,
+    /// A service account: API tokens only, never an interactive sign-in.
+    Service,
+}
 
 /// A row of the account list.
 #[derive(Debug, Clone, Serialize)]
@@ -20,6 +31,49 @@ pub struct UserRow {
     /// Last authenticated request (session or API key), epoch ms; `None`
     /// before the first.
     pub last_active: Option<Timestamp>,
+    /// Person or service account.
+    pub kind: AccountKind,
+}
+
+/// The account list rows: each user with its last activity, marked as a
+/// service account when its id is in `services`.
+fn account_rows(users: Vec<User>, active: &HashMap<UserId, Timestamp>, services: &HashSet<UserId>) -> Vec<UserRow> {
+    users
+        .into_iter()
+        .map(|u| UserRow {
+            last_active: active.get(&u.id).copied(),
+            kind: if services.contains(&u.id) { AccountKind::Service } else { AccountKind::Person },
+            user: u,
+        })
+        .collect()
+}
+
+/// The account whose username is `login`, or whose email it is when it
+/// contains `@`. Surrounding spaces are ignored; the store compares without
+/// regard to case.
+pub async fn find_by_login(users: &dyn UserRepository, login: &str) -> DomainResult<Option<User>> {
+    let login = login.trim();
+
+    if login.contains('@') {
+        return users.find_user_by_email(login).await;
+    }
+
+    users.find_user_by_username(login).await
+}
+
+/// The id of the user a request names by `id` or by `login` (exactly one
+/// of them), or `None` when the login matches nobody. An id is not looked
+/// up.
+pub async fn named_user(
+    users: &dyn UserRepository,
+    id: Option<UserId>,
+    login: Option<&str>,
+) -> DomainResult<Option<UserId>> {
+    match (id, login) {
+        (Some(id), None) => Ok(Some(id)),
+        (None, Some(login)) => Ok(find_by_login(users, login).await?.map(|u| u.id)),
+        _ => Err(DomainError::Invalid("name the user by user_id or by login, one of them".into())),
+    }
 }
 
 /// Why an administrator may not disable or delete an account.
@@ -64,6 +118,8 @@ pub struct UserAccounts {
     pub bindings: Arc<dyn RoleBindingRepository>,
     pub api_keys: Arc<dyn ApiKeyRepository>,
     pub sessions: Arc<dyn SessionRepository>,
+    /// Which users are service accounts (the account list marks them).
+    pub service_accounts: Arc<dyn PermissionRepository>,
     /// The policy engine's disabled-user set, kept in step with the flag
     /// (D-284): a disabled or deleted person is denied every action.
     pub liveness: Arc<dyn PrincipalLiveness>,
@@ -94,12 +150,15 @@ pub async fn load_liveness(
 }
 
 impl UserAccounts {
-    /// Every account, with when it was last active.
+    /// Every account, with when it was last active and whether it is a
+    /// service account.
     pub async fn list(&self) -> DomainResult<Vec<UserRow>> {
         let users = self.users.list_users().await?;
         let active = self.users.last_active().await?;
+        let services: HashSet<UserId> =
+            self.service_accounts.list_service_accounts().await?.into_iter().map(|sa| sa.user_id).collect();
 
-        Ok(users.into_iter().map(|u| UserRow { last_active: active.get(&u.id).copied(), user: u }).collect())
+        Ok(account_rows(users, &active, &services))
     }
 
     /// One account; `NotFound` when there is none.

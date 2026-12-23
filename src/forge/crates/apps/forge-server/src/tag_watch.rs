@@ -29,6 +29,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::deploy_feed::DeployTarget;
 use forge_core::files::FileRepository;
 use forge_core::model::{AuditEvent, AuditOutcome, JobStatus, Service};
 use forge_core::ports::{AuditRecorder, JobRepository, ServiceRepository, SettingsRepository};
@@ -68,6 +69,8 @@ pub struct TagWatchPorts {
     pub swarm: Arc<SwarmService>,
     /// Plans and redeploys watched stacks.
     pub stack_plans: Arc<dyn StackPlans>,
+    /// Records the redeploys in the deployments feed.
+    pub deploy_log: forge_deploy_log::DeployLog,
 }
 
 /// Settings key prefix: `service.tag_watch.<service>` holds a [`Watch`].
@@ -661,6 +664,10 @@ async fn check_one(
             Ok(jobs) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
+                state
+                    .deploy_log
+                    .note(crate::stack_tag_watch::feed_entry(app.workspace_id, DeployTarget::Service(id), &w))
+                    .await;
                 let details = json!({ "image": image, "digest": digest, "jobs": jobs });
                 record(state, &app, AUDIT_REDEPLOY, AuditOutcome::Success, details).await;
             }

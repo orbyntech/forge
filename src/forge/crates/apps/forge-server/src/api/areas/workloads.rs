@@ -31,6 +31,8 @@ pub struct WorkloadsArea {
     pub deploy: Arc<crate::deploy::DeployService>,
     /// The workspace's deployments feed and its counts over time.
     pub deploy_feed: Arc<dyn forge_core::deploy_feed::DeploymentFeed>,
+    /// Records service deploys that are not release rollouts in the feed.
+    pub deploy_log: forge_deploy_log::DeployLog,
     /// Environments and their services, for promote and redeploy.
     pub environments: forge_nodes::environments::Environments,
     /// Plans and applies Compose-format services files (D-178).
@@ -41,6 +43,8 @@ pub struct WorkloadsArea {
     pub docker_resources: Arc<crate::docker_resources::DockerResources>,
     /// Deploy webhooks (D-159).
     pub webhooks: Arc<crate::webhooks::WebhookService>,
+    /// The service accounts deploy webhooks run as (`forge-identity`).
+    pub webhook_run_as: Arc<forge_identity::webhook_run_as::WebhookRunAs>,
     /// Container registries and their sealed credentials (D-158).
     pub registries: Arc<crate::registries::RegistryService>,
     /// Stack planning: the ports stacks publish and the stack tag watch's

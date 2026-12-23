@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const FIELDS: [&str; 17] = [
+const FIELDS: [&str; 18] = [
     "fleet_view",
     "terminal",
     "package_install",
@@ -16,6 +16,7 @@ const FIELDS: [&str; 17] = [
     "alerts_manage",
     "notifications_manage",
     "audit_view",
+    "audit_platform",
     "users_manage",
     "access_manage",
     "vault",
@@ -74,6 +75,7 @@ async fn capabilities_follow_each_role_and_scope() {
             "alerts_view",
             "alerts_manage",
             "notifications_manage",
+            "audit_view",
             "users_manage",
             "access_manage",
         ])
@@ -91,7 +93,7 @@ async fn capabilities_follow_each_role_and_scope() {
     assert_eq!(caps(&dev).await, only(&["fleet_view", "tunnels"]));
 
     let auditor = user_with_role(&h, &admin, "aud@example.com", "auditor", &ws).await;
-    assert_eq!(caps(&auditor).await, only(&["fleet_view", "alerts_view"]));
+    assert_eq!(caps(&auditor).await, only(&["fleet_view", "alerts_view", "audit_view"]));
 
     let customer = user_with_role(&h, &admin, "cust@example.com", "customer", &environment).await;
     assert_eq!(caps(&customer).await, only(&["fleet_view"]));
@@ -99,9 +101,11 @@ async fn capabilities_follow_each_role_and_scope() {
     // The gates match the endpoints: what is hidden is refused.
     assert_eq!(dev.get("/api/v1/audit/page").await.0, StatusCode::FORBIDDEN);
 
-    // The console reads the whole log (platform scope), so a workspace
-    // auditor does not get the entry.
+    // A workspace auditor gets the entry but not the whole log: the console
+    // asks for the workspace's entries (`?workspace=`).
     assert_eq!(auditor.get("/api/v1/audit/page").await.0, StatusCode::FORBIDDEN);
+    let own = format!("/api/v1/audit/page?workspace={}", h.default_org);
+    assert_eq!(auditor.get(&own).await.0, StatusCode::OK);
     assert_eq!(admin.get("/api/v1/audit/page").await.0, StatusCode::OK);
     assert_eq!(op.get("/api/v1/server/settings").await.0, StatusCode::FORBIDDEN);
     assert_eq!(admin.get("/api/v1/server/settings").await.0, StatusCode::OK);

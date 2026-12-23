@@ -22,6 +22,7 @@ import { useServers } from "../../api/hooks";
 import type { Service } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, CopyButton, Drawer, Empty, ErrorNote, Modal, Skeleton, Status, Table, Td, ago, time, rowOpen } from "../ui";
+import { PrincipalName } from "../PrincipalName";
 import { CodeField, CodeView } from "../CodeField";
 
 const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-2xs tabular-nums">{children}</span>;
@@ -164,8 +165,8 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
                 <Td>
                   <Status value={d.state} />
                 </Td>
-                <Td className="max-w-32 truncate text-xs text-muted" title={d.created_by}>
-                  {d.created_by || "—"}
+                <Td className="max-w-32 truncate text-xs text-muted">
+                  <PrincipalName value={d.created_by} />
                 </Td>
                 <Td className="text-xs text-muted" title={time(d.created_at)}>
                   {ago(d.created_at)}
@@ -276,7 +277,7 @@ function ReleaseSource({ appId, number, onClose }: { appId: string; number: numb
             <dd>{r.data.policy?.strategy ?? "—"}</dd>
             <dt className="text-muted">Created</dt>
             <dd title={time(r.data.created_at)}>
-              {ago(r.data.created_at)} by {r.data.created_by || "—"}
+              {ago(r.data.created_at)} by <PrincipalName value={r.data.created_by} />
             </dd>
             <dt className="text-muted">Source SHA-256</dt>
             <dd className="truncate font-mono text-2xs" title={r.data.source_sha256 ?? ""}>
@@ -395,7 +396,7 @@ function PlanSummary({ p, swarm }: { p: PlanView; swarm: boolean }) {
 
 const levelClass = { info: "text-muted", warn: "text-warn", error: "text-bad" } as const;
 
-function DeploymentDrawer({ id, hostOf, onClose }: { id: string; hostOf: (id: string) => string; onClose: () => void }) {
+export function DeploymentDrawer({ id, hostOf, onClose }: { id: string; hostOf: (id: string) => string; onClose: () => void }) {
   const toast = useToast();
   const d = useDeployment(id);
   const control = useControlDeployment();

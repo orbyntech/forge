@@ -8,20 +8,23 @@ import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, KeyRound, KeySquare, ListChecks, Loader2, Pencil, Plus, ScanEye, Shield, Trash2, UserRound, Users, UsersRound } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { useMyCapabilities } from "../../api/access";
 import { useAccessCatalog, useApplyAccessChanges, useAssignments, useDeleteGroup, useGroups, useProfiles, type AccessChange, type Group, type Profile } from "../../api/accessControl";
-import { useUsers } from "../../api/hooks";
-import type { User } from "../../api/types";
+import { useBindings, useUsers } from "../../api/hooks";
+import type { RoleBinding, User } from "../../api/types";
 import { loginOf } from "../../api/users";
 import { errorText, useToast } from "../../app/toast";
+import { roleLabel } from "../team/roles";
 import { AddPopover, Tag } from "./AddPopover";
+import { bindingsOf, builtinAt } from "./builtin";
 import { CreateRoleDialog, DuplicateRoleDialog, GroupDialog } from "./ManageDialogs";
 import { memberKey, publishKey, useAccessModel, useStaging, type AccessModel, type Principal, type Staging } from "./model";
 import { ResourceTable } from "./ResourceTable";
 import { ReviewDialog, type ChangeText } from "./ReviewDialog";
 import { RolePane } from "./RolePane";
-import { scopePath, useScopeIndex } from "./scopes";
+import { ancestorsOf, scopePath, useScopeIndex, type ScopeIndex } from "./scopes";
 import { WhoHasAccess } from "./WhoHasAccess";
-import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton } from "../ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton, time } from "../ui";
 
 export type AccessView = "users" | "groups" | "roles";
 
@@ -46,7 +49,13 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
     select(p.kind === "user" ? "users" : "groups", p.id);
   };
 
-  const users = useUsers();
+  // GET /users needs user.manage; without it the request is never made (a
+  // refusal would be audited) and the users list says why. Role bindings are
+  // always safe: the server returns only those the caller may see.
+  const caps = useMyCapabilities();
+  const canListUsers = caps.data?.users_manage === true;
+  const users = useUsers(canListUsers);
+  const bindings = useBindings();
   const groups = useGroups();
   const profiles = useProfiles();
   const assignments = useAssignments();
@@ -58,7 +67,8 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
   const del = useDeleteGroup();
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
-  const userList = useMemo(() => (Array.isArray(users.data) ? users.data.filter((u): u is User => !!u && typeof u.id === "string") : []), [users.data]);
+  const userList = useMemo(() => (canListUsers && Array.isArray(users.data) ? users.data.filter((u): u is User => !!u && typeof u.id === "string") : []), [canListUsers, users.data]);
+  const bindingList = useMemo(() => (Array.isArray(bindings.data) ? bindings.data : []), [bindings.data]);
   const groupList = useMemo(() => groups.data ?? [], [groups.data]);
   const roleList = useMemo(() => (profiles.data ?? []).filter((p) => p.archived_at === null).sort((a, b) => Number(b.builtin) - Number(a.builtin) || a.name.localeCompare(b.name)), [profiles.data]);
   const model = useAccessModel({ assignments: assignments.data ?? [], groups: groupList, profiles: profiles.data ?? [], idx });
@@ -202,8 +212,9 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
         <span className="hidden h-6 w-px bg-line sm:block" aria-hidden />
         <Kpi label="roles" value={profiles.isError ? undefined : profiles.data && roleList.length} />
         <Kpi label="groups" value={groups.isError ? undefined : groups.data && groupList.length} />
-        <Kpi label="users" value={users.isError ? undefined : users.data && userList.length} />
+        <Kpi label="users" value={!canListUsers || users.isError ? undefined : users.data && userList.length} />
         <Kpi label="assignments" value={assignments.isError ? undefined : assignments.data?.length} />
+        <Kpi label="built-in" value={bindings.isError ? undefined : bindings.data && bindingList.length} />
         {n > 0 && (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-warn-soft px-2.5 py-0.5 text-2xs font-semibold text-warn">
             <span className="size-1.5 rounded-full bg-current" aria-hidden />
@@ -223,6 +234,8 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
             selectedId={search.id}
             onSelect={(id) => select(view, id)}
             users={users}
+            usersHidden={!caps.isPending && !canListUsers}
+            bindings={bindingList}
             userList={userList}
             groupList={groupList}
             roleList={roleList}
@@ -256,10 +269,13 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
                   <h2 className="truncate font-semibold">{selUser ? userName(selUser.id) : selGroup?.name}</h2>
                   {selUser && <span className="truncate font-mono text-2xs text-faint select-all">{loginOf(selUser)}</span>}
                   {selUser?.disabled && <Badge tone="warn">disabled</Badge>}
+                  {selUser?.kind === "service" && <Badge tone="muted">service account</Badge>}
                   <span className="ml-auto shrink-0 font-mono text-2xs text-faint tabular-nums">
                     {model.allOf(selUser ? { kind: "user", id: selUser.id } : { kind: "group", id: selGroup?.id ?? "" }).length} assignment(s)
+                    {selUser ? ` · ${bindings.isSuccess ? bindingsOf(bindingList, selUser.id).length : "—"} built-in` : ""}
                   </span>
                 </div>
+                {selUser && <BuiltinStrip bindings={bindingsOf(bindingList, selUser.id)} idx={idx} loading={bindings.isPending} error={bindings.error} canManage={canListUsers} />}
                 <ResourceTable
                   key={`${view}:${search.id}`}
                   principal={selUser ? { kind: "user", id: selUser.id } : { kind: "group", id: selGroup?.id ?? "" }}
@@ -269,6 +285,7 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
                   staging={staging}
                   roles={roleList}
                   catalog={catalog.data?.actions ?? []}
+                  builtin={selUser ? (key) => builtinAt(bindingList, selUser.id, key, ancestorsOf(idx, key), (k) => scopePath(idx, scopeOfKey(k))) : undefined}
                 />
               </>
             ) : (
@@ -344,6 +361,48 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
   );
 }
 
+/** `kind:id` back to a scope; ids may hold colons. */
+const scopeOfKey = (k: string) => {
+  const i = k.indexOf(":");
+  return { kind: k.slice(0, i), id: k.slice(i + 1) };
+};
+
+/** Where a binding is: its path in the scope tree, or the platform or tenant it names. */
+const bindingScope = (idx: ScopeIndex, b: RoleBinding) =>
+  b.scope.kind === "platform" ? "Platform (every workspace)" : b.scope.kind === "tenant" ? `Tenant ${b.scope.id.slice(0, 8)}` : scopePath(idx, b.scope);
+
+/**
+ * A user's built-in roles (role bindings) as read-only tags. They are granted
+ * and revoked from Team › Members; the rows below show where each applies.
+ */
+function BuiltinStrip({ bindings, idx, loading, error, canManage }: { bindings: RoleBinding[]; idx: ScopeIndex; loading: boolean; error: unknown; canManage: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-line px-3 py-1.5">
+      <span className="text-[10px] font-semibold tracking-wide text-faint uppercase">Built-in roles</span>
+      {error ? (
+        <span className="min-w-0 truncate text-2xs text-bad" title={errorText(error)}>
+          Built-in roles are unavailable: {errorText(error)}
+        </span>
+      ) : loading ? (
+        <span className="text-2xs text-faint">Loading…</span>
+      ) : bindings.length === 0 ? (
+        <span className="text-2xs text-muted">None.</span>
+      ) : (
+        bindings.map((b) => (
+          <Tag key={b.id} state="builtin" title={`Built-in role ${roleLabel(b.role)} on ${bindingScope(idx, b)}; granted ${time(b.created_at)}. Revoke it from Members.`}>
+            {roleLabel(b.role)} <span className="font-medium opacity-75">· {bindingScope(idx, b)}</span>
+          </Tag>
+        ))
+      )}
+      {canManage && (
+        <Link to="/team" search={{ tab: "members" }} className="ml-auto shrink-0 text-2xs text-accent hover:underline">
+          Grant or revoke in Members
+        </Link>
+      )}
+    </div>
+  );
+}
+
 /** Hue per principal kind: users sky, groups teal, roles violet. */
 const KIND_TEXT: Record<AccessView, string> = { users: "text-sky", groups: "text-teal", roles: "text-violet" };
 const KIND_AVATAR: Record<AccessView, string> = { users: "bg-sky-soft text-sky", groups: "bg-teal-soft text-teal", roles: "bg-violet-soft text-violet" };
@@ -378,6 +437,8 @@ function PrincipalPane({
   selectedId,
   onSelect,
   users,
+  usersHidden,
+  bindings,
   userList,
   groupList,
   roleList,
@@ -393,6 +454,9 @@ function PrincipalPane({
   selectedId?: string;
   onSelect: (id: string) => void;
   users: ReturnType<typeof useUsers>;
+  /** The caller may not list users (no user.manage): the list is not requested. */
+  usersHidden: boolean;
+  bindings: RoleBinding[];
   userList: User[];
   groupList: Group[];
   roleList: Profile[];
@@ -412,9 +476,9 @@ function PrincipalPane({
       ? userList.map((u) => ({
           id: u.id,
           name: u.display_name || loginOf(u),
-          sub: `${model.groupsOf(u.id).length} group(s)${u.disabled ? " · disabled" : ""}`,
-          count: model.directOf({ kind: "user", id: u.id }).length,
-          countTitle: "Direct role assignments",
+          sub: `${u.kind === "service" ? "service account · " : ""}${model.groupsOf(u.id).length} group(s)${u.disabled ? " · disabled" : ""}`,
+          count: model.directOf({ kind: "user", id: u.id }).length + bindingsOf(bindings, u.id).length,
+          countTitle: "Direct role assignments and built-in roles",
           badge: u.disabled ? <Badge tone="warn">off</Badge> : undefined,
           dirty: staging.changes.some((c) => (c.type === "assign" && c.user_id === u.id) || (c.type === "unassign" && c.assignment.user_id === u.id) || (c.type === "member" && c.user === u.id)),
         }))
@@ -463,7 +527,9 @@ function PrincipalPane({
         {view} <span className="font-mono tabular-nums">{shown.length}</span>
       </div>
       <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1.5 pb-1.5" role="listbox" aria-label={view}>
-        {listError ? (
+        {view === "users" && usersHidden ? (
+          <li className="px-3 py-4 text-center text-xs text-muted">Listing users needs user management (user.manage). Groups and roles are still yours to manage.</li>
+        ) : listError ? (
           <li>
             <ErrorNote error={users.error} />
           </li>

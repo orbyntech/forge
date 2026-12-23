@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { keys } from "./keys";
+import type { PrincipalValue } from "./principals";
 import { type SilenceMark, normMark } from "./silences";
 
 /** Alerts (#11, D-087). */
@@ -74,7 +75,8 @@ const withMark = <T extends Alarm>(a: T): T => ({ ...a, silence: normMark((a as 
 export interface AlarmEvent {
   at: number;
   kind: string;
-  actor?: string;
+  /** Who did it; the server sends `{ type, id }`. Shown with `PrincipalName`. */
+  actor?: PrincipalValue;
   detail: { note?: string; reason?: string; value?: unknown };
 }
 

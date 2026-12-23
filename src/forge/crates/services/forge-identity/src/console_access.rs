@@ -13,17 +13,20 @@
 //!   when it acts.
 //! * **Anywhere**: pages whose lists the server filters per row (nodes,
 //!   environments, stores…). True when one of the caller's role bindings
-//!   grants the action at any scope, read from the Cedar role groups. No
-//!   entity is scanned, so a user with a role on one cluster or one
-//!   environment sees the section and the list shows what they can see.
+//!   (read from the Cedar role groups) or unexpired access-profile
+//!   assignments (the latest revision of an active profile, the one the
+//!   engine links) grants the action at any scope. No entity is scanned, so
+//!   a user with a role or a profile on one cluster or one environment sees
+//!   the section and the list shows what they can see.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
-use forge_core::permissions::AccessPolicy;
-use forge_core::ports::{Authorizer, RoleBindingRepository};
+use forge_core::permissions::{AccessPolicy, PermissionRepository, ProfileAssignment};
+use forge_core::ports::{Authorizer, ResourceResolver, RoleBindingRepository};
 use forge_core::{
-    AccessRequest, Action, AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role, UserId,
-    WorkspaceId,
+    AccessRequest, Action, AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role,
+    Timestamp, UserId, WorkspaceId,
 };
 use serde::Serialize;
 
@@ -50,8 +53,12 @@ pub struct ConsoleCapabilities {
     pub alerts_manage: bool,
     /// `notification.manage` on the workspace.
     pub notifications_manage: bool,
-    /// `audit.read` on the platform: Audit log (the console reads the whole log).
+    /// `audit.read` on the platform or on the workspace's audit log: Audit
+    /// log. Without [`Self::audit_platform`] the console reads only the
+    /// workspace's entries (`?workspace=`).
     pub audit_view: bool,
+    /// `audit.read` on the platform: the whole log and chain verification.
+    pub audit_platform: bool,
     /// `user.manage` on the workspace: Members & roles.
     pub users_manage: bool,
     /// `access.manage` on the workspace: access profiles, service accounts.
@@ -72,12 +79,14 @@ pub struct ConsoleCapabilities {
 #[derive(Debug)]
 pub struct ConsoleAccess<'a> {
     pub bindings: &'a dyn RoleBindingRepository,
+    /// Access profiles and their assignments.
+    pub permissions: &'a dyn PermissionRepository,
     pub policy: &'a dyn AccessPolicy,
     pub authz: &'a dyn Authorizer,
 }
 
 /// Exact probes, in the order [`ConsoleAccess::for_user`] reads them.
-const EXACT: [(Action, Scope); 9] = [
+const EXACT: [(Action, Scope); 10] = [
     (Action::AlertView, Scope::Workspace),
     (Action::AlertManage, Scope::Workspace),
     (Action::NotificationManage, Scope::Workspace),
@@ -87,12 +96,15 @@ const EXACT: [(Action, Scope); 9] = [
     (Action::SystemUpdate, Scope::Platform),
     (Action::AnalyticsConfigure, Scope::Platform),
     (Action::View, Scope::Platform),
+    (Action::AuditRead, Scope::WorkspaceAudit),
 ];
 
 #[derive(Debug, Clone, Copy)]
 enum Scope {
     Platform,
     Workspace,
+    /// The workspace's audit log, the resource `GET /audit?workspace=` authorizes.
+    WorkspaceAudit,
 }
 
 /// Whether `user` holds any role binding on the platform, on workspace `ws`,
@@ -102,33 +114,165 @@ enum Scope {
 /// longer resolves does not count.
 pub async fn is_member(
     bindings: &dyn RoleBindingRepository,
-    resolver: &dyn forge_core::ports::ResourceResolver,
+    resolver: &dyn ResourceResolver,
     user: UserId,
     ws: WorkspaceId,
 ) -> DomainResult<bool> {
-    let ws_ref = EntityRef::new(EntityKind::Workspace, ws);
-
     for b in bindings.list_bindings_for_user(user).await? {
-        if b.scope.kind == EntityKind::Platform || b.scope == ws_ref {
+        if within(resolver, &b.scope, ws).await? {
             return Ok(true);
-        }
-
-        match resolver.resolve(&b.scope).await {
-            Ok(r) if r.ancestors.contains(&ws_ref) => return Ok(true),
-            Ok(_) | Err(DomainError::NotFound(_) | DomainError::Invalid(_)) => {}
-            Err(e) => return Err(e),
         }
     }
 
     Ok(false)
 }
 
+/// Whether `scope` is the platform, workspace `ws` or something inside it.
+/// A scope that no longer resolves is not.
+async fn within(resolver: &dyn ResourceResolver, scope: &EntityRef, ws: WorkspaceId) -> DomainResult<bool> {
+    let ws_ref = EntityRef::new(EntityKind::Workspace, ws);
+
+    if scope.kind == EntityKind::Platform || *scope == ws_ref {
+        return Ok(true);
+    }
+
+    match resolver.resolve(scope).await {
+        Ok(r) => Ok(r.ancestors.contains(&ws_ref)),
+        Err(DomainError::NotFound(_) | DomainError::Invalid(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The unexpired access-profile assignments that grant to `user`, directly
+/// or through one of their groups.
+async fn assignments_of(
+    permissions: &dyn PermissionRepository,
+    user: UserId,
+    now: Timestamp,
+) -> DomainResult<Vec<ProfileAssignment>> {
+    let groups: HashSet<_> =
+        permissions.list_memberships().await?.into_iter().filter(|(_, u)| *u == user).map(|(g, _)| g).collect();
+    let mine = permissions
+        .list_assignments()
+        .await?
+        .into_iter()
+        .filter(|a| a.user_id == Some(user) || a.group_id.is_some_and(|g| groups.contains(&g)))
+        .filter(|a| !a.expired(now))
+        .collect();
+
+    Ok(mine)
+}
+
+/// The actions `user`'s unexpired assignments grant at any scope: each
+/// assigned profile's latest revision, as the engine links it. An archived
+/// profile grants nothing.
+async fn assigned_actions(
+    permissions: &dyn PermissionRepository,
+    user: UserId,
+    now: Timestamp,
+) -> DomainResult<HashSet<Action>> {
+    let profiles: HashSet<_> =
+        assignments_of(permissions, user, now).await?.into_iter().map(|a| a.profile_id).collect();
+    let mut out = HashSet::new();
+
+    for id in profiles {
+        let Some(p) = permissions.get_profile(id).await? else { continue };
+
+        if p.archived_at.is_some() {
+            continue;
+        }
+
+        if let Some(rev) = permissions.get_revision(p.id, p.revision).await? {
+            out.extend(rev.actions);
+        }
+    }
+
+    Ok(out)
+}
+
+/// Whether `user` holds an unexpired access-profile assignment, directly or
+/// through a group, on the platform, on workspace `ws` or on something
+/// inside it: a service account scoped to one service, for example.
+pub async fn is_assignee(
+    permissions: &dyn PermissionRepository,
+    resolver: &dyn ResourceResolver,
+    user: UserId,
+    ws: WorkspaceId,
+    now: Timestamp,
+) -> DomainResult<bool> {
+    for a in assignments_of(permissions, user, now).await? {
+        if within(resolver, &a.scope, ws).await? {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+/// Whether `user` may read workspace `ws`'s own record (`GET /workspace`)
+/// without `view` on it: a member ([`is_member`]) or an assignee
+/// ([`is_assignee`]). The CLI reads the record to check that a token
+/// reached the deployment it expects, so a service account scoped to one
+/// service must pass too.
+pub async fn reads_workspace<S>(store: &S, user: UserId, ws: WorkspaceId, now: Timestamp) -> DomainResult<bool>
+where
+    S: RoleBindingRepository + PermissionRepository + ResourceResolver,
+{
+    reaches(store, store, store, Reach { user, ws, now }).await
+}
+
+/// Who asks to reach which workspace, and when.
+#[derive(Debug, Clone, Copy)]
+struct Reach {
+    user: UserId,
+    ws: WorkspaceId,
+    now: Timestamp,
+}
+
+/// The one definition of "reaches the workspace": [`is_member`] or
+/// [`is_assignee`].
+async fn reaches(
+    bindings: &dyn RoleBindingRepository,
+    permissions: &dyn PermissionRepository,
+    resolver: &dyn ResourceResolver,
+    r: Reach,
+) -> DomainResult<bool> {
+    if is_member(bindings, resolver, r.user, r.ws).await? {
+        return Ok(true);
+    }
+
+    is_assignee(permissions, resolver, r.user, r.ws, r.now).await
+}
+
+/// Whether a user holds anything in a workspace, through a role binding or
+/// an access-profile assignment, for the list endpoints that let any such
+/// user in and then filter each row by `view` on it (clusters, sites,
+/// certificates, the local name suffix). Reads the time from the clock.
+#[derive(Debug, Clone)]
+pub struct WorkspaceReach {
+    pub bindings: Arc<dyn RoleBindingRepository>,
+    pub permissions: Arc<dyn PermissionRepository>,
+    pub resolver: Arc<dyn ResourceResolver>,
+    pub clock: Arc<dyn Clock>,
+}
+
+impl WorkspaceReach {
+    /// Whether `user` holds a role binding or an unexpired access-profile
+    /// assignment on the platform, on workspace `ws` or inside it.
+    pub async fn reaches(&self, user: UserId, ws: WorkspaceId) -> DomainResult<bool> {
+        let r = Reach { user, ws, now: self.clock.now() };
+
+        reaches(self.bindings.as_ref(), self.permissions.as_ref(), self.resolver.as_ref(), r).await
+    }
+}
+
 impl ConsoleAccess<'_> {
-    /// The capabilities of `user` in the deployment's workspace `ws`.
-    pub async fn for_user(&self, user: UserId, ws: WorkspaceId) -> DomainResult<ConsoleCapabilities> {
+    /// The capabilities of `user` in the deployment's workspace `ws` at
+    /// `now` (assignments expired by then grant nothing).
+    pub async fn for_user(&self, user: UserId, ws: WorkspaceId, now: Timestamp) -> DomainResult<ConsoleCapabilities> {
         let bindings = self.bindings.list_bindings_for_user(user).await?;
         let roles: HashSet<Role> = bindings.iter().map(|b| b.role).collect();
-        let mut anywhere: HashSet<Action> = HashSet::new();
+        let mut anywhere = assigned_actions(self.permissions, user, now).await?;
 
         for role in &roles {
             anywhere.extend(self.policy.role_actions(*role)?);
@@ -143,6 +287,7 @@ impl ConsoleAccess<'_> {
                 let resource = match scope {
                     Scope::Platform => EntityRef::platform(),
                     Scope::Workspace => ws_ref.clone(),
+                    Scope::WorkspaceAudit => EntityRef::new(EntityKind::AuditLog, ws),
                 };
 
                 AccessRequest::new(Principal::User(user), *action, resource, ctx)
@@ -153,6 +298,7 @@ impl ConsoleAccess<'_> {
         let any = |a: Action| anywhere.contains(&a);
 
         let access_manage = at(5);
+        let audit_platform = at(3);
 
         Ok(ConsoleCapabilities {
             fleet_view: any(Action::View),
@@ -164,7 +310,8 @@ impl ConsoleAccess<'_> {
             alerts_view: at(0),
             alerts_manage: at(1),
             notifications_manage: at(2),
-            audit_view: at(3),
+            audit_view: audit_platform || at(9),
+            audit_platform,
             users_manage: at(4),
             access_manage,
             // The vault endpoints check for a platform_admin binding.

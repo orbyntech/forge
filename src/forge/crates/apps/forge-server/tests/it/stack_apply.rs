@@ -133,6 +133,14 @@ async fn stack_documents_plan_apply_and_stop_after_a_failed_node() {
     let (_, revs) = admin.get(&format!("/api/v1/stacks/{id}/revisions")).await;
     assert!(revs[0]["note"].as_str().unwrap().starts_with("apply "), "{revs}");
 
+    // The rollout is in the deployments feed as a stack deploy (D-286).
+    let (_, feed) = admin.get("/api/v1/deployments").await;
+    let run = feed.as_array().unwrap().iter().find(|d| d["stack_id"] == id.as_str()).cloned();
+    let run = run.unwrap_or_else(|| panic!("no run for the stack in {feed}"));
+    assert_eq!(run["source"], "stack", "{run}");
+    assert_eq!(run["jobs"], json!([a["job_id"]]), "{run}");
+    assert_eq!(run["status"], "failed", "{run}");
+
     // A second plan updates; the content is unchanged so the revision stays.
     let (s, p) = admin.post("/api/v1/stacks/plan", body(document(""), COMPOSE)).await;
     assert_eq!(s, StatusCode::OK, "{p}");

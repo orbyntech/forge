@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { KeyRound, Loader2, ShieldOff } from "lucide-react";
 import { useState } from "react";
 
@@ -73,11 +74,12 @@ export function AccessPanel({ serverId, roots, current, onClose }: { serverId: s
           An administrator can turn it on with the <code>[sftp]</code> section of the Forge configuration.
         </Empty>
       ) : (
-        <div className="grid gap-5">
+        // One shrinkable column: the grants table scrolls inside it instead of widening the drawer.
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
           {issued && <ConnectionCard issued={issued} />}
 
           <form
-            className="grid gap-3 rounded-lg border border-line p-3"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-line p-3"
             onSubmit={(e) => {
               e.preventDefault();
               void issue();
@@ -136,10 +138,14 @@ export function AccessPanel({ serverId, roots, current, onClose }: { serverId: s
             </div>
           </form>
 
-          <div>
+          <div className="min-w-0">
             <h3 className="mb-2 text-sm font-medium">Temporary access</h3>
             <p className="mb-2 text-xs text-faint">
-              Every node's access is listed under <b>Administration → Access → SFTP access</b>.
+              Every node's access is listed under{" "}
+              <Link to="/sftp-access" className="text-accent hover:underline">
+                <b>Admin → Tunnels &amp; SFTP → SFTP access</b>
+              </Link>
+              .
             </p>
             {grants.isLoading ? (
               <Skeleton rows={3} />

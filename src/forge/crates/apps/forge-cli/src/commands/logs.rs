@@ -130,7 +130,14 @@ async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
     let scope =
         service.as_deref().map_or_else(|| "every stored log event".to_owned(), |s| format!("the log events of {s}"));
     let when = before.map_or_else(String::new, |b| format!(" before {}", out::local_datetime(b)));
-    crate::support::confirm(g, yes, &format!("Delete {scope}{when} ({})? This cannot be undone.", t.server))?;
+    crate::support::confirm_delete(
+        g,
+        &crate::support::DeletePrompt {
+            what: &format!("Delete {scope}{when} ({})? This cannot be undone.", t.server),
+            expected: service.as_deref().unwrap_or("purge"),
+            yes,
+        },
+    )?;
 
     let v = api.post("/api/v1/logs/purge", &purge_body(id, before, all)?).await?;
 
@@ -264,7 +271,8 @@ pub enum LogKeysCmd {
     Revoke {
         /// The key's id.
         key: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Print a key's token. Needs `secret.read` (platform or workspace
@@ -299,7 +307,10 @@ pub async fn log_keys(g: &Global, cmd: LogKeysCmd) -> Result<()> {
             token_out(g, &v, "/token");
         }
         LogKeysCmd::Revoke { key, yes } => {
-            crate::support::confirm(g, yes, &format!("revoke log ingest key {key}"))?;
+            crate::support::confirm_delete(
+                g,
+                &crate::support::DeletePrompt { what: &format!("revoke log ingest key {key}"), expected: &key, yes },
+            )?;
             api.call(reqwest::Method::DELETE, &format!("/api/v1/log-keys/{}", enc(&key)), None).await?;
         }
         LogKeysCmd::Reveal { key } => {

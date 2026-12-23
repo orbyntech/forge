@@ -7,11 +7,13 @@ import { useClusterFabric } from "../api/fabric";
 import { useAllEnvironments, useServers } from "../api/hooks";
 import { type StackDetail as Detail, type StackNode, jobServer, useDeleteStack, useRefreshStack, useStack, useStackServiceAction } from "../api/stacks";
 import { nodeName, type Job } from "../api/types";
+import { useCrumbs } from "../app/crumbs";
 import { errorText, useToast } from "../app/toast";
 import { NodeJobTabs } from "../components/JobLog";
 import { WebhooksTab } from "../components/deploy/WebhooksTab";
 import { Designer, Findings, NameList, NodeLink, StateChip, YamlEditor, composeMeshOn } from "../components/stacks/parts";
 import { RevisionsPanel } from "../components/stacks/Revisions";
+import { statusLine } from "../components/stacks/view";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { DeployDialog, DownDialog, ExposeDialog, KindBadge, LogsDialog, UpdateDialog } from "../components/stacks/StackDialogs";
 import { Badge, Button, actionHover, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, IconButton, PageHeader, Panel, RowMenu, type RowAction, Skeleton, Table, Td, ago, time, useRowMenu } from "../components/ui";
@@ -23,6 +25,7 @@ export function StackDetail() {
   const { stackId } = useParams({ from: "/stacks/$stackId" });
   const q = useStack(stackId);
   const [tab, setTab] = useState<Tab>("services");
+  useCrumbs([{ label: "Stacks", to: "/stacks" }, { label: q.data?.stack.name ?? (q.isLoading ? "…" : "Stack") }]);
 
   if (q.isLoading) return <Skeleton rows={6} />;
   if (q.error || !q.data) {
@@ -440,9 +443,8 @@ function NodePart({
                   {first ? (
                     <>
                       <StateChip value={first.state} />
-                      <div className="max-w-[180px] truncate text-2xs text-faint" title={first.status}>
-                        {first.status}
-                        {first.exit_code !== null && first.state !== "running" && ` · exit ${first.exit_code}`}
+                      <div className="max-w-[180px] truncate font-mono text-2xs text-faint tabular-nums" title={first.started_at ? `Started ${time(first.started_at)}` : undefined}>
+                        {statusLine(first)}
                       </div>
                     </>
                   ) : (

@@ -501,9 +501,11 @@ Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 
 Signs one of your sessions out, for example a browser on a machine you no
 longer use. Uses `DELETE /api/v1/me/sessions/{id}`. You can give the full id
-or a prefix that matches one session only. Asks first unless you pass
-`--yes`; when the session is the one this CLI uses, the prompt says so, and
-you are signed out. Audited as `session.revoke`.
+or a prefix that matches one session only. Before it runs, it asks you to
+type the id or prefix exactly as you gave it; `--yes` cannot skip this (see
+[typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). When the
+session is the one this CLI uses, the question says so, and you are signed
+out. Audited as `session.revoke`.
 
 **Synopsis**
 
@@ -516,30 +518,25 @@ forge auth sessions revoke [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | session id, or a unique prefix of one | — | yes | The session to sign out, from [`forge auth sessions list`](#forge-auth-sessions-list) | `01900000-0000-7000-8000-0000000000c2` |
-| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
 **Examples**
 
 ```sh
-# Sign out a browser session, with a prompt
+# Sign out a browser session; type the id when asked
 forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
-
-# Sign out every other session
-forge -o json auth sessions list \
-  | jq -r '.result[] | select(.current | not) | .id' \
-  | xargs -n1 forge auth sessions revoke --yes
 ```
 
 **Output**
 
 ```text
 $ forge auth sessions revoke 01900000-0000-7000-8000-0000000000c2
-Sign out the session 01900000-0000-7000-8000-0000000000c2? [y/N] y
+Sign out the session 01900000-0000-7000-8000-0000000000c2?
+Type `01900000-0000-7000-8000-0000000000c2` to confirm: 01900000-0000-7000-8000-0000000000c2
 revoked  01900000-0000-7000-8000-0000000000c2
 ```
 
 ```json
-$ forge -o json auth sessions revoke 01900000-0000-7000-8000-0000000000c2 --yes
+$ forge -o json auth sessions revoke 01900000-0000-7000-8000-0000000000c2
 {
   "result": { "revoked": "01900000-0000-7000-8000-0000000000c2" },
   "schema": "forge.cli/v1"
@@ -548,9 +545,9 @@ $ forge -o json auth sessions revoke 01900000-0000-7000-8000-0000000000c2 --yes
 
 Shape from the CLI source; not captured on a live system.
 
-Exit codes: `0` signed out; `1` you did not confirm; `2` the prefix matches
-more than one session (`ambiguous`), or `--yes` is missing without a
-terminal; `3` not signed in; `6` no session of yours has that id; `9` server
+Exit codes: `0` signed out; `1` the text you typed did not match
+(`cancelled`); `2` the prefix matches more than one session (`ambiguous`),
+or no terminal to confirm on (`confirmation_needs_terminal`); `3` not signed in; `6` no session of yours has that id; `9` server
 unreachable.
 
 **See also**: [`forge auth sessions list`](#forge-auth-sessions-list),

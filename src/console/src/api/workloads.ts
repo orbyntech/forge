@@ -3,13 +3,13 @@
 // promote and redeploy, and the project colour palette. Every response is
 // normalized so an older server (or a partial row) still renders; a missing
 // endpoint surfaces as a query error, which the pages show as an error state.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { deployKeys } from "./deployments";
 import { fleetKeys, useAction } from "./hooks";
 import { keys } from "./keys";
-import type { Environment, ServicesChange, ServicesPlan } from "./types";
+import type { Environment, Job, ServicesChange, ServicesPlan } from "./types";
 
 const enc = encodeURIComponent;
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
@@ -45,19 +45,50 @@ export function projectColor(p: { name?: string; color?: string | null } | null 
 
 // ------------------------------------------------------------------ deployments feed
 
-/** One row of `GET /api/v1/deployments`: a deploy of one service, newest first. */
+/** What started a deploy (`source` of a feed row). */
+type DeploySource = "release" | "manual" | "webhook" | "stack" | "tag_watch";
+
+const SOURCES: readonly DeploySource[] = ["release", "manual", "webhook", "stack", "tag_watch"];
+
+/** How each source reads in the console. */
+export const DEPLOY_SOURCE_LABEL: Record<DeploySource, string> = {
+  release: "Release",
+  manual: "Manual",
+  webhook: "Webhook",
+  stack: "Stack",
+  tag_watch: "Tag watch",
+};
+
+/**
+ * One row of `GET /api/v1/deployments`, newest first: a release rollout or
+ * any other deploy of a service or a stack. `service_id` is "" for a stack.
+ */
 export interface FeedDeployment {
   id: string;
+  source: DeploySource;
   service_id: string;
   service_name: string;
+  stack_id: string | null;
+  /** The service's or stack's name (the id's start once deleted). */
+  target_name: string;
   environment_id: string;
   project_id: string | null;
   status: string;
+  /** Release rollouts only: `apply`, `rollback` or `auto_rollback`. */
+  kind: string | null;
   release: string | null;
+  /** The jobs a non-release deploy submitted, in order. */
+  jobs: string[];
   principal: string | null;
   created_at: number;
   finished_at: number | null;
 }
+
+/** States of a deploy that is still under way. */
+const ACTIVE_DEPLOY = new Set(["pending", "running", "paused", "awaiting_approval"]);
+
+/** Whether a feed row is still under way. */
+export const feedDeployActive = (d: Pick<FeedDeployment, "status">) => ACTIVE_DEPLOY.has(d.status);
 
 /** Filter of the feed and the stats; every field optional. */
 interface DeployFilter {
@@ -71,15 +102,25 @@ interface DeployFilter {
 function normFeedRow(x: unknown): FeedDeployment[] {
   const o = obj(x);
   if (typeof o.id !== "string") return [];
+  // An older server has no `source`: every row was a release rollout.
+  const source = SOURCES.find((v) => v === o.source) ?? "release";
+  const stackId = optStr(o.stack_id);
+  const serviceName = str(o.service_name) || str(o.service_id).slice(0, 8);
+  const stackName = str(o.stack_name) || (stackId ?? "").slice(0, 8);
   return [
     {
       id: o.id,
+      source,
       service_id: str(o.service_id),
-      service_name: str(o.service_name) || str(o.service_id).slice(0, 8) || "—",
+      service_name: serviceName || "—",
+      stack_id: stackId,
+      target_name: (stackId ? stackName : serviceName) || "—",
       environment_id: str(o.environment_id),
       project_id: optStr(o.project_id),
       status: str(o.status, "unknown") || "unknown",
+      kind: optStr(o.kind),
       release: o.release == null ? null : String(o.release),
+      jobs: arr(o.jobs).filter((j): j is string => typeof j === "string" && j !== ""),
       principal: optStr(o.principal),
       created_at: num(o.created_at),
       finished_at: optNum(o.finished_at),
@@ -92,7 +133,7 @@ const qsOf = (f: Record<string, string | number | undefined>) => {
   return p.length ? `?${p.map(([k, v]) => `${k}=${enc(String(v))}`).join("&")}` : "";
 };
 
-/** The deployments feed (newest first); refreshes every 15 s and with every deploy. */
+/** The deployments feed (newest first); refreshes every 15 s, every 3 s while a deploy runs, and with every deploy. */
 export const useDeploymentFeed = (f: DeployFilter, enabled = true) =>
   useQuery({
     queryKey: [...deployKeys.all, "feed", f.project ?? "", f.environment ?? "", f.service ?? "", f.since ?? 0, f.limit ?? 50] as const,
@@ -102,8 +143,8 @@ export const useDeploymentFeed = (f: DeployFilter, enabled = true) =>
         arr(Array.isArray(r) ? r : obj(r).items).flatMap(normFeedRow),
       ),
     retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
-    refetchInterval: 15_000,
-    staleTime: 5_000,
+    refetchInterval: (q) => ((q.state.data ?? []).some(feedDeployActive) ? 3_000 : 15_000),
+    staleTime: 2_000,
   });
 
 /** One bucket of `GET /api/v1/deployments/stats`. */
@@ -133,6 +174,41 @@ export const useDeploymentStats = (f: DeployFilter & { bucket?: "hour" | "day" }
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
+
+/**
+ * A non-release deploy's status from its jobs, as the server derives it:
+ * running while one is queued or running, then failed, aborted (one was
+ * cancelled) or succeeded. `fallback` (the feed's value) until jobs load.
+ */
+export function runStatus(jobs: readonly Pick<Job, "status">[], fallback: string): string {
+  if (!jobs.length) return fallback;
+  if (jobs.some((j) => j.status === "queued" || j.status === "running")) return "running";
+  if (jobs.some((j) => j.status === "failed")) return "failed";
+  if (jobs.some((j) => j.status === "cancelled")) return "aborted";
+  return "succeeded";
+}
+
+const jobLive = (j?: Job) => !j || j.status === "queued" || j.status === "running";
+
+/**
+ * The jobs of a non-release deploy, in order, each polled every 2 s while
+ * it runs (the same cache entries as `useJob`). `failed` lists ids whose
+ * request failed.
+ */
+export function useDeployRunJobs(ids: readonly string[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: keys.job(id),
+      queryFn: () => get<Job>(`/api/v1/jobs/${enc(id)}`),
+      refetchInterval: (q: { state: { data?: Job } }) => (jobLive(q.state.data) ? 2_000 : false),
+    })),
+    combine: (rs) => ({
+      jobs: rs.flatMap((r) => (r.data && typeof r.data.id === "string" ? [r.data] : [])),
+      pending: rs.some((r) => r.isPending),
+      failed: rs.flatMap((r, i) => (r.isError ? [ids[i] ?? ""] : [])),
+    }),
+  });
+}
 
 // ------------------------------------------------------------------ environments
 

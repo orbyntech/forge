@@ -67,10 +67,9 @@ pub struct NodesArea {
     pub job_records: Arc<dyn forge_core::ports::JobRepository>,
     /// Swarm membership records.
     pub swarm_members: Arc<dyn forge_core::swarm::SwarmRepository>,
-    /// Role bindings, for workspace membership checks.
-    pub bindings: Arc<dyn forge_core::ports::RoleBindingRepository>,
-    /// Resolves an entity's place in the hierarchy.
-    pub resolver: Arc<dyn forge_core::ports::ResourceResolver>,
+    /// Whether a user holds a role or a profile in the workspace, for the
+    /// lists any such user may open (clusters, the name suffix).
+    pub reach: Arc<forge_identity::console_access::WorkspaceReach>,
     /// Cluster create, update and delete.
     pub cluster_service: Arc<forge_nodes::clusters::Clusters>,
     /// Enrolment tokens.
@@ -122,6 +121,9 @@ pub struct NodesArea {
     pub sign_in: crate::api::areas::SignInState,
     /// Cross-area: the workloads reconciler, told when a node goes away.
     pub reconciler: Arc<ServiceReconciler>,
+    /// Cross-area: the deployments feed, which records Swarm service deploys
+    /// and rollbacks (D-286).
+    pub deploy_log: forge_deploy_log::DeployLog,
 }
 
 impl NodesArea {

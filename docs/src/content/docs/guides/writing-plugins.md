@@ -1,6 +1,6 @@
 ---
 title: Writing plugins
-description: Build, sign, install and invoke a WebAssembly component plugin.
+description: Build, sign, install, enable and invoke a WebAssembly component plugin with the forge CLI.
 sidebar:
   order: 6
 ---
@@ -10,6 +10,12 @@ invoke it. A plugin is a WebAssembly component that targets the
 `forge:plugin/plugin` world, plus a `forge-plugin.toml` manifest and a
 publisher signature. For how plugins are sandboxed, see
 [Plugins](/docs/concepts/plugins/).
+
+Plugins run in a separate `forge-plugin-runner` process with no files,
+sockets or clocks. They reach Forge only through typed host functions, and
+each call is checked against the permissions you approved and the rights of
+the person who invokes the plugin. The signature proves who built the
+plugin, so only code from publishers you trust can be installed.
 
 ## Before you begin
 
@@ -27,8 +33,13 @@ publisher signature. For how plugins are sandboxed, see
 
 - The control plane needs `forge-plugin-runner` (shipped in every release
   package).
+- The `forge` CLI, signed in for the install steps. `keygen` and `sign` work
+  offline.
 
 ## 1. Read the interface
+
+The interface is the contract between your plugin and Forge. A plugin may
+import only `host` and must export `run`:
 
 ```wit
 package forge:plugin@0.1.0;
@@ -48,48 +59,57 @@ The source is `src/forge/crates/protocol/forge-sdk/wit/forge-plugin.wit`.
 
 ## 2. Build a Rust plugin
 
-Create a library crate, copy `forge-plugin.wit` into it, and add
-`wit-bindgen`:
+1. Create a library crate, copy `forge-plugin.wit` into it, and add
+   `wit-bindgen`, which generates the Rust bindings from the WIT:
 
-```sh
-cargo new --lib probe && cd probe
-cargo add wit-bindgen
-```
+   ```sh
+   cargo new --lib probe && cd probe
+   cargo add wit-bindgen
+   ```
 
-In `Cargo.toml`, build a C-style dynamic library:
+2. In `Cargo.toml`, build a C-style dynamic library, the form a
+   WebAssembly module needs:
 
-```toml
-[lib]
-crate-type = ["cdylib"]
-```
+   ```toml
+   [lib]
+   crate-type = ["cdylib"]
+   ```
 
-```rust
-wit_bindgen::generate!({ world: "plugin", path: "forge-plugin.wit" });
+3. Write the plugin in `src/lib.rs`:
 
-struct Probe;
+   ```rust
+   wit_bindgen::generate!({ world: "plugin", path: "forge-plugin.wit" });
 
-impl Guest for Probe {
-    fn run(_input: u32) -> u32 {
-        forge::plugin::host::log("checking web-01");
-        forge::plugin::host::server_online("web-01") as u32
-    }
-}
+   struct Probe;
 
-export!(Probe);
-```
+   impl Guest for Probe {
+       fn run(_input: u32) -> u32 {
+           forge::plugin::host::log("checking lab-a");
+           forge::plugin::host::server_online("lab-a") as u32
+       }
+   }
 
-```sh
-cargo build --release --target wasm32-unknown-unknown
-wasm-tools component new target/wasm32-unknown-unknown/release/probe.wasm -o probe.component.wasm
-```
+   export!(Probe);
+   ```
+
+4. Build the module and wrap it as a component:
+
+   ```sh
+   cargo build --release --target wasm32-unknown-unknown
+   wasm-tools component new target/wasm32-unknown-unknown/release/probe.wasm -o probe.component.wasm
+   ```
 
 Do not target WASI: the runner provides no WASI imports, and a component that
 imports them fails to instantiate.
 
 The repository's sample, `src/forge/plugins/uptime-probe`, is written in the
-component text format so it builds without a wasm toolchain.
+component text format (`.wat`) so it builds without a wasm toolchain. The
+CLI accepts a `.wat` artifact too.
 
 ## 3. Write the manifest
+
+Save this as `forge-plugin.toml`. The `id` must be `<publisher>.<name>` in
+lower case, and must start with its `publisher`:
 
 ```toml
 [plugin]
@@ -108,65 +128,160 @@ memory_mb = 4
 timeout_ms = 1000
 ```
 
-See the [manifest reference](/docs/reference/plugin-manifest/).
+`forge_api` is matched against the plugin interface version (`0.1.0`), not
+the Forge release. `requested` lists every host function the plugin may
+call; an administrator approves some or all of them at install. The budgets
+cap each call, so a runaway plugin is stopped instead of slowing Forge. See
+the [manifest reference](/docs/reference/plugin-manifest/).
 
 ## 4. Sign the plugin
 
 The signature is Ed25519 over `"forge-plugin-v1\n" || sha256(manifest) || sha256(artifact)`.
-Use `forge_sdk::signing::PublisherKey`:
 
-```rust
-let (key, pkcs8) = PublisherKey::generate()?;   // keep pkcs8 secret
-let signature = key.sign(manifest.as_bytes(), &artifact);
-println!("{}", key.public_key_b64());           // give this to Forge admins
-```
+1. **Create a publisher key**, once per publisher. The file is your private
+   key; `keygen` refuses to overwrite an existing one:
 
-A platform administrator trusts the publisher in `forge.toml` and restarts
-Forge:
+   ```sh
+   forge plugins keygen ./acme-publisher.key
+   ```
 
-```toml
-[[trusted_publishers]]
-publisher = "acme"
-public_key = "<base64url public key>"
-```
+   ```text
+   key_file    ./acme-publisher.key
+   public_key  <base64url-public-key>
+   ```
+
+2. **Give the public key to a platform administrator.** They trust the
+   publisher in `forge.toml` and restart Forge:
+
+   ```toml
+   [[trusted_publishers]]
+   publisher = "acme"
+   public_key = "<base64url-public-key>"
+   ```
+
+3. **Sign the exact files you will upload.** Any change to either file
+   afterwards makes the install fail:
+
+   ```sh
+   SIG=$(forge plugins sign --key ./acme-publisher.key \
+     --manifest forge-plugin.toml --artifact probe.component.wasm)
+   echo "$SIG"
+   ```
+
+   ```text
+   <base64url-signature>
+   ```
+
+To sign from Rust instead, use `forge_sdk::signing::PublisherKey`
+(`generate`, `sign`, `public_key_b64`).
+
+:::caution
+Keep the key file out of version control and off shared machines. Anyone
+with it can sign plugins that every Forge trusting `acme` will install.
+:::
 
 ## 5. Install, enable and invoke
 
-Install through the API, with the artifact in base64. Approve only the
-permissions the plugin needs; the approved set is a subset of the requested
-one.
+1. **Install the plugin.** Approve only the permissions the plugin needs.
+   Each `--approve` must be one of the manifest's `requested` permissions;
+   a permission you leave out stays denied:
 
-```http
-POST /api/v1/plugins
-{"manifest_toml": "...", "artifact_base64": "...", "signature": "...",
- "approved_permissions": ["host:log", "host:server-online"]}
+   ```sh
+   forge plugins install --manifest forge-plugin.toml --artifact probe.component.wasm \
+     --signature "$SIG" --approve host:log --approve host:server-online
+   ```
 
-POST /api/v1/plugins/acme.uptime-probe/enable
-POST /api/v1/plugins/acme.uptime-probe/invoke   {"scope": "workspace:<id>", "input": 0}
-→ {"output": 1, "fuel_used": 1234}
-```
+   ```text
+   approved_permissions  host:log, host:server-online
+   artifact_sha256       <sha256-hex>
+   fault_count           0
+   installed_at          2026-12-22 11:05:13 UTC
+   pinned                no
+   plugin_id             acme.uptime-probe
+   publisher             acme
+   state                 installed
+   updated_at            2026-12-22 11:05:13 UTC
+   version               0.1.0
+   ```
 
-**Admin → Plugins** lists installed plugins with their state and
-fault count, and offers **Enable**, **Disable** and pinning. A quarantined
-plugin shows **Release** instead of **Enable**.
+   A new plugin starts `installed`, not running, so you can check it first.
+
+2. **Enable it.**
+
+   ```sh
+   forge plugins enable acme.uptime-probe
+   ```
+
+   The CLI prints the plugin again, with `state  enabled`.
+
+3. **Invoke it.** There is no typed command; use
+   [`forge api request`](/docs/reference/cli/api/#forge-api-request). The
+   scope decides whose rights the host calls are checked against; without
+   one it is the platform:
+
+   ```sh
+   forge -o json api request POST /api/v1/plugins/acme.uptime-probe/invoke \
+     --body '{"scope": "workspace:<workspace-id>", "input": 0}' --yes | jq .result
+   ```
+
+   ```json
+   { "fuel_used": 1234, "output": 1 }
+   ```
+
+   `output` is what `run` returned (`1`: `lab-a` is online). `fuel_used`
+   shows how much of the `fuel` budget the call took.
+
+4. **Upgrade later.** Raise `version` in the manifest, sign again and run
+   `forge plugins install --upgrade` with the same flags. The publisher must
+   be the same and the plugin must not be pinned.
+
+**In the console**, **Admin → Plugins** lists installed plugins with their
+version, state, permissions and fault count, and offers **Enable**,
+**Disable** and a pin button (**Pin this version**). A quarantined plugin shows **Release**
+instead of **Enable**. Installing needs the CLI or the API.
+
+<!-- screenshot: the Plugins page with one enabled plugin showing its version, state, permissions and faults -->
 
 ## Verify
 
 - **Admin → Plugins** lists the plugin as `enabled`.
+- `forge -o json plugins list | jq -r '.result[] | "\(.plugin_id) \(.state)"'`
+  prints `acme.uptime-probe enabled`.
 - The invoke call returns an `output` and `fuel_used`.
 - **Observe → Audit log** shows the install and enable.
+
+## Common mistakes
+
+- **Building for `wasm32-wasip1` or another WASI target.** The component
+  imports WASI and fails to instantiate. Use `wasm32-unknown-unknown`.
+- **Uploading the core module instead of the component.** Run
+  `wasm-tools component new` and upload its output.
+- **Changing the manifest after signing.** Even a comment changes the hash;
+  sign again.
+- **An id that does not start with the publisher.** `acme.probe` with
+  `publisher = "acme"` is valid; `probe` or `other.probe` is not.
+- **Forgetting `--approve`.** The plugin installs, but every host call it
+  makes is refused.
+- **Not restarting Forge after adding a trusted publisher.** It reads
+  `trusted_publishers` at start-up.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Install fails with a signature error | The publisher is not in `trusted_publishers`, or the manifest or artifact changed after signing | Add the publisher's key and restart; sign the exact bytes you upload |
+| `forge plugins sign` exits with `1` | The key file is not a publisher key, a file cannot be read, or the manifest does not parse | Check the paths; fix the manifest against the [manifest reference](/docs/reference/plugin-manifest/) |
+| `forge plugins keygen` exits with `7` | The key file exists | Use the existing key, or choose another path |
+| Install fails with ``id `…` must start with its publisher`` | The `id` and `publisher` do not match | Make the id `<publisher>.<name>` |
+| Install fails with ``unknown permission `…` `` | `requested` names a permission with no host function | Use `host:log` or `host:server-online` |
+| Install exits with `5` | Installing needs an MFA-verified session | Enter your code when asked, or run `forge auth step-up` |
 | The component fails to instantiate | It imports WASI | Build for `wasm32-unknown-unknown` without WASI |
 | A host call returns `false` or is refused | The permission was not approved, or the invoking user cannot `view` that server | Approve the permission; check the user's roles |
-| The plugin is quarantined | It exceeded a budget, faulted too often, or its artifact on disk no longer matches the installed digest | Fix the plugin or raise `[budgets]`, upgrade it, then select **Release** |
+| The plugin is quarantined | It exceeded a budget, faulted too often, or its artifact on disk no longer matches the installed digest | Fix the plugin or raise `[budgets]`, upgrade it, then select **Release** or run `forge plugins enable` |
 
 ## Next steps
 
 - [Plugin manifest reference](/docs/reference/plugin-manifest/)
+- [`forge plugins`](/docs/reference/cli/plugins/): every command and flag.
 - [Plugins concept](/docs/concepts/plugins/)
 - [REST API](/docs/reference/rest-api/) for `/plugins` endpoints.

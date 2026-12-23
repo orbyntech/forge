@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 use crate::analytics::Analytics;
 use crate::batcher::LogBatcher;
-use crate::embedded::{ManagedEngine, cpu_cap};
+use crate::embedded::{ManagedEngine, ProcessUsage, cpu_cap, proc_usage};
 use crate::ingest::FREE_DISK_UNKNOWN;
 
 /// How often usage and free disk are read.
@@ -361,27 +361,64 @@ impl Control {
             Err(_) => self.free_disk.store(FREE_DISK_UNKNOWN, Ordering::Relaxed),
         }
 
-        let Some(engine) = self.managed.clone() else { return };
-        let res = tokio::task::spawn_blocking(move || (engine.usage(), engine.allowed_cpus())).await;
+        let Some(source) = self.usage_source() else { return };
+        let res = tokio::task::spawn_blocking(move || source.read()).await;
         let Ok((usage, cpus)) = res else { return };
         let now = Instant::now();
         self.live(|l| {
             l.allowed_cpus = cpus;
             l.process_memory = usage.map(|u| u.memory_bytes);
-
-            match (usage, l.cpu_sample) {
-                (Some(u), Some((then, cpu))) if u.cpu_usec >= cpu => {
-                    let secs = now.duration_since(then).as_secs_f64();
-                    #[allow(clippy::cast_precision_loss, reason = "CPU seconds for display")]
-                    let used = (u.cpu_usec - cpu) as f64 / 1e6;
-                    l.cpu_vcpu = (secs > 0.0).then(|| used / secs);
-                }
-                _ => l.cpu_vcpu = None,
-            }
-
+            l.cpu_vcpu = cpu_rate(l.cpu_sample, usage, now);
             l.cpu_sample = usage.map(|u| (now, u.cpu_usec));
         });
     }
+
+    /// Whose CPU and memory the engine's usage is: the managed engine
+    /// process, or this worker for in-process DuckDB (D-143), which runs
+    /// on its configured thread count. `None` for an external engine.
+    fn usage_source(&self) -> Option<UsageSource> {
+        if let Some(engine) = &self.managed {
+            return Some(UsageSource::Managed(engine.clone()));
+        }
+
+        self.duck.as_ref()?;
+        let threads = crate::wiring::duck_limits(&self.tuning.borrow()).threads;
+
+        Some(UsageSource::InProcess { pid: std::process::id(), threads })
+    }
+}
+
+/// A process to read the engine's usage from.
+#[derive(Debug)]
+enum UsageSource {
+    /// The engine Forge runs as its own process.
+    Managed(Arc<ManagedEngine>),
+    /// An engine inside this worker: its process, and the threads it may use.
+    InProcess { pid: u32, threads: u32 },
+}
+
+impl UsageSource {
+    /// CPU time and memory, and the CPUs the engine may use. Blocking.
+    fn read(&self) -> (Option<ProcessUsage>, Option<u32>) {
+        match self {
+            Self::Managed(engine) => (engine.usage(), engine.allowed_cpus()),
+            Self::InProcess { pid, threads } => (proc_usage(*pid), Some(*threads)),
+        }
+    }
+}
+
+/// vCPU used since the previous sample (CPU seconds per wall second);
+/// `None` on the first sample, when the process restarted (its CPU time
+/// went down) or when nothing was read.
+fn cpu_rate(prev: Option<(Instant, u64)>, usage: Option<ProcessUsage>, now: Instant) -> Option<f64> {
+    let (then, cpu) = prev?;
+    let u = usage.filter(|u| u.cpu_usec >= cpu)?;
+    let secs = now.duration_since(then).as_secs_f64();
+
+    #[allow(clippy::cast_precision_loss, reason = "CPU seconds for display")]
+    let used = (u.cpu_usec - cpu) as f64 / 1e6;
+
+    (secs > 0.0).then(|| used / secs)
 }
 
 /// Background loop: samples usage and free disk until shutdown.
@@ -394,3 +431,6 @@ pub async fn run(control: Arc<Control>, mut shutdown: watch::Receiver<bool>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -66,6 +66,16 @@ export const blankSpec = (): SiteSpec => ({
   custom: "",
 });
 
+/**
+ * The HSTS switch of a route. `Strict-Transport-Security` is sent only on the
+ * HTTPS server, so without TLS the switch shows off and is disabled; the
+ * stored choice is kept for when TLS is turned back on.
+ */
+export const hstsSwitch = (spec: Pick<SiteSpec, "tls" | "hsts">): { on: boolean; disabled: boolean; hint?: string } =>
+  spec.tls === "off"
+    ? { on: false, disabled: true, hint: "Needs TLS: browsers ignore HSTS over plain HTTP." }
+    : { on: spec.hsts !== false, disabled: false };
+
 export const blankDns = (): DnsCfg => ({
   server_id: "",
   zone: "",

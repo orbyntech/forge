@@ -9,11 +9,14 @@
 //! `deploy` on the environment is needed to plan and apply; applying also
 //! needs `server.manage` on every node a service is added to and
 //! `stack.privileged` for privileged settings and mounts. The work is in
-//! [`crate::service_files::ServiceFiles`].
+//! [`crate::service_files::ServiceFiles`]. Every service an apply or scale
+//! deploys gets a deploy run in the deployments feed (D-286).
 
 use axum::Json;
 use axum::extract::{Path, State};
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
 use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServerId, ServiceId};
+use forge_deploy_log::DeployRequest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -138,6 +141,7 @@ async fn run(state: &WorkloadsState, caller: &Caller, plan: ServicesPlan, audit:
     let ws = plan.workspace_id;
     let who = Applier { principal: caller.principal(), context: caller.ctx() };
     let applied = state.service_files.apply(plan, &who).await?;
+    note_deploys(state, caller, &applied).await;
     let changes: Vec<_> = applied
         .plan
         .changes
@@ -151,4 +155,18 @@ async fn run(state: &WorkloadsState, caller: &Caller, plan: ServicesPlan, audit:
     caller.audit(audit, &ns_ref(env), Some(ws), details).await;
 
     Ok(Json(applied))
+}
+
+/// Records each service `applied` deployed as a manual deploy run.
+pub(super) async fn note_deploys(state: &WorkloadsState, caller: &Caller, applied: &Applied) {
+    for (service, jobs) in crate::service_jobs::deploys_by_service(&applied.jobs) {
+        let req = DeployRequest {
+            workspace: applied.plan.workspace_id,
+            target: DeployTarget::Service(service),
+            source: DeploySource::Manual,
+            jobs,
+            by: caller.principal(),
+        };
+        state.deploy_log.note(req).await;
+    }
 }

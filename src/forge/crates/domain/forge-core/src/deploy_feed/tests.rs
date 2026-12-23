@@ -22,3 +22,27 @@ fn buckets_are_filled_with_totals_failures_and_rollbacks() {
         ]
     );
 }
+
+#[test]
+fn a_runs_state_comes_from_its_jobs() {
+    let c = |active, failed, cancelled| RunJobCounts { active, failed, cancelled }.state();
+
+    assert_eq!(c(1, 1, 0), DeploymentState::Running);
+    assert_eq!(c(0, 1, 1), DeploymentState::Failed);
+    assert_eq!(c(0, 0, 1), DeploymentState::Aborted);
+    assert_eq!(c(0, 0, 0), DeploymentState::Succeeded);
+}
+
+#[test]
+fn sources_round_trip() {
+    for s in [
+        DeploySource::Release,
+        DeploySource::Manual,
+        DeploySource::Webhook,
+        DeploySource::Stack,
+        DeploySource::TagWatch,
+    ] {
+        assert_eq!(DeploySource::parse(s.as_str()), Some(s));
+        assert_eq!(serde_json::to_value(s).unwrap(), serde_json::Value::from(s.as_str()));
+    }
+}

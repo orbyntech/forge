@@ -7,8 +7,8 @@ use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Result};
 use crate::out::{self};
-use crate::support::confirm;
 use crate::support::lookup::enc;
+use crate::support::{DeletePrompt, confirm, confirm_delete};
 
 use super::*;
 
@@ -61,7 +61,14 @@ pub async fn channels(g: &Global, server: &str, api: &mut Api, cmd: ChannelsCmd)
         ChannelsCmd::Delete { channel, yes } => {
             let cur = resolve(api, CHANNELS, "notification channel", &channel).await?;
             let (id, name) = (id_of(&cur), name_of(&cur, &channel));
-            confirm(g, yes, &format!("Delete notification channel {name} on {server}? Its delivery history stays."))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete notification channel {name} on {server}? Its delivery history stays."),
+                    expected: name,
+                    yes,
+                },
+            )?;
             api.call(Method::DELETE, &format!("{CHANNELS}/{}", enc(id)), None).await?;
             out::result(g.output, &json!({ "deleted": id, "name": name }), None);
             Ok(())
@@ -129,11 +136,9 @@ pub async fn policies(g: &Global, server: &str, api: &mut Api, cmd: PoliciesCmd)
         PoliciesCmd::Delete { policy, yes } => {
             let cur = resolve(api, POLICIES, "notification policy", &policy).await?;
             let (id, name) = (id_of(&cur), name_of(&cur, &policy));
-            confirm(
-                g,
-                yes,
-                &format!("Delete notification policy {name} on {server}? Deliveries already planned are still sent."),
-            )?;
+            let what =
+                format!("Delete notification policy {name} on {server}? Deliveries already planned are still sent.");
+            confirm_delete(g, &DeletePrompt { what: &what, expected: name, yes })?;
             api.call(Method::DELETE, &format!("{POLICIES}/{}", enc(id)), None).await?;
             out::result(g.output, &json!({ "deleted": id, "name": name }), None);
             Ok(())

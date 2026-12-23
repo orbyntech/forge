@@ -516,8 +516,8 @@ capabilities, devices and sysctls).
 ### forge services delete
 
 Deletes a service. Every instance must be removed from its node first;
-instances that were placed but never deployed (`pending`) do not count. It
-asks first unless you pass `--yes`. Needs `deploy` on the environment.
+instances that were placed but never deployed (`pending`) do not count. Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `deploy` on the environment.
 
 **Synopsis**
 
@@ -531,13 +531,12 @@ forge services delete [OPTIONS] <SERVICE>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `billing-api` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-# Delete a service without a prompt
-forge services delete <service> --environment <environment> --yes
+# Delete a service; type its name when asked
+forge services delete <service> --environment <environment>
 ```
 
 **Output**
@@ -545,8 +544,9 @@ forge services delete <service> --environment <environment> --yes
 Nothing on success. With `-o json`, `result` is `null`. Shape from the
 server's schema; not captured on a live system.
 
-Exit codes: `0` success; `1` you did not answer `yes`; `2` an ambiguous
-name, or a change without `--yes` where no prompt is possible; `3` not
+Exit codes: `0` success; `1` the text you typed did not match
+(`cancelled`); `2` an ambiguous name, or no terminal to confirm on
+(`confirmation_needs_terminal`); `3` not
 signed in; `4` no `deploy`; `6` no such service; `7` the service
 still runs on a node, or belongs to a Compose stack.
 
@@ -1081,7 +1081,8 @@ the logs.
 ### forge services remove
 
 Takes the service off one node: stops it there and removes its unit or
-container (the folder and data stay). Asks first unless you pass `--yes`.
+container (the folder and data stay). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Needs `deploy` on the environment.
 
 **Synopsis**
@@ -1097,12 +1098,12 @@ forge services remove [OPTIONS] <SERVICE>
 | `<service>` | service id or name | — | yes | The service | `xcweb` |
 | `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists them | `--node lab-c` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab-test` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-forge services remove xcweb --node lab-c --yes
+# Take xcweb off lab-c; type `xcweb` when asked
+forge services remove xcweb --node lab-c
 ```
 
 **Output**
@@ -1111,7 +1112,8 @@ The action result as a key/value list (`job_id`, `status`). The server waits
 up to 25 seconds; `status: running` means the job continues (follow it with
 `forge jobs watch <job_id>`).
 
-Exit codes: `0` success; `1` you did not answer `yes`; `3` not signed in; `4`
+Exit codes: `0` success; `1` the text you typed did not match
+(`cancelled`); `2` no terminal to confirm on (`confirmation_needs_terminal`); `3` not signed in; `4`
 no `deploy`; `6` not placed on the node; `10` the removal failed.
 
 ### forge services files ls
@@ -1343,7 +1345,8 @@ Exit codes: `0` success; `2` an invalid name; `3` not signed in; `4` no
 ### forge services log-keys revoke
 
 Revokes a key (`DELETE /api/v1/log-keys/{id}`). Apps that send with it get
-`401` from then on. Asks first unless you pass `--yes`. Needs `log.manage`
+`401` from then on. Before it runs, it asks you to type the key id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `log.manage`
 on the key's service. Audited as `service.log_key.revoke`.
 
 Revoking the managed key of a service with `inject_log_key` rotates it:
@@ -1361,15 +1364,16 @@ forge services log-keys revoke [OPTIONS] <KEY>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<key>` | key id | — | yes | The key's `ID` from `log-keys list` | `<key-id>` |
-| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 **Examples**
 
 ```sh
-forge services log-keys revoke <key-id> --yes
+# Type the key id when asked
+forge services log-keys revoke <key-id>
 ```
 
-Exit codes: `0` revoked; `2` no `--yes` and no prompt possible; `3` not
+Exit codes: `0` revoked; `1` the text you typed did not match (`cancelled`);
+`2` no terminal to confirm on (`confirmation_needs_terminal`); `3` not
 signed in; `4` no `log.manage`; `6` no such key.
 
 ### forge services log-keys reveal
@@ -1649,10 +1653,11 @@ forge services convert-to-stack [OPTIONS] <SERVICE>
 
 ```sh
 # Create the stack, deploy it, then retire the service
+# (remove and delete ask you to type `api`)
 forge services convert-to-stack api --environment shop-prod --yes
 forge stacks deploy api --environment shop-prod --yes
-forge services remove api --node lab-b --yes
-forge services delete api --environment shop-prod --yes
+forge services remove api --node lab-b
+forge services delete api --environment shop-prod
 
 # A service on two nodes: choose the stack's node
 forge services convert-to-stack api --name api-stack --node lab-b --yes
@@ -2061,7 +2066,8 @@ forge services swarm rollback <service> --yes --wait
 
 ### forge services swarm remove
 
-Remove the Swarm service (the Forge service stays)
+Remove the Swarm service (the Forge service stays). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 
@@ -2075,7 +2081,6 @@ forge services swarm remove [OPTIONS] <SERVICE>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | string | - | yes | Service id or name | - |
 | `--environment` | string | - | no | The service's environment (id or name), when the name is ambiguous | - |
-| `--yes` | flag | - | no | Skip the confirmation prompt | - |
 | `--wait` | flag | - | no | Wait for the job to finish (exit 10 when it fails) | - |
 | `--timeout` | integer | `900` | no | Seconds `--wait` waits | - |
 
@@ -2083,7 +2088,7 @@ forge services swarm remove [OPTIONS] <SERVICE>
 
 ```sh
 # Remove the service from the swarm
-forge services swarm remove <service> --environment lab --yes --wait
+forge services swarm remove <service> --environment lab --wait
 ```
 
 ### forge services swarm logs

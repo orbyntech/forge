@@ -162,7 +162,8 @@ pub enum StackCmd {
     Rm {
         #[command(flatten)]
         stack: StackRef,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
         #[command(flatten)]
         wait: WaitFlags,
@@ -235,13 +236,15 @@ pub enum ObjectCmd {
     Rm {
         cluster: String,
         docker_name: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Remove old versions no service uses.
     Prune {
         cluster: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }

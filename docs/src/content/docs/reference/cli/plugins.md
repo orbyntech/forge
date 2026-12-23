@@ -60,13 +60,14 @@ forge -o json plugins list | jq -r '.result[] | "\(.plugin_id) \(.state)"'
 
 **Output**
 
-Captured on a server with no plugins installed:
+Captured on a server with no plugins installed. The default output is empty:
 
 ```text
-[]
+$ forge plugins list
 ```
 
 ```json
+$ forge -o json plugins list
 {
   "result": [],
   "schema": "forge.cli/v1"
@@ -94,6 +95,17 @@ captured on a live system):
 
 `state` is `installed`, `enabled`, `disabled` or `quarantined`. Timestamps are
 epoch milliseconds.
+
+With plugins installed, the default table shows the first eight fields in key
+order, so `state`, `updated_at` and `version` are not in it; use `-o json` for
+them. Lists are comma-joined, booleans print as `yes`/`no`, `null` as `-`
+and times in your local zone:
+
+```text
+$ forge plugins list
+APPROVED_PERMISSIONS          ARTIFACT_SHA256  FAULT_COUNT  INSTALLED_AT             PINNED  PLUGIN_ID           PUBLISHER  QUARANTINE_REASON
+host:log, host:server-online  <sha256-hex>     0            2026-11-13 07:17:05 UTC  no      orbyn.uptime-probe  orbyn      -
+```
 
 Exit codes:
 
@@ -140,10 +152,20 @@ forge -o json plugins keygen ./acme-publisher.key | jq -r .result.public_key
 
 **Output**
 
+```text
+$ forge plugins keygen ./acme-publisher.key
+key_file    ./acme-publisher.key
+public_key  <base64url-public-key>
+```
+
 ```json
+$ forge -o json plugins keygen ./acme-publisher.key
 {
-  "public_key": "<base64url-public-key>",
-  "key_file": "./acme-publisher.key"
+  "result": {
+    "key_file": "./acme-publisher.key",
+    "public_key": "<base64url-public-key>"
+  },
+  "schema": "forge.cli/v1"
 }
 ```
 
@@ -452,8 +474,8 @@ Exit codes:
 ### forge plugins remove
 
 Uninstalls a plugin and deletes its stored artifact. It never touches
-infrastructure the plugin managed. Disable the plugin first. The CLI asks for
-confirmation unless you pass `--yes`. Needs `plugin.manage` on the plugin and
+infrastructure the plugin managed. Disable the plugin first. Before it runs, it asks you to type the plugin id as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `plugin.manage` on the plugin and
 an MFA-verified session.
 
 **Synopsis**
@@ -467,17 +489,13 @@ forge plugins remove [OPTIONS] <ID>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<id>` | plugin id | — | yes | The manifest id of the plugin | `orbyn.uptime-probe` |
-| `--yes` | flag | off | no | Skip the confirmation. Required with `--non-interactive` or without a terminal | `--yes` |
 
 **Examples**
 
 ```sh
-# Disable, then uninstall a plugin; the CLI asks first
+# Disable, then uninstall a plugin; type the plugin id when asked
 forge plugins disable orbyn.uptime-probe
 forge plugins remove orbyn.uptime-probe
-
-# Uninstall in a script
-forge --non-interactive plugins remove orbyn.uptime-probe --yes
 ```
 
 **Output**
@@ -489,8 +507,8 @@ source; not captured on a live system.
 Exit codes:
 
 - `0`: uninstalled.
-- `1`: you did not answer `yes` at the prompt (`cancelled`).
-- `2`: no `--yes` and no terminal to ask on.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: no terminal to confirm on (`confirmation_needs_terminal`).
 - `4`: you lack `plugin.manage`.
 - `5`: the session is not MFA-verified.
 - `6`: no plugin with that id.

@@ -653,3 +653,10 @@ fn views_name_channels_and_list_attempts() {
     // No attempts yet: no empty table.
     assert!(!delivery_text(&json!({ "id": "d2", "status": "pending", "attempts": [] })).contains("attempts"));
 }
+
+#[test]
+fn viewer_is_an_alias_of_the_customer_email_role() {
+    let f = policy_flags(&["--name", "Read-only", "--email-role", "viewer", "--email-channel", "Ops mail"]);
+    assert_eq!(f.email_roles, [EmailRole::Customer]);
+    assert_eq!(serde_json::to_value(EmailRole::Customer).ok(), Some(serde_json::json!("customer")));
+}

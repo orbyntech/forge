@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 
 import { useBindings, useMe, useRevokeBinding, useUsers } from "../../api/hooks";
 import type { RoleBinding, User } from "../../api/types";
-import { loginOf, useClearPasskeys, useDeleteUser, useUpdateUser } from "../../api/users";
+import { type SignIn, loginOf, signInOf, useClearPasskeys, useDeleteUser, useUpdateUser } from "../../api/users";
 import { errorText, useToast } from "../../app/toast";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge } from "../ui/forge";
@@ -20,9 +20,16 @@ interface Person {
   user: User | null;
   login: string;
   name: string;
-  sso: boolean;
+  /** How they sign in; null when the account is not in the user list. */
+  signIn: SignIn | null;
   bindings: RoleBinding[];
 }
+
+const SIGN_IN: Record<SignIn, { label: string; tone: "acc" | "line"; title: string }> = {
+  sso: { label: "SSO", tone: "acc", title: "Signs in with single sign-on" },
+  password: { label: "Password", tone: "line", title: "Signs in with a password (and passkeys or an authenticator app)" },
+  token: { label: "API token", tone: "line", title: "Service account: no interactive sign-in, only API tokens. Manage it under Service accounts." },
+};
 
 type Pending =
   | { kind: "edit"; user: User }
@@ -61,8 +68,8 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
   const people = useMemo<Person[]>(() => {
     const byUser = new Map<string, RoleBinding[]>();
     for (const b of bindings.data ?? []) byUser.set(b.user_id, [...(byUser.get(b.user_id) ?? []), b]);
-    const list: Person[] = (users.data ?? []).map((u) => ({ id: u.id, user: u, login: loginOf(u), name: u.display_name, sso: !!u.oidc_subject, bindings: byUser.get(u.id) ?? [] }));
-    for (const [id, bs] of byUser) if (!list.some((p) => p.id === id)) list.push({ id, user: null, login: id.slice(0, 8), name: "", sso: false, bindings: bs });
+    const list: Person[] = (users.data ?? []).map((u) => ({ id: u.id, user: u, login: loginOf(u), name: u.display_name, signIn: signInOf(u), bindings: byUser.get(u.id) ?? [] }));
+    for (const [id, bs] of byUser) if (!list.some((p) => p.id === id)) list.push({ id, user: null, login: id.slice(0, 8), name: "", signIn: null, bindings: bs });
     return list;
   }, [users.data, bindings.data]);
 
@@ -78,7 +85,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
       { label: "Show access", icon: ShieldCheck, hidden: !u, onSelect: () => onAccess(p.id) },
       { label: "Edit name", icon: Pencil, hidden: !u || !canManage, onSelect: () => u && setPending({ kind: "edit", user: u }) },
       ...p.bindings.map((b) => ({ label: `Revoke ${roleLabel(b.role)} · ${scopeLabel(b)}`, icon: X, danger: true, onSelect: () => setPending({ kind: "revoke", binding: b, login: p.login }) })),
-      { label: "Remove passkeys", icon: Fingerprint, danger: true, hidden: !u || !canManage, onSelect: () => setPending({ kind: "passkeys", id: p.id, login: p.login }) },
+      { label: "Remove passkeys", icon: Fingerprint, danger: true, hidden: !u || !canManage || p.signIn === "token", onSelect: () => setPending({ kind: "passkeys", id: p.id, login: p.login }) },
       u?.disabled
         ? { label: "Enable", icon: CircleCheck, hidden: !canManage, onSelect: () => update.mutate({ id: u.id, disabled: false }, { onSuccess: () => toast(`${p.login} enabled`), onError: (e) => toast(errorText(e), "error") }) }
         : { label: "Disable", icon: Ban, danger: true, hidden: !u || !canManage, disabled: !!why, hint: why, onSelect: () => u && setPending({ kind: "disable", user: u }) },
@@ -99,13 +106,27 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
               {p.name || p.login}
             </b>
             <div className="xs faint mono trunc" title={p.login} style={{ userSelect: "all" }}>
-              {p.user ? p.login : `${p.login} · not in the user list`}
+              {p.user ? (p.signIn === "token" ? `${p.login} · service account` : p.login) : `${p.login} · not in the user list`}
             </div>
           </div>
         </div>
       ),
     },
-    { id: "signin", header: "Sign-in", sort: (p) => (p.sso ? 1 : 0), cell: (p) => (p.sso ? <Pill tone="acc">SSO</Pill> : <Pill tone="line">Password</Pill>) },
+    {
+      id: "signin",
+      header: "Sign-in",
+      sort: (p) => p.signIn ?? "",
+      cell: (p) => {
+        const s = p.signIn ? SIGN_IN[p.signIn] : null;
+        return s ? (
+          <Pill tone={s.tone} title={s.title}>
+            {s.label}
+          </Pill>
+        ) : (
+          <span className="faint">—</span>
+        );
+      },
+    },
     {
       id: "roles",
       header: "Roles",
@@ -178,7 +199,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
         text={(p) => `${p.name} ${p.login} ${p.user?.email ?? ""} ${roleNames(p)}`}
         quick={{ get: (p) => (p.user ? (p.user.disabled ? "disabled" : "active") : "unknown"), tone: (v) => (v === "active" ? "ok" : v === "disabled" ? "bad" : "") }}
         facets={[
-          { label: "Sign-in", get: (p) => (p.sso ? "SSO" : "Password") },
+          { label: "Sign-in", get: (p) => (p.signIn ? SIGN_IN[p.signIn].label : "Unknown") },
           { label: "Role", get: (p) => (p.bindings.length ? roleLabel(p.bindings[0]?.role ?? "") : "No role") },
         ]}
         onRow={(p) => p.user && onAccess(p.id)}

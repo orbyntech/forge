@@ -1,8 +1,9 @@
 import { useSearch } from "@tanstack/react-router";
-import { CheckCircle2, Hexagon, Loader2, Terminal, TriangleAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Terminal, TriangleAlert, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { ApiError, api } from "../api/client";
+import { ForgeMark } from "../components/ForgeMark";
 import { Button, Field, Input } from "../components/ui";
 
 type DeviceRequest = {
@@ -64,7 +65,7 @@ export function Device() {
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-8">
       <div className="w-full max-w-md">
         <div className="mb-3 flex items-center gap-2 text-sm-dense font-semibold text-muted">
-          <Hexagon className="size-4 text-accent" /> Orbyn Forge
+          <ForgeMark className="size-4 text-accent" /> Orbyn Forge
         </div>
         <section className="space-y-4 rounded-lg border border-line bg-panel p-5 shadow-[var(--shadow-card)]">
           <div className="flex items-center gap-2">

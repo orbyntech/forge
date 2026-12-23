@@ -271,7 +271,9 @@ pub async fn create_container(
     let (stack, p) = create_stack(&state, &caller, create, StackKind::Container, env).await?;
 
     let jobs = if input.start {
-        deploy_jobs(&state, &caller, &stack, &p, stack.revision, &[], true).await?
+        let jobs = deploy_jobs(&state, &caller, &stack, &p, stack.revision, &[], true).await?;
+        note_deploy(&state, &caller, &stack, forge_core::deploy_feed::DeploySource::Stack, &jobs).await;
+        jobs
     } else {
         Vec::new()
     };

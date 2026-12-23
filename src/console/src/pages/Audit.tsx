@@ -16,6 +16,7 @@ import {
   useAuditActions,
   useAuditEntries,
   useAuditHistogram,
+  useAuditScope,
   useVerifyAudit,
 } from "../api/audit";
 import { ApiError } from "../api/client";
@@ -208,9 +209,10 @@ export function Audit() {
     });
 
   const [live, setLive] = useState(false);
-  const entries = useAuditEntries(filter, live);
-  const histogram = useAuditHistogram(filter, 60, live);
-  const actions = useAuditActions();
+  const scope = useAuditScope();
+  const entries = useAuditEntries(filter, scope, live);
+  const histogram = useAuditHistogram(filter, 60, scope, live);
+  const actions = useAuditActions(scope);
   const verify = useVerifyAudit();
   const names = useNames();
   const users = useUsers();
@@ -244,8 +246,8 @@ export function Audit() {
     <>
       <PageHead
         title="Audit log"
-        sub="Every action, allowed or denied. Append-only, hash-chained and signed; newest first."
-        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry. Export downloads the entries matching the current filters (up to 100 000 rows)."
+        sub={scope.platform || !scope.ready ? "Every action, allowed or denied. Append-only, hash-chained and signed; newest first." : "This workspace's actions, allowed or denied. Append-only, hash-chained and signed; newest first."}
+        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry; it needs audit.read on the platform, because the chain covers every workspace. Export downloads the entries matching the current filters (up to 100 000 rows)."
         actions={
           <>
             {verify.data && (
@@ -265,11 +267,11 @@ export function Audit() {
               }
             >
               <div className="menu">
-                <a href={auditExportHref(filter, "csv")} download>
+                <a href={auditExportHref(filter, scope, "csv")} download>
                   <FileSpreadsheet className="i" />
                   CSV
                 </a>
-                <a href={auditExportHref(filter, "ndjson")} download>
+                <a href={auditExportHref(filter, scope, "ndjson")} download>
                   <FileJson className="i" />
                   NDJSON (one entry per line)
                 </a>
@@ -278,7 +280,7 @@ export function Audit() {
                 Uses the current search, filters and time range; at most 100 000 rows.
               </div>
             </Pop>
-            <button type="button" className="btn" onClick={runVerify} disabled={verify.isPending || forbidden} title={forbidden ? "The auditor or an admin role is required" : "Recompute every hash and signature from the first entry"}>
+            <button type="button" className="btn" onClick={runVerify} disabled={verify.isPending || forbidden || !scope.platform} title={forbidden ? "The auditor or an admin role is required" : !scope.platform ? "The chain covers every workspace: verifying it needs audit.read on the platform" : "Recompute every hash and signature from the first entry"}>
               {verify.isPending ? <Loader2 className="i animate-spin" /> : <ShieldCheck className="i" />}
               {verify.isPending ? "Verifying…" : "Verify chain"}
             </button>

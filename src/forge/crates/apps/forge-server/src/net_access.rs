@@ -10,6 +10,7 @@
 //! `[security] trusted_proxies`.
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -25,10 +26,12 @@ use crate::state::AppState;
 const EXEMPT: &[&str] = &["/api/health"];
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// Per-address counters for the API-wide limit.
+/// Per-address counters for the API-wide limit, and whether the hint about
+/// an untrusted local proxy was logged (once per server).
 #[derive(Debug, Default)]
 pub struct Limiter {
     pub all: Windows<IpAddr>,
+    pub proxy_hint_logged: AtomicBool,
 }
 
 /// The parsed lists (checked by `ServerConfig::validate`).
@@ -81,8 +84,23 @@ pub async fn guard(
     req: Request,
     next: Next,
 ) -> Response {
-    let ip = crate::client_addr::client_ip(req.headers(), peer, &state.config.trusted_proxies());
+    let trusted = state.config.trusted_proxies();
+    let ip = crate::client_addr::client_ip(req.headers(), peer, &trusted);
     let path = req.uri().path();
+
+    // Behind a local proxy that is not trusted, every client looks like the
+    // proxy: say so once.
+    if !state.limiter.proxy_hint_logged.load(Ordering::Relaxed)
+        && crate::client_addr::untrusted_local_proxy(req.headers(), peer, &trusted)
+        && !state.limiter.proxy_hint_logged.swap(true, Ordering::Relaxed)
+    {
+        tracing::warn!(
+            "a request from this machine carries X-Forwarded-For or X-Forwarded-Proto, but [security] trusted_proxies is empty: \
+             Forge sees every client as 127.0.0.1 and cannot tell the browser used HTTPS. If a reverse proxy on this machine \
+             fronts Forge, add trusted_proxies = [\"127.0.0.1\"] under [security] in forge.toml and restart"
+        );
+    }
+
     if !state.access_lists.permits(ip, path) {
         return refuse(StatusCode::FORBIDDEN, "access from this address is not allowed");
     }

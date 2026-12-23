@@ -113,3 +113,48 @@ async fn audit_pages_filter_and_list_actions() {
     let (s, _) = auditor.get("/api/v1/audit/actions").await;
     assert_eq!(s, StatusCode::OK);
 }
+
+/// A workspace auditor reads only their workspace's entries, through
+/// `?workspace=`; the whole log and chain verification stay platform-only.
+#[tokio::test]
+async fn workspace_auditor_reads_only_their_workspace() {
+    use forge_core::WorkspaceId;
+    use forge_core::model::{AuditEvent, AuditOutcome};
+
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let ws: WorkspaceId = h.default_org.parse().unwrap();
+    let other = WorkspaceId::new();
+
+    // One entry in this workspace and one in another.
+    for (org, action) in [(ws, "test.own"), (other, "test.other")] {
+        let event = AuditEvent::new("system:forge", action, "platform:root", AuditOutcome::Success).in_org(Some(org));
+        h.app.state.audit.append(event).await.unwrap();
+    }
+
+    let auditor = user_with_role(&h, &admin, "aud@example.com", "auditor", &format!("workspace:{ws}")).await;
+
+    // Without the workspace, the request is for the whole log: refused.
+    for path in ["/api/v1/audit/page", "/api/v1/audit/actions", "/api/v1/audit/histogram", "/api/v1/audit/verify"] {
+        assert_eq!(auditor.get(path).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
+
+    // Another workspace is refused too (not found: it has no record here).
+    let s = auditor.get(&format!("/api/v1/audit/page?workspace={other}")).await.0;
+    assert!(matches!(s, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND), "{s}");
+
+    // Their own workspace: only its entries.
+    let (s, page) = auditor.get(&format!("/api/v1/audit/page?workspace={ws}&limit=200")).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    let entries = page["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| e["action"] == "test.own"), "{page}");
+    assert!(entries.iter().all(|e| e["workspace_id"] == json!(ws.to_string())), "{page}");
+
+    let (s, actions) = auditor.get(&format!("/api/v1/audit/actions?workspace={ws}")).await;
+    assert_eq!(s, StatusCode::OK, "{actions}");
+    let names: Vec<&str> = actions.as_array().unwrap().iter().map(|a| a["action"].as_str().unwrap()).collect();
+    assert!(names.contains(&"test.own") && !names.contains(&"test.other"), "{names:?}");
+
+    let (s, _) = auditor.get(&format!("/api/v1/audit/histogram?workspace={ws}")).await;
+    assert_eq!(s, StatusCode::OK);
+}

@@ -8,6 +8,7 @@ import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
 import type { SmtpTls } from "./notifications";
+import { settingsKeys } from "./settings";
 
 /** Where the address links use comes from: pinned (setting or forge.toml), or the last administrator sign-in. */
 export type AddressSource = "setting" | "config" | "last_admin" | "none";
@@ -77,11 +78,26 @@ export interface SystemEmailTestResult {
   error: string | null;
 }
 
+/** Where the MFA policy comes from: the console setting, or forge.toml and the environment. */
+type MfaPolicySource = "setting" | "config";
+
+/** Whether MFA-guarded actions need a verified second factor (D-064). */
+interface MfaPolicyView {
+  required: boolean;
+  source: MfaPolicySource;
+  /** `[security] require_mfa` from forge.toml or the environment. */
+  configured: boolean;
+  /** The console setting; null when not set. */
+  setting: boolean | null;
+}
+
 export interface ServerSettings {
   public_address: PublicAddressView;
   allowed_hosts: AllowedHostsView;
   /** Absent on servers older than #57. */
   system_email?: SystemEmailView;
+  /** Absent on older servers. */
+  mfa?: MfaPolicyView;
   config: ServerConfigView;
 }
 
@@ -123,6 +139,13 @@ export const useResetAllowedHosts = () =>
   useAction(
     () => api<AllowedHostsView>("DELETE", "/api/v1/server/allowed-hosts"),
     [serverKeys.all],
+  );
+
+/** Requires MFA for protected actions, or stops requiring it; applies at once. */
+export const useSetMfaPolicy = () =>
+  useAction(
+    (required: boolean) => api<MfaPolicyView>("PUT", "/api/v1/server/mfa", { required }),
+    [serverKeys.all, settingsKeys.doc, keys.caps, keys.me],
   );
 
 export const useSetSystemEmail = () =>

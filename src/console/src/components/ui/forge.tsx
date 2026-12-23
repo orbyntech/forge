@@ -4,12 +4,14 @@ import * as Popover from "@radix-ui/react-popover";
 import { Info } from "lucide-react";
 import { type CSSProperties, type ReactNode } from "react";
 
+import { stateLabel } from "../../lib/format";
+
 /** Status tone of a value, as in the mockups (`badge b-ok` etc.). */
 export type FTone = "ok" | "warn" | "bad" | "acc" | "vio" | "teal" | "ind" | "or" | "";
 
 const TONE: Record<string, FTone> = {
   running: "ok", online: "ok", healthy: "ok", success: "ok", succeeded: "ok", valid: "ok", allowed: "ok", ok: "ok", resolved: "ok", active: "ok", reachable: "ok", up: "ok", passing: "ok", ready: "ok", enabled: "ok", issued: "ok",
-  degraded: "warn", warning: "warn", warn: "warn", queued: "warn", pending: "warn", acknowledged: "warn", starting: "warn", rolled_back: "warn", mismatch: "warn", invited: "warn", partial: "warn", stopped: "warn", paused: "warn", draining: "warn", expiring: "warn",
+  degraded: "warn", warning: "warn", warn: "warn", queued: "warn", pending: "warn", acknowledged: "warn", starting: "warn", rolled_back: "warn", awaiting_approval: "warn", mismatch: "warn", invited: "warn", partial: "warn", stopped: "warn", paused: "warn", draining: "warn", expiring: "warn",
   failed: "bad", offline: "bad", unhealthy: "bad", critical: "bad", denied: "bad", expired: "bad", open: "bad", firing: "bad", blocked: "bad", unreachable: "bad", error: "bad", revoked: "bad", exited: "bad", dead: "bad", cancelled: "bad",
   deploying: "acc", info: "acc", updating: "acc",
 };
@@ -24,7 +26,7 @@ export function StatusBadge({ status, label, tone }: { status: string | null | u
   return (
     <span className={`badge ${t ? `b-${t}` : ""} ${s === "deploying" || s === "updating" ? "pulse" : ""}`}>
       <span className="d" />
-      {label ?? s.replace(/_/g, " ")}
+      {label ?? stateLabel(s)}
     </span>
   );
 }
@@ -135,7 +137,7 @@ export function Hint({ tone, icon, children }: { tone?: "warn" | "bad"; icon?: R
   );
 }
 
-/** A popover in the redesign style (`.pop`), anchored to its trigger. */
+/** A popover in the redesign style (`.pop`), anchored to its trigger. Never taller than the room beside the trigger; `.pop-b` scrolls. */
 export function Pop({
   trigger,
   children,
@@ -157,7 +159,7 @@ export function Pop({
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align={align} sideOffset={6} collisionPadding={8} className={`pop ${className}`} style={{ position: "relative", width: `min(${width}px, calc(100vw - 16px))` }}>
+        <Popover.Content align={align} sideOffset={6} collisionPadding={8} className={`pop ${className}`} style={{ position: "relative", width: `min(${width}px, calc(100vw - 16px))`, maxHeight: "min(70vh, var(--radix-popover-content-available-height))" }}>
           {children}
         </Popover.Content>
       </Popover.Portal>

@@ -22,6 +22,8 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::swarm_service::ServiceAction;
 use forge_core::EntityRef;
+use forge_core::deploy_feed::{DeploySource, DeployTarget};
+use forge_deploy_log::DeployRequest;
 use forge_nodes::jobs::swarm::{InitSettings, KIND, MemberAction, Payload};
 use forge_nodes::swarm::{NodeChange, SwarmView, TokenRotation};
 
@@ -398,6 +400,19 @@ pub async fn service_action(
     // swarm still scales; the error says so and a retry is harmless.
     if let ServiceAction::Scale { replicas } = req.action {
         state.swarm.set_replicas(&app, replicas).await?;
+    }
+
+    // A deploy or a rollback shows in the deployments feed (D-286), like
+    // `POST /services/{id}/deploy` on a Swarm service.
+    if matches!(req.action, ServiceAction::Deploy | ServiceAction::Rollback) {
+        let run = DeployRequest {
+            workspace: app.workspace_id,
+            target: DeployTarget::Service(app.id),
+            source: DeploySource::Manual,
+            jobs: vec![job.id],
+            by: caller.principal(),
+        };
+        state.deploy_log.note(run).await;
     }
 
     Ok((StatusCode::ACCEPTED, Json(job)))

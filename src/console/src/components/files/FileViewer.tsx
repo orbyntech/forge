@@ -24,6 +24,7 @@ import {
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
 import { LANGUAGES, type Language, detectLanguage } from "./lang";
+import { mergeNote } from "./mergeNote";
 import { HexView, Markdown, prettyJson } from "./Preview";
 
 const CodeEditor = lazy(() => import("./Editor").then((m) => ({ default: m.CodeEditor })));
@@ -81,6 +82,8 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
   const [docKey, setDocKey] = useState(0);
   const [state, setState] = useState<"clean" | "saving" | "saved" | "validated">("clean");
   const [conflict, setConflict] = useState<{ current: string; version: string } | null>(null);
+  // How the conflict view lays the versions out (reported by MergeEditor); null until it has.
+  const [mergeSide, setMergeSide] = useState<boolean | null>(null);
   const [revisions, setRevisions] = useState<FileRevision[] | null>(null);
   const [busy, setBusy] = useState(false);
   // Files open as a preview; Edit switches to the editor.
@@ -232,11 +235,11 @@ export function FileViewer({ serverId, root, path, onClose, onSaved }: { serverI
     body = (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="border-b border-line bg-warn-soft px-3 py-2 text-xs text-warn">
-          The file changed on the node since you opened it. Left: the file now. Right: your edit. Merge on the right, then save.
+          {mergeNote(mergeSide)}
         </div>
         <div className="h-[60vh] min-h-0">
           <Suspense fallback={<Skeleton rows={10} />}>
-            <MergeEditor current={conflict.current} mine={text} lang={lang} onChange={setText} />
+            <MergeEditor current={conflict.current} mine={text} lang={lang} onChange={setText} onLayout={setMergeSide} />
           </Suspense>
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-3 py-2">

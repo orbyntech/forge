@@ -13,6 +13,12 @@ matching entries over time, and check that no entry was changed.
 
 - You need the `audit.read` action: the **Auditor**, **Workspace admin** or
   **Platform admin** role. Other roles see "You can't read the audit log".
+- Where you hold it decides what you see. On the platform, the whole log.
+  On the workspace only, the page shows that workspace's entries; the
+  filters, the chart and **Export** cover the same entries. Entries without
+  a workspace, such as sign-ins and platform settings, are not in that view.
+- **Verify chain** needs `audit.read` on the platform: the chain links the
+  entries of every workspace, so it cannot be checked from one workspace.
 - Any browser the console supports. The page is the same on every server OS.
 
 ## Steps
@@ -44,6 +50,12 @@ matching entries over time, and check that no entry was changed.
    **Entry id**, **Hash**, **Previous hash**, **Signature** and the
    **Request details**. Copy any id or hash with its copy button. Click
    **Find** next to a detail to search for its value.
+
+A deploy webhook's delivery is recorded as `webhook.deliver`. Its actor is
+the user the delivery ran as: the webhook's creator, or the service account
+it runs as. The request details name the webhook in `via.webhook` and, for a
+service account, the person who answers for it in `via.created_by` (see
+[Who a delivery runs as](/docs/guides/deploy-webhooks/#who-a-delivery-runs-as)).
 
 To watch new entries arrive, click **Live**. The list and the chart reload
 every 5 seconds until you click **Live** again or **Run**.
@@ -100,7 +112,8 @@ The export is recorded as `audit.export`. See
 
 ### Verify the chain
 
-Click **Verify chain** in the page header. Forge recomputes every hash and
+Click **Verify chain** in the page header (platform `audit.read` only; with a
+workspace role the button is disabled). Forge recomputes every hash and
 signature from the first entry. A strip below the header shows the result:
 
 - **Chain intact**, with the number of entries verified and the head hash.
@@ -115,6 +128,8 @@ verified, fails verification, or is newer than the check.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | "You can't read the audit log" | Your role lacks `audit.read`. | Ask an administrator for the **Auditor** role. |
+| **Verify chain** is disabled | You hold `audit.read` on the workspace, not on the platform. | Ask a platform admin to verify the chain, or for the **Auditor** role at platform scope. |
+| Sign-ins or platform changes are missing | A workspace view shows only entries recorded in that workspace. | Use a role with `audit.read` on the platform. |
 | An action is missing from **All types** | The list shows only actions that occur in the log. | Perform the action once, or type the prefix into the API's `action` parameter. |
 | "No entries match" | Nothing in the window matches the filters. The page opens on the last 24 hours. | Click **Clear filters and show all time**, or widen the range. |
 | **Apply** is disabled under **Custom** | **From** is not before **To**, or both are empty. | Fix the times. |

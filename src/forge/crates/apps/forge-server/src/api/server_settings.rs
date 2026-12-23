@@ -11,6 +11,8 @@
 //!   account mail through (#57).
 //! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
 //! * `POST /api/v1/server/system-email/test` — sends a test message.
+//! * `PUT /api/v1/server/mfa` — whether MFA-guarded actions need a verified
+//!   second factor; overrides `[security] require_mfa` (D-285).
 //!
 //! Reading needs `view` on the platform (a platform-scope role). The writes
 //! need `system.update` on the platform and an MFA-verified session (or MFA
@@ -28,6 +30,7 @@ use serde_json::json;
 use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_identity::mfa_policy::{AUDIT_UPDATE as AUDIT_MFA_UPDATE, MfaPolicyError, MfaPolicyView};
 use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
     AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
@@ -105,6 +108,9 @@ pub struct ServerSettings {
     /// The system email SMTP settings (#57); `null` unless you are a
     /// platform administrator.
     pub system_email: Option<SystemEmailView>,
+    /// Whether MFA-guarded actions need a verified second factor, and where
+    /// that comes from.
+    pub mfa: MfaPolicyView,
     pub config: ConfigView,
 }
 
@@ -155,6 +161,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
         } else {
             None
         },
+        mfa: state.sign_in.mfa_policy.view(),
         config: ConfigView {
             public_url: c.public_url.clone(),
             node_public_url: c.node_forge_url().to_owned(),
@@ -267,6 +274,42 @@ pub async fn delete_allowed_hosts(
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, None, state.clock.now()).await?;
     let view = hosts_view(&state);
     caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, json!({ "from": from, "to": view.hosts })).await;
+
+    Ok(Json(view))
+}
+
+/// `PUT /server/mfa`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MfaPolicyRequest {
+    /// Whether MFA-guarded actions need a verified second factor.
+    pub required: bool,
+}
+
+/// Switches the MFA policy at once, for every session. Turning it on is
+/// refused while the caller has no factor of their own (no lock-out).
+pub async fn put_mfa(
+    State(state): State<AdminState>,
+    caller: Caller,
+    Json(req): Json<MfaPolicyRequest>,
+) -> ApiResult<Json<MfaPolicyView>> {
+    let platform = guard(&caller, AUDIT_MFA_UPDATE).await?;
+    let policy = &state.sign_in.mfa_policy;
+    let from = policy.required();
+
+    let view = match policy.set(&caller.session.user, req.required, state.clock.now()).await {
+        Ok(v) => v,
+        Err(MfaPolicyError::NoOwnFactor) => {
+            let e = MfaPolicyError::NoOwnFactor.to_string();
+            caller.audit_denied(AUDIT_MFA_UPDATE, &platform, None, &e).await;
+
+            return Err(ApiError::new(StatusCode::CONFLICT, crate::error_codes::MFA_NOT_ENROLLED, e));
+        }
+        Err(MfaPolicyError::Store(e)) => return Err(e.into()),
+    };
+
+    let details = forge_identity::mfa_policy::MfaChange { from, to: view.required }.audit_details(None);
+    caller.audit(AUDIT_MFA_UPDATE, &platform, None, details).await;
 
     Ok(Json(view))
 }

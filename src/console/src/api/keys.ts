@@ -30,6 +30,8 @@ export const keys = {
   onboardingConsole: (q: string) => ["onboarding-console", q] as const,
   me: ["me"] as const,
   users: ["users"] as const,
+  /** Under `users`, so renaming an account refreshes the names shown for principals. */
+  principalNames: (users: boolean, accounts: boolean) => ["users", "principal-names", users, accounts] as const,
   bindings: ["bindings"] as const,
   caps: ["caps"] as const,
   version: ["version"] as const,

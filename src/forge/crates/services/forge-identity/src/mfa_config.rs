@@ -1,18 +1,31 @@
 //! MFA as the operator's choice (DECISIONS.md D-064): `forge-server mfa
 //! status|on|off` edits `[security] require_mfa` in `forge.toml` in place,
 //! and the server records a change of the setting at its next start.
+//! `on` and `off` also ask the next start to clear the setting made in the
+//! console ([`request_clear`], D-285): the command may run as root, which
+//! must not write the server's database.
 
 use std::path::Path;
 
 /// File in the data directory with the last setting the server ran with.
 const STATE_FILE: &str = "mfa-setting";
+/// File in the data directory that asks the next start to clear the
+/// console setting (`forge-server mfa on|off`).
+const CLEAR_REQUEST_FILE: &str = "mfa-clear-setting";
+
+/// `[security] require_mfa` when `forge.toml` has no such line: off, MFA
+/// is each user's choice (D-064). The server's configuration default uses it
+/// too, so the two never disagree.
+pub const DEFAULT_REQUIRED: bool = false;
 
 /// `[security] require_mfa` as `forge.toml` sets it, with the deprecated
-/// top-level `dev_skip_mfa = true` meaning "off". Missing means required.
+/// top-level `dev_skip_mfa = true` meaning "off". Missing means
+/// [`DEFAULT_REQUIRED`].
 pub fn read(text: &str) -> anyhow::Result<bool> {
     let v: toml::Value = toml::from_str(text)?;
     let dev_skip = v.get("dev_skip_mfa").and_then(toml::Value::as_bool).unwrap_or(false);
-    let require = v.get("security").and_then(|s| s.get("require_mfa")).and_then(toml::Value::as_bool).unwrap_or(true);
+    let require =
+        v.get("security").and_then(|s| s.get("require_mfa")).and_then(toml::Value::as_bool).unwrap_or(DEFAULT_REQUIRED);
 
     Ok(require && !dev_skip)
 }
@@ -191,6 +204,32 @@ pub fn changed_since_last_start(data_dir: &Path, required: bool) -> Option<(Opti
     Some((old, required))
 }
 
+/// Asks the next start of the server to clear the MFA setting made in the
+/// console, so `forge.toml` decides again.
+pub fn request_clear(data_dir: &Path) -> std::io::Result<()> {
+    std::fs::write(data_dir.join(CLEAR_REQUEST_FILE), "clear\n")
+}
+
+/// Whether a clear is waiting for the next start.
+#[must_use]
+pub fn clear_requested(data_dir: &Path) -> bool {
+    data_dir.join(CLEAR_REQUEST_FILE).exists()
+}
+
+/// Takes the clear request: `true` when there was one. A request that
+/// cannot be removed still counts (clearing again is harmless).
+#[must_use]
+pub fn take_clear_request(data_dir: &Path) -> bool {
+    match std::fs::remove_file(data_dir.join(CLEAR_REQUEST_FILE)) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not remove the MFA clear request; it applies again at the next start");
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,7 +257,17 @@ mod tests {
         let f = "[security]\nlogin_challenge = true\n\n[update]\nenabled = true\n";
         let s = set(f, false).unwrap_or_default();
         assert!(s.starts_with("[security]\nrequire_mfa = false\nlogin_challenge = true\n"), "{s}");
-        assert!(read("").unwrap_or(false), "missing means required");
+    }
+
+    /// Regression: a file without the line used to read as required, so
+    /// `forge-server mfa on` said "already required" and changed nothing.
+    #[test]
+    fn a_missing_line_means_the_default_off() {
+        const { assert!(!DEFAULT_REQUIRED) };
+        assert_eq!(read("").ok(), Some(DEFAULT_REQUIRED), "an empty file");
+        assert_eq!(read("[security]\nlogin_challenge = true\n").ok(), Some(DEFAULT_REQUIRED), "no require_mfa line");
+        let on = set("[update]\nenabled = true\n", true).unwrap_or_default();
+        assert!(read(&on).unwrap_or(false), "`mfa on` writes the line: {on}");
     }
 
     #[test]
@@ -227,6 +276,16 @@ mod tests {
         assert_eq!(changed_since_last_start(dir.path(), true), Some((None, true)));
         assert_eq!(changed_since_last_start(dir.path(), true), None);
         assert_eq!(changed_since_last_start(dir.path(), false), Some((Some(true), false)));
+    }
+
+    #[test]
+    fn a_clear_request_is_taken_once() {
+        let dir = tempfile::tempdir().unwrap_or_else(|_| unreachable!());
+        assert!(!clear_requested(dir.path()) && !take_clear_request(dir.path()));
+        assert!(request_clear(dir.path()).is_ok());
+        assert!(clear_requested(dir.path()));
+        assert!(take_clear_request(dir.path()));
+        assert!(!clear_requested(dir.path()) && !take_clear_request(dir.path()));
     }
 
     #[test]

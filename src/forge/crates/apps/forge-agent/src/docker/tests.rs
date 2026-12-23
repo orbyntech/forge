@@ -117,6 +117,29 @@ fn inspect_reveals_values_only_when_asked() {
     );
 }
 
+/// Mounts say what they are and networks carry the address; the command,
+/// which can hold a password, stays on the node.
+#[test]
+fn inspect_describes_mounts_and_networks_but_not_the_command() {
+    let v = serde_json::json!({
+        "Id": "0123456789abcdef0123", "Name": "/web",
+        "Config": { "Image": "redis", "Cmd": ["redis-server", "--requirepass", "s3cret"] },
+        "Mounts": [
+            { "Type": "volume", "Name": "data", "Source": "/var/lib/docker/volumes/data/_data", "Destination": "/data", "Mode": "z", "RW": true },
+            { "Type": "bind", "Source": "/srv/conf", "Destination": "/conf", "Mode": "", "RW": false }
+        ],
+        "NetworkSettings": { "Networks": { "app": { "IPAddress": "192.0.2.10" }, "idle": { "IPAddress": "" } } }
+    });
+    let out = inspect_view(&v);
+
+    assert_eq!(out["mounts"][0]["type"], "volume");
+    assert_eq!(out["mounts"][0]["name"], "data");
+    assert_eq!((&out["mounts"][1]["type"], &out["mounts"][1]["rw"]), (&"bind".into(), &false.into()));
+    assert_eq!(out["networks"].as_array().map(Vec::len), Some(2));
+    assert_eq!(out["network_ips"], serde_json::json!([{ "name": "app", "ip": "192.0.2.10" }]));
+    assert!(!out.to_string().contains("s3cret"));
+}
+
 /// Only four fields leave the helper for an unsigned ContainerState.
 #[test]
 fn container_state_returns_four_fields_only() {

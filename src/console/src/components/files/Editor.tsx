@@ -202,30 +202,48 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, inva
   );
 }
 
+/** Width (px) from which the merge view puts the two versions side by side; narrower, one inline diff. */
+const MERGE_SIDE_BY_SIDE_MIN = 900;
+
 /**
- * Side-by-side comparison: the file as it is now on the node (left,
- * read-only) and your edit (right, editable); `onChange` tracks the merge.
+ * The file as it is now on the node and your edit (editable); `onChange`
+ * tracks the merge. Side by side (now left, read-only; yours right) from
+ * `MERGE_SIDE_BY_SIDE_MIN` px, otherwise one inline diff. `onLayout` reports
+ * which, so the explanation above can match.
  */
-export function MergeEditor({ current, mine, lang, onChange }: { current: string; mine: string; lang: Language; onChange: (v: string) => void }) {
+export function MergeEditor({ current, mine, lang, onChange, onLayout }: { current: string; mine: string; lang: Language; onChange: (v: string) => void; onLayout?: (sideBySide: boolean) => void }) {
   const host = useRef<HTMLDivElement>(null);
-  const cb = useRef(onChange);
-  cb.current = onChange;
+  const cb = useRef({ onChange, onLayout });
+  cb.current = { onChange, onLayout };
   useEffect(() => {
-    if (!host.current) return;
+    const el = host.current;
+    if (!el) return;
     followTheme();
     const language = monacoLanguage(lang);
     const original = monaco.editor.createModel(current, language);
     const modified = monaco.editor.createModel(mine, language);
-    const d = monaco.editor.createDiffEditor(host.current, { ...BASE, originalEditable: false, renderSideBySide: true });
+    // The layout is chosen here, not by Monaco's own fallback, so it is known.
+    let side = el.clientWidth >= MERGE_SIDE_BY_SIDE_MIN;
+    const d = monaco.editor.createDiffEditor(el, { ...BASE, originalEditable: false, renderSideBySide: side, useInlineViewWhenSpaceIsLimited: false });
     d.setModel({ original, modified });
-    const sub = modified.onDidChangeContent(() => cb.current(modified.getValue()));
+    cb.current.onLayout?.(side);
+    const sub = modified.onDidChangeContent(() => cb.current.onChange(modified.getValue()));
+    const ro = new ResizeObserver(() => {
+      const next = el.clientWidth >= MERGE_SIDE_BY_SIDE_MIN;
+      if (next === side) return;
+      side = next;
+      d.updateOptions({ renderSideBySide: side });
+      cb.current.onLayout?.(side);
+    });
+    ro.observe(el);
     return () => {
+      ro.disconnect();
       sub.dispose();
       d.dispose();
       original.dispose();
       modified.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the diff is rebuilt for new text; the callback is read through a ref
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the diff is rebuilt for new text; the callbacks are read through a ref
   }, [current, lang]);
   return <div ref={host} className="h-full min-h-0 overflow-hidden" />;
 }

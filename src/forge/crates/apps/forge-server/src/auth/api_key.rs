@@ -42,7 +42,7 @@ pub(super) async fn api_key_caller(state: &AppState, token: &str) -> Result<Call
         kind: SessionKind::Bearer,
         csrf_hash: None,
         refresh_hash: None,
-        mfa: token_mfa(state.config.mfa_required(), key.elevated, state.config.elevated_tokens_allowed()),
+        mfa: token_mfa(state.sign_in.mfa_policy.required(), key.elevated, state.config.elevated_tokens_allowed()),
         created_at: key.created_at,
         expires_at: key.expires_at.unwrap_or(forge_core::Timestamp(i64::MAX)),
         connection_id: None,

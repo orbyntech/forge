@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::Principal;
 use crate::clock::Timestamp;
 use crate::error::{DomainError, DomainResult};
-use crate::ids::{JobId, ServiceId, StackId, WebhookDeliveryId, WebhookId, WorkspaceId};
+use crate::ids::{JobId, ServiceId, StackId, UserId, WebhookDeliveryId, WebhookId, WorkspaceId};
 
 /// What a webhook deploys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,8 +79,12 @@ pub struct Webhook {
     /// `None`: the tag cannot be changed by a delivery.
     pub tag_pattern: Option<String>,
     pub enabled: bool,
-    /// Whose permissions a delivery runs with.
+    /// Who created or last changed the webhook and answers for it. A
+    /// delivery runs with their permissions unless `run_as` is set.
     pub created_by: Principal,
+    /// The service account a delivery runs as instead of `created_by`.
+    #[serde(default)]
+    pub run_as: Option<UserId>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub last_delivery_at: Option<Timestamp>,

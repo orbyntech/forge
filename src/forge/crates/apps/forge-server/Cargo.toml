@@ -21,6 +21,7 @@ postgres = ["forge-store/postgres"]
 forge-core.workspace = true
 forge-files.workspace = true
 forge-health.workspace = true
+forge-deploy-log.workspace = true
 forge-file-gateway.workspace = true
 forge-authz.workspace = true
 forge-store.workspace = true

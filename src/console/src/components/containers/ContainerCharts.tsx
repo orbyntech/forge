@@ -1,12 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import { CircleOff } from "lucide-react";
+import { Activity, CircleOff } from "lucide-react";
 import { useState } from "react";
 
 import { analyticsUnavailable } from "../../api/analytics";
 import { useContainerMetrics, type ContainerSeries } from "../../api/containerTelemetry";
 import { TimeSeries, fmtPct, type Series } from "../charts/TimeSeries";
 import { bytes, bytesRate } from "../../lib/format";
-import { Empty, ErrorNote, Segmented, Skeleton } from "../ui";
+import { ErrorNote, Segmented, Skeleton } from "../ui";
+import { Card, FEmpty } from "../ui/forge";
 
 const WINDOWS = [
   { id: "1", label: "1 h" },
@@ -23,21 +24,18 @@ const MAX_LINES = COLORS.length;
 
 function Chart({ title, legend, children }: { title: string; legend: { label: string; color: string; value?: string }[]; children: React.ReactNode }) {
   return (
-    <section className="min-w-0 rounded-lg border border-line bg-panel">
-      <header className="min-w-0 border-b border-line px-3 py-1.5">
-        <h3 className="text-xs font-semibold">{title}</h3>
-        {/* Aligned columns under the title, so entries line up whatever their names' lengths. */}
-        <ul className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-3 gap-y-0.5">
-          {legend.map((l) => (
-            <li key={l.label} className="flex min-w-0 items-center gap-1 text-2xs text-muted" title={l.value ? `${l.label}: ${l.value}` : l.label}>
-              <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{l.label}</span>
-              {l.value && <span className="shrink-0 font-mono tabular-nums text-faint">{l.value}</span>}
-            </li>
-          ))}
-        </ul>
+    <section className="ct-hist">
+      <header className="ct-hist-h">
+        <b>{title}</b>
+        {legend.map((l) => (
+          <span key={l.label} title={l.value ? `${l.label}: ${l.value}` : l.label}>
+            <i style={{ background: l.color }} aria-hidden />
+            {l.label && <span className="trunc" style={{ maxWidth: 170 }}>{l.label}</span>}
+            {l.value && <span className="mono">{l.value}</span>}
+          </span>
+        ))}
       </header>
-      <div className="px-2 py-2">{children}</div>
+      {children}
     </section>
   );
 }
@@ -60,38 +58,35 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
   const [win, setWin] = useState<WindowId>("6");
   const q = useContainerMetrics(server, name, Number(win));
   const off = analyticsUnavailable(q.error);
-  const header = (
-    <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-      <h2 className="text-sm-dense font-semibold">{name ? "Resource history" : "Containers"}</h2>
-      {q.data && <span className="text-2xs text-faint">{q.data.resolution === "hour" ? "hourly" : "per minute"}</span>}
-      <div className="ml-auto">
-        <Segmented label="Window" value={win} options={WINDOWS} onChange={setWin} />
-      </div>
-    </div>
+  const frame = (body: React.ReactNode) => (
+    <Card
+      title={name ? "Resource history" : "Containers"}
+      icon={<span className="hd-ic"><Activity className="i" /></span>}
+      aside={
+        <>
+          {q.data && <span className="xs faint">{q.data.resolution === "hour" ? "hourly" : "per minute"}</span>}
+          <Segmented label="Window" value={win} options={WINDOWS} onChange={setWin} />
+        </>
+      }
+    >
+      {body}
+    </Card>
   );
-  if (q.isPending) return (<div>{header}<Skeleton rows={4} /></div>);
+  if (q.isPending) return frame(<Skeleton rows={4} />);
   if (off)
-    return (
-      <div>
-        {header}
-        <div className="rounded-lg border border-line">
-          <Empty icon={<CircleOff className="size-5" />} title="Container history is not available">
-            {off} Turn analytics on in <Link to="/settings" className="text-accent hover:underline">Settings</Link> to keep container metrics.
-          </Empty>
-        </div>
-      </div>
+    return frame(
+      <FEmpty icon={<CircleOff className="i" />} title="Container history is not available">
+        {off} Turn analytics on in <Link to="/settings">Settings</Link> to keep container metrics.
+      </FEmpty>,
     );
-  if (q.isError) return (<div>{header}<ErrorNote error={q.error} /></div>);
+  if (q.isError) return frame(<ErrorNote error={q.error} />);
 
   const all = [...q.data.containers].filter((c) => c.points.length).sort((a, b) => avg(b) - avg(a));
   if (all.length === 0)
-    return (
-      <div>
-        {header}
-        <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-          No container metrics in this window. The node sends them once a minute while container collection is on (node <b>Details</b> → Container telemetry).
-        </p>
-      </div>
+    return frame(
+      <p className="sm muted" style={{ margin: 0 }}>
+        No container metrics in this window. The node sends them once a minute while container collection is on (node <b>Details</b> → Container telemetry).
+      </p>,
     );
   const shown = all.slice(0, MAX_LINES);
   const { times, at } = align(shown);
@@ -102,13 +97,12 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
   const series = (pick: (p: ContainerSeries["points"][number]) => number, label?: (c: ContainerSeries) => string): Series[] =>
     shown.map((c, i) => ({ label: label?.(c) ?? c.container_name, color: color(i), values: times.map((t) => { const p = at[i]?.get(t); return p ? pick(p) : null; }) }));
   const single = shown.length === 1 ? shown[0] : undefined;
-  const legend = (fmt: (c: ContainerSeries) => string) => shown.map((c, i) => ({ label: c.container_name, color: color(i), value: fmt(c) }));
+  const legend = (fmt: (c: ContainerSeries) => string) => shown.map((c, i) => ({ label: single ? "" : c.container_name, color: color(i), value: fmt(c) }));
   const memLimit = single ? last(single)?.mem_limit : undefined;
 
-  return (
-    <div className="min-w-0">
-      {header}
-      <div className="grid gap-3 xl:grid-cols-3">
+  return frame(
+    <>
+      <div className="ct-hists">
         <Chart title="CPU" legend={legend((c) => fmtPct(last(c)?.cpu_avg ?? 0))}>
           <TimeSeries times={times} from={from} to={to} height={140} format={fmtPct} series={series((p) => p.cpu_avg)} />
         </Chart>
@@ -143,6 +137,6 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
       </div>
       {all.length > shown.length && <p className="mt-1 text-2xs text-faint">Showing the {shown.length} busiest of {all.length} containers.</p>}
       {single && (last(single)?.restarts ?? 0) > 0 && <p className="mt-1 text-2xs text-warn">Restarted {last(single)?.restarts} times (Docker restart count).</p>}
-    </div>
+    </>,
   );
 }

@@ -230,11 +230,11 @@ function StatusPanel({ s }: { s: Settings }) {
       )}
       {s.engine !== "off" && (
         <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-6">
-          <Cell label="CPU" title="vCPU in use / CPUs the engine may run on">
-            {u.cpu_vcpu === null ? "—" : u.cpu_vcpu.toFixed(2)} vCPU
+          <Cell label="CPU" title={s.engine === "duckdb" ? "vCPU the analytics worker uses / DuckDB threads" : "vCPU in use / CPUs the engine may run on"}>
+            {u.cpu_vcpu === null ? "—" : `${u.cpu_vcpu.toFixed(2)} vCPU`}
             {u.allowed_cpus ? <span className="text-muted"> / {u.allowed_cpus}</span> : null}
           </Cell>
-          <Cell label="Process memory" title="Resident memory of the engine process">
+          <Cell label="Process memory" title={s.engine === "duckdb" ? "Resident memory of the analytics worker, where DuckDB runs" : "Resident memory of the engine process"}>
             {bytes(u.process_memory_bytes)}
           </Cell>
           <Cell label="Engine memory" title={`Memory the engine tracks / its server budget; per query: ${bytes(u.per_query_memory_bytes)}`}>

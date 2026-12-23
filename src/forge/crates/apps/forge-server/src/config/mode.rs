@@ -56,12 +56,12 @@ mod environment_tests {
 
     #[test]
     fn mfa_is_the_operators_choice_in_any_environment() {
-        assert!(!ServerConfig::default().mfa_required(), "off by default: MFA is each user's choice");
+        assert!(!ServerConfig::default().configured_mfa_required(), "off by default: MFA is each user's choice");
         let on = ServerConfig {
             security: SecuritySettings { require_mfa: true, ..SecuritySettings::default() },
             ..ServerConfig::default()
         };
-        assert!(on.mfa_required(), "an operator can still require it");
+        assert!(on.configured_mfa_required(), "an operator can still require it");
 
         for environment in
             [DeploymentMode::Production, DeploymentMode::Staging, DeploymentMode::Development, DeploymentMode::Test]
@@ -71,9 +71,9 @@ mod environment_tests {
                 security: SecuritySettings { require_mfa: false, ..SecuritySettings::default() },
                 ..ServerConfig::default()
             };
-            assert!(off.validate().is_ok() && !off.mfa_required(), "{environment}");
+            assert!(off.validate().is_ok() && !off.configured_mfa_required(), "{environment}");
             let alias = ServerConfig { environment, dev_skip_mfa: true, ..ServerConfig::default() };
-            assert!(alias.validate().is_ok() && !alias.mfa_required(), "dev_skip_mfa is an alias for off");
+            assert!(alias.validate().is_ok() && !alias.configured_mfa_required(), "dev_skip_mfa is an alias for off");
         }
 
         assert_eq!("DEV".parse::<DeploymentMode>().ok(), Some(DeploymentMode::Development));

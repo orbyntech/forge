@@ -17,7 +17,9 @@
 #                           (Settings) or with `forge-server public-address set`.
 #   --trusted-proxies LIST  comma-separated IPs/CIDRs of reverse proxies (the
 #                           ingress edges) whose X-Forwarded-For/-Proto Forge
-#                           trusts; new configuration only (default: none)
+#                           trusts; new configuration only (default: none, or
+#                           127.0.0.1 with an https:// --public-url, for a TLS
+#                           proxy on this machine)
 #   --admin-username NAME   first platform administrator (first install only;
 #                           default: admin)
 #   --admin-email EMAIL     optional email for that administrator; it can also
@@ -292,6 +294,13 @@ if [ -n "$PUBLIC_URL" ] && [ -z "$AGENT_HOST" ]; then
 fi
 SECURE=false
 case "$PUBLIC_URL" in https://*) SECURE=true ;; esac
+# An https:// address in front of Forge's plain-HTTP port means a TLS proxy.
+# Trust one on this machine unless the proxies were named: otherwise every
+# client looks like 127.0.0.1 and HTTPS is not seen. Remote edges are named
+# with --trusted-proxies.
+if [ "$SECURE" = true ] && [ -z "$TRUSTED_PROXIES" ]; then
+  TRUSTED_PROXIES="127.0.0.1"
+fi
 
 if [ -n "$OLD_VERSION" ]; then MODE="Upgrade $OLD_VERSION → $NEW_VERSION"; else MODE="New installation"; fi
 banner "Orbyn Forge $DOT control plane installer" "$MODE  $DOT  version $NEW_VERSION  $DOT  host $HOST"
@@ -574,7 +583,7 @@ if [ -n "$MFA" ]; then
   "$PREFIX/forge-server" --config "$CONF_DIR/forge.toml" mfa "$MFA_CMD" >/dev/null \
     || die "Could not set MFA in $CONF_DIR/forge.toml."
 fi
-if "$PREFIX/forge-server" --config "$CONF_DIR/forge.toml" mfa status 2>/dev/null | grep -q 'not required'; then
+if "$PREFIX/forge-server" --config "$CONF_DIR/forge.toml" mfa status 2>/dev/null | grep -q '^Effective: MFA is not required'; then
   step "MFA" "each user's choice (protects sign-in; forge-server mfa on also guards actions)"
   MFA_STATE="each user's choice"
 else

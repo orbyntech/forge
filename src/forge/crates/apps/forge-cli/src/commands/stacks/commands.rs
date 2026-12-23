@@ -199,7 +199,8 @@ pub enum StackEditCmd {
         stack: String,
         #[arg(long)]
         environment: Option<String>,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Read the service state from every node again.

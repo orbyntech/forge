@@ -52,7 +52,8 @@ pub(crate) async fn resolve_node(api: &mut Api, node: &str) -> Result<Value> {
     }
 }
 
-/// Asks for confirmation of a mutation unless `--yes`.
+/// Asks for confirmation of a mutation unless `--yes`. Deletes use
+/// [`super::confirm_delete`] instead, which `--yes` cannot skip.
 pub(crate) fn confirm(g: &Global, yes: bool, what: &str) -> Result<()> {
     if yes {
         return Ok(());

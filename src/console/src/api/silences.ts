@@ -8,6 +8,7 @@ import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
 import { notificationKeys } from "./notifications";
+import { principalRef } from "./principals";
 
 export type SilenceState = "scheduled" | "active" | "expired";
 export const SILENCE_STATES: SilenceState[] = ["active", "scheduled", "expired"];
@@ -80,15 +81,6 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 const SEVS: Severity[] = ["info", "warning", "major", "critical"];
 const sev = (v: unknown) => (SEVS.includes(v as Severity) ? (v as Severity) : undefined);
 
-function principal(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    if (typeof o.id === "string") return typeof o.type === "string" ? `${o.type}:${o.id}` : o.id;
-  }
-  return "";
-}
-
 function normScope(v: unknown): SilenceScope {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const id = typeof o.id === "string" ? o.id : "";
@@ -123,10 +115,10 @@ export function normSilence(v: unknown): Silence {
     starts_at: starts,
     ends_at: ends,
     reason: typeof o.reason === "string" ? o.reason : "",
-    created_by: principal(o.created_by),
+    created_by: principalRef(o.created_by),
     created_at: num(o.created_at),
     updated_at: num(o.updated_at),
-    ended_by: principal(o.ended_by) || undefined,
+    ended_by: principalRef(o.ended_by) || undefined,
     state,
   };
 }

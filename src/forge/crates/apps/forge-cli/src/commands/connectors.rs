@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::error::Result;
 use crate::out::{self};
-use crate::support::confirm;
+use crate::support::{DeletePrompt, confirm_delete};
 use crate::{Global, connect, target};
 
 use crate::support::lookup::*;
@@ -23,7 +23,8 @@ pub enum ConnectorsCmd {
     /// Disconnect one app connection; its tokens stop working.
     Revoke {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
     /// Registered OAuth clients (dynamic client registration).
@@ -31,7 +32,8 @@ pub enum ConnectorsCmd {
     /// Revoke a registered client and every connection made with it.
     RevokeClient {
         id: String,
-        #[arg(long)]
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
         yes: bool,
     },
 }
@@ -60,7 +62,7 @@ pub async fn connectors(g: &Global, cmd: ConnectorsCmd) -> Result<()> {
             Ok(())
         }
         ConnectorsCmd::Revoke { id, yes } => {
-            confirm(g, yes, &format!("Disconnect app connection {id}?"))?;
+            confirm_delete(g, &DeletePrompt { what: &format!("Disconnect app connection {id}?"), expected: &id, yes })?;
             let v = api.post(&format!("/api/v1/connected-apps/{}/revoke", enc(&id)), &json!({})).await?;
             show(g, &v, None)
         }
@@ -78,7 +80,14 @@ pub async fn connectors(g: &Global, cmd: ConnectorsCmd) -> Result<()> {
             )
         }
         ConnectorsCmd::RevokeClient { id, yes } => {
-            confirm(g, yes, &format!("Revoke OAuth client {id} and all its connections?"))?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Revoke OAuth client {id} and all its connections?"),
+                    expected: &id,
+                    yes,
+                },
+            )?;
             let v = api.post(&format!("/api/v1/oauth/clients/{}/revoke", enc(&id)), &json!({})).await?;
             show(g, &v, None)
         }

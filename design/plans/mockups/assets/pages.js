@@ -784,17 +784,24 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
   }
 
   /* ---------- Docker ---------- */
-  function dockerView(b, nodeId) {
+  /* Every container on the Docker nodes; the Docker page and the container page share this list. */
+  const containers = () => {
     const ctrs = [];
-    D.services.filter((s) => (s.kind === "container" || s.kind === "stack") && s.replicas[1]).forEach((s) => s.nodes.forEach((n, i) => ctrs.push({ name: `${s.name}.${i + 1}`, image: s.kind === "stack" ? "grafana/grafana:11.2.0" : s.image, node: n, state: s.status === "failed" || s.status === "stopped" ? "exited" : s.replicas[0] < s.replicas[1] && i === 0 ? "restarting" : "running", svc: s, ports: s.port || "", cpu: Math.round(s.cpu / s.nodes.length), mem: Math.round(s.mem / s.nodes.length) })));
-    ctrs.push({ name: "portainer_agent", image: "portainer/agent:2.21", node: "n6", state: "running", svc: null, ports: "9001", cpu: 0, mem: 18 }, { name: "test-nginx", image: "nginx:alpine", node: "n4", state: "exited", svc: null, ports: "", cpu: 0, mem: 0 });
+    D.services.filter((s) => (s.kind === "container" || s.kind === "stack") && s.replicas[1]).forEach((s) => s.nodes.forEach((n, i) => ctrs.push({ id: `${s.id}.${i + 1}`, name: `${s.name}.${i + 1}`, full: `forge-${projOfSvc(s).name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${envOf(s.env).name}-${s.name}-${i + 1}`, image: s.kind === "stack" ? "grafana/grafana:11.2.0" : s.image, node: n, state: s.status === "failed" || s.status === "stopped" ? "exited" : s.replicas[0] < s.replicas[1] && i === 0 ? "restarting" : "running", svc: s, ports: s.port || "", cpu: Math.round(s.cpu / s.nodes.length), mem: Math.round(s.mem / s.nodes.length) })));
+    ctrs.push({ id: "portainer_agent", name: "portainer_agent", full: "portainer_agent", image: "portainer/agent:2.21", node: "n6", state: "running", svc: null, ports: "9001", cpu: 0, mem: 18 }, { id: "test-nginx", name: "test-nginx", full: "test-nginx", image: "nginx:alpine", node: "n4", state: "exited", svc: null, ports: "", cpu: 0, mem: 0 });
+    return ctrs;
+  };
+  const ctrTone = { running: "running", exited: "stopped", restarting: "degraded" };
+  const ctrHref = (c, tab) => `container.html?id=${encodeURIComponent(c.id)}${tab ? `#${tab}` : ""}`;
+
+  function dockerView(b, nodeId) {
+    const ctrs = containers();
     const f = (x) => !nodeId || x.node === nodeId;
     const nodeFacet = nodeId ? [] : [{ label: "Node", get: (x) => nodeOf(x.node).name }];
     const byNode = nodeId ? null : [{ label: "Node", get: (x) => nodeOf(x.node).name, render: (k, m) => `${ic("server")}<span>${esc(k)}</span>${grpChip(nodeOf(m[0].node).group)}`, aside: (k, m) => `<span class="xs faint">${clusterOf(nodeOf(m[0].node).cluster).name}</span>` }];
-    const tone = { running: "running", exited: "stopped", restarting: "degraded" };
     b.innerHTML = `<div id="dk"></div>`;
     tabs(b.querySelector("#dk"), [
-      { id: "containers", label: "Containers", icon: "box", count: ctrs.filter(f).length, render: (x) => table(x, { rows: ctrs.filter(f), noun: "containers", placeholder: "Search name or image", text: (r) => r.name + r.image, quick: { get: (r) => r.state }, facets: [...nodeFacet, { label: "Managed", get: (r) => (r.svc ? "Forge" : "Unmanaged") }, { label: "Project", get: (r) => (r.svc ? projOfSvc(r.svc).name : "—") }], groupBy: byNode, cols: [{ h: "Name", r: (r) => `<span class="mono nm">${r.name}</span>`, sort: (r) => r.name }, { h: "State", r: (r) => badge(tone[r.state], r.state) }, { h: "Image", r: (r) => `<span class="mono sm">${esc(r.image)}</span>` }, { h: "Ports", r: (r) => `<span class="mono sm">${r.ports}</span>` }, { h: "CPU", r: (r) => r.cpu + "%", sort: (r) => r.cpu }, { h: "Mem", r: (r) => mb(r.mem), sort: (r) => r.mem }, { h: "Service", r: (r) => (r.svc ? `<a href="${svcHref(r.svc)}">${esc(r.svc.name)}</a> <span class="xs faint">${esc(envOf(r.svc.env).name)}</span>` : `<button class="btn sm" data-toast="Adopt: choose an environment">Adopt</button>`) }, { h: "", r: () => `<div class="row" style="gap:2px"><button class="btn sm ghost" aria-label="Logs">${ic("logs")}</button><button class="btn sm ghost" aria-label="Exec">${ic("terminal")}</button><button class="btn sm ghost" aria-label="Restart" data-toast="docker restart queued">${ic("restart")}</button></div>` }] }) },
+      { id: "containers", label: "Containers", icon: "box", count: ctrs.filter(f).length, render: (x) => table(x, { rows: ctrs.filter(f), noun: "containers", placeholder: "Search name or image", onRow: (r) => (location.href = ctrHref(r)), text: (r) => `${r.name} ${r.full} ${r.image}`, quick: { get: (r) => r.state }, facets: [...nodeFacet, { label: "Managed", get: (r) => (r.svc ? "Forge" : "Unmanaged") }, { label: "Project", get: (r) => (r.svc ? projOfSvc(r.svc).name : "—") }], groupBy: byNode, cols: [{ h: "Name", r: (r) => `<a class="mono nm" href="${ctrHref(r)}" title="${esc(r.full)}">${esc(r.name)}</a>`, sort: (r) => r.name }, { h: "State", r: (r) => badge(ctrTone[r.state], r.state) }, { h: "Image", r: (r) => `<span class="mono sm">${esc(r.image)}</span>` }, { h: "Ports", r: (r) => `<span class="mono sm">${r.ports}</span>` }, { h: "CPU", r: (r) => r.cpu + "%", sort: (r) => r.cpu }, { h: "Mem", r: (r) => mb(r.mem), sort: (r) => r.mem }, { h: "Service", r: (r) => (r.svc ? `<a href="${svcHref(r.svc)}">${esc(r.svc.name)}</a> <span class="xs faint">${esc(envOf(r.svc.env).name)}</span>` : `<button class="btn sm" data-toast="Adopt: choose an environment">Adopt</button>`) }, { h: "", r: (r) => `<div class="row" style="gap:2px"><a class="btn sm ghost" aria-label="Logs" href="${ctrHref(r, "logs")}">${ic("logs")}</a><button class="btn sm ghost" aria-label="Exec">${ic("terminal")}</button><button class="btn sm ghost" aria-label="Restart" data-toast="docker restart queued">${ic("restart")}</button></div>` }] }) },
       { id: "images", label: "Images", icon: "image", count: D.images.filter(f).length, render: (x) => table(x, { rows: D.images.filter(f), noun: "images", text: (r) => r.repo + r.tag, quick: { get: (r) => (r.used ? "in use" : "unused") }, facets: nodeFacet, groupBy: byNode, cols: [{ h: "Repository", r: (r) => `<span class="mono nm">${esc(r.repo)}</span>`, sort: (r) => r.repo }, { h: "Tag", r: (r) => `<span class="mono">${esc(r.tag)}</span>` }, { h: "Size", r: (r) => r.size + " MB", sort: (r) => r.size }, { h: "Created", r: (r) => ago(r.created) }, { h: "", r: (r) => (r.used ? '<span class="badge b-ok">in use</span>' : `<button class="btn sm danger" data-toast="docker image rm queued">Remove</button>`) }], actions: `<button class="btn sm" data-confirm="Prune unused images|Remove ${D.images.filter((i) => !i.used).length} unused images?|Prune">Prune</button>` }) },
       { id: "volumes", label: "Volumes", icon: "hdd", count: D.volumes.filter(f).length, render: (x) => table(x, { rows: D.volumes.filter(f), noun: "volumes", text: (r) => r.name, quick: { get: (r) => (r.svc ? "attached" : "orphan") }, facets: nodeFacet, groupBy: byNode, cols: [{ h: "Name", r: (r) => `<span class="mono nm">${r.name}</span>` }, { h: "Driver", r: (r) => r.driver }, { h: "Size", r: (r) => r.size }, { h: "Used by", r: (r) => (r.svc ? `<a href="${svcHref(svcOf(r.svc))}">${svcOf(r.svc).name}</a>` : '<span class="badge b-warn">orphan</span>') }, { h: "Backup", r: (r) => r.backup }, { h: "", r: () => `<button class="btn sm" data-toast="Backup queued">Back up</button>` }] }) },
       { id: "networks", label: "Networks", icon: "net", count: D.dnets.filter(f).length, render: (x) => table(x, { rows: D.dnets.filter(f), noun: "networks", text: (r) => r.name, quick: { get: (r) => r.scope }, facets: [...nodeFacet, { label: "Driver", get: (r) => r.driver }], groupBy: byNode, cols: [{ h: "Name", r: (r) => `<span class="mono nm">${r.name}</span>` }, { h: "Driver", r: (r) => r.driver }, { h: "Scope", r: (r) => r.scope }, { h: "Subnet", r: (r) => `<span class="mono">${r.subnet}</span>` }, { h: "Containers", r: (r) => r.attached }], actions: info(...TIP.dockernets) }) },
@@ -804,6 +811,133 @@ ${svcsIn(e.id).map((s) => svcYaml(s, "      ")).join("")}`).join("")}`;
     const p = shell({ nav: "docker", crumbs: [["Docker"]] });
     p.innerHTML = `${phead("Docker", "Containers, images, volumes and networks on every Docker node, nested by node. Forge runs the docker CLI through each agent.")}<div id="dv"></div>`;
     dockerView(p.querySelector("#dv"));
+  };
+
+  /* ---------- Container ---------- */
+  // Range: [label, points, minutes]
+  const RANGES = { "1h": ["60m ago", 60, 60], "6h": ["6h ago", 72, 360], "24h": ["24h ago", 96, 1440], "7d": ["7d ago", 84, 10080] };
+  const copyBtn = (what) => `<button type="button" class="vbtn" data-toast="Copied ${what}" title="Copy ${what}" aria-label="Copy ${what}">${ic("copy")}</button>`;
+
+  /* One metric over time. lines: [{ label, color, vals, now }] on a shared scale. */
+  const histChart = (title, lines, max, from) => {
+    const w = 600, h = 110, mx = Math.max(...lines.flatMap((l) => l.vals), 0.1) * 1.2;
+    const pts = (v) => v.map((x, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - (x / mx) * h).toFixed(1)}`).join(" ");
+    return `<div class="ct-hist"><div class="ct-hist-h"><b>${title}</b>${lines.map((l) => `<span><i style="background:${l.color}"></i>${l.label ? `${l.label} ` : ""}<span class="mono">${l.now}</span></span>`).join("")}</div>
+      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${title} history">${[0.02, 0.5, 0.98].map((g) => `<line x1="0" x2="${w}" y1="${h * g}" y2="${h * g}" stroke="var(--line)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>`).join("")}${lines.map((l) => `<polyline points="0,${h} ${pts(l.vals)} ${w},${h}" fill="${l.color}" fill-opacity=".08"/><polyline points="${pts(l.vals)}" fill="none" stroke="${l.color}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`).join("")}</svg>
+      <div class="ct-hist-f"><span>${from}</span><span>peak ${max(Math.max(...lines.flatMap((l) => l.vals)))}</span><span>now</span></div></div>`;
+  };
+
+  /* Output read straight from the node, for a container whose logs Forge does not keep. */
+  const LIVE_LINES = [["INF", "lv-inf", "worker.control: sync with worker@lab-l"], ["INF", "lv-inf", "worker.consumer: heartbeat received from worker@lab-m"], ["INF", "lv-inf", "Task parse_document succeeded in 1.84 s"], ["WRN", "lv-wrn", "worker.consumer: missed heartbeat from worker@lab-m"], ["DBG", "lv-dbg", "Prefetch count set to 4"], ["ERR", "lv-err", "Task parse_document failed: file is not a valid PDF"]];
+  function liveLog(b, k, { note, running }) {
+    const pick = [0, 1, 2, 0, 3, 2, 0, 4, 2, 1, 0, 5, 2];
+    const lines = Array.from({ length: 80 }, (_, i) => ({ ts: Date.now() - (running ? 0 : 26 * 60000) - i * 47000, l: LIVE_LINES[pick[i % pick.length]] }));
+    let q = "", follow = running, n = 0;
+    b.innerHTML = `<div class="mb ct-env">${hint(note, "", "info")}</div><section class="card seq"><div class="seq-top">
+        <label class="fsearch seq-q">${ic("search")}<input data-lq placeholder="Filter lines" aria-label="Filter lines"></label>
+        <div class="seq-ctl"><select class="input" aria-label="Lines"><option>Last 500 lines</option><option>Last 100 lines</option><option>Last 2000 lines</option><option>Last 5000 lines</option></select><button type="button" class="fbtn live" data-follow ${running ? "" : 'disabled title="The container is not running"'}><span class="ldot"></span><span>Live</span></button><button type="button" class="fbtn" data-toast="Copied the lines shown">${ic("copy")}<span>Copy</span></button></div></div>
+      <ul class="seq-list" data-ll role="list"></ul><div class="pager"><span class="muted sm" data-lc></span></div></section>`;
+    const draw = () => {
+      const shown = lines.filter((x) => x.l[2].toLowerCase().includes(q));
+      b.querySelector("[data-follow]").classList.toggle("on", follow);
+      b.querySelector("[data-ll]").innerHTML = shown.map((x, i) => `<li class="ev ${x.l[1]} ${follow && i === 0 && n ? "fresh" : ""}"><div class="ev-row ct-live"><time class="mono">${new Date(x.ts).toLocaleTimeString([], { hour12: false })}</time><span class="lchip ${x.l[1]}">${x.l[0]}</span><span class="msg">${esc(x.l[2])}</span></div></li>`).join("") || `<li>${empty("search", "No lines match", "Clear the filter to see every line.")}</li>`;
+      b.querySelector("[data-lc]").innerHTML = `Showing <b>${shown.length}</b> of ${lines.length} lines, read from the node${follow ? " · live" : ""}`;
+    };
+    b.querySelector("[data-lq]").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
+    b.querySelector("[data-follow]").addEventListener("click", () => { follow = !follow; draw(); });
+    const iv = setInterval(() => {
+      if (!document.body.contains(b)) return clearInterval(iv);
+      if (!follow) return;
+      lines.unshift({ ts: Date.now(), l: LIVE_LINES[pick[n++ % pick.length]] });
+      draw();
+    }, 2500);
+    draw();
+  }
+
+  pages.container = () => {
+    const all = containers();
+    const k = all.find((x) => x.id === (qs("id") || "w3.1"));
+    const n = k && nodeOf(k.node);
+    const p = shell({ nav: "nodes", crumbs: [["Nodes", "nodes.html"], ...(n ? [[n.name, `node.html?id=${n.id}#docker`]] : []), [k ? k.full : "Container"]] });
+    if (!k) { p.innerHTML = card("", empty("box", "Container not found", "It was removed, or it is not a container on this node.", `<a class="btn" href="docker.html">Back to Docker</a>`)); return; }
+
+    const s = k.svc, e = s && envOf(s.env), pr = e && projOf(e.project);
+    const offline = n.status === "offline", state = qs("state") || k.state;
+    const up = state === "running" && !offline, exited = state === "exited";
+    const hash = [...k.full].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const cid = (hash.toString(16) + (hash * 7919 % 0xffffffff).toString(16)).padEnd(12, "0").slice(0, 12);
+    const stack = s && s.kind === "stack", vols = s ? D.volumes.filter((v) => v.svc === s.id) : [];
+    const port = String(k.ports || "");
+    const mounts = [...vols.map((v) => ["volume", v.name, "/data", "rw"]), ...(s ? [["volume", `${s.name}_cache`, "/app/.cache", "rw"], ["bind", `/etc/forge/${s.name}/config.yml`, "/app/config.yml", "ro"]] : [])];
+    const nets = s ? [[`forge-${pr.id}-${e.id}`, "bridge", "172.20.0.14"], ["forge-mesh", "wireguard", "198.51.100.14"]] : [["bridge", "bridge", "172.17.0.3"]];
+    const labels = [
+      ...(s ? [["forge.managed", "true", "Forge"], [stack ? "forge.stack" : "forge.app", `${e.name}/${s.name}`, "Forge"], ["forge.release", "42", "Forge"], ["com.docker.compose.project", `forge-${e.name}-${s.name}`, "Compose"], ["com.docker.compose.service", s.name, "Compose"], ["com.docker.compose.container-number", k.id.split(".")[1], "Compose"]] : []),
+      ["org.opencontainers.image.source", `https://example.com/${k.image.split(":")[0].split("/").pop()}`, "Image"], ["org.opencontainers.image.version", k.image.split(":")[1] || "latest", "Image"], ["org.opencontainers.image.licenses", "Apache-2.0", "Image"],
+    ];
+    const env = s ? [["APP_ENV", e.name], ["DATABASE_URL", "postgres://app@postgres:5432/app"], ["LOG_LEVEL", "info"], ["PORT", port || "8080"], ["REDIS_URL", "redis://redis:6379"], ["S3_ENDPOINT", "http://rustfs:9000"], ["TZ", "UTC"], ["WORKER_CONCURRENCY", "8"]] : [["NGINX_VERSION", "1.27.2"], ["PATH", "/usr/local/sbin:/usr/local/bin:/usr/bin"]];
+
+    const off = offline ? `disabled title="${n.name} is offline"` : "";
+    p.innerHTML = `<div class="phead ct-head"><div class="ph-t"><h1>${tile(s ? s.name[0].toUpperCase() : "", pr ? pr.color : "var(--muted)", s ? "" : "box")}<span class="ct-name">${esc(k.full)}</span> ${offline ? badge("offline", "node offline") : badge(ctrTone[state], state)}</h1>
+        <p class="row wrap">${s ? (stack ? kind("stack") : kind("container")) : `<span class="badge b-line">${ic("box")}Unmanaged</span>`}<span class="mono sm ct-img">${esc(k.image)}</span><span class="ct-id"><span class="mono sm">${cid}</span>${copyBtn("container ID")}</span></p></div>
+      <div class="acts">${exited ? `<button class="btn" data-toast="docker start queued" ${off}>${ic("play")}Start</button>` : `<button class="btn" data-confirm="Stop ${esc(k.full)}?|Anything that connects to it loses this upstream until it is started again.|Stop" ${off}>${ic("stop")}Stop</button>`}<button class="btn" data-confirm="Restart ${esc(k.full)}?|Expect a short outage of this container.|Restart" ${off}>${ic("restart")}Restart</button><div class="btngroup"><button class="btn" id="cterm" ${off || (up ? 'title="Open a shell in the container (docked)"' : 'disabled title="The container is not running"')}>${ic("terminal")}Terminal</button><button class="btn" id="clogs" title="Tail logs (docked)" ${off}>${ic("logs")}Logs</button></div><button class="btn danger" data-confirm="Remove ${esc(k.full)}?|Stops and deletes the container on ${n.name}. Volumes and bind-mounted data are kept.${s ? ` Deploy ${esc(s.name)} again to recreate it.` : ""}|Remove|danger" ${off}>${ic("trash")}Remove</button></div></div>
+      ${offline ? "" : exited ? `<div class="mb">${hint(`Exited with code <b>1</b> 26 minutes ago. Check the last lines of the log before starting it again.`, "bad", "alert")}</div>` : state === "restarting" ? `<div class="mb">${hint(`Restarted 6 times in the last 10 minutes. The last exit code was <b>137</b> (killed, usually out of memory).`, "warn", "alert")}</div>` : ""}
+      ${s || offline ? "" : `<div class="mb">${hint(`Forge did not create this container. Adopt it to manage it as a service, with deploys, variables and alerts.<div class="row mt"><button class="btn sm" data-toast="Adopt: choose an environment">${ic("plus")}Adopt</button></div>`, "", "info")}</div>`}<div id="ctb"></div>`;
+    if (offline) { p.querySelector("#ctb").innerHTML = card("", empty("server", `${n.name} is offline`, "The node's agent must be online to inspect, log into or control its containers.", `<a class="btn" href="node.html?id=${n.id}">Open node</a>`)); return; }
+
+    // Forge keeps the output of services marked "Collect output in Forge" (D-191); anything else is read from the node.
+    const stored = s && !stack && qs("logs") !== "off";
+    const logNote = stack ? "<span class=\"grow\"><b>Read from the node, not stored.</b> Forge does not keep the output of stack containers. Lines are gone when the container is removed.</span>" : s ? `<span class="grow"><b>Read from the node, not stored.</b> Collection is off for ${esc(s.name)}. Turn it on to search older lines and keep them after a deploy.</span><button type="button" class="btn sm" data-toast="Collecting output of ${esc(s.name)}">${ic("logs")}Collect output</button>` : '<span class="grow"><b>Read from the node, not stored.</b> Forge keeps output only for services. Adopt this container to collect it.</span>';
+    const target = [{ id: k.id, label: `${k.full} on ${n.name}` }];
+    p.querySelector("#cterm").onclick = () => U.dock.open({ kind: "term", title: k.name, targets: target, prompt: "/app #", banner: `docker exec -it ${k.full} /bin/sh` });
+    p.querySelector("#clogs").onclick = () => U.dock.open({ kind: "logs", title: k.name, targets: target });
+
+    const line = (icon, title, sub, right) => `<div class="ct-line">${ic(icon, "faint")}<div class="grow"><div class="mono trunc" title="${esc(title)}">${esc(title)}</div>${sub ? `<div class="xs faint">${sub}</div>` : ""}</div>${right || ""}</div>`;
+    const cpu = Math.max(k.cpu, 1), mem = Math.max(k.mem, 12);
+    const live = (vals, color, cap, unit) => U.viz.mini({ vals, color, cap, unit });
+    const overview = (b) => {
+      const facts = [
+        ...(s ? [["Service", `<a href="${svcHref(s)}">${esc(s.name)}</a>`], ["Environment", `<a href="project.html?id=${pr.id}">${esc(pr.name)}</a> <span class="faint">/</span> <a href="environment.html?id=${e.id}">${esc(e.name)}</a>`]] : [["Service", '<span class="muted">Not managed by Forge</span>']]),
+        ["Node", `<a href="node.html?id=${n.id}">${n.name}</a> ${grpChip(n.group)}`],
+        ["Health", exited ? "—" : s ? badge(state === "restarting" ? "unhealthy" : "healthy") : '<span class="muted">No health check</span>'],
+        ["Restart policy", `<span class="mono">${s ? "unless-stopped" : "no"}</span>`],
+        [exited ? "Stopped" : "Started", exited ? "26m ago" : state === "restarting" ? "40s ago" : "5d ago"], ["Created", "5d ago"],
+        ...(exited ? [] : [["PID", '<span class="mono">9645</span>']]),
+      ];
+      b.innerHTML = `<div class="split ct"><div class="col">
+          <div class="grid g3">${up ? kpi("CPU", `${k.cpu}%`, "100% = one core", "cpu", "", live(series(24, cpu, Math.max(4, cpu / 2), 3), "acc", "CPU · 24h", "%")) + kpi("Memory", mb(k.mem), `of ${n.ram} GB`, "db", "", live(series(24, mem, mem / 8, 5), "acc2", "Memory · 24h", " MB")) + kpi("Network in", "1.9 KB/s", "out 800 B/s", "net", "", live(series(24, 19, 12, 9), "ok", "Network in · 24h", "")) : ["CPU|cpu", "Memory|db", "Network in|net"].map((x) => { const [l, i] = x.split("|"); return `<div class="card kpi"><div class="k-txt"><div class="l"><span class="k-ic">${ic(i)}</span>${l}</div><div class="v faint">—</div><div class="s">${exited ? "not running" : "restarting"}</div></div></div>`; }).join("")}</div>
+          <div id="cth"></div>
+          ${card(`Mounts <span class="badge">${mounts.length}</span>`, mounts.length ? `<div class="ct-mounts">${mounts.map(([t, src, dst, m]) => `<div class="ct-mount"><span class="badge ${t === "volume" ? "b-acc" : "b-line"}">${ic(t === "volume" ? "hdd" : "folder")}${t}</span><span class="ct-src"><span class="mono trunc" title="${esc(src)}">${esc(src)}</span>${copyBtn("source")}</span><span class="ct-dst">${ic("right", "faint")}<span class="mono trunc" title="${esc(dst)}">${esc(dst)}</span></span><span class="badge b-line" title="${m === "ro" ? "Read-only" : "Read and write"}">${m === "ro" ? `${ic("lock")}read-only` : "read-write"}</span></div>`).join("")}</div>` : empty("hdd", "No mounts", "Data written inside the container is lost when it is removed."), { icon: "hdd", pad: !mounts.length })}
+        </div><div class="col">
+          ${card("Details", `<dl class="dl">${facts.map(([a, v]) => `<dt>${a}</dt><dd>${v}</dd>`).join("")}</dl>`, { icon: "info" })}
+          ${card("Ports", port ? line("ext", `${port} → ${port}`, "tcp · all interfaces", copyBtn("host port")) : '<span class="muted sm">No published ports. Reachable only on its networks.</span>', { icon: "globe" })}
+          ${card(`Networks <span class="badge">${nets.length}</span>`, nets.map(([a, d, ip]) => line("net", a, d, exited ? "" : `<span class="mono sm muted">${ip}</span>${copyBtn("IP address")}`)).join(""), { icon: "net" })}
+        </div></div>`;
+      const hist = (r) => {
+        const [from, pts, mins] = RANGES[r], seed = pts, one = (v) => v.toFixed(1);
+        // An exited container stopped 26 minutes ago: nothing after that
+        const past = (...a) => series(pts, ...a).map((v, i) => (exited && (pts - 1 - i) * (mins / pts) < 26 ? 0 : v));
+        b.querySelector("#cth").innerHTML = card("Resource history", `<div class="ct-hists">${histChart("CPU", [{ color: "var(--accent)", vals: past(cpu, Math.max(4, cpu / 2), seed), now: up ? `${k.cpu}%` : "—" }], (v) => `${v}%`, from)}${histChart("Memory", [{ color: "var(--accent-2)", vals: past(mem, mem / 8, seed + 1), now: up ? mb(k.mem) : "—" }], mb, from)}${histChart("Network", [{ label: "in", color: "var(--ok)", vals: past(19, 14, seed + 2).map((x) => x / 10), now: up ? "1.9 KB/s" : "—" }, { label: "out", color: "var(--violet)", vals: past(8, 6, seed + 3).map((x) => x / 10), now: up ? "0.8 KB/s" : "—" }], (v) => `${one(v)} KB/s`, from)}</div>`, { icon: "activity", right: `<div class="seg" aria-label="Time range">${Object.keys(RANGES).map((x) => `<button type="button" data-hr="${x}" class="${x === r ? "on" : ""}">${x}</button>`).join("")}</div>` });
+      };
+      b.addEventListener("click", (ev) => { const r = ev.target.closest("[data-hr]"); if (r) hist(r.dataset.hr); });
+      hist("6h");
+    };
+
+    const environment = (b) => {
+      let shown = false;
+      const draw = () => {
+        b.innerHTML = `<div class="mb ct-env">${hint(`<span class="grow">${s ? `These are the values the container started with. Change them on <a href="${svcHref(s)}#vars">${esc(s.name)} › Variables</a>, then deploy.` : "These are the values the container started with. They cannot be changed on a running container."}</span><button type="button" class="btn sm" data-reveal>${ic(shown ? "lock" : "eye")}${shown ? "Hide values" : "Reveal values"}</button>`, "", "info")}</div><div data-et></div>`;
+        table(b.querySelector("[data-et]"), { rows: env, noun: "variables", placeholder: "Search names", text: (r) => r[0], cols: [{ h: "Name", r: (r) => `<span class="mono nm">${esc(r[0])}</span>`, sort: (r) => r[0] }, { h: "Value", r: (r) => (shown ? `<span class="mono ct-wrap">${esc(r[1])}</span>` : '<span class="mono faint">••••••••••••</span>') }, { h: "", w: "48px", r: (r) => (shown ? copyBtn(r[0]) : "") }] });
+      };
+      b.addEventListener("click", (ev) => { if (!ev.target.closest("[data-reveal]")) return; shown = !shown; if (shown) toast("Values revealed (audited)", "eye"); draw(); });
+      draw();
+    };
+
+    tabs("#ctb", [
+      { id: "overview", label: "Overview", icon: "eye", render: overview },
+      { id: "logs", label: "Logs", icon: "logs", render: (b) => (stored ? U.logView(b, { services: [{ ...s, nodes: [k.node] }], fixed: true, nodeName: (id) => nodeOf(id).name }) : liveLog(b, k, { note: logNote, running: up })) },
+      { id: "environment", label: "Environment", icon: "key", count: env.length, render: environment },
+      { id: "labels", label: "Labels", icon: "tag", count: labels.length, render: (b) => table(b, { rows: labels, noun: "labels", placeholder: "Search labels", text: (r) => `${r[0]} ${r[1]}`, quick: { get: (r) => r[2] }, cols: [{ h: "Label", r: (r) => `<span class="mono nm">${esc(r[0])}</span>`, sort: (r) => r[0] }, { h: "Value", r: (r) => `<span class="mono ct-wrap">${esc(r[1])}</span>` }, { h: "Set by", r: (r) => `<span class="badge ${r[2] === "Forge" ? "b-acc" : "b-line"}">${r[2]}</span>`, sort: (r) => r[2] }, { h: "", w: "48px", r: () => copyBtn("value") }] }) },
+    ]);
   };
 
   /* ---------- Logs (Seq-style) ---------- */

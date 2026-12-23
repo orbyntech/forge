@@ -149,3 +149,28 @@ export function buildTree(projects: Project[], environments: Environment[], serv
   if (envsByProject.has(null)) tree.push(mk(null, UNASSIGNED_KEY, "Unassigned", "Environments without a project"));
   return tree;
 }
+
+/** What the service page's replica banner reports. */
+interface ReplicaProblems {
+  /** Active, deployed, meant to run, but the node reports it is not running. */
+  down: { node: string; label: string }[];
+  /** Running, but its health check is degraded or unhealthy. */
+  failing: { node: string; check: CheckStatus }[];
+}
+
+/**
+ * Splits a service's placements into those that are not running and those
+ * that run but fail their health check. Placements that are standby, not
+ * deployed yet, stopped on purpose or mid-job count as neither, so the
+ * banner never calls a running replica "not running".
+ */
+export function replicaProblems(placements: readonly TreePlacement[]): ReplicaProblems {
+  const out: ReplicaProblems = { down: [], failing: [] };
+  for (const p of placements) {
+    const i = p.instance;
+    if (i.role !== "active" || i.desired === "stopped" || i.status === "pending" || p.live.kind === "changing") continue;
+    if (p.live.kind !== "running") out.down.push({ node: p.nodeName, label: p.live.label });
+    else if (p.check === "degraded" || p.check === "unhealthy") out.failing.push({ node: p.nodeName, check: p.check });
+  }
+  return out;
+}

@@ -36,7 +36,7 @@ separate **Admin → Settings** page
 | | **Tokens & API keys** | **Personal API keys**, **Service accounts**, **Connected apps** |
 | | **Tunnels** | Your open port tunnels with **Close**, and the `forge tunnel open` lines to copy; everyone's tunnels and grants are under **Admin → Tunnels & SFTP** ([Open a port tunnel](/docs/guides/port-tunnels/)) |
 | **Workspace** (administrators) | **Instance** | Version and the URLs from `forge.toml` (console, node-facing URL, agent endpoint) and whether cookies are `Secure`, plus **About this control plane**. These are bootstrap values: change them in `forge.toml` and restart. |
-| | **Sign-in & MFA policy** | Local passwords, single sign-on (see [Single sign-on (OIDC)](/docs/guides/sso-oidc/)), whether this server requires MFA, **MFA adoption** and the actions that need MFA |
+| | **Sign-in & MFA policy** | Local passwords, single sign-on (see [Single sign-on (OIDC)](/docs/guides/sso-oidc/)), whether this server requires MFA (platform admins switch it here with **MFA on this server**; see [MFA policy at runtime](/docs/reference/configuration/#mfa-policy-at-runtime)), **MFA adoption** and the actions that need MFA |
 | | **Business settings** | Shared key/value pairs such as `company.domain` or `support.email` |
 | | **Connectors** | AI connectors registered with the workspace |
 

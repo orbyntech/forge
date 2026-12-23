@@ -23,7 +23,8 @@ import {
 import { nodeName } from "../../api/types";
 import { useToast } from "../../app/toast";
 import { SearchSelect } from "../SearchSelect";
-import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Mono, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time, rowOpen } from "../ui";
+import { Badge, Button, Confirm, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Panel, RowMenu, Select, Skeleton, Table, Td, ago, short, time, rowOpen } from "../ui";
+import { PrincipalName } from "../PrincipalName";
 import { FormError, Group, POLICY_ROLE_HINT, PickList, SEVERITIES, actionError, useNotificationRights } from "./parts";
 
 const STATE_TONE: Record<SilenceState, "ok" | "accent" | "muted"> = { active: "ok", scheduled: "accent", expired: "muted" };
@@ -134,9 +135,6 @@ function severityText(s: Pick<Silence, "min_severity" | "max_severity">): string
 
 const rulesText = (rules: string[], names: Names) =>
   rules.length === 0 ? "every rule" : rules.length === 1 ? (names.rule(rules[0] ?? "") ?? `rule ${short(rules[0])}`) : `${rules.length} rules`;
-
-/** `user:<id>` → short id; the full value in the tooltip. */
-const who = (p: string | undefined) => (p ? short(p.includes(":") ? p.slice(p.indexOf(":") + 1) : p) : "—");
 
 // ------------------------------------------------------------------ tab
 
@@ -298,14 +296,14 @@ function SilenceDrawer({
             <dt className="text-muted">Reason</dt>
             <dd className="min-w-0 break-words whitespace-pre-wrap">{s.reason || "—"}</dd>
             <dt className="text-muted">Created</dt>
-            <dd title={s.created_by}>
-              {ago(s.created_at)} by <Mono>{who(s.created_by)}</Mono>
+            <dd>
+              {ago(s.created_at)} by <PrincipalName value={s.created_by} />
             </dd>
             {s.ended_by && (
               <>
                 <dt className="text-muted">Ended early by</dt>
-                <dd title={s.ended_by}>
-                  <Mono>{who(s.ended_by)}</Mono>
+                <dd>
+                  <PrincipalName value={s.ended_by} />
                 </dd>
               </>
             )}

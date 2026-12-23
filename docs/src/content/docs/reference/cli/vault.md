@@ -271,8 +271,8 @@ Exit codes:
 
 ### forge vault delete
 
-Deletes an item and its sealed password. Asks for confirmation unless you
-pass `--yes`. Needs the **Platform admin** role.
+Deletes an item and its sealed password. Before it runs, it asks you to type the item as you gave it; `--yes` cannot
+skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs the **Platform admin** role.
 
 **Synopsis**
 
@@ -285,7 +285,6 @@ forge vault delete [OPTIONS] <ITEM>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<item>` | vault item id or name | — | yes | The item to delete | `"db-01 root"` |
-| `--yes` | flag | off | no | Skip the confirmation. Required with `--non-interactive` or when stdin is not a terminal | `--yes` |
 
 :::caution
 Before you delete an item, check that no service mounts it as a secret
@@ -295,11 +294,8 @@ file.
 **Examples**
 
 ```sh
-# Delete an item (asks for confirmation)
+# Delete an item; type `db-01 root` when asked
 forge vault delete "db-01 root"
-
-# Delete an item in a script
-forge vault delete "db-01 root" --yes
 ```
 
 **Output**
@@ -309,15 +305,17 @@ CLI prints nothing; with `-o json` it prints
 `{"result": null, "schema": "forge.cli/v1"}`.
 
 ```text
-$ forge vault delete docs-demo --yes
+$ forge vault delete docs-demo
+Delete vault item docs-demo?
+Type `docs-demo` to confirm: docs-demo
 ```
 
 Exit codes:
 
 - `0`: the item is deleted.
-- `1`: you answered something other than `yes` at the prompt.
-- `2`: the name matches more than one item, or no `--yes` in non-interactive
-  use.
+- `1`: the text you typed did not match (`cancelled`).
+- `2`: the name matches more than one item, or no terminal to confirm on
+  (`confirmation_needs_terminal`).
 - `4`: you are not a platform administrator.
 - `6`: no such item.
 
