@@ -166,6 +166,9 @@ pub trait SessionRepository: Send + Sync + std::fmt::Debug {
     async fn create_session(&self, session: &Session) -> DomainResult<()>;
     async fn get_session(&self, id_hash: &str) -> DomainResult<Option<Session>>;
     async fn find_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>>;
+    /// Atomically removes and returns the session holding this refresh
+    /// token, so two concurrent refreshes with one token cannot both win.
+    async fn take_by_refresh(&self, refresh_hash: &str) -> DomainResult<Option<Session>>;
     async fn delete_session(&self, id_hash: &str) -> DomainResult<()>;
     async fn delete_user_sessions(&self, user: UserId) -> DomainResult<()>;
     /// The user's sessions with their last use, newest first.
@@ -201,6 +204,10 @@ pub trait ConnectorRepository: Send + Sync + std::fmt::Debug {
     async fn count_clients_since(&self, since: Timestamp) -> DomainResult<u64>;
     /// Marks the client revoked and revokes every connection made with it.
     async fn revoke_client(&self, client_id: &str, at: Timestamp) -> DomainResult<()>;
+    /// Records a client known by its metadata document (CIMD): inserts it,
+    /// or refreshes the name and redirect URIs of a known one. Never clears
+    /// a revocation.
+    async fn save_metadata_client(&self, client: &OAuthClientRecord) -> DomainResult<()>;
     async fn create_connection(&self, connection: &AgentConnection) -> DomainResult<()>;
     async fn get_connection(&self, id: &str) -> DomainResult<Option<AgentConnection>>;
     /// Connections of one person, or everyone's with `None`. Newest first.
@@ -210,13 +217,56 @@ pub trait ConnectorRepository: Send + Sync + std::fmt::Debug {
     async fn touch_connection(&self, id: &str, at: Timestamp) -> DomainResult<()>;
 }
 
+/// Reads an OAuth Client ID Metadata Document (CIMD) from its URL, the
+/// client's `client_id`. Implementations bound the size and time of the
+/// fetch and refuse internal addresses.
+#[async_trait]
+pub trait ClientMetadataSource: Send + Sync + std::fmt::Debug {
+    /// The document, a JSON object.
+    async fn fetch(&self, url: &str) -> DomainResult<Value>;
+}
+
+/// What [`ApprovalRepository::create_approval_capped`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Queued {
+    Created,
+    /// The connection already has this many pending approvals, is revoked or is gone.
+    Full,
+    /// The connection used this operation key before: that approval.
+    Existing(Box<Approval>),
+}
+
+/// The times one approval sweep uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApprovalSweep {
+    pub now: Timestamp,
+    /// Claimed (`approved`) approvals decided before this never finished.
+    pub stale_before: Timestamp,
+    /// Decided approvals created before this are deleted.
+    pub drop_before: Timestamp,
+}
+
 /// Approvals of changes an AI connector asked for (D-073).
 #[async_trait]
 pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     async fn create_approval(&self, approval: &Approval) -> DomainResult<()>;
+    /// Creates an approval for its connection only while that connection has
+    /// fewer than `cap` unexpired pending ones, unless it already has an
+    /// approval with the same `operation_key` (any status). The lookup, the
+    /// check and the insert are atomic (D-294, D-296).
+    async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<Queued>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
-    /// Newest first; one person's, or everyone's with `None`.
-    async fn list_approvals(&self, user: Option<UserId>, limit: u32) -> DomainResult<Vec<Approval>>;
+    /// One person's approvals, or everyone's with `None`, filtered by stored
+    /// `status` in the query. `Pending` and `Expired` both select stored
+    /// `pending` rows (expiry is derived when shown). Unfiltered, pending
+    /// rows come first, then newest first, so a waiting request is never
+    /// pushed out of the page by settled ones.
+    async fn list_approvals(
+        &self,
+        user: Option<UserId>,
+        status: Option<ApprovalStatus>,
+        limit: u32,
+    ) -> DomainResult<Vec<Approval>>;
     async fn count_pending(&self, connection_id: &str) -> DomainResult<u64>;
     /// Moves a pending, unexpired approval to `status` (single use): `false`
     /// when it was decided already or expired.
@@ -228,10 +278,11 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
         result: Option<&serde_json::Value>,
         error: Option<&str>,
     ) -> DomainResult<()>;
-    /// Housekeeping: marks pending approvals past `now` as `expired`, and
-    /// deletes decided ones created before `drop_before`. Returns the number
-    /// of rows changed.
-    async fn sweep_approvals(&self, now: Timestamp, drop_before: Timestamp) -> DomainResult<u64>;
+    /// Housekeeping: marks pending approvals past `now` as `expired`,
+    /// approvals claimed before `stale_before` but never finished as
+    /// `unknown`, and deletes decided ones created before `drop_before`.
+    /// Returns the number of rows changed.
+    async fn sweep_approvals(&self, sweep: ApprovalSweep) -> DomainResult<u64>;
     /// Cancels a connection's pending approvals (status `cancelled`), for
     /// example when the connection is revoked. Returns their ids.
     async fn cancel_pending_approvals(

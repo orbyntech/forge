@@ -31,6 +31,8 @@ pub struct ConnectorsArea {
     pub device_requests: crate::api::device::DeviceRequests,
     /// Per-connection limits on MCP tool calls.
     pub mcp_limits: crate::api::mcp::McpLimits,
+    /// Targets, scopes and the records of agents' changes (D-294 to D-298).
+    pub agents: forge_agents::AgentPolicy,
     /// Cross-area: sign-in, whose login throttle also guards device-code
     /// approval (an S5 finding).
     pub sign_in: SignInState,

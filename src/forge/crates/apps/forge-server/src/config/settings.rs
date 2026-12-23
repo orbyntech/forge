@@ -189,13 +189,35 @@ pub struct McpSettings {
     pub enabled: bool,
     /// The highest mode a person may give a connector.
     pub max_mode: forge_core::model::AgentMode,
-    /// Dynamic client registrations accepted per hour (all callers).
+    /// Dynamic client registrations accepted per hour (all callers). Also
+    /// caps new clients known by a metadata document.
     pub registrations_per_hour: u64,
+    /// Labs and tests only: client metadata documents may be read over
+    /// `http` and from private and loopback addresses.
+    pub metadata_allow_local: bool,
+    /// Audit each MCP read of file contents, logs or the audit log
+    /// (`mcp.tool.read`, without contents, D-297).
+    pub audit_reads: bool,
+    /// Offer the read-only preview tools (projects, alarms, alert rules,
+    /// logs, deployments, releases, sites), with field allowlists (D-299).
+    pub preview_tools: bool,
+    /// Offer the release and service tools: roll out or roll back a release,
+    /// start, stop or restart a service instance (D-300). Off until the MCP
+    /// threat model is signed off.
+    pub lifecycle_tools: bool,
 }
 
 impl Default for McpSettings {
     fn default() -> Self {
-        Self { enabled: false, max_mode: forge_core::model::AgentMode::Auto, registrations_per_hour: 30 }
+        Self {
+            enabled: false,
+            max_mode: forge_core::model::AgentMode::Auto,
+            registrations_per_hour: 30,
+            metadata_allow_local: false,
+            audit_reads: true,
+            preview_tools: false,
+            lifecycle_tools: false,
+        }
     }
 }
 

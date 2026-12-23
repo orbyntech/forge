@@ -9,6 +9,7 @@
 )]
 
 mod alerts;
+mod approvals;
 mod audit;
 mod connectors;
 mod console_fields;

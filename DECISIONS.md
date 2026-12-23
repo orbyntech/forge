@@ -2030,3 +2030,87 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A user reaches a workspace through a role binding or an unexpired access-profile assignment (direct or through a group) on the platform, the workspace or anything inside it. `forge_identity::console_access::WorkspaceReach` is the one check; the names, clusters, sites, certificates and service-ports lists use it, and console capabilities count the actions of the latest revision of each active assigned profile. The CLI names users by login and the server looks them up, so a workspace Admin can run `forge access grant` and `effective` without `GET /users`.
 **Why.** Profile-only users were treated as strangers, and workspace Admins got 403 from platform-only lookups.
 **Notes.** Each list still filters rows by `view`. `/access/effective` checks permission before revealing whether a login exists.
+
+## D-292 One MCP endpoint speaks the legacy and 2026-07-28 protocol eras
+
+**Status.** In force.
+**Decision.** `/mcp` serves the 2026-07-28 revision (no handshake; version and capabilities in `params._meta`, mirrored in `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers that must match the body) next to the `initialize` era, which now prefers 2025-11-25. The era is chosen per request; Forge keeps no session. Every message is parsed strictly (one object, `jsonrpc: "2.0"`, string or integer id, object params, no repeated keys or trailing data) before any method runs. Tools, modes and approvals are the same in both eras. The parser lives in `api/mcp/protocol.rs`: it is wire handling with no business rules, so it stays in the HTTP layer (D-208).
+**Why.** Clients move to 2026-07-28 at different times, and a stateless server can serve both without negotiation state. Headers are checked but never decide access, so a proxy that rewrites them cannot widen what a call may do.
+**Notes.** The 2024-11-05 HTTP+SSE transport is not served. Resources, prompts, streaming, tasks and input requests are not offered in either era. Plan: `design/plans/mcp-plan.md`, step 1.
+
+## D-293 Connectors may name themselves by a metadata document; refresh tokens are taken atomically
+
+**Status.** In force.
+**Decision.** `/oauth/authorize` accepts an `https` URL as a connector's `client_id` (OAuth Client ID Metadata Documents, which the 2026-07-28 MCP revision ranks above dynamic registration and ChatGPT prefers). Forge reads the document only after the person has signed in. It fetches through the alert transport's address rules (every resolved address must be public; no redirects, no proxy, TLS verified, 5 s to connect, 10 s in all, at most 64 KiB, JSON only). It checks that the document names its own URL, lists 1–10 valid redirect URIs and allows `none` client authentication. It then stores the client as an ordinary registered client, so codes, tokens, revocation and the console are unchanged. The document is read on every authorization request; a failed read refuses the request with no fallback to a stored copy, and a revoked URL stays revoked. Metadata advertises `client_id_metadata_document_supported`. Dynamic registration stays as it was. A loopback redirect URI matches on any port (RFC 8252 §7.3), now also for `localhost`, with an equal query. Resource indicators compare scheme and host without case. A refresh token is removed and returned in one statement (`DELETE … RETURNING`), so concurrent refreshes cannot both succeed.
+**Why.** ChatGPT and newer MCP clients identify themselves this way. Without it they fall back to dynamic registration, or fail where workspaces prefer CIMD. Gemini CLI and other local agents pick a new port at every sign-in. The refresh read-then-delete let two racing requests both rotate one token.
+**Trade-offs.** Forge makes an outbound request on a person's behalf. Reading only for signed-in people, and only to public addresses, limits that to what an approved user can trigger. `private_key_jwt`, confidential clients, domain allowlists and caching documents by their HTTP headers are not supported. A refresh that is refused (for example while connectors are turned off) still spends the token, so the agent must sign in again. `[mcp] metadata_allow_local` exists for labs and tests only.
+
+## D-294 Auto mode never changes a protected or unknown environment directly
+
+**Status.** In force.
+**Decision.** An MCP change in `auto` mode runs directly only when Forge resolves its target, from its own records, to one environment whose `protected` flag is off. A protected environment, a stack or service Forge has no record of, a malformed id, and tools with no environment (`forge_cancel_job`) queue an approval instead. The approval stores the resolved target; approving resolves it again and refuses with `409` when it changed. The per-connection pending cap (10) is checked and the row written in one transaction that first writes the connection row, so racing calls serialise on SQLite and PostgreSQL. A server-wide bound of 256 tool calls at once joins the per-connection limits. The rules live in the new service crate `forge-agents` (`AgentPolicy`); the MCP handlers call it (D-208).
+**Why.** `protected` is the administrator's own production marker. Reading production from the agent's arguments or from names would let an agent decide its own risk. Count-then-insert let racing calls pass the cap.
+**Trade-offs.** Some changes that ran in `auto` (cancelling a job, refreshing a stack that does not exist) now wait for a person. Limits are per process.
+
+## D-295 AI connections may be limited to chosen projects and environments
+
+**Status.** In force.
+**Decision.** The consent page may limit a connection to a scope: project and environment ids of the workspace, at most 50, never empty. An environment is in scope when it is named or its project is, read from Forge's records at each call. A scoped connection is offered only tools whose target resolves to one environment (the stack tools and `forge_get_service`) and `forge_approval_status`. Every other call, and every target outside the scope or unknown to Forge, is refused before any handler runs and audited. Approving re-checks the scope. The scope is stored as JSON in `agent_connections.scope` (migration 0023); `NULL`, the value of every existing connection, keeps its reach: everything the person can reach. Cedar still applies to every call.
+**Why.** Mode alone could not keep an agent away from unrelated projects. Fleet-wide reads (nodes, jobs, files, the audit log) have no project boundary, so refusing them is the only honest way to keep a scope.
+**Trade-offs.** Scoped connections are much less capable. Scopes cannot be edited: revoke and reconnect. Rolling back below migration 0023 drops every scope and widens scoped connections: revoke them first.
+
+## D-296 Changes that never finished are unknown; operation keys name one change
+
+**Status.** In force.
+**Decision.** A record claimed for running (`approved`) and unfinished 10 minutes after it was claimed becomes `unknown` the next time approvals are read, listed or queued. Forge never runs an `unknown` change again; a run that finishes late still records `executed` or `failed`. Change tools take an optional `operation_key` (1–128 letters, digits, `.`, `_`, `:`, `-`), stored in `approvals.operation_key` (migration 0024) and unique per connection. The lookup, the pending cap and the insert share the connection-row lock. The same key with the same tool and arguments returns the first change in its current state; with anything else it is refused. Keys never reach the REST endpoint.
+**Why.** A crash between claiming and recording left a change `approved` forever, and replaying it could repeat a change that happened. Agents retry after timeouts; without a key each retry made another request.
+**Trade-offs.** Ten minutes is a guess at the longest synchronous run. Identical arguments without a key are never treated as a duplicate, because restarting a service twice can be intended.
+
+## D-297 What an agent reads is redacted, and its sensitive reads are audited
+
+**Status.** In force.
+**Decision.** Every result an agent reads passes one function: decode text, then redact. That covers a direct call's result and an approved request's stored result, which `forge_approval_status` returns. Redaction replaces non-empty values under secret-like names (`password`, `secret`, `token`, `private_key`, `api_key`, `authorization`, `credential`, `cookie`, `dsn`, `sealed`, …) except reference names (`*_id`, `*_at`, `*_count`, `*_keys`, `*_name`), and masks URL passwords in values and error text. With `[mcp] audit_reads` (default on), each call to `forge_read_file`, `forge_search_files` or `forge_audit_log` records `mcp.tool.read` with the tool, node, HTTP status and size, never the path, query or contents.
+**Why.** An approved request stored the approver's whole REST response for the agent to read. Files and the audit log are where an agent can collect data, so a record of what kind of thing it read, and how much, is needed without storing the data again.
+**Trade-offs.** Name matching misses secrets under ordinary names and in free text, and can hide a harmless value. `{"key": "API_TOKEN", "value": "…"}` pairs are not recognised. Paths are not audited.
+
+## D-298 Direct auto-mode changes are recorded before they run
+
+**Status.** In force.
+**Decision.** A change an agent runs directly in `auto` mode writes an `approvals` row of kind `mcp.auto`, status `approved`, before the REST request runs, under the same connection lock as queued approvals but with no pending cap. The outcome is stored as `executed` or `failed` with the agent's redacted view of the result. A repeated `operation_key` answers from that row and never runs the change again. The sweep settles a row left `approved` as `unknown` (D-296). Nobody can approve or deny an `mcp.auto` row.
+**Why.** Without a record an operation key protected only queued changes, and a stop mid-run left nothing to reconcile. One table gives one history, one sweep and one console page.
+**Trade-offs.** Every direct change adds a row, kept 90 days. The console lists the newest 200 rows, so a busy auto connection can push older ones off; the audit log keeps the full record. A failure to write the outcome is logged, not returned, because the change already ran.
+
+## D-299 More MCP read tools are a preview behind a setting
+
+**Status.** In force.
+**Decision.** Thirteen read-only MCP tools (projects, alarms, alert rules, logs, deployments, releases, sites) wrap existing `GET` endpoints, so each handler's Cedar check and audit apply unchanged. They are listed and callable only with `[mcp] preview_tools = true` (default off), and a scoped connection (D-295) never gets them. Each result passes a per-tool field allowlist before redaction (D-297): sites lose `config`, alert rules lose `spec`, deployments lose `plan` and `request`, releases keep only identity and description fields. `forge_search_logs` is a sensitive read (D-297). Approvals never hold preview tools.
+**Why.** Agents need more than nodes to diagnose a fleet, but these payloads can carry environment values and credentials. A default-off setting lets labs try them without widening what every connection reads.
+**Trade-offs.** Log lines are untrusted data and are not redacted. Allowlists must be updated when an endpoint adds a field an agent should see.
+
+## D-300 MCP release and service tools: existing releases only, behind a switch
+
+**Status.** In force.
+**Decision.** `[mcp] lifecycle_tools` (default off) offers `forge_service_instance_action` (`start`, `stop`, `restart` only; write), `forge_deploy_release` and `forge_rollback_release` (destructive: a person approves each one in every mode, with MFA when the server requires it). Each names a service, which Forge resolves to its environment for the protected-environment guard (D-294) and scopes (D-295). Rollouts take an explicit release number and nothing else; rollback has no "previous release" default. Results keep only the deployment record. Approving a lifecycle approval while the switch is off returns `409`. Deployment documents (plan, validate, apply) and deployment pause, abort or approve are not offered.
+**Why.** Deployment documents can mount host paths, ask for privileged containers or carry secrets, so an agent works only with releases a person created. An explicit number binds what the person approves to what runs. The REST handlers keep their own gates (four-eyes `deploy.approve`, MFA, privileged mounts) and run as the approving person.
+**Trade-offs.** An agent cannot propose a new release. Instance `stop` runs directly in auto mode in an unprotected environment, like the stack service action. The tools stay off until the threat model is signed off.
+
+## D-301 The console shows the MCP setup from Forge's own checks only
+
+**Status.** In force.
+**Decision.** `GET /api/v1/mcp/status` gives any signed-in person the MCP address, checks made from Forge's own settings (MCP on, a pinned public address, https, not a loopback or private host) and the waiting requests of their own connections. Holders of `user.manage` also get the `[mcp]` switches and totals. The console shows it under **Profile → Tokens & API keys → AI integrations**, with setup steps per app, and never edits `[mcp]`: it stays in `forge.toml`.
+**Why.** People need the exact address and a plain reason when an app cannot connect. Forge makes no outbound call to test reachability.
+**Trade-offs.** A passing check does not prove a cloud AI provider reaches Forge. Per-app steps can go stale between app versions.
+
+## D-302 Forge's MCP endpoint is set up directly, not listed in vendor directories
+
+**Status.** In force.
+**Decision.** Forge supports AI apps by direct setup only: a person adds their own Forge's `/mcp` address. Orbyn submits to no vendor directory and runs no relay, hosted OAuth broker or tenant registry. An MCP Registry entry with a templated host (`design/mcp/server.json.draft`) may be published after the P0 provider tests pass and the owner approves. Public claims follow `design/plans/mcp-qualification.md`.
+**Why.** The Claude and ChatGPT directories list one live endpoint the publisher runs. Each Forge lives at its owner's address, and a central endpoint would route their credentials and data through Orbyn.
+**Trade-offs.** Forge is not in in-app directories, so people need the setup guide. A central broker would need its own architecture and security decision.
+
+## D-303 Agent calls are limited, checked and placed before Forge does work for them
+
+**Status.** In force.
+**Decision.** A `tools/call` takes its rate and concurrency slot before any lookup, record or audit write, and limit refusals are logged rather than audited. Before a change's target is resolved or queued, the target's read route is called with the agent's token, so Cedar decides whether the person can see it. In auto mode the target is re-read after the change is recorded and just before dispatch. Scoped connections get the project, environment, stack and service lists, cut to the scope.
+**Why.** This came out of review of the MCP branch: work done before the limits, approvals queued for unseen resources, a protection race, and scoped agents unable to find their resources.
+**Trade-offs.** Protection switched on during dispatch itself is still not seen (threat model, section 5).

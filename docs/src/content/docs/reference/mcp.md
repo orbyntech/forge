@@ -15,18 +15,87 @@ To connect an agent, see [Connect AI agents](/docs/guides/connect-ai-agents/).
 | --- | --- |
 | URL | `<public_url>/mcp`, such as `https://forge.example.com/mcp` |
 | Transport | MCP Streamable HTTP, JSON responses only |
-| Request | `POST`, one JSON-RPC 2.0 message per request; batches are refused |
+| Request | `POST`, one JSON-RPC 2.0 message per request: an object with `jsonrpc: "2.0"`, a string or integer `id`, a `method` and object `params`. Batches, trailing data and repeated object keys are refused |
+| `Content-Type` | If present, must be `application/json`; otherwise `415` |
+| `Accept` | If present, must allow `application/json` (`application/json`, `application/*` or `*/*`, not `q=0`); otherwise `406`. Forge never answers with `text/event-stream` |
 | Response | `application/json`, `Cache-Control: no-store` |
 | `GET`, `DELETE` | `405 Method Not Allowed`, `Allow: POST`. No SSE stream and no session |
 | Sessions | Stateless. Forge sends no `Mcp-Session-Id` and ignores one if sent |
 | Authentication | `Authorization: Bearer <access token>` issued to a connector for this resource |
 | `Origin` | If present, must equal the origin of `public_url`; otherwise `403` |
-| `MCP-Protocol-Version` | Optional; if present, must be a supported version |
-| Protocol versions | `2025-06-18` (preferred), `2025-03-26`, `2024-11-05` |
+| `MCP-Protocol-Version` | Legacy requests: optional; if present, must be a legacy version. Modern requests: required and equal to the body's version |
+| Protocol versions | Modern: `2026-07-28`. Legacy (through `initialize`): `2025-11-25` (preferred), `2025-06-18`, `2025-03-26`, `2024-11-05` |
 | Enabled by | `[mcp] enabled = true`; otherwise `404` |
 
-`initialize` answers with the client's `protocolVersion` if Forge supports
-it, else `2025-06-18`. The result has:
+### Protocol eras
+
+Both eras use the same URL, token, tools and modes. Forge keeps no state
+between requests, so one client may switch eras at any time.
+
+- **Modern** (`2026-07-28`): no handshake. A request is modern when its
+  `params._meta` carries `io.modelcontextprotocol/protocolVersion`, its
+  `MCP-Protocol-Version` header names `2026-07-28`, or its method is
+  `server/discover`.
+- **Legacy**: everything else. Clients start with `initialize`.
+
+The `2024-11-05` revision is accepted as an `initialize` version only. Its
+HTTP+SSE transport (a `GET` event stream and a separate message endpoint)
+is not served; such clients must be able to use plain `POST`.
+
+#### Modern requests
+
+Every modern request carries these `params._meta` keys:
+
+| Key | Type | Required | Value |
+| --- | --- | --- | --- |
+| `io.modelcontextprotocol/protocolVersion` | string | yes | `2026-07-28` |
+| `io.modelcontextprotocol/clientCapabilities` | object | yes | Client capabilities, such as `{}`. They grant nothing |
+| `io.modelcontextprotocol/clientInfo` | object | no | `{"name": "...", "version": "..."}`. Self-reported; never used to decide access |
+
+And these headers, which must match the body exactly (names are
+case-insensitive, values case-sensitive, each sent once):
+
+| Header | Required on | Value |
+| --- | --- | --- |
+| `MCP-Protocol-Version` | every request | The `_meta` protocol version |
+| `Mcp-Method` | every request and notification | The JSON-RPC `method` |
+| `Mcp-Name` | `tools/call` | `params.name`. A value that is not plain ASCII may be sent as `=?base64?<base64 of UTF-8>?=` |
+
+The headers are checked against the body; access is always decided from
+the body and the token. No tool argument is mirrored in an
+`Mcp-Param-*` header.
+
+Every modern result has `resultType: "complete"` and
+`_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover` and
+`tools/list` results also have `ttlMs: 0` and `cacheScope: "private"`:
+the tool list depends on the connection's mode, so it is never cached or
+shared. A call that is queued for approval is a complete result too; the
+change itself waits (see [Approvals](#approvals)).
+
+```sh
+curl -s https://<forge-host>/mcp \
+  -H "Authorization: Bearer $FORGE_MCP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: forge_list_nodes" \
+  -d '{"jsonrpc":"2.0","id":"nodes-1","method":"tools/call","params":{"name":"forge_list_nodes","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
+`server/discover` returns:
+
+| Field | Value |
+| --- | --- |
+| `supportedVersions` | `["2026-07-28"]` |
+| `capabilities` | `{"tools": {"listChanged": false}}` |
+| `instructions` | As for `initialize`, below |
+
+#### Legacy handshake
+
+`initialize` answers with the client's `protocolVersion` if it is a legacy
+version Forge supports, else `2025-11-25` (also when the client asks for
+`2026-07-28` without modern `_meta`). The result has:
 
 | Field | Value |
 | --- | --- |
@@ -36,27 +105,30 @@ it, else `2025-06-18`. The result has:
 
 ### Methods
 
-| Method | Result |
-| --- | --- |
-| `initialize` | See above |
-| `ping` | `{}` |
-| `tools/list` | `{"tools": [...]}`: the tools the connection's mode runs or queues for approval; see [Modes](#modes). No pagination |
-| `tools/call` | `{"name": "<tool>", "arguments": {...}}`. See [Tool results](#tool-results) and [Approvals](#approvals) |
-| `resources/list` | `{"resources": []}` |
-| `resources/templates/list` | `{"resourceTemplates": []}` |
-| `prompts/list` | `{"prompts": []}` |
-| Notifications and responses (no `id`) | `202 Accepted`, no body. `notifications/initialized` and `notifications/cancelled` are accepted and have no effect |
-| Anything else | JSON-RPC error `-32601` |
+| Method | Legacy | Modern |
+| --- | --- | --- |
+| `initialize` | See above | `400`, JSON-RPC `-32600`, `data.supported`: `["2026-07-28"]` |
+| `server/discover` | (selects modern) | See above |
+| `ping` | `{}` | `{"resultType": "complete", ...}` |
+| `tools/list` | `{"tools": [...]}`: the tools the connection's mode runs or queues for approval; see [Modes](#modes). Same tools in the same order in both eras. No pagination | Same, with cache fields |
+| `tools/call` | `{"name": "<tool>", "arguments": {...}}`. See [Tool results](#tool-results) and [Approvals](#approvals) | Same. An argument set to `null` is a tool error; leave it out instead |
+| `resources/list` | `{"resources": []}` | `404`, `-32601` (not advertised) |
+| `resources/templates/list` | `{"resourceTemplates": []}` | `404`, `-32601` |
+| `prompts/list` | `{"prompts": []}` | `404`, `-32601` |
+| Notifications (no `id`) | `202 Accepted`, no body. Nothing runs, whatever the method | Same, after the header checks |
+| Responses sent by the client | `202 Accepted`, no body | `400`, `-32600` |
+| Anything else | `200`, JSON-RPC error `-32601` | `404`, `-32601` |
 
-Not supported: resources and prompts (empty lists), SSE streaming,
-progress notifications, cancellation of a running call, sampling and
-elicitation.
+Not supported: resources and prompts (empty legacy lists), SSE streaming,
+the 2024-11-05 HTTP+SSE transport, progress notifications, cancellation of
+a running call, sampling, elicitation, input requests
+(`resultType: "input_required"`), tasks and subscriptions.
 
 ```sh
 curl -s https://<forge-host>/mcp \
   -H "Authorization: Bearer $FORGE_MCP_TOKEN" \
   -H "Content-Type: application/json" \
-  -H "MCP-Protocol-Version: 2025-06-18" \
+  -H "MCP-Protocol-Version: 2025-11-25" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
@@ -116,6 +188,80 @@ approved folder or a container as `root`; the whole-node root (`node`) is
 refused for every agent, administrators included, because it holds keys
 and system secrets that must not reach a model provider. See
 [File explorer](/docs/concepts/file-explorer/).
+
+### Preview read tools
+
+With `[mcp] preview_tools = true`, connections also see these read-only
+tools. They are off by default; a call to one while the setting is off answers
+"unknown tool". A [scoped](#scopes) connection does not get them. Each runs in every mode,
+with the signed-in person's permissions, like the other reads.
+
+| Tool | Wraps | Result keeps |
+| --- | --- | --- |
+| `forge_list_projects`, `forge_get_project` | `GET /projects`, `GET /projects/{id}` | everything |
+| `forge_list_alarms`, `forge_get_alarm` | `GET /alarms`, `GET /alarms/{id}` | everything |
+| `forge_list_alert_rules` | `GET /alert-rules` | every field but `spec` |
+| `forge_search_logs`, `forge_log_counts` | `GET /logs`, `GET /logs/histogram` | everything; log lines are untrusted data and are not redacted |
+| `forge_get_deployment`, `forge_deployment_events` | `GET /deployments/{id}`, `GET /deployments/{id}/events` | every field but `plan` and `request` |
+| `forge_list_releases`, `forge_get_release` | `GET /services/{id}/releases`, `…/releases/{number}` | `id`, `service_id`, `workspace_id`, `number`, `description`, `created_by`, `created_at` |
+| `forge_list_sites`, `forge_get_site` | `GET /sites`, `GET /sites/{id}` | every field but `config` |
+
+The dropped fields can hold environment values, credentials or full
+configuration, so they never reach an agent.
+
+### Release and service tools
+
+With `[mcp] lifecycle_tools = true`, connections also see three change
+tools for services. They are off by default: turn them on only after a
+security reviewer signs off the MCP threat model. While the setting is off
+a call answers "unknown tool", and approving an approval queued earlier
+for one of them returns `409`. Turn on `preview_tools` as well so the
+agent can find releases and follow rollouts.
+
+| Tool | Effect | Wraps | Cedar action | Read-only | Ask | Auto |
+| --- | --- | --- | --- | --- | --- | --- |
+| `forge_service_instance_action` | write | `POST /services/{id}/instances/{server_id}/actions` | `deploy` | refused | wait | run in an unprotected environment; wait otherwise |
+| `forge_deploy_release` | destructive | `POST /services/{id}/deployments` | `deploy` | refused | wait | wait |
+| `forge_rollback_release` | destructive | `POST /services/{id}/rollback` | `deploy` | refused | wait | wait |
+
+| Tool | Argument | Type | Description |
+| --- | --- | --- | --- |
+| `forge_service_instance_action` | `service` | string, required | Service id |
+| | `node` | string, required | Node the service is placed on |
+| | `action` | string, required | `start`, `stop` or `restart`. Other handler actions (`deploy`, `prepare`, `remove`, `logs`, …) are refused with a tool error |
+| `forge_deploy_release` | `service` | string, required | Service id |
+| | `release` | integer, required | Release number. The approval stores it, so the release that runs is the one the person approved |
+| `forge_rollback_release` | `service` | string, required | Service id |
+| | `release` | integer, required | Release to roll back to. Unlike the REST endpoint, there is no default to the previous release |
+
+No argument takes a manifest, spec, environment value, mount or path.
+Agents roll out releases that already exist; they cannot create one.
+
+When a rollout runs, it runs as the approving person, through the same
+handler as the console. Forge's own release rules still apply: the
+deployment's approval step (`deploy.approve`, by someone other than the
+person who started it), MFA, and privileged mounts. Approving a rollout
+needs an MFA-verified session when the server requires MFA. The result
+the agent reads keeps only the `deployment` record (every field but
+`plan` and `request`); follow it with `forge_get_job` on its `job_id`, or
+`forge_get_deployment` and `forge_deployment_events` with
+`preview_tools`.
+
+| Failure | Tool result |
+| --- | --- |
+| Unknown or invisible service | `404`, as a tool error |
+| Release number that does not exist, or a rollback to a release that is not earlier | The handler's `4xx` error |
+| Service not placed on `node` | `404` `the service is not placed on this node` |
+| An adopted unit | Not reached: only `start`, `stop` and `restart` are allowed |
+
+Not offered, with the reason:
+
+| Candidate | Why not |
+| --- | --- |
+| `POST /deployments/plan`, `POST /deployments/validate` | They take a full deployment document, which can mount host paths, ask for privileged containers or carry secrets. Agents work only with releases that exist |
+| `POST /deployments` (apply a document) | Same; it also creates releases |
+| `POST /deployments/{id}/{action}` (pause, abort, approve) | Approving a deployment is a person's four-eyes step; abort and pause need their own review |
+| Service delete, scale, convert, env reveal | Destructive or reveal secrets |
 
 ### Annotations and schemas
 
@@ -205,7 +351,7 @@ consent page's default is `ask`, or `max_mode` when that is lower.
 | --- | --- | --- | --- | --- | --- |
 | **Read-only** | `read_only` | Listed and run | Not listed; refused | Not listed; refused | Not listed; refused |
 | **Ask** (default) | `ask` | Listed and run | Listed; wait for approval | Listed; wait for approval | Listed; wait for approval |
-| **Auto** | `auto` | Listed and run | Listed and run | Listed; wait for approval | Listed; wait for approval |
+| **Auto** | `auto` | Listed and run | Listed; run only outside protected environments, otherwise wait for approval | Listed; wait for approval | Listed; wait for approval |
 
 An **MFA-guarded tool** is one whose REST endpoint's Cedar action is under
 the `guard:sensitive-requires-mfa` guardrail, whatever its effect. A call
@@ -213,6 +359,50 @@ that runs directly and reaches an MFA-guarded check at run time, such as a
 privileged stack, fails with the MFA message below. Connector sessions
 never count as MFA-verified, also when the server does not require MFA
 (`[security] require_mfa = false`, or the deprecated `dev_skip_mfa`).
+
+### Protected environments in auto mode
+
+In `auto` mode a write tool runs directly only when Forge can name its
+target environment from its own records and that environment is not
+protected (the environment's **Protected** setting, `protected: true` in
+the API). Otherwise the call waits for approval, as in `ask`:
+
+| Target | `auto` |
+| --- | --- |
+| A stack in an unprotected environment | Run |
+| A stack in a protected environment | Wait for approval; the summary ends `(protected environment)` |
+| A stack Forge has no record of, a malformed id, or a job (`forge_cancel_job`) | Wait for approval; the summary ends `(environment not known)` |
+
+Forge never reads the target from the agent's text or from a name. The
+target is recorded with the approval. Approving checks it again: if the
+stack has moved to another environment, or the environment's protection
+changed, approving answers `409` and nothing runs.
+
+## Scopes
+
+On the consent page, under **Where it may act**, the person chooses
+**Everything you can reach** (the default) or **Only the projects and
+environments I choose**. A scope names projects, environments or both, at
+most 50 in all. An environment is in scope when it is named, or its project
+is, so new environments of a named project are covered. The person's own
+permissions apply on top of the scope.
+
+A scoped connection:
+
+| | |
+| --- | --- |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`), `forge_approval_status`, and the lists `forge_list_environments`, `forge_list_stacks`, `forge_list_services` and (with `preview_tools`) `forge_list_projects` |
+| List results | Cut to the scope after the person's permissions: environments, stacks and services in a covered environment; projects named by the scope or holding a named environment |
+| Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
+| Calls a stack or service outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
+| Changes a stack or service its person may not see (its read route answers `403`) | Tool error `<tool>: you may not see the target`, before Forge looks up its environment; nothing is queued (any connection, scoped or not) |
+| Approval | Approving checks the scope again; outside it, `409` and nothing runs |
+
+Fleet-wide tools (nodes, jobs, files, the audit log, the other preview tools) cannot be
+limited to a project, so a scoped connection does not get them. To widen
+or narrow a scope, revoke the connection and connect again. Connections
+approved before scopes existed have no scope and reach everything their
+person can reach.
 
 Not available: mode caps per role or workspace.
 
@@ -252,6 +442,7 @@ other id gives `not found`.
 | `denied` | The person denied it; nothing ran | `null` |
 | `expired` | Nobody decided within 15 minutes; nothing ran | `null` |
 | `cancelled` | The connection or its connector was revoked first; nothing ran | `null` |
+| `unknown` | Approved, but Forge stopped before it recorded the outcome. It may or may not have run; Forge never runs it again | `error`: `Forge stopped before it recorded the outcome: check the target before asking again` |
 
 Rules:
 
@@ -266,7 +457,43 @@ Rules:
 | Use | Single use: the first approve or deny wins; later ones get `409` |
 | Lifetime | 15 minutes from the call |
 | Pending per connection | At most 10 unexpired. Expired requests do not count; they are stored as `expired` when the next request is queued |
+| Unfinished runs | An approval still `approved` 10 minutes after it was approved becomes `unknown` the next time approvals are read, listed or queued. A run that finishes later still records `executed` or `failed` |
 | Storage | Table `approvals` (migration `0014`); survives a restart. Decided, expired and cancelled approvals are deleted 90 days after they were created; the audit log keeps the record |
+
+### Operation keys
+
+Every change tool (write and destructive) takes an optional
+`operation_key`: 1–128 letters, digits, `.`, `_`, `:` or `-`. Read tools
+refuse it as an unknown argument. Send a new key for each change you mean,
+and the same key when you retry one.
+
+| Call | Result |
+| --- | --- |
+| A key this connection has not used | Queued as usual, or run directly in `auto` mode; the record stores the key |
+| The same key, same tool and arguments | The first change, nothing new is queued or run. A direct run that finished answers with its stored result or error; otherwise the record in its current state (`pending`, `denied`, `approved`, `unknown`, …) |
+| The same key with another tool or other arguments | Tool error `` `operation_key` was already used for a different change; use a new key `` |
+
+Keys are unique per connection and last as long as the record
+(90 days after it was created).
+
+### Direct runs in auto mode
+
+A change that runs directly in `auto` mode leaves a record in the same
+`approvals` table, with `kind` `mcp.auto`. Forge writes it as `approved`
+before the request runs and sets `executed` or `failed` when it ends, with
+the same redacted result an agent reads. `decided_by` is empty: nobody
+approved it. Nobody can approve or deny it either; both return `409`.
+
+| Case | Record |
+| --- | --- |
+| The request succeeds | `executed`, `result` set |
+| The request fails | `failed`, `error` set |
+| The response is too large to read but the request succeeded | `executed`, `error` set, no `result` |
+| Forge stops mid-run | `unknown` after 10 minutes, as for approvals; the key never runs it again |
+
+The **Approvals** page lists these records with a note that the change ran
+without approval. If Forge cannot write the outcome, it logs a warning and
+the agent still gets the answer.
 
 For the console and REST side, see
 [REST API: Approvals](/docs/reference/rest-api/#approvals) and
@@ -281,6 +508,23 @@ A successful call returns:
 | `content` | `[{"type": "text", "text": "<JSON of the REST response>"}]` |
 | `structuredContent` | The REST response, when it is a JSON object and the result was not cut |
 
+Before a result reaches the agent, Forge:
+
+1. Decodes text (below).
+2. Keeps only the tool's allowed fields, for tools that have an allowlist
+   ([preview read tools](#preview-read-tools) and
+   [release and service tools](#release-and-service-tools)).
+3. Redacts secrets: a non-empty value under a field name containing
+   `password`, `passwd`, `secret`, `token`, `private_key`, `api_key`,
+   `authorization`, `credential`, `cookie`, `dsn` or `sealed` (any case)
+   becomes `"[redacted]"`, unless the name ends in `_id`, `_ids`, `_at`,
+   `_count`, `_keys` or `_name`. Passwords in URLs become `***`.
+
+The same steps apply to an approved request's stored `result`, which the
+agent reads with `forge_approval_status`, and URL passwords are masked in
+error messages. Redaction cannot find a secret written into free text,
+such as a file or a log line: treat those as sensitive.
+
 Fields ending in `_b64` whose value decodes to UTF-8 text are replaced by
 `_text` fields (for example `content_b64` becomes `content_text`). Results
 over 64 KiB are cut and end with
@@ -290,20 +534,25 @@ over 64 KiB are cut and end with
 
 | Limit | Value | When exceeded |
 | --- | --- | --- |
-| Request body | 1 MiB | `413`, JSON-RPC error `-32600` `request too large` |
+| Request body | 1 MiB, checked before the body is read | `413` |
 | Tool calls per connection | 60 per minute, burst 20 | Tool error `too many tool calls; wait a moment` |
 | Tool calls at once per connection | 4 | Tool error `too many tool calls at once for this connection` |
+| Tool calls at once, all connections | 256 per server process | Tool error `the server is busy; try again shortly` |
+| Connections tracked for rate limits | 10,000; idle ones (no call for 5 minutes) make room, live ones are never dropped | Tool error `the server is busy; try again shortly` |
 | Tool result | 64 KiB | Cut, with a note |
 | Error detail passed to the agent | 500 characters | Cut |
 | `forge_read_file` length | 256 KiB | Limited by the files API |
 | Pending consent requests | 1,000, each valid 10 minutes, kept in memory | `429 throttled`; a restart drops them |
 | Dynamic client registrations | `registrations_per_hour` (default 30), across all callers | `429 throttled` |
-| Pending approvals per connection | 10 | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
+| Pending approvals per connection | 10, checked and written in one transaction | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
 | Approval lifetime | 15 minutes | Status `expired`; approving gives `409` |
 | Approved request's result | 1 MiB | Status `failed`, `error`: `the result is too large` |
 
-Rate and concurrency limits count calls that run; a call queued for
-approval counts toward the pending cap instead. They are kept in memory per
+Every `tools/call` takes a rate and concurrency slot before Forge looks
+anything up, records anything or writes audit, and holds it until the
+call's bookkeeping is done; a call queued for approval also counts toward
+the pending cap. A call refused by these limits is logged, not audited, so
+a flood cannot turn into audit writes. The limits are kept in memory per
 server process.
 Approvals are stored in the database.
 
@@ -317,13 +566,25 @@ Approvals are stored in the database.
 | `403` | `{"error": "origin not allowed"}` | `Origin` is not the origin of `public_url` |
 | `404` | `{"error": "MCP is not enabled on this Forge"}` | `[mcp] enabled = false` |
 | `405` | empty, `Allow: POST` | `GET` or `DELETE` |
-| `400` | JSON-RPC `-32600` `unsupported MCP-Protocol-Version` | Header names an unsupported version |
-| `413` | JSON-RPC `-32600` `request too large` | Body over 1 MiB |
-| `400` | JSON-RPC `-32700` `parse error` | Body is not JSON |
+| `400` | JSON-RPC `-32600` `unsupported MCP-Protocol-Version` | Legacy request whose header names neither a legacy nor a modern version |
+| `413` | Empty or JSON-RPC `-32600` `request too large` | Body over 1 MiB (refused before it is read) |
+| `415` | JSON-RPC `-32600` | `Content-Type` is not `application/json` |
+| `406` | JSON-RPC `-32600` | `Accept` does not allow `application/json` |
+| `400` | JSON-RPC `-32700` `parse error` | Body is not JSON, not UTF-8, or has trailing data |
 | `400` | JSON-RPC `-32600` `send one JSON-RPC message (no batches)` | Body is an array or not an object |
+| `400` | JSON-RPC `-32600` | Repeated object key, missing or wrong `jsonrpc`, an `id` that is `null`, a boolean, a fraction, an object or an array, an empty `method`, or `params` that is not an object |
+| `400` | JSON-RPC `-32602` | Modern request without `_meta` protocol version or client capabilities, or with a malformed `clientInfo`; also an unknown tool |
+| `400` | JSON-RPC `-32020` | Modern request whose `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` header is missing, repeated or differs from the body |
+| `400` | JSON-RPC `-32022`, `data`: `{"supported": ["2026-07-28"], "requested": "<version>"}` | Modern request for a version Forge does not speak |
+| `404` | JSON-RPC `-32601` | Modern request for an unknown method |
+| `500` | JSON-RPC `-32603` | Modern request that failed inside Forge (database) |
 | `503` | `{"error": "try again"}` | The token could not be checked (database unavailable) |
-| `200` | JSON-RPC `-32601` `method not found` | Unknown method |
-| `200` | JSON-RPC `-32602` ``unknown tool `<name>` `` | `tools/call` with an unknown tool name |
+| `200` | JSON-RPC `-32601` `method not found` | Legacy request for an unknown method |
+| `200` | JSON-RPC `-32602` ``unknown tool `<name>` `` | Legacy `tools/call` with an unknown tool name |
+
+Every response, errors and `401` challenges included, has
+`Cache-Control: no-store`. Errors keep the request's `id` once the
+envelope is valid.
 
 ### Tool errors
 
@@ -335,6 +596,7 @@ item, so the agent can read and act on them:
 | `<tool>: this connection is read-only` | A write, destructive or MFA-guarded tool on a **Read-only** connection |
 | `too many requests are waiting for approval; ask the person to decide them first` | 10 unexpired approvals from this connection are pending |
 | `this action needs multi-factor authentication; a person must do it in the Forge console` | The handler refused with `step_up_required` or `mfa_required` |
+| `` `<argument>` must not be null: leave it out instead `` | Modern `tools/call` with an argument set to `null` |
 | `not allowed: <detail>` | `403` from the handler (Cedar denied) |
 | `not found: <detail>` | `404` from the handler |
 | `failed (<status>): <detail>` | Any other error from the handler |
@@ -346,6 +608,14 @@ item, so the agent can read and act on them:
 | `agents cannot use the whole-node root: pick an approved folder or a container from forge_file_roots` | `root` is empty or `node` |
 | `too many tool calls; wait a moment` | Rate limit |
 | `too many tool calls at once for this connection` | Concurrency limit |
+| `the server is busy; try again shortly` | 256 tool calls already running on this server, or 10,000 recently active connections tracked |
+| `<tool>: this tool is outside this connection's scope` | A [scoped](#scopes) connection called a fleet-wide tool |
+| `<tool>: the target is outside this connection's scope` | A scoped connection named a stack or service outside its scope, or one Forge has no record of |
+| `<tool>: you may not see the target` | A change named a stack or service its person may not read; nothing was queued |
+| `the target's environment, protection or scope changed; call again to have it reviewed` | In `auto` mode the target became protected, moved or left the scope between the decision and the dispatch; nothing ran and the record is `failed`. Calling again queues it for approval |
+| `` `operation_key` must be 1-128 letters, digits, '.', '_', ':' or '-' `` | A bad [operation key](#operation-keys) |
+| `` `operation_key` was already used for a different change; use a new key `` | The key names another change |
+| `this connection was disconnected` | The connection was revoked while a direct change was being recorded |
 
 ## Configuration
 
@@ -355,7 +625,11 @@ item, so the agent can read and act on them:
 | --- | --- | --- | --- | --- |
 | `mcp.enabled` | boolean | `false` | `FORGE_MCP_ENABLED` (`1` or `true`) | Serve `/mcp`, the protected resource metadata, registration and consent. Listing and revoking connections work either way |
 | `mcp.max_mode` | string | `"auto"` | `FORGE_MCP_MAX_MODE` | Highest mode a person may give: `read_only`, `ask` or `auto`. Also caps the consent page's default (`ask`). Other values stop Forge from starting |
-| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers |
+| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
+| `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
+| `mcp.preview_tools` | boolean | `false` | none | Offer the [preview read tools](#preview-read-tools) |
+| `mcp.lifecycle_tools` | boolean | `false` | none | Offer the [release and service tools](#release-and-service-tools). Turn on only after the threat model sign-off |
+| `mcp.audit_reads` | boolean | `true` | none | Record `mcp.tool.read` for each call to `forge_read_file`, `forge_search_files`, `forge_search_logs` and `forge_audit_log`: tool, node, HTTP status and size, never the path, query or contents |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.
@@ -371,7 +645,7 @@ Connected apps APIs, see [REST API: MCP connectors](/docs/reference/rest-api/#mc
 | GET | `/.well-known/oauth-protected-resource` | RFC 9728 | `404` when MCP is off |
 | GET | `/.well-known/oauth-protected-resource/mcp` | RFC 9728 | Same document; the URL `WWW-Authenticate` names |
 | POST | `/oauth/register` | RFC 7591 | Anonymous, capped per hour. `404` when MCP is off |
-| GET | `/oauth/authorize` | OAuth 2.1 + PKCE, RFC 8707 | Registered connectors go to the consent page `/connect?request=<id>` |
+| GET | `/oauth/authorize` | OAuth 2.1 + PKCE, RFC 8707, CIMD | Registered connectors and connectors named by a metadata document go to the consent page `/connect?request=<id>` |
 | POST | `/oauth/token` | OAuth 2.1, RFC 8707 | Form-encoded; `authorization_code` and `refresh_token` grants |
 
 ### Authorization server metadata
@@ -382,6 +656,7 @@ Connected apps APIs, see [REST API: MCP connectors](/docs/reference/rest-api/#mc
 | `authorization_endpoint` | `<issuer>/oauth/authorize` |
 | `token_endpoint` | `<issuer>/oauth/token` |
 | `registration_endpoint` | `<issuer>/oauth/register` (MCP enabled only) |
+| `client_id_metadata_document_supported` | `true` (MCP enabled only) |
 | `response_types_supported` | `["code"]` |
 | `response_modes_supported` | `["query"]` |
 | `grant_types_supported` | `["authorization_code", "refresh_token"]` |
@@ -434,6 +709,33 @@ JSON request. Unknown fields are ignored.
 | `429` | problem details, `title: throttled` | `registrations_per_hour` reached |
 | `404` | problem details | MCP is off |
 
+### Client metadata documents (CIMD)
+
+A connector may skip registration and use the URL of its own metadata
+document as `client_id`, such as `https://chatgpt.com/oauth/client.json`.
+Forge reads the document when a signed-in person starts an authorization
+request, and again on every later request. Without a web session, the
+browser is sent to `/login` first and nothing is fetched.
+
+| Item | Rule |
+| --- | --- |
+| `client_id` URL | `https`, at most 512 characters, a host and a path other than `/`, in canonical form; no user info, query, fragment or dot segments |
+| Address | Every address the host resolves to must be public: loopback, private (RFC 1918, carrier-grade NAT, unique local), link-local, cloud metadata, multicast, documentation and reserved addresses are refused, also inside IPv4-mapped IPv6 |
+| Fetch | `GET` with `Accept: application/json`; no redirects, no proxy, TLS verified; 5 seconds to connect, 10 seconds in all |
+| Answer | `200`, a JSON `Content-Type` (`application/json` or `*+json`), at most 64 KiB, a JSON object |
+| `client_id` field | Required; equals the URL exactly |
+| `client_name` | Required; cleaned as for registration |
+| `redirect_uris` | Required, 1–10, each following the [redirect URI rules](#redirect-uri-rules) |
+| Client authentication | `token_endpoint_auth_method` absent or `none`, or `none` listed in `token_endpoint_auth_methods_supported`. Forge only issues tokens to public clients |
+| `grant_types`, `response_types` | If present, must include `authorization_code` and `code` |
+| Other fields | Ignored |
+
+The client is then listed under **Registered connectors** with the URL as
+its id. A fetch or check that fails refuses the request with `400`; Forge
+never falls back to an earlier copy. Revoking the client blocks the URL for
+good: a later document does not bring it back. The consent page shows
+the host that publishes the document.
+
 ### Redirect URI rules
 
 A redirect URI is accepted when it is at most 2,048 characters, contains no
@@ -449,18 +751,21 @@ Refused schemes: `javascript`, `data`, `file`, `vbscript`, `about`, `blob`,
 `ftp`, `ws`, `wss`, and `http` on any other host.
 
 In an authorization request, `redirect_uri` must equal a registered URI
-exactly, including the port.
+exactly. The one exception is a loopback URI (`http` on `127.0.0.1`,
+`[::1]` or `localhost`): any port matches, as RFC 8252 requires for apps
+that pick a free port each time. Scheme, host, path and query must still
+be equal.
 
 ### Authorize and token
 
 | Parameter | Rule |
 | --- | --- |
 | `response_type` | `code` |
-| `client_id` | A registered, not revoked connector |
-| `redirect_uri` | Exactly one of the client's registered URIs |
+| `client_id` | A registered, not revoked connector, or the URL of a [client metadata document](#client-metadata-documents-cimd) |
+| `redirect_uri` | One of the client's redirect URIs (loopback URIs on any port) |
 | `code_challenge`, `code_challenge_method` | PKCE, `S256`, a 43-character challenge |
 | `state` | Optional; returned unchanged |
-| `resource` | Optional; if present, must be `<issuer>/mcp`, else `400 invalid_target` |
+| `resource` | Optional; if present, must name `<issuer>/mcp`, else `400 invalid_target`. Scheme and host compare without case; a trailing slash is ignored |
 
 Without a web session, `/oauth/authorize` sends the browser to `/login` and
 back. Errors are shown in the browser, never redirected to the client.
@@ -471,7 +776,7 @@ and `iss`. After **Deny**, it gets `error=access_denied`, `state` and `iss`.
 | --- | --- |
 | Authorization code | Single use, valid 60 seconds |
 | Access token | Bearer, valid 1 hour, bound to the connection and to `<issuer>/mcp` |
-| Refresh token | Rotates on every use; valid 30 days from issue |
+| Refresh token | Single use: it is spent by the first request that presents it, even when two arrive at once, and even when that request is refused. Each refresh returns a new one; the chain is valid 30 days from sign-in |
 | `resource` at `/oauth/token` | Optional; if present, must be `<issuer>/mcp`, else `400 invalid_target` |
 | Revoked connection | Code exchange and refresh fail with `invalid_grant` (`the connection was revoked`) |
 | MFA | Connector tokens are never MFA-verified |
@@ -493,16 +798,17 @@ send `resource`; it gets `400 invalid_target`.
 | Action | Actor | Details | When |
 | --- | --- | --- | --- |
 | `oauth.client.register` | `connector:anonymous` | `client_id`, `client_name`, `redirect_hosts` | A client registers |
-| `connector.approve` | The person | `connection`, `client_id`, `client_name`, `redirect_host`, `mode` | **Approve** on the consent page |
+| `connector.approve` | The person | `connection`, `client_id`, `client_name`, `redirect_host`, `mode`, `scope` (`null` when not limited) | **Approve** on the consent page |
 | `connector.approve` (denied) | The person | `reason: "<name> was not approved"` | **Deny** on the consent page |
 | `connector.revoke` | The person who revoked | `connection`, `client_name`, `owner` | A connection is revoked |
 | `oauth.client.revoke` | The administrator | `client_id`, `client_name` | A registered connector is revoked |
-| `mcp.approval.request` | The person who owns the connection | `approval`, `tool`, `summary`, `via` (`connector`, `client_id`, `connection`, `mode`) | A tool call is queued for approval |
+| `mcp.approval.request` | The person who owns the connection | `approval`, `tool`, `summary`, `target` (`class`: `unprotected`, `protected` or `unknown`, and `environment`), `via` (`connector`, `client_id`, `connection`, `mode`) | A tool call is queued for approval |
 | `mcp.approval.decide` | The person who decided | `approval`, `action` (the tool), `approved: true`, `requester` (connector name) | **Approve and run** |
 | `mcp.approval.decide` (denied) | The person who decided | `reason: "<tool> denied: <approval id>"` | **Deny** |
-| `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, or already decided or expired |
+| `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, target moved or became protected, target outside the connection's scope, or already decided or expired |
 | `mcp.approval.cancel` | The person who revoked | `approval`, `connection`, `client_name`, `reason: "connection revoked"` | A pending approval is cancelled because its connection or connector was revoked |
-| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, the rate or concurrency limit, or too many pending approvals |
+| `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, a scope, a target its person cannot see, or too many pending approvals (rate and concurrency refusals are logged, not audited) |
+| `mcp.tool.read` | The person who owns the connection | `tool`, `node`, `http_status`, `bytes`, `via` | An agent read file contents, logs or the audit log, with `[mcp] audit_reads` on |
 
 Every event the API records during a connector's tool call, including
 denials, keeps the person as the actor and adds:
@@ -517,4 +823,6 @@ person as the actor and add:
 ```json
 "via": {"approval": "ap_<random>", "connector": "Claude"}
 ```
-Reads are not audited, as in the console.
+Other reads are not audited, as in the console. A change that runs directly
+in `auto` mode also leaves an `mcp.auto` record on the **Approvals** page
+([Direct runs in auto mode](#direct-runs-in-auto-mode)).

@@ -21,6 +21,23 @@ the server binary. Nothing security-relevant is mocked.
 | Plugin over budget stopped and quarantined | `forge-plugin-runner/tests/lifecycle.rs` — fuel, wall clock, memory |
 | Plugin permissions = user ∩ plugin ∩ policy | `lifecycle.rs` — `effective_permission_is_user_intersect_plugin`, `plugin_sees_only_what_the_user_can_see` |
 | Version/capabilities | `api_authz.rs` — `version_and_capabilities_are_public` |
+| MCP: legacy and 2026-07-28 clients share the tools and checks | `forge-server/tests/it/mcp.rs` — `legacy_and_modern_clients_share_the_endpoint_and_the_tools` |
+| MCP: malformed, mismatched or unauthenticated messages never run anything | `mcp.rs` — `malformed_or_mismatched_requests_never_dispatch`, `oversized_requests_are_refused_before_they_are_read`; unit tests in `src/api/mcp/protocol.rs` |
+| MCP: whole-node file contents never reach an agent, in any mode or era | `mcp.rs` — `whole_node_file_contents_never_reach_an_agent` |
+| MCP OAuth: connectors named by a metadata document sign in; anonymous requests fetch nothing; internal addresses are never fetched | `mcp.rs` — `connectors_named_by_a_metadata_document_sign_in_without_registering`, `metadata_documents_on_internal_addresses_are_never_fetched`; `forge-identity` `connectors.rs` unit tests; `client_metadata.rs` unit tests |
+| MCP OAuth: a refresh token is single use under concurrency | `mcp.rs` — `a_refresh_token_is_spent_once_even_by_concurrent_requests` |
+| MCP: stable tool catalog, bounded rate-limit table | `src/api/mcp/tests.rs` — `the_catalog_is_unchanged`, `schemas_are_closed_objects_without_header_mirrors`, `the_connection_table_is_bounded_and_never_evicts_a_live_limit` |
+| MCP: auto mode runs changes directly only in unprotected environments; unknown targets wait | `mcp.rs` — `auto_mode_runs_changes_directly_only_outside_protected_environments`; `forge-agents` `target.rs` unit tests |
+| MCP: concurrent requests never pass the pending-approval cap; the server-wide call bound holds | `mcp.rs` — `concurrent_requests_never_pass_the_pending_approval_cap`; `src/api/mcp/tests.rs` — `the_server_wide_bound_holds_across_connections_and_frees_on_drop` |
+| MCP: scoped connections reach only their projects and environments; bad scopes are refused; approving re-checks scope and target | `mcp.rs` — `scoped_connections_reach_only_their_projects_and_environments`, `approving_refuses_a_target_that_left_the_scope_or_became_protected`; `forge-agents` `scope.rs` unit tests |
+| MCP: an operation key names one change; a run Forge never finished becomes `unknown` and never runs again; direct auto changes are recorded | `mcp.rs` — `an_operation_key_names_one_change_however_often_it_is_asked`, `a_run_forge_never_finished_is_unknown_and_never_runs_again`, `a_direct_auto_change_is_recorded_and_its_key_never_runs_it_twice`; `forge-agents` `operation_key.rs` unit tests |
+| MCP: sensitive reads are audited without contents; results and approval results are redacted | `mcp.rs` — `sensitive_reads_are_audited_without_their_contents`; `forge-agents` `redact.rs` unit tests |
+| MCP: each person's agent reaches only what that person may; a person who lost access cannot run a change by approving it | `mcp.rs` — `agents_of_people_with_disjoint_access_reach_only_their_own`, `approving_after_the_owner_lost_access_runs_nothing` |
+| MCP: preview read tools and release and service tools are off by default; field allowlists apply; rollouts always wait and bind an explicit release | `mcp.rs` — `preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields`, `lifecycle_tools_are_off_by_default_and_rollouts_always_wait_for_a_person`; `src/api/mcp/tests.rs` — `results_keep_only_allowed_fields`, `rollouts_bind_an_explicit_release_and_instances_take_only_safe_actions`, `a_started_rollout_shows_the_deployment_not_its_plan` |
+| MCP: the console reads the setup checks and pending counts | `mcp.rs` — `the_console_reads_the_mcp_setup_and_pending_counts`; `src/api/mcp_status.rs` unit tests; console `src/api/mcp.test.ts` |
+| MCP: a read-only connection refuses every change tool and queues nothing | `mcp.rs` — `read_only_refuses_every_change_tool_and_queues_nothing` |
+| MCP: Host and forwarded headers never change the issuer, the resource or the challenge | `mcp.rs` — `forwarded_headers_never_change_the_issuer_or_the_resource` |
+| MCP store: the pending cap and operation keys hold under races on SQLite and PostgreSQL; connections and approvals survive the upgrade | `forge-store/tests/it/approvals.rs`. The PostgreSQL test runs when `FORGE_TEST_POSTGRES_URL` names a disposable database; CI's **Store on PostgreSQL** job sets it |
 
 ## Per crate
 

@@ -581,9 +581,10 @@ consent and `/mcp` answer `409` with code `no_public_address`. See
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | public — RFC 9728 metadata for `<public_url>/mcp` |
 | POST | `/oauth/register` | public, capped by `[mcp] registrations_per_hour` — RFC 7591 registration of a public client. Audited (`oauth.client.register`, actor `connector:anonymous`) |
 | GET | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — what the consent page shows |
-| POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?}`. Audited (`connector.approve`, also when denied) |
+| POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?, scope?}`. Audited (`connector.approve`, also when denied) |
 | GET | `/api/v1/connected-apps` | authenticated — your connections; `?all=true` lists everyone's and needs `user.manage` on the workspace |
 | POST | `/api/v1/connected-apps/{id}/revoke` | authenticated — your own connection, or anyone's with `user.manage`. Cancels the connection's pending approvals. Audited (`connector.revoke`, and `mcp.approval.cancel` per cancelled approval) |
+| GET | `/api/v1/mcp/status` | authenticated — the MCP address and Forge's local setup checks; `admin` is filled in only with `user.manage` on the workspace |
 | GET | `/api/v1/oauth/clients` | `user.manage` on the workspace — registered connectors |
 | POST | `/api/v1/oauth/clients/{id}/revoke` | `user.manage` on the workspace — blocks the connector, ends every connection made with it and cancels their pending approvals. Audited (`oauth.client.revoke`, and `mcp.approval.cancel` per cancelled approval) |
 
@@ -601,7 +602,7 @@ and another user gets `404`.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `request_id` | string | The `{id}` |
-| `client` | object | `client_id`, `name` (chosen by the client), `registered_at` (epoch ms) |
+| `client` | object | `client_id` (a URL for a client known by its metadata document), `name` (chosen by the client), `registered_at` (epoch ms), `metadata_host` (`host[:port]` that publishes the metadata document, else `null`) |
 | `redirect_uri` | string | Where the browser goes after the answer |
 | `redirect_host` | string | `host[:port]` of `redirect_uri`, or `scheme://host` for an app scheme |
 | `resource` | string | `<public_url>/mcp` |
@@ -615,10 +616,36 @@ and another user gets `404`.
 | --- | --- | --- |
 | `approve` | boolean | Required. `false` denies |
 | `mode` | string | `read_only`, `ask` or `auto`; default `ask`, or `max_mode` when that is lower. Above `max_mode` gives `403` |
+| `scope` | object | Optional. `{"projects": ["<project-id>"], "environments": ["<environment-id>"]}` limits the connection to these projects (with their future environments) and environments. Left out: everything you can reach. An empty scope, more than 50 entries, or an id that is not a project or environment of this workspace gives `422`, and the request stays open |
 
 The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 `state` and `iss` after approval, or `error=access_denied`, `state` and
 `iss` after a denial. The request is used up either way.
+
+**MCP status** (`GET /api/v1/mcp/status`). Every check runs inside Forge;
+none contacts an AI provider.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `enabled` | boolean | `[mcp] enabled` |
+| `url` | string \| null | `<public_url>/mcp`; `null` without a pinned public address |
+| `max_mode` | string | `[mcp] max_mode` |
+| `checks` | array | `{"id", "ok", "detail"}` with `id` one of `enabled`, `public_url`, `https` (the address uses https), `reachable_name` (not loopback, link-local or private) |
+| `pending_by_connection` | object | Your own live connections' ids, each with its number of unexpired requests waiting for a decision |
+| `admin` | object \| null | `registrations_per_hour`, `audit_reads`, `preview_tools`, `lifecycle_tools`, `metadata_allow_local`, `active_connections`, `pending_approvals` (all connections); `null` without `user.manage` |
+
+Example:
+
+```json
+{
+  "enabled": true,
+  "url": "https://forge.example.com/mcp",
+  "max_mode": "auto",
+  "checks": [{ "id": "https", "ok": true, "detail": "served over https" }],
+  "pending_by_connection": { "c-1": 2 },
+  "admin": null
+}
+```
 
 **Connection object** (`GET /api/v1/connected-apps` returns
 `{"connections": [...]}`, newest first, revoked ones included):
@@ -631,6 +658,7 @@ The response is `{"redirect": "<url>"}`: `redirect_uri` with `code`,
 | `client_name` | string | Name the client registered |
 | `redirect_host` | string | As shown on the consent page |
 | `mode` | string | `read_only`, `ask` or `auto` |
+| `scope` | object \| null | `{"projects": [...], "environments": [...]}`, or `null` for everything the person can reach |
 | `created_at` | integer | Epoch ms |
 | `last_used_at` | integer \| null | Epoch ms; updated at most once a minute |
 | `revoked_at` | integer \| null | Epoch ms |
@@ -665,7 +693,7 @@ for the model.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/approvals` | authenticated, not a connector — your approvals, newest first, at most 200. `?status=<status>` filters; `?all=true` lists everyone's and needs `user.manage` on the workspace |
+| GET | `/approvals` | authenticated, not a connector — your approvals, pending ones first, then newest first, at most 200. `?status=<status>` filters in the query, so older pending requests are never cut off; `?all=true` lists everyone's and needs `user.manage` on the workspace |
 | GET | `/approvals/{id}` | the owner; anyone with `user.manage` on the workspace; or, through `forge_approval_status`, the connector connection that asked. Others get `404` |
 | POST | `/approvals/{id}/approve` | the owner, from a web session with CSRF; also an MFA-verified session when `mfa_required` is true and the server requires MFA. The connection must still be active, `[mcp] enabled` must still be true, and the connection's mode under the current `[mcp] max_mode` must still allow the tool. Runs the request once as you and returns the approval. Audited (`mcp.approval.decide`); every refusal is audited with outcome denied and the reason |
 | POST | `/approvals/{id}/deny` | the owner, from a web session with CSRF, an API key or a CLI bearer token (`forge approvals deny`); never a connector token. Nothing runs; returns the approval. Audited (`mcp.approval.decide`, outcome denied); refusals are audited the same way, with the reason |
@@ -682,8 +710,9 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string | `ap_…` |
-| `kind` | string | `mcp.tool` |
-| `status` | string | `pending`, `approved` (running now), `executed`, `failed`, `denied`, `expired` or `cancelled` (its connection or client was revoked). A pending approval past `expires_at` reads as `expired`, and is stored as `expired` the next time any connector queues a request |
+| `kind` | string | `mcp.tool` (waits for approval) or `mcp.auto` (ran directly in auto mode; nobody approves or denies it, both give `409`) |
+| `status` | string | `pending`, `approved` (running now), `executed`, `failed`, `denied`, `expired`, `cancelled` (its connection or client was revoked) or `unknown` (approved, but Forge stopped before it recorded the outcome; never run again). A pending approval past `expires_at` reads as `expired`. Reading or listing approvals, and queuing one, stores pending ones past `expires_at` as `expired` and approved ones still unfinished 10 minutes after approval as `unknown` |
+| `operation_key` | string \| null | The agent's own key for the change, when it sent one |
 | `user_id` | string | The person who owns the connection and decides |
 | `connection_id` | string \| null | `ac_…`: the connection that asked |
 | `requester` | string | The connector's registered name |
@@ -695,8 +724,8 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | `expires_at` | integer | Epoch ms; 15 minutes after `created_at` |
 | `decided_by` | string \| null | User id of the person who decided |
 | `decided_at` | integer \| null | Epoch ms |
-| `result` | any \| null | The REST response, once `executed` |
-| `error` | string \| null | Why it failed, once `failed` |
+| `result` | any \| null | What the agent may read of the REST response (secrets redacted), once `executed` |
+| `error` | string \| null | Why it failed, once `failed`; for `unknown`, `Forge stopped before it recorded the outcome: check the target before asking again` |
 
 `GET /approvals` returns `{"approvals": [...]}`.
 

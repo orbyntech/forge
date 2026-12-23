@@ -1,12 +1,16 @@
 //! Which tools an agent mode may call and how they are described.
 
+use forge_agents::TargetKind;
+use forge_agents::operation_key;
 use forge_core::model::AgentMode;
 use serde_json::{Map, Value, json};
 
 use super::*;
 
+/// Tools an approval can hold: the catalog and the lifecycle tools.
+/// Preview tools are reads and never wait for a person.
 pub(crate) fn tool(name: &str) -> Option<&'static Tool> {
-    TOOLS.iter().find(|t| t.name == name)
+    TOOLS.iter().chain(LIFECYCLE_TOOLS).find(|t| t.name == name)
 }
 
 /// Whether approving the tool needs an MFA-verified session: the route's
@@ -78,21 +82,72 @@ pub(crate) fn still_allowed(name: &str, mode: AgentMode) -> bool {
     tool(name).is_some_and(|t| usable(t, mode))
 }
 
+/// Which record names a tool's target environment, and the argument that
+/// holds its id (D-294).
+pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option<&'a str>) {
+    let (kind, arg) = match name {
+        "forge_get_stack"
+        | "forge_stack_revisions"
+        | "forge_refresh_stack"
+        | "forge_stack_service_action"
+        | "forge_deploy_stack" => (TargetKind::Stack, "stack"),
+        "forge_get_service" | "forge_service_instance_action" | "forge_deploy_release" | "forge_rollback_release" => {
+            (TargetKind::Service, "service")
+        }
+        _ => return (TargetKind::None, None),
+    };
+
+    (kind, args.get(arg).and_then(Value::as_str))
+}
+
+/// List tools a scoped connection keeps, so it can find its own resources.
+/// Their results are cut to the scope after Cedar has filtered them.
+pub(crate) const SCOPED_LISTS: [&str; 4] =
+    ["forge_list_projects", "forge_list_environments", "forge_list_stacks", "forge_list_services"];
+
+/// Tools a scoped connection is offered (D-295): those whose target Forge
+/// resolves to one environment, the lists in [`SCOPED_LISTS`] and the status
+/// of its own approvals. Fleet-wide reads (nodes, jobs, files, the audit
+/// log) cannot be limited to a project, so a scoped connection does not get
+/// them.
+pub(crate) fn scoped_tool(name: &str) -> bool {
+    name == "forge_approval_status"
+        || SCOPED_LISTS.contains(&name)
+        || target_ref(name, &Value::Null).0 != TargetKind::None
+}
+
 pub(crate) fn input_schema(t: &Tool) -> Value {
     let mut props = Map::new();
     let mut required = Vec::new();
 
     for a in t.args {
-        let schema = match a.ty {
+        let mut schema = match a.ty {
             "array" => json!({ "type": "array", "items": { "type": "string" }, "description": a.description }),
             ty => json!({ "type": ty, "description": a.description }),
         };
+
+        if let Some(values) = allowed_values(t.name, a.name) {
+            schema["enum"] = Value::from(values.to_vec());
+        }
 
         props.insert(a.name.into(), schema);
 
         if a.required {
             required.push(a.name);
         }
+    }
+
+    // Every change takes the agent's own key for it (D-296).
+    if t.effect != Effect::Read {
+        props.insert(
+            operation_key::ARGUMENT.into(),
+            json!({
+                "type": "string",
+                "description": operation_key::DESCRIPTION,
+                "pattern": operation_key::PATTERN,
+                "maxLength": operation_key::MAX_LEN,
+            }),
+        );
     }
 
     json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false })

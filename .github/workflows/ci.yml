@@ -189,6 +189,23 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.store == 'true' }}
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    # A disposable database for the store tests that need PostgreSQL
+    # (the MCP approval cap and operation keys under races, D-294, D-296).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: forge
+          POSTGRES_DB: forge_test
+          # A throwaway container reachable only from this job.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U forge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       SCCACHE_GHA_ENABLED: "true"
       CC: sccache cc
@@ -206,6 +223,10 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Build with PostgreSQL driver
         run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo build -p forge-server --features postgres
+      - name: Store tests on PostgreSQL
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo test -p forge-store --features postgres
+        env:
+          FORGE_TEST_POSTGRES_URL: postgres://forge@localhost:5432/forge_test
 
   supply-chain:
     defaults:

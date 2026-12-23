@@ -32,6 +32,8 @@ export interface Connection {
   created_at: number | null;
   last_used_at: number | null;
   revoked_at: number | null;
+  /** `null`: everything the person can reach. */
+  scope: ConnectionScope | null;
 }
 
 export interface ConnectorClient {
@@ -45,7 +47,8 @@ export interface ConnectorClient {
 
 export interface ConsentRequest {
   request_id: string;
-  client: { client_id: string; name: string; registered_at: number | null };
+  /** `metadata_host`: the site that publishes the app's metadata document (CIMD), if it has one. */
+  client: { client_id: string; name: string; registered_at: number | null; metadata_host: string | null };
   redirect_uri: string;
   redirect_host: string;
   resource: string;
@@ -88,7 +91,16 @@ function toConnection(v: unknown): Connection | null {
     created_at: ms(o.created_at),
     last_used_at: ms(o.last_used_at),
     revoked_at: ms(o.revoked_at),
+    scope: toScope(o.scope),
   };
+}
+
+const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function toScope(v: unknown): ConnectionScope | null {
+  if (!v || typeof v !== "object") return null;
+  const o = obj(v);
+  return { projects: ids(o.projects), environments: ids(o.environments) };
 }
 
 function toClient(v: unknown): ConnectorClient | null {
@@ -221,7 +233,12 @@ export const useConsentRequest = (id: string) =>
           status: "ok",
           request: {
             request_id: s(o.request_id) || id,
-            client: { client_id: s(c.client_id), name: s(c.name) || "Unnamed connector", registered_at: ms(c.registered_at) },
+            client: {
+              client_id: s(c.client_id),
+              name: s(c.name) || "Unnamed connector",
+              registered_at: ms(c.registered_at),
+              metadata_host: s(c.metadata_host) || null,
+            },
             redirect_uri,
             redirect_host: s(o.redirect_host) || uriHost(redirect_uri),
             resource: s(o.resource),
@@ -237,10 +254,16 @@ export const useConsentRequest = (id: string) =>
     },
   });
 
-/** Approve (with a mode) or deny; resolves to where the browser goes next. */
+/** Projects and environments a connection is limited to (D-295). */
+export interface ConnectionScope {
+  projects: string[];
+  environments: string[];
+}
+
+/** Approve (with a mode and, optionally, a scope) or deny; resolves to where the browser goes next. */
 export function useAnswerConsent(id: string) {
   return useMutation({
-    mutationFn: async (d: { approve: true; mode: AgentMode } | { approve: false }): Promise<string> => {
+    mutationFn: async (d: { approve: true; mode: AgentMode; scope?: ConnectionScope } | { approve: false }): Promise<string> => {
       const r = obj(await post<unknown>(`/api/v1/oauth/consent/${enc(id)}`, d));
       const redirect = s(r.redirect);
       // An absolute URI: https, loopback http or an app scheme (e.g. cursor://).
@@ -251,3 +274,83 @@ export function useAnswerConsent(id: string) {
     },
   });
 }
+
+// ------------------------------------------------------------------ setup status
+
+interface McpCheck {
+  id: string;
+  ok: boolean;
+  detail: string;
+}
+
+interface McpStatus {
+  status: Availability;
+  error?: string;
+  enabled: boolean;
+  /** The address agents use; `null` without a pinned public address. */
+  url: string | null;
+  max_mode: AgentMode | null;
+  /** Made inside Forge only; nothing here proves an AI provider can reach it. */
+  checks: McpCheck[];
+  /** Waiting requests for each of your own live connections, by id. */
+  pending_by_connection: Record<string, number>;
+  /** Present for administrators (`user.manage`). */
+  admin: {
+    registrations_per_hour: number;
+    preview_tools: boolean;
+    lifecycle_tools: boolean;
+    audit_reads: boolean;
+    metadata_allow_local: boolean;
+    active_connections: number;
+    pending_approvals: number;
+  } | null;
+}
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+function counts(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== "object") return out;
+  for (const [k, x] of Object.entries(v)) if (n(x) > 0) out[k] = n(x);
+  return out;
+}
+
+/** Reads the status body; anything missing or malformed counts as off or empty. */
+export function toMcpStatus(v: unknown): McpStatus {
+  const o = obj(v);
+  const a = o.admin && typeof o.admin === "object" ? obj(o.admin) : null;
+  return {
+    status: "ok",
+    enabled: o.enabled === true,
+    url: s(o.url) || null,
+    max_mode: asMode(o.max_mode),
+    checks: (Array.isArray(o.checks) ? o.checks : []).map((c) => {
+      const x = obj(c);
+      return { id: s(x.id), ok: x.ok === true, detail: s(x.detail) };
+    }),
+    pending_by_connection: counts(o.pending_by_connection),
+    admin: a && {
+      registrations_per_hour: n(a.registrations_per_hour),
+      preview_tools: a.preview_tools === true,
+      lifecycle_tools: a.lifecycle_tools === true,
+      audit_reads: a.audit_reads === true,
+      metadata_allow_local: a.metadata_allow_local === true,
+      active_connections: n(a.active_connections),
+      pending_approvals: n(a.pending_approvals),
+    },
+  };
+}
+
+/** The MCP endpoint's address and Forge's own checks of its setup. */
+export const useMcpStatus = () =>
+  useQuery({
+    queryKey: ["mcp-status"],
+    retry: false,
+    queryFn: async (): Promise<McpStatus> => {
+      try {
+        return toMcpStatus(await get<unknown>("/api/v1/mcp/status"));
+      } catch (e) {
+        return { status: availability(e), error: e instanceof Error ? e.message : String(e), enabled: false, url: null, max_mode: null, checks: [], pending_by_connection: {}, admin: null };
+      }
+    },
+  });

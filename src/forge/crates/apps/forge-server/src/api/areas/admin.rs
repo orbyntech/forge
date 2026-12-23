@@ -51,6 +51,9 @@ pub struct AdminArea {
     pub remote_sessions: RemoteSessions,
     /// Cross-area: nodes, to follow agent updates after a server update.
     pub nodes: NodesState,
+    /// Approval records and the target and scope re-checks on approve
+    /// (D-294 to D-298).
+    pub agents: forge_agents::AgentPolicy,
 }
 
 impl AdminState {

@@ -37,6 +37,7 @@ forge-alerts.workspace = true
 forge-rules.workspace = true
 forge-secrets.workspace = true
 forge-identity.workspace = true
+forge-agents.workspace = true
 forge-remote.workspace = true
 forge-ingress.workspace = true
 forge-stacks.workspace = true
