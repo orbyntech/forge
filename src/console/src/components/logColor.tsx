@@ -100,6 +100,9 @@ function ansiLine(line: string): ReactNode[] {
   return out;
 }
 
+/** A line with its terminal colours. */
+export const AnsiText = ({ line }: { line: string }) => <>{ansiLine(line)}</>;
+
 export type Severity = "error" | "warn" | "debug" | "info";
 
 // Level words as loggers print them: `ERROR`, `[warn]`, `level=error`, `"level":"warn"`, `E1116`, `<3>`.

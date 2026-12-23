@@ -304,8 +304,9 @@ export function IngressRoutes({
       <span className="row" style={{ gap: 4 }}>
         {s.config.edges.map((e) => {
           const st = s.edge_status[e];
-          const tone = st?.status === "applied" ? "t-ok" : st?.status === "failed" ? "t-bad" : "";
-          const label = `${host(e)}: ${st?.status ?? "not applied"}${st?.error ? ` · ${st.error}` : ""}`;
+          const warning = st?.warnings?.[0];
+          const tone = st?.status === "applied" ? (warning ? "t-warn" : "t-ok") : st?.status === "failed" ? "t-bad" : "";
+          const label = `${host(e)}: ${st?.status ?? "not applied"}${st?.error ? ` · ${st.error}` : ""}${warning ? ` · ${warning}` : ""}`;
 
           return <span key={e} role="img" aria-label={label} title={label} className={`dot ${tone}`} />;
         })}

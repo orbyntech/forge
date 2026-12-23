@@ -72,6 +72,21 @@ impl ServerRepository for Store {
         Ok(())
     }
 
+    async fn set_hostname(&self, id: ServerId, hostname: &str) -> DomainResult<()> {
+        let r = sqlx::query("UPDATE servers SET hostname = $1 WHERE id = $2")
+            .bind(hostname)
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        if r.rows_affected() == 0 {
+            return Err(DomainError::NotFound(format!("server {id}")));
+        }
+
+        Ok(())
+    }
+
     async fn get_server(&self, id: ServerId) -> DomainResult<Server> {
         let r = sqlx::query("SELECT * FROM servers WHERE id = $1")
             .bind(id.to_string())

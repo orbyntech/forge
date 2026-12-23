@@ -19,7 +19,7 @@ import { ContainerLabels } from "../components/containers/ContainerLabels";
 import { ContainerLogTab } from "../components/containers/ContainerLogTab";
 import { ContainerOverview, type ContainerPlace } from "../components/containers/ContainerOverview";
 import { useContainerOwner, type ContainerOwner } from "../components/containers/owner";
-import { Confirm, CopyIcon, ErrorNote, IconButton, Skeleton, ago } from "../components/ui";
+import { Confirm, CopyIcon, ErrorNote, IconButton, Skeleton, ago, time } from "../components/ui";
 import { Card, FEmpty, Hint, Pill, StatusBadge, TabBar } from "../components/ui/forge";
 import { KindBadge, ProjectTile } from "../components/workloads/bits";
 
@@ -47,6 +47,7 @@ function ContainerPage({ nodeId, containerId }: { nodeId: string; containerId: s
 
   const c = q.data?.result;
   const id = c?.id || containerId;
+  const since = c?.running ? c.started_at : c?.finished_at;
   const place = useContainerPlace(c);
   const { owner } = place;
   const nodeLabel = n ? nodeName(n) : nodeId.slice(0, 8);
@@ -118,6 +119,11 @@ function ContainerPage({ nodeId, containerId }: { nodeId: string; containerId: s
               </span>
               <CopyIcon text={id} label="Copy container ID" />
             </span>
+            {since && (
+              <span className="sm faint" title={time(since)}>
+                {c?.running ? "started" : "stopped"} {ago(since)}
+              </span>
+            )}
           </p>
         </div>
         <div className="acts">

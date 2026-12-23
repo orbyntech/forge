@@ -192,9 +192,10 @@ schema changes backward compatible.
 ### Do the same in the console
 
 1. Open the service page: **Workloads → Services**, then the service.
-2. Select the **Deployments** tab. It shows the **Current release** and three
-   sections: **Copies** (each node's slots, release and traffic weight),
-   **Deployments** and **Releases**.
+2. Select the **Deployments** tab. It lists every deploy of the
+   service. Below it, **Releases** names the current release and lists the
+   earlier ones, and **Copies** shows each node's slots, release and traffic
+   weight once a release runs.
 3. Select **Apply YAML**, paste the document and select **Plan**. Review
    **Service**, **Environment**, **Release**, **Strategy**, **Downtime**,
    **Nodes** and **What happens**.
@@ -203,10 +204,10 @@ schema changes backward compatible.
 5. In the drawer, use **Approve** or **Reject** when the deployment waits for
    an approval (shown only to people who may approve), and **Pause**,
    **Resume** or **Abort** while it runs.
-6. To go back, select **Roll back** at the top of the tab, or **Roll out
-   again** on a row of **Releases**.
+6. To go back, select **Roll back** in **Releases**, or **Roll out again** on
+   one of its rows.
 
-Select a row of **Deployments** to open its drawer, or a release number to
+Select a deploy to open its drawer, or a release number to
 see the YAML it was made from.
 
 ![The Apply YAML drawer of the storefront service after Plan: the summary shows the rolling strategy, Downtime no, and the numbered What happens steps](../../../assets/screenshots/deploy-with-yaml-plan.webp)

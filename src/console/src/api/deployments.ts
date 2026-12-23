@@ -203,7 +203,6 @@ export const deployKeys = {
   all: ["deploy"] as const,
   releases: (appId: string) => [...deployKeys.all, "releases", appId] as const,
   release: (appId: string, n: number) => [...deployKeys.all, "release", appId, n] as const,
-  deployments: (appId: string) => [...deployKeys.all, "deployments", appId] as const,
   slots: (appId: string) => [...deployKeys.all, "slots", appId] as const,
   deployment: (id: string) => [...deployKeys.all, "deployment", id] as const,
 };
@@ -224,15 +223,6 @@ export const useRelease = (appId: string, n?: number) =>
     queryFn: () => get<Release>(`/api/v1/services/${enc(appId)}/releases/${n}`).then(normRelease),
     enabled: n !== undefined,
     retry: noRetry4xx,
-  });
-
-export const useAppDeployments = (appId: string) =>
-  useQuery({
-    queryKey: deployKeys.deployments(appId),
-    queryFn: () => get<Deployment[]>(`/api/v1/services/${enc(appId)}/deployments?limit=30`).then((l) => arr<Deployment>(l).map(normDeployment)),
-    retry: noRetry4xx,
-    refetchInterval: (q) => ((q.state.data ?? []).some(deploymentActive) ? 3000 : 30_000),
-    staleTime: 2_000,
   });
 
 export const useSlots = (appId: string) =>

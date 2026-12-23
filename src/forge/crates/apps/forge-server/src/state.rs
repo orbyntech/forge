@@ -994,6 +994,10 @@ impl Services {
                 mfa_policy: sign_in.mfa_policy.clone(),
                 clock: platform.clock.clone(),
             }),
+            hostnames: Arc::new(forge_nodes::hostname::Hostnames {
+                servers: Arc::new(platform.store.clone()),
+                facts: Arc::new(platform.store.clone()),
+            }),
             onboarding: Arc::new(forge_nodes::onboarding::Onboarding {
                 tenancy: Arc::new(platform.store.clone()),
                 clusters: Arc::new(platform.store.clone()),

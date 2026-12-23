@@ -285,7 +285,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 className="ghb"
                 style={{ ["--d" as string]: d }}
                 aria-expanded={!shut}
-                onClick={() => setCollapsed((s) => (s.has(path) ? new Set([...s].filter((x) => x !== path)) : new Set([...s, path])))}
+                onClick={(e) => {
+                  // A link in the header (a host, for example) opens its page only.
+                  if (e.target instanceof Element && e.target.closest("a")) return;
+                  setCollapsed((s) => (s.has(path) ? new Set([...s].filter((x) => x !== path)) : new Set([...s, path])));
+                }}
               >
                 {shut ? <ChevronRight className="i" /> : <ChevronDown className="i" />}
                 {lvl.render(k, members)}

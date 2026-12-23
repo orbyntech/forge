@@ -74,6 +74,35 @@ describe("buildControllers", () => {
     expect(r.unset.map((c) => c.key)).toEqual(["c1"]);
   });
 
+  it("leaves a cluster out of the rail when one of its nodes serves routes", () => {
+    const r = buildControllers([cluster("c1")], [profile([], ["A"])], [onNodes("s1", "A")], host);
+
+    expect(r.unsetShown).toEqual([]);
+    expect(r.unset.map((c) => c.key)).toEqual(["c1"]);
+    expect(r.all.map((c) => c.key)).toEqual(["node:A", "c1"]);
+    expect(r.count).toBe(1);
+    expect(resolveSelection(r.all, "c1")?.ctl.key).toBe("c1");
+  });
+
+  it("keeps a cluster in the rail when its Nginx node has no routes", () => {
+    const r = buildControllers([cluster("c1")], [profile([], ["N"])], [], host, ["N"]);
+
+    expect(r.unsetShown.map((c) => c.key)).toEqual(["c1"]);
+  });
+
+  it("leaves out only the cluster whose node serves routes", () => {
+    const r = buildControllers([cluster("c1"), cluster("c2")], [profile([], ["A"]), profile([], ["B"])], [onNodes("s1", "A")], host);
+
+    expect(r.unsetShown.map((c) => c.key)).toEqual(["c2"]);
+    expect(r.unset.map((c) => c.key)).toEqual(["c1", "c2"]);
+  });
+
+  it("keeps a served cluster in the rail when it has routes of its own", () => {
+    const r = buildControllers([cluster("c1")], [profile([], ["A"])], [onNodes("s1", "A"), onCluster("s2", "c1")], host);
+
+    expect(r.unsetShown.map((c) => c.key)).toEqual(["c1"]);
+  });
+
   it("lists a node with Nginx and no route as an empty single node", () => {
     const r = buildControllers([cluster("c1")], [profile(["A"])], [onNodes("s1", "Z")], host, ["Z", "N"]);
 

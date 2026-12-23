@@ -256,8 +256,10 @@ a compose stack (act on the stack instead).
 
 The node's **Overview** tab shows **Containers** charts below the node
 charts: CPU, Memory and Network (in + out), one line per container for the
-8 busiest ("Showing the N busiest of M containers"). Each container's own
-history is on its page (see [Containers](/docs/guides/containers/)).
+8 busiest ("Showing the N busiest of M containers"). The table under the charts
+gives each container's colour and latest figures, or when its last sample
+arrived if it no longer runs. Point at a row to bring out its lines, or select
+the name to open the container. Each container's own history is on its page (see [Containers](/docs/guides/containers/)).
 
 To change what the node collects:
 
@@ -279,6 +281,22 @@ When analytics is off, the charts and stored logs say so and link to
 Select **Rename node** (the pencil next to the node's name). Only the console
 name changes; the machine hostname, SSH endpoint and agent identity stay the
 same. To cut a node off, see [Revoke a node](/docs/guides/add-nodes/#revoke-a-node).
+
+### After a machine is renamed
+
+When the machine's own hostname changes, for example with
+`hostnamectl set-hostname`, Forge keeps the hostname it had and the node page
+says which one the machine reports now. Forge reads it with the node's
+facts, once a day or when you select **Collect facts**.
+
+Select **Use the new hostname** to accept it, or run
+`forge nodes accept-hostname <node>`. You need `server.manage` on the node.
+From then on you type the new hostname to revoke or remove the node, and
+stack files that place services by hostname need the new one. The display
+name and the local DNS name stay as they are.
+
+A node enrolled with a chosen name (`--hostname`) shows the same notice,
+because its machine reports its own name. You can leave it.
 
 ## Verify
 

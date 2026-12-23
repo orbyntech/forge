@@ -31,7 +31,7 @@ fn the_list_view_matches_the_patched_record() {
     let s = server();
     let facts = json!({"cpus": 4});
     let expected = patched(&s, &[("facts", facts.clone()), ("tags", json!(["dc:fra1"]))]);
-    let view = ServerView { server: s, facts, tags: vec!["dc:fra1".into()], dns: None };
+    let view = ServerView { server: s, reported_hostname: None, facts, tags: vec!["dc:fra1".into()], dns: None };
 
     assert_eq!(serde_json::to_value(&view).expect("serialise"), expected);
 }
@@ -40,7 +40,8 @@ fn the_list_view_matches_the_patched_record() {
 fn the_single_view_keeps_a_null_dns() {
     let s = server();
     let expected = patched(&s, &[("facts", json!({})), ("tags", json!([])), ("dns", Value::Null)]);
-    let view = ServerView { server: s, facts: json!({}), tags: vec![], dns: Some(Value::Null) };
+    let view =
+        ServerView { server: s, reported_hostname: None, facts: json!({}), tags: vec![], dns: Some(Value::Null) };
 
     assert_eq!(serde_json::to_value(&view).expect("serialise"), expected);
 }

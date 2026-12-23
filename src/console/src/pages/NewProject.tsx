@@ -178,7 +178,7 @@ export function NewProject() {
             </button>
           </Card>
         </div>
-        <div className="col" style={{ position: "sticky", top: 76 }}>
+        <div className="col" style={{ position: "sticky", top: 16 }}>
           <Card title="Summary">
             <div className="row mb">
               <ProjectTile project={{ name: name || "?", color: form.color }} />

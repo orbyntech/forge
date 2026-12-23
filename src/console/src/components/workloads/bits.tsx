@@ -394,7 +394,7 @@ export function AddServiceCard({ environmentId, label = "Add a service" }: { env
 const deployTone = (status: string) => (["succeeded", "success"].includes(status) ? "ok" : ["failed", "aborted"].includes(status) ? "bad" : status === "rolled_back" ? "warn" : "");
 
 /** Deployments as a timeline: target, where, status, trigger, release, who and when. A name opens the deploy's live view. */
-export function DeployTimeline({ rows, envName, empty = "No deployments yet." }: { rows: FeedDeployment[]; envName?: (id: string) => string | undefined; empty?: string }) {
+export function DeployTimeline({ rows, envName, single, empty = "No deployments yet." }: { rows: FeedDeployment[]; envName?: (id: string) => string | undefined; /** Every row is of the same service: name the trigger or release instead. */ single?: boolean; empty?: string }) {
   const [open, setOpen] = useState<FeedDeployment>();
   if (!rows.length) return <FEmpty icon={<Rocket className="i" />} title={empty} />;
   return (
@@ -403,7 +403,7 @@ export function DeployTimeline({ rows, envName, empty = "No deployments yet." }:
         <div key={d.id} className={`ev2 ${deployTone(d.status)}`}>
           <div className="row wrap">
             <button type="button" className="linkbtn" style={{ fontSize: "inherit" }} onClick={() => setOpen(d)} title={`Open the deploy of ${d.target_name}`}>
-              <b>{d.stack_id ? `stack ${d.target_name}` : d.target_name}</b>
+              <b>{single ? (d.release ? `Release ${d.release}` : `${DEPLOY_SOURCE_LABEL[d.source]} deploy`) : d.stack_id ? `stack ${d.target_name}` : d.target_name}</b>
             </button>
             {envName?.(d.environment_id) && <span className="faint sm">{envName(d.environment_id)}</span>}
             <span className="grow" />
@@ -411,14 +411,16 @@ export function DeployTimeline({ rows, envName, empty = "No deployments yet." }:
             <StatusBadge status={d.status} />
           </div>
           <div className="sm muted">
-            {DEPLOY_SOURCE_LABEL[d.source]}
-            {d.release ? <span className="mono"> · release {d.release}</span> : d.source === "release" ? " · no release" : ""}
+            {!single && DEPLOY_SOURCE_LABEL[d.source]}
+            {!single && (d.release ? <span className="mono"> · release {d.release}</span> : d.source === "release" ? " · no release" : "")}
             {d.principal && (
               <>
-                {" · by "}
+                {single ? "by " : " · by "}
                 <PrincipalName value={d.principal} />
               </>
-            )} · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
+            )}
+            {(!single || d.principal) && " · "}
+            <span title={time(d.created_at)}>{ago(d.created_at)}</span>
             {d.finished_at && d.finished_at >= d.created_at && <> · took {Math.max(1, Math.round((d.finished_at - d.created_at) / 1000))}s</>}
           </div>
         </div>

@@ -118,7 +118,7 @@ Write them in camelCase (`listenPort`, `cpuMillis`, `memoryMb`,
 | `command` | systemd | Command line, run by `/bin/sh` |
 | `workingDir` | systemd | Working directory (default: the release folder for `git`/`archive`, else the app folder) |
 | `listenPort` | systemd | TCP port the process listens on. In a slot, the process gets its own port in `$PORT` instead |
-| `ports` | container | `[ip:]host:container[/udp]` mappings |
+| `ports` | container | `[ip:]host:container[/udp]` mappings; no `ip` in a Swarm cluster |
 | `volumes` | container | `/host/path:/container/path[:ro]` bind mounts, or `volume-name:/container/path[:ro]` named Docker volumes (letters, digits, `_`, `.`, `-`; never privileged) |
 | `restart` | systemd, container | Restart when it exits |
 | `cpuMillis`, `memoryMb` | all | Limits (`0` = none) |

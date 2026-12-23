@@ -437,6 +437,19 @@ connect. Keep the database's own authentication on, and do not open the
 port to other addresses.
 :::
 
+## Publish a port on several addresses
+
+List one entry for each address or host port. The container port can repeat:
+
+```sh
+forge services update <service> --port 127.0.0.1:8080:80 --port 192.0.2.10:8080:80 --yes
+```
+
+An entry without an address opens the port on every address of the node and
+replaces entries for single addresses on the same host port. In a Docker
+Swarm cluster, an entry with an address is refused, because Swarm publishes
+on every address.
+
 ## Host ports Forge reserves
 
 The agent on every node listens on these host ports itself, on loopback and
@@ -633,9 +646,16 @@ project; select **×** on the chip above the table to show everything.
 
 ## The service page
 
+The **Deployments** tab lists every deploy of the service with its status,
+trigger (**Manual**, **Webhook**, **Tag watch** or a release), who started it
+and how long it took. Select a row to follow its jobs. **Recent deploys** on
+**Overview** shows the last five. Releases, made from a
+[deployment YAML](/docs/guides/deploy-with-yaml/), are listed below the deploys.
+
 The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** and **Releases**. The first two are:
 - **Overview:** the service at a glance.
   - A status strip: **Replicas** (how many run and are healthy, for example `2/2 running · healthy`), **Last deploy** (result, when, who, and the release number when the service uses releases), **Endpoint** (the first route's domain) and **Log ingest keys** (click to jump to them).
+  - **Replicas**: one box per node. Select the node's name to open the node, or the replica to open its [container page](/docs/guides/containers/); for a native service it opens the node's **Services** tab. A container also shows when it started or stopped.
   - **Nodes**: one line per node with its role chip, the last deploy result (`deployed`, `failed`…), the live state (`running`, `stopped`…) and health. **Logs** follows the output; the **⋯** menu (or a right-click on the row) has **Deployment output**, **Start**, **Stop**, **Restart**, **Log tail (one-off)**, the role change and **Remove from node**. **Add node** is under the list. The same list, per node, is on the node page's **Services** tab.
   - **Summary**: the type, the full command or image (with a copy button), runtimes, limits and variables, and under **On the node** where the service lives: **Service directory**, **Environment file**, the systemd unit or container, the user it runs as and its file roots.
   - **Routes**, **Log ingest keys**, the service's ports, and the log of the last action you ran.

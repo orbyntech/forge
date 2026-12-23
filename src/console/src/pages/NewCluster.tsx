@@ -204,7 +204,7 @@ export function NewCluster() {
           </Card>
         </div>
 
-        <div className="col" style={{ position: "sticky", top: 76 }}>
+        <div className="col" style={{ position: "sticky", top: 16 }}>
           <Card title="Summary">
             <dl className="dl">
               <dt>Name</dt>
