@@ -366,7 +366,7 @@ pub struct ConsentDecision {
     #[serde(default)]
     #[schemars(with = "Option<crate::api::schema_types::AgentMode>")]
     pub mode: Option<AgentMode>,
-    /// Projects and environments the connection is limited to (D-288);
+    /// Projects and environments the connection is limited to (D-295);
     /// left out: everything you can reach.
     #[serde(default)]
     #[schemars(with = "Option<Value>")]

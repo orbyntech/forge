@@ -456,7 +456,7 @@ pub struct Approval {
     pub decided_at: Option<Timestamp>,
     pub result: Option<Value>,
     pub error: Option<String>,
-    /// The agent's own key for this change, unique per connection (D-289).
+    /// The agent's own key for this change, unique per connection (D-296).
     #[serde(default)]
     pub operation_key: Option<String>,
 }
@@ -502,13 +502,13 @@ pub struct AgentConnection {
     pub created_at: Timestamp,
     pub last_used_at: Option<Timestamp>,
     pub revoked_at: Option<Timestamp>,
-    /// What the connection may reach (D-288). `None`: everything its person
+    /// What the connection may reach (D-295). `None`: everything its person
     /// can reach, as for connections approved before scopes existed.
     #[serde(default)]
     pub scope: Option<ConnectionScope>,
 }
 
-/// The projects and environments one AI connection is limited to (D-288).
+/// The projects and environments one AI connection is limited to (D-295).
 /// An environment is in scope when it is listed, or its project is: new
 /// environments of a listed project are covered too. The person's own
 /// permissions still apply on top.

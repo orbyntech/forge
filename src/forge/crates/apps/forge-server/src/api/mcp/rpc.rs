@@ -118,7 +118,7 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         return Ok(tool_error(format!("`{k}` must not be null: leave it out instead")));
     }
 
-    // The operation key is Forge's, never the REST endpoint's (D-289).
+    // The operation key is Forge's, never the REST endpoint's (D-296).
     let key = if t.effect == Effect::Read {
         None
     } else {
@@ -174,7 +174,7 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
     };
 
     // A change that runs directly is recorded first, so its operation key
-    // holds and a stop mid-run is settled as unknown, never replayed (D-291).
+    // holds and a stop mid-run is settled as unknown, never replayed (D-298).
     let record = if t.effect == Effect::Read {
         None
     } else {

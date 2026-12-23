@@ -55,7 +55,7 @@ pub enum ChangeKind {
     /// Waits for its owner's approval (status `pending`).
     Queued,
     /// Runs now in `auto` mode; recorded as claimed (`approved`) first
-    /// (D-291).
+    /// (D-298).
     Direct,
 }
 
@@ -145,7 +145,7 @@ impl AgentPolicy {
     }
 
     /// Whether a connection limited to `scope` may act on `target`. A target
-    /// Forge cannot name is outside every scope (D-288).
+    /// Forge cannot name is outside every scope (D-295).
     pub async fn in_scope(&self, scope: &ConnectionScope, target: &Target) -> DomainResult<bool> {
         match target.environment() {
             Some(id) => self.environment_in_scope(scope, id).await,
@@ -154,7 +154,7 @@ impl AgentPolicy {
     }
 
     /// Whether environment `id` is inside `scope`: named by it, or in one of
-    /// its projects. A missing environment is outside (D-288).
+    /// its projects. A missing environment is outside (D-295).
     pub async fn environment_in_scope(&self, scope: &ConnectionScope, id: EnvironmentId) -> DomainResult<bool> {
         if scope.environments.contains(&id) {
             return Ok(true);
@@ -227,7 +227,7 @@ impl AgentPolicy {
         Ok(stored != now)
     }
 
-    /// Expires, settles and drops approval records (D-073, D-289): pending
+    /// Expires, settles and drops approval records (D-073, D-296): pending
     /// ones past their deadline expire, claimed ones that never finished
     /// become `unknown`, and decided ones past retention go.
     pub async fn sweep(&self) -> DomainResult<u64> {
@@ -257,7 +257,7 @@ impl AgentPolicy {
 
     /// Records a change before anything runs. A queued change counts
     /// against the connection's pending cap; a direct one does not, but its
-    /// operation key is checked under the same lock (D-289, D-291).
+    /// operation key is checked under the same lock (D-296, D-298).
     pub async fn record(&self, change: &Change<'_>) -> DomainResult<Recorded> {
         self.sweep().await?;
 

@@ -1,4 +1,4 @@
-//! The projects and environments a connection is limited to (D-288).
+//! The projects and environments a connection is limited to (D-295).
 //!
 //! An environment is in scope when the scope names it or its project, read
 //! from Forge's records at each call, so a new environment of a named

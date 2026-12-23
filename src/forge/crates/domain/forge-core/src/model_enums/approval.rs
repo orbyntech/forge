@@ -23,7 +23,7 @@ pub enum ApprovalStatus {
     /// Its connection went away while it was pending.
     Cancelled,
     /// Claimed to run, but Forge stopped before it recorded the outcome
-    /// (D-289). Forge never runs it again.
+    /// (D-296). Forge never runs it again.
     Unknown,
     /// A name this version does not know, kept as stored.
     Other(String),

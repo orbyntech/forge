@@ -349,7 +349,7 @@ async fn auto_mode_runs_changes_through_the_rest_handlers_and_never_mfa() {
     assert!(names.contains(&"forge_deploy_stack"), "destructive tools are listed and wait for approval");
 
     // A stack Forge has no record of is not a known unprotected target, so
-    // the change waits for a person instead of running (D-287).
+    // the change waits for a person instead of running (D-294).
     let r = rpc_ok(
         &h,
         &access,
@@ -1266,7 +1266,7 @@ async fn a_refresh_token_is_spent_once_even_by_concurrent_requests() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
-// ---------------------------------------------------- agent policy (D-287 to D-291)
+// ---------------------------------------------------- agent policy (D-294 to D-298)
 
 /// A stack in a new environment, `protected` or not, on an enrolled (not
 /// running) node: `(stack id, environment id, project id)`.
@@ -1805,7 +1805,7 @@ async fn approving_after_the_owner_lost_access_runs_nothing() {
     assert_eq!(r["result"]["isError"], true, "{r}");
 }
 
-// ---------------------------------------------------- optional tool sets (D-292, D-293)
+// ---------------------------------------------------- optional tool sets (D-299, D-300)
 
 #[tokio::test]
 async fn preview_read_tools_are_hidden_until_enabled_and_return_allowed_fields() {

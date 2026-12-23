@@ -217,7 +217,7 @@ pub const MCP_APPROVAL_REQUEST: &str = "mcp.approval.request";
 /// `mcp.tool.denied`.
 pub const MCP_TOOL_DENIED: &str = "mcp.tool.denied";
 /// `mcp.tool.read`: an agent read file contents, logs or the audit log
-/// (D-290). Records the tool, node, status and size, never the contents.
+/// (D-297). Records the tool, node, status and size, never the contents.
 pub const MCP_TOOL_READ: &str = "mcp.tool.read";
 /// `names.suffix.update`.
 pub const NAMES_SUFFIX_UPDATE: &str = "names.suffix.update";

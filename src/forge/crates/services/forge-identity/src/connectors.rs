@@ -27,7 +27,7 @@ const FORBIDDEN_SCHEMES: &[&str] = &["javascript", "data", "file", "vbscript", "
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
     pub mode: AgentMode,
-    /// `None`: everything the person can reach (D-288).
+    /// `None`: everything the person can reach (D-295).
     pub scope: Option<ConnectionScope>,
 }
 

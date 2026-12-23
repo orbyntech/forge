@@ -83,7 +83,7 @@ pub(crate) fn still_allowed(name: &str, mode: AgentMode) -> bool {
 }
 
 /// Which record names a tool's target environment, and the argument that
-/// holds its id (D-287).
+/// holds its id (D-294).
 pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option<&'a str>) {
     let (kind, arg) = match name {
         "forge_get_stack"
@@ -105,7 +105,7 @@ pub(crate) fn target_ref<'a>(name: &str, args: &'a Value) -> (TargetKind, Option
 pub(crate) const SCOPED_LISTS: [&str; 4] =
     ["forge_list_projects", "forge_list_environments", "forge_list_stacks", "forge_list_services"];
 
-/// Tools a scoped connection is offered (D-288): those whose target Forge
+/// Tools a scoped connection is offered (D-295): those whose target Forge
 /// resolves to one environment, the lists in [`SCOPED_LISTS`] and the status
 /// of its own approvals. Fleet-wide reads (nodes, jobs, files, the audit
 /// log) cannot be limited to a project, so a scoped connection does not get
@@ -137,7 +137,7 @@ pub(crate) fn input_schema(t: &Tool) -> Value {
         }
     }
 
-    // Every change takes the agent's own key for it (D-289).
+    // Every change takes the agent's own key for it (D-296).
     if t.effect != Effect::Read {
         props.insert(
             operation_key::ARGUMENT.into(),

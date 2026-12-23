@@ -1,5 +1,5 @@
 //! Changes an agent asks for: where they land, whether the connection may
-//! reach them, and the record each one leaves (D-287 to D-291). The rules
+//! reach them, and the record each one leaves (D-294 to D-298). The rules
 //! are `forge_agents::AgentPolicy`'s; this module turns its answers into
 //! MCP results.
 
@@ -45,7 +45,7 @@ pub(crate) fn message(e: &DomainError) -> String {
 }
 
 /// Resolves a call's target from Forge's records and applies the
-/// connection's scope (D-287, D-288). Reads of a scoped connection resolve
+/// connection's scope (D-294, D-295). Reads of a scoped connection resolve
 /// too, so a scope also limits what an agent can read.
 pub(crate) async fn gate(
     state: &ConnectorsState,
@@ -117,7 +117,7 @@ fn key_reused() -> Value {
 
 /// Turns a change into a pending approval for the connection's owner
 /// (D-073). Nothing runs until they approve it in the console. A repeated
-/// operation key answers with the first request (D-289).
+/// operation key answers with the first request (D-296).
 pub(crate) async fn queue(
     state: &ConnectorsState,
     c: &AgentConnection,
@@ -170,7 +170,7 @@ pub(crate) enum Claimed {
 }
 
 /// Records a change that runs directly in auto mode as claimed before it
-/// runs (D-291). A repeated operation key answers from the first change
+/// runs (D-298). A repeated operation key answers from the first change
 /// and never runs it again.
 pub(crate) async fn claim_direct(
     state: &ConnectorsState,

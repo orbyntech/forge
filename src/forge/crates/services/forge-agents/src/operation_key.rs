@@ -1,4 +1,4 @@
-//! The agent's own id for one change (D-289).
+//! The agent's own id for one change (D-296).
 //!
 //! Every change tool takes an optional `operation_key`. Asking again with
 //! the same key on the same connection returns the first change in its
