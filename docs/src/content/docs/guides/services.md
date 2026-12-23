@@ -633,6 +633,12 @@ project; select **×** on the chip above the table to show everything.
 
 ## The service page
 
+The **Deployments** tab lists every deploy of the service with its status,
+trigger (**Manual**, **Webhook**, **Tag watch** or a release), who started it
+and how long it took. Select a row to follow its jobs. **Recent deploys** on
+**Overview** shows the last five. Releases, made from a
+[deployment YAML](/docs/guides/deploy-with-yaml/), are listed below the deploys.
+
 The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** and **Releases**. The first two are:
 - **Overview:** the service at a glance.
   - A status strip: **Replicas** (how many run and are healthy, for example `2/2 running · healthy`), **Last deploy** (result, when, who, and the release number when the service uses releases), **Endpoint** (the first route's domain) and **Log ingest keys** (click to jump to them).

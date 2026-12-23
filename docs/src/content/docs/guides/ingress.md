@@ -25,7 +25,10 @@ one entry for each Nginx installation:
   the entry names that cluster. Nginx on an edge counts once, as part of its
   cluster.
 - **No ingress yet** lists clusters without an ingress profile, so you can
-  set one up. They don't count as ingresses.
+  set one up. They don't count as ingresses. A cluster is left out while one of
+  its nodes serves routes as a single node, unless the cluster has routes of
+  its own or you have it open. To set it up, select **+ Ingress**, then
+  **Set up Nginx on \<cluster\>**.
 
 ![The Ingress page with the controllers rail listing cluster lab-a with an ingress and lab-b under No ingress yet; lab-a's header notes one route placed on a single edge, and the status.example.com route is marked lab-c only](../../../assets/screenshots/ingress-controllers-rail.webp)
 

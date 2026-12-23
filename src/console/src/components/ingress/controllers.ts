@@ -57,6 +57,12 @@ interface Controllers {
   nodes: NodeCtl[];
   /** Clusters whose profile loaded and has no ingress: not an Nginx installation yet. */
   unset: ClusterCtl[];
+  /**
+   * The `unset` clusters the rail lists. Left out: a cluster one of whose nodes
+   * already serves routes as a single node, which would look like a second
+   * ingress. It stays when it has routes of its own, or they would have no entry.
+   */
+  unsetShown: ClusterCtl[];
   /** Number of Nginx installations: `clusters.length + nodes.length`. */
   count: number;
 }
@@ -147,7 +153,10 @@ export function buildControllers(clusters: Cluster[], profiles: (ProfileState | 
   const withIngress = ctls.filter((c) => !unset.includes(c));
   const single = [...nodes.values()];
 
-  return { all: [...withIngress, ...single, ...unset], clusters: withIngress, nodes: single, unset, count: withIngress.length + single.length };
+  const served = new Set(single.filter((n) => n.sites.length).map((n) => n.memberOf?.id));
+  const unsetShown = unset.filter((c) => c.sites.length || !served.has(c.cluster.id));
+
+  return { all: [...withIngress, ...single, ...unset], clusters: withIngress, nodes: single, unset, unsetShown, count: withIngress.length + single.length };
 }
 
 /** The entry a selection key opens, and the node whose pinned routes to show when the key named a merged node. */

@@ -283,7 +283,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .hb i { display: block; width: 100%; background: var(--lv); min-height: 2px; }
 .hb i.lv-inf { background: color-mix(in srgb, var(--lv) 70%, var(--color-accent-2)); }
 .seq-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-line); }
-.seq-day { position: sticky; top: 58px; z-index: 2; background: var(--color-panel-2); font-size: 11px; font-weight: 650; color: var(--color-muted); padding: 3px 14px; border-bottom: 1px solid var(--color-line); }
+.seq-day { position: sticky; top: 0; z-index: 2; background: var(--color-panel-2); font-size: 11px; font-weight: 650; color: var(--color-muted); padding: 3px 14px; border-bottom: 1px solid var(--color-line); }
 .ev { position: relative; border-bottom: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent); }
 .ev::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--lv); }
 .ev.lv-err::before, .ev.lv-ftl::before, .ev.lv-wrn::before { width: 4px; }
@@ -529,7 +529,7 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 
 /* ---------- Wizard ---------- */
 .wiz { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.wiz-side { position: sticky; top: 76px; }
+.wiz-side { position: sticky; top: 16px; }
 .wiz-side .card { padding: 18px; }
 .wiz-side ul { margin: 8px 0 0; padding-left: 18px; color: var(--color-muted); font-size: 12.5px; }
 .wiz-side li { margin-bottom: 4px; }
@@ -693,7 +693,7 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 
 /* ---------- Ingress ---------- */
 .ing { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; align-items: start; }
-.ing-list { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 76px; }
+.ing-list { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 16px; }
 .ing-h { padding: 2px 4px; }
 .ingc { display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 12px 14px; border-radius: 13px; border: 1px solid var(--color-line); background: var(--color-panel); cursor: pointer; box-shadow: var(--f-shadow); transition: border-color .12s, box-shadow .12s, transform .12s; min-width: 0; }
 .ingc:hover { border-color: var(--color-line-strong); transform: translateY(-1px); }
