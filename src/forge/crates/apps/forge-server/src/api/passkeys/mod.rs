@@ -332,6 +332,18 @@ pub async fn login_finish(
     Ok(with_cookies(body, session_cookies(&tokens.session_token, &tokens.csrf_token, ttl, secure)))
 }
 
+/// The account whose passkey answered a sign-in challenge, for a caller
+/// that is not signed in (a password reset).
+pub(super) async fn verified_account(
+    state: &SignIn,
+    answer: &AssertionResponse,
+    origin: &RequestOrigin,
+) -> ApiResult<forge_core::UserId> {
+    let (user, _) = state.passkeys.login_finish(answer, &relying_party(origin)?).await.map_err(err)?;
+
+    Ok(user.id)
+}
+
 /// Options for stepping up with one of your passkeys.
 pub async fn step_up_begin(
     State(state): State<SignInState>,

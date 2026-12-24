@@ -46,7 +46,7 @@ impl JobEngine {
                         &resource,
                         job.workspace_id,
                         AuditOutcome::Success,
-                        &job.kind,
+                        super::Audited::job(&job.kind),
                     )
                     .await;
                     let mut j = job.clone();

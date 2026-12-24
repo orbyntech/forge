@@ -136,3 +136,65 @@ async fn mounts_outside_the_app_folder_need_stack_privileged_with_mfa() {
     let (_, audit) = admin.call(Method::GET, "/api/v1/audit?action=service.deploy", None).await;
     assert!(audit.to_string().contains("/var/spool/cron:/c"), "{audit}");
 }
+
+/// Turns MFA on or off for the running server, as the console does.
+async fn require_mfa(h: &Harness, on: bool) {
+    let state = &h.app.state;
+    let admin =
+        forge_core::ports::UserRepository::find_user_by_email(&state.store, ADMIN_EMAIL).await.unwrap().unwrap();
+    state.sign_in.mfa_policy.set(&admin, on, state.clock.now()).await.unwrap();
+}
+
+/// Deploys service `id` as `c` and marks its job done, as a node would.
+async fn deployed(h: &Harness, c: &Client, id: &str) {
+    let (s, jobs) = c.post(&format!("/api/v1/services/{id}/deploy"), json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{jobs}");
+    sqlx::query("UPDATE jobs SET status = 'succeeded' WHERE id = $1")
+        .bind(jobs[0]["id"].as_str().unwrap())
+        .execute(h.app.state.store.pool())
+        .await
+        .unwrap();
+}
+
+/// Whether the first approval of service `id` is verified, and whether it counts.
+async fn approval(c: &Client, id: &str) -> (Option<bool>, Option<bool>) {
+    let (_, a) = c.get(&format!("/api/v1/services/{id}/privileged-approvals")).await;
+
+    (a[0]["verified"].as_bool(), a[0]["current"].as_bool())
+}
+
+/// D-302: an approval made while MFA was off lets a webhook deploy only
+/// until MFA is required; one with a verified factor keeps working.
+#[tokio::test]
+async fn an_approval_without_a_factor_ends_when_mfa_is_required() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "shop"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "grp1"})).await;
+    let (_, ns) = admin
+        .post("/api/v1/environments", json!({"name": "uat", "cluster_id": cl["id"], "project_id": project["id"]}))
+        .await;
+    let server = node(&h).await;
+    let id = app(&admin, &ns, "web", "/opt/vendor:/o", server).await;
+    let hook = json!({"name": "ci", "target": {"kind": "service", "id": id}});
+    let (s, hook) = admin.post("/api/v1/webhooks", hook).await;
+    assert_eq!(s, StatusCode::CREATED, "{hook}");
+    let path = format!("{}/hooks/{}", h.base, hook["token"].as_str().unwrap());
+    let deliver = || async { reqwest::Client::new().post(&path).body("{}").send().await.unwrap().status() };
+
+    // MFA off: the password-only session approves, and the webhook reuses it.
+    deployed(&h, &admin, &id).await;
+    assert_eq!(approval(&admin, &id).await, (Some(false), Some(true)));
+    assert_eq!(deliver().await, StatusCode::ACCEPTED);
+
+    // MFA on: that approval no longer counts.
+    step_up(&mut admin).await;
+    require_mfa(&h, true).await;
+    assert_eq!(approval(&admin, &id).await, (Some(false), Some(false)));
+    assert_eq!(deliver().await, StatusCode::FORBIDDEN);
+
+    // A deploy from a verified session replaces it.
+    deployed(&h, &admin, &id).await;
+    assert_eq!(approval(&admin, &id).await, (Some(true), Some(true)));
+    assert_eq!(deliver().await, StatusCode::ACCEPTED);
+}

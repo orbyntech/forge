@@ -48,6 +48,21 @@ pub struct JobEvent {
     pub step: Option<String>,
 }
 
+/// Audit details of a job event.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct Audited<'a> {
+    kind: &'a str,
+    /// The step that was refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<&'a str>,
+}
+
+impl<'a> Audited<'a> {
+    const fn job(kind: &'a str) -> Self {
+        Self { kind, step: None }
+    }
+}
+
 /// The engine: submits, claims and executes jobs.
 #[derive(Debug)]
 pub struct JobEngine {
@@ -108,7 +123,7 @@ impl JobEngine {
                     &job.resource,
                     job.workspace_id,
                     AuditOutcome::Denied,
-                    &job.kind,
+                    Audited::job(&job.kind),
                 )
                 .await;
                 return Err(e);
@@ -123,7 +138,7 @@ impl JobEngine {
                 &EntityRef::new(forge_core::EntityKind::Job, created.id),
                 created.workspace_id,
                 AuditOutcome::Success,
-                &created.kind,
+                Audited::job(&created.kind),
             )
             .await;
             self.emit(&created, None);
@@ -146,7 +161,7 @@ impl JobEngine {
                 &resource,
                 job.workspace_id,
                 AuditOutcome::Success,
-                &job.kind,
+                Audited::job(&job.kind),
             )
             .await;
             let mut j = job;
@@ -254,7 +269,7 @@ impl JobEngine {
                     &ctx.job.resource,
                     ctx.job.workspace_id,
                     AuditOutcome::Denied,
-                    &ctx.job.kind,
+                    Audited { kind: &ctx.job.kind, step: Some(name) },
                 )
                 .await;
                 self.finish(&ctx.job, JobStatus::Failed, Some(&msg)).await;
@@ -363,7 +378,7 @@ impl JobEngine {
                     &EntityRef::new(forge_core::EntityKind::Job, job.id),
                     job.workspace_id,
                     outcome,
-                    &job.kind,
+                    Audited::job(&job.kind),
                 )
                 .await;
                 let mut j = job.clone();
@@ -393,11 +408,11 @@ impl JobEngine {
         resource: &EntityRef,
         org: Option<forge_core::WorkspaceId>,
         outcome: AuditOutcome,
-        kind: &str,
+        what: Audited<'_>,
     ) {
-        let ev = AuditEvent::new(actor, action, resource, outcome)
-            .in_org(org)
-            .with_details(serde_json::json!({ "kind": kind }));
+        // Two strings always serialise; the entry matters more than its details.
+        let details = serde_json::to_value(what).unwrap_or(serde_json::Value::Null);
+        let ev = AuditEvent::new(actor, action, resource, outcome).in_org(org).with_details(details);
 
         if let Err(e) = self.audit.record(ev).await {
             tracing::error!(error = %e, "failed to write audit entry");

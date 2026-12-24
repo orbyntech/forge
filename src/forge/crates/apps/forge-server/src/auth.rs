@@ -117,6 +117,20 @@ impl Caller {
         self.factor_verified
     }
 
+    /// Whether an approval by this caller still counts once the server
+    /// requires MFA: they verified a factor, or use an elevated token that
+    /// the policy honours.
+    #[must_use]
+    pub fn proved_mfa(&self) -> bool {
+        self.factor_verified || self.elevated_token
+    }
+
+    /// Whether the server requires MFA for guarded actions now.
+    #[must_use]
+    pub fn mfa_required(&self) -> bool {
+        self.state.sign_in.mfa_policy.required()
+    }
+
     #[must_use]
     pub fn ctx(&self) -> AuthzContext {
         AuthzContext { mfa: self.session.session.mfa }

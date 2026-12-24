@@ -4,7 +4,7 @@
 //! * `POST /api/v1/auth/password-reset` — asks for a reset link. Always
 //!   `202` with the same body, whether or not the account exists.
 //! * `POST /api/v1/auth/password-reset/check` — the account a link is for
-//!   and whether it needs an authenticator code.
+//!   and which second factor it needs.
 //! * `POST /api/v1/auth/password-reset/confirm` — sets the new password.
 //!
 //! The token travels in request bodies only, never in a URL the server sees.
@@ -17,7 +17,8 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
-use forge_identity::IdentityError;
+use forge_identity::passkeys::AssertionResponse;
+use forge_identity::{FactorProof, IdentityError};
 use serde::{Deserialize, Serialize};
 
 use crate::api::areas::{SignIn, SignInState};
@@ -155,6 +156,11 @@ pub struct ResetConfirm {
     /// A current code from the authenticator app, when the account has one.
     #[serde(default)]
     pub totp: Option<String>,
+    /// The browser's answer to `POST /auth/passkey/begin`, when the account
+    /// has a passkey.
+    #[serde(default)]
+    #[schemars(with = "Option<crate::api::schema_types::AssertionResponse>")]
+    pub passkey: Option<AssertionResponse>,
 }
 
 /// `POST /auth/password-reset/confirm`: `204`, then sign in with the new
@@ -162,14 +168,30 @@ pub struct ResetConfirm {
 pub async fn confirm(
     State(state): State<SignInState>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    origin: crate::request_origin::RequestOrigin,
     headers: HeaderMap,
     Json(req): Json<ResetConfirm>,
 ) -> ApiResult<StatusCode> {
     let ip = crate::client_addr::client_ip(&headers, peer, &state.config.trusted_proxies());
     checked_token(&state, &req.token, ip)?;
+
+    let proof = match (&req.passkey, req.totp.as_deref()) {
+        (Some(answer), _) => match super::passkeys::verified_account(&state, answer, &origin).await {
+            Ok(user) => FactorProof::Passkey(user),
+            Err(e) => {
+                state.login_throttle.record_failure(&confirm_key(ip));
+                state.password_recovery.refused(&req.token, "the passkey was not accepted").await;
+
+                return Err(e);
+            }
+        },
+        (None, Some(code)) => FactorProof::Code(code),
+        (None, None) => FactorProof::None,
+    };
+
     let user = state
         .password_recovery
-        .complete(&req.token, &req.new_password, req.totp.as_deref())
+        .complete(&req.token, &req.new_password, proof)
         .await
         .map_err(|e| refused(&state, e, ip))?;
 

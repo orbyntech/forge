@@ -172,3 +172,67 @@ async fn a_drained_node_is_audited_and_takes_no_new_placements() {
     let (s, r) = admin.put(&format!("/api/v1/services/{app}/instances"), placements).await;
     assert_eq!(s, StatusCode::OK, "{r}");
 }
+
+/// Reads every refusal of the reconciler and every action job of `app`.
+async fn refusals_and_jobs(h: &Harness, admin: &Client, app: &str) -> (String, i64) {
+    let (_, audit) = admin.get("/api/v1/audit?action=service.reconcile.refused").await;
+    let jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE payload LIKE $1")
+        .bind(format!("%{app}%"))
+        .fetch_one(h.app.state.store.pool())
+        .await
+        .unwrap();
+
+    (audit.to_string(), jobs)
+}
+
+/// D-302: the reconciler redeploys a missing container with privileged
+/// settings as the person who approved them, but not an edit nobody approved.
+#[tokio::test]
+async fn an_unapproved_edit_is_not_deployed_by_the_reconciler() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let server = node(&h, "lab-b").await;
+    let app = container(&admin, "web", server).await;
+    let id: ServiceId = app.parse().unwrap();
+    let store = &h.app.state.store;
+    let _fake = fake_node(&h, server, true);
+    store.put_facts(server, &json!({ "app_states": true }), h.app.state.clock.now()).await.unwrap();
+
+    let mut svc = store.get_service(id).await.unwrap().unwrap();
+    svc.spec["volumes"] = json!(["/opt/vendor:/o"]);
+    store.put_service(&svc).await.unwrap();
+    deploy(&admin, &app).await;
+    let approved = svc.clone();
+    svc.spec["volumes"] = json!(["/opt/vendor:/o", "/var/spool/cron:/c"]);
+    store.put_service(&svc).await.unwrap();
+
+    let label = format!("{}/web", svc.spec["environment"].as_str().unwrap());
+    let rows = json!([{ "app": label, "state": "missing" }]).to_string();
+    h.app.state.reconciler.observe_node(server, &rows, true).await;
+    let mut i = instances(&h, &app).await.remove(0);
+    i.state = Some("missing".into());
+    store.put_instance(&i).await.unwrap();
+    let (_, before) = refusals_and_jobs(&h, &admin, &app).await;
+
+    for _ in 0..3 {
+        h.app.state.reconciler.tick().await.unwrap();
+    }
+
+    let (audit, after) = refusals_and_jobs(&h, &admin, &app).await;
+    assert_eq!(before, after, "nothing was deployed");
+    assert_eq!(audit.matches("nobody approved").count(), 1, "{audit}");
+
+    // The definition that was approved is deployed again.
+    store.put_service(&approved).await.unwrap();
+    let last = i.last_job_id;
+
+    reconcile_until(&h, "a deploy job", || async {
+        let i = instances(&h, &app).await.remove(0);
+
+        match i.last_job_id.filter(|j| Some(*j) != last) {
+            Some(j) => store.get_job(j).await.unwrap().payload["privileged_mounts"] == json!(["/opt/vendor:/o"]),
+            None => false,
+        }
+    })
+    .await;
+}
