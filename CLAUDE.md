@@ -81,6 +81,7 @@ docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.21.2 dir /repo --no-bann
 # While iterating (in src/forge)
 cargo ck                          # check, no linking
 cargo check -p <crate> && cargo test -p <crate>
+cargo nextest run -p forge-server                       # the same tests, one process each: faster on many cores
 
 # Builds (in src/forge)
 cargo build --profile perf -p forge-server             # optimised local build
