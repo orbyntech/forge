@@ -193,6 +193,12 @@ pub enum AppsError {
     #[cfg(unix)]
     #[error("container not found")]
     ContainerNotFound,
+    /// The service's container name belongs to someone else's container.
+    #[cfg(unix)]
+    #[error(
+        "the container name {name} is taken on this node by {owner}, which Forge left alone; rename or remove that container, or rename this service"
+    )]
+    ContainerNameTaken { name: String, owner: String },
     /// A secret file or its folder could not be made, written or removed.
     #[cfg(unix)]
     #[error("{path}: {source}")]
@@ -296,7 +302,7 @@ impl From<AppsError> for AgentError {
             | A::ReservedPort(_)
             | A::BadSubnet => Self::Invalid(text),
             #[cfg(unix)]
-            A::AccountClaimed { .. } | A::NamesTaken { .. } => Self::Exists(text),
+            A::AccountClaimed { .. } | A::NamesTaken { .. } | A::ContainerNameTaken { .. } => Self::Exists(text),
             #[cfg(unix)]
             A::NoAccount { .. }
             | A::HomeMissing { .. }

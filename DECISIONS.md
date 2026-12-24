@@ -250,6 +250,7 @@ many of them read:
 | D-293 | A changed machine hostname is shown, and a person accepts it | In force |
 | D-294 | Applying a site warns about outside certificates it can stop from renewing | In force |
 | D-295 | An agent update refreshes forge-dns where it is installed | In force |
+| D-296 | A service acts only on a container Forge deployed for it | In force |
 
 ## Entries
 
@@ -2062,3 +2063,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The signed `AgentUpdate` command also carries the SHA-256 of `forge-dns` (`dns_sha256`). The node's helper puts it through the same download, check, dry run, swap and rollback as the agent and helper, and restarts the unit only if it runs. A node without forge-dns does not get it. The server's self-update takes every binary handed to nodes.
 **Why.** Nodes kept the forge-dns they were installed with, whatever version the agent reached.
 **Notes.** The helper already on the node carries out the update, so it first takes effect on the update after the one to 0.0.8. A bad forge-dns build stops the whole update.
+
+## D-296 A service acts only on a container Forge deployed for it
+
+**Status.** In force. Extends D-111 and D-180.
+**Decision.** Before the node's helper replaces, starts, stops, removes, probes or reads a service's container, it inspects the container of that name. It goes on only if the labels `forge.app` and `forge.slot` both match the service and slot, and removes it by id. Otherwise a deploy fails before anything is pulled or stopped, and a removal leaves the container alone. An adopted container is used by its recorded name. Compose stacks may not set `forge.slot` or `forge.release`.
+**Why.** Environment `a-b` with service `c` and environment `a` with service `b-c` share a container name, so deploying one deleted the other's container.
+**Notes.** `forge.app` alone proves nothing: people set it to attribute logs. Every release has written all three labels.

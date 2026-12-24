@@ -53,6 +53,12 @@ fn unix_cases() -> Vec<(AppsError, &'static str, String)> {
                rename or remove them"),
         ),
         (
+            AppsError::ContainerNameTaken { name: s("forge-app-a-b-c"), owner: s("the Forge service a/b-c") },
+            "Exists",
+            s("the container name forge-app-a-b-c is taken on this node by the Forge service a/b-c, which Forge left \
+               alone; rename or remove that container, or rename this service"),
+        ),
+        (
             AppsError::NoAccount { environment: s("prod"), app: s("api") },
             "NotFound",
             s("prod/api has no account on this node yet; deploy the app first"),

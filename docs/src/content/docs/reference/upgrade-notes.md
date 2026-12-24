@@ -11,6 +11,19 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Two services with one container name
+
+- **A deploy that used to replace another service's container is now
+  refused.** Environment `a-b` with service `c` and environment `a` with
+  service `b-c` both use the container name `forge-app-a-b-c`. On one node,
+  deploying or removing one deleted the other's container. The node now
+  checks whose container it is first. If you have such a pair, rename one of
+  the services or run them on different nodes. The fix is in the agent, so
+  update it on each node.
+- **Compose stacks may not set the labels `forge.slot` and
+  `forge.release`.** A stack that sets them is refused at its next deploy;
+  remove them. `forge.app` is still allowed.
+
 ## forge-dns after a self-update
 
 - **Updates started from 0.0.6 or older leave forge-dns behind.** The
