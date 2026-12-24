@@ -61,6 +61,9 @@ impl Drop for Lease {
     }
 }
 
+/// Directory of the log exports under way, emptied at start.
+const EXPORTS: &str = "exports";
+
 /// `'..'` with quotes doubled.
 pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -85,14 +88,34 @@ impl Catalog {
             std::fs::create_dir_all(root.join(f.dir()))?;
         }
 
+        // Exports a killed worker left behind.
+        let exports = root.join(EXPORTS);
+        if exports.exists() {
+            std::fs::remove_dir_all(&exports)?;
+        }
+
+        std::fs::create_dir_all(&exports)?;
+
         let temp = root.join("tmp");
         std::fs::create_dir_all(&temp)?;
+
+        // Without its own I/O threads DuckDB writes a file from start to end.
+        // An export is read while it grows, and must never meet a block that
+        // is still to be written.
         let config = duckdb::Config::default()
             .max_memory(&format!("{}MB", limits.memory_mb.max(64)))?
             .threads(i64::from(limits.threads.max(1)))?
+            .with("async_threads", "0")?
             .enable_autoload_extension(false)?
             .with("temp_directory", temp.to_string_lossy())?;
         let admin = Connection::open_in_memory_with_flags(config)?;
+
+        // From here on SQL reaches only files under `root`: administrators run
+        // their own queries on this instance (D-297). It cannot be undone.
+        admin.execute_batch(&format!(
+            "SET allowed_directories = [{}]; SET enable_external_access = false",
+            quote(&root.to_string_lossy())
+        ))?;
         admin.execute_batch(&format!("ATTACH {} AS meta", quote(&root.join("meta.duckdb").to_string_lossy())))?;
 
         for s in schema::meta() {
@@ -389,5 +412,10 @@ impl Catalog {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Where log exports are written while they are read.
+    pub fn exports(&self) -> PathBuf {
+        self.root.join(EXPORTS)
     }
 }

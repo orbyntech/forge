@@ -10,7 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_analytics_proto::config::Endpoint;
-use forge_analytics_proto::{PROTOCOL, REQUEST_LIMITS, Request, Response, WorkerError, read_message, write_message};
+use forge_analytics_proto::{
+    PROTOCOL, REQUEST_LIMITS, Reply, Request, Response, WorkerError, read_message, write_message,
+};
+use forge_core::analytics_sql::{EXPORT_CHUNK_BYTES, EXPORT_TIMEOUT_SECS, LogExport};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{Semaphore, watch};
 
@@ -20,6 +23,8 @@ use crate::wiring::Worker;
 pub const MAX_CONNECTIONS: usize = 64;
 /// Time a new connection has to authenticate.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
+/// How long a download may stand still before its export is stopped.
+const EXPORT_STALL: Duration = Duration::from_secs(300);
 
 /// A bound control endpoint.
 #[derive(Debug)]
@@ -162,7 +167,7 @@ where
     let (mut rd, mut wr) = tokio::io::split(stream);
     let hello = tokio::time::timeout(HELLO_WAIT, read_message::<_, Request>(&mut rd, REQUEST_LIMITS)).await;
     let Ok(Ok((hello, _))) = hello else { return };
-    let auth: Response = authenticate(&hello, secret).map(|()| forge_analytics_proto::Reply::Ok);
+    let auth: Response = authenticate(&hello, secret).map(|()| Reply::Ok);
     let ok = auth.is_ok();
     if write_message(&mut wr, &auth, &[]).await.is_err() || !ok {
         if !ok {
@@ -185,6 +190,20 @@ where
         // While the request runs, nothing else may arrive: a read that ends
         // means forge-server gave up, and the request is dropped with it.
         let mut probe = [0u8; 1];
+
+        if let Request::ExportLogs(q) = req {
+            let open = tokio::select! {
+                open = export(worker, q, &mut wr) => open,
+                _ = rd.read(&mut probe) => return,
+            };
+
+            if !open {
+                return;
+            }
+
+            continue;
+        }
+
         let response = tokio::select! {
             r = worker.handle(req, blob) => r,
             _ = rd.read(&mut probe) => return,
@@ -196,9 +215,49 @@ where
     }
 }
 
+/// Writes an export, one frame per chunk. False when the connection is of
+/// no more use.
+async fn export<W: AsyncWrite + Unpin>(worker: &Worker, q: LogExport, wr: &mut W) -> bool {
+    let limit = Duration::from_secs(u64::from(EXPORT_TIMEOUT_SECS));
+    let end = tokio::time::timeout(limit, export_chunks(worker, q, wr)).await.unwrap_or_else(|_| {
+        Err(ExportStop::Refused(WorkerError::Unavailable { reason: "the export took too long".into() }))
+    });
+
+    let last: Response = match end {
+        Ok(()) => Ok(Reply::ExportEnd),
+        Err(ExportStop::Refused(e)) => Err(e),
+        Err(ExportStop::Gone) => return false,
+    };
+
+    write_message(wr, &last, &[]).await.is_ok()
+}
+
+/// Why an export ended early.
+enum ExportStop {
+    Refused(WorkerError),
+    /// The reader is gone, or stood still for too long.
+    Gone,
+}
+
+async fn export_chunks<W: AsyncWrite + Unpin>(worker: &Worker, q: LogExport, wr: &mut W) -> Result<(), ExportStop> {
+    let (mut chunks, _slot) = worker.export(q).await.map_err(ExportStop::Refused)?;
+
+    while let Some(chunk) = chunks.next_chunk().await.map_err(|e| ExportStop::Refused(e.into()))? {
+        for part in chunk.chunks(EXPORT_CHUNK_BYTES) {
+            let sent = tokio::time::timeout(EXPORT_STALL, write_message(wr, &Response::Ok(Reply::ExportChunk), part));
+
+            if !matches!(sent.await, Ok(Ok(()))) {
+                return Err(ExportStop::Gone);
+            }
+        }
+    }
+
+    Ok(())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
-    use forge_analytics_proto::{RESPONSE_LIMITS, Reply};
+    use forge_analytics_proto::RESPONSE_LIMITS;
 
     use super::*;
 

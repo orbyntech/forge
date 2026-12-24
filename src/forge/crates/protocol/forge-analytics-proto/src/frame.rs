@@ -23,6 +23,8 @@ pub struct Limits {
 pub const REQUEST_LIMITS: Limits = Limits { header: 16 * MIB, blob: 16 * MIB };
 /// What forge-server accepts from the worker: a page of log events.
 pub const RESPONSE_LIMITS: Limits = Limits { header: 32 * MIB, blob: 0 };
+/// What forge-server accepts while a log export runs: one chunk per frame.
+pub const EXPORT_LIMITS: Limits = Limits { header: 64 * 1024, blob: MIB };
 
 #[derive(Debug, thiserror::Error)]
 pub enum FrameError {

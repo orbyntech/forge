@@ -7,12 +7,14 @@
 //!   their ids with their rows (exactly once per table).
 //! - [`read`]: every read of `AnalyticsStore`, ClickHouse semantics.
 //! - [`jobs`]: hourly rollups, retention by file, compaction.
+//! - [`sql`]: administrators' own queries and the storage figures (D-297).
 
 pub mod catalog;
 pub mod jobs;
 pub mod parts;
 pub mod read;
 pub mod schema;
+pub mod sql;
 pub mod store;
 pub mod writer;
 
@@ -34,4 +36,6 @@ pub enum Error {
     Write(String),
     #[error("{0}")]
     Invalid(String),
+    #[error("the disk is low on space")]
+    DiskLow,
 }

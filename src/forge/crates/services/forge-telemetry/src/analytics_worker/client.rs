@@ -22,7 +22,7 @@ use forge_core::analytics::{
 use forge_core::logs::{LogEvent, LogQuery};
 use forge_core::{Clock, ServerId, ServiceId, Timestamp};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// Connections to the worker in use at once.
 pub const MAX_CONNECTIONS: usize = 16;
@@ -39,13 +39,13 @@ const INGEST_WAIT: Duration = Duration::from_secs(30);
 /// Heartbeat telemetry: the heartbeat must not wait longer.
 const TELEMETRY_WAIT: Duration = Duration::from_secs(10);
 /// History reads.
-const READ_WAIT: Duration = Duration::from_secs(60);
+pub(super) const READ_WAIT: Duration = Duration::from_secs(60);
 /// Added to the search timeout for log searches.
-const SEARCH_MARGIN: Duration = Duration::from_secs(10);
+pub(super) const SEARCH_MARGIN: Duration = Duration::from_secs(10);
 
-trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
+pub(super) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
-type Conn = Box<dyn Io>;
+pub(super) type Conn = Box<dyn Io>;
 
 /// Why a call failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -199,7 +199,7 @@ impl WorkerClient {
     }
 
     /// One request on a pooled connection, within `wait`.
-    async fn call(&self, req: &Request, blob: &[u8], wait: Duration) -> Result<Reply, CallError> {
+    pub(super) async fn call(&self, req: &Request, blob: &[u8], wait: Duration) -> Result<Reply, CallError> {
         let link = self.current()?;
         let _slot = tokio::time::timeout(POOL_WAIT, self.slots.acquire())
             .await
@@ -223,6 +223,18 @@ impl WorkerClient {
         }
 
         reply
+    }
+
+    /// A connection of its own for a request with many answers. The permit
+    /// counts it against [`MAX_CONNECTIONS`].
+    pub(super) async fn dedicated(&self) -> Result<(Conn, OwnedSemaphorePermit), CallError> {
+        let link = self.current()?;
+        let slot = tokio::time::timeout(POOL_WAIT, self.slots.clone().acquire_owned())
+            .await
+            .map_err(|_| CallError::Worker(WorkerError::Busy))?
+            .map_err(|_| CallError::Down)?;
+
+        Ok((open(&link).await?, slot))
     }
 
     /// Liveness on a connection of its own, so a busy pool never makes a
@@ -271,7 +283,7 @@ impl WorkerClient {
         expect_ok(self.call(&Request::RestartEngine, &[], CONTROL_WAIT).await?)
     }
 
-    fn search_wait(&self) -> Duration {
+    pub(super) fn search_wait(&self) -> Duration {
         Duration::from_secs(u64::from(self.tuning.borrow().search_timeout_secs)) + SEARCH_MARGIN
     }
 }

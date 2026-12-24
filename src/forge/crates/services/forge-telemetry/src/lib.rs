@@ -5,6 +5,7 @@
 pub mod analytics_control;
 pub mod analytics_engine;
 pub mod analytics_install;
+pub mod analytics_queries;
 pub mod analytics_tuning;
 pub mod analytics_worker;
 pub mod container_telemetry;

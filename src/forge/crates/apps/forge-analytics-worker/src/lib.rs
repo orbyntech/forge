@@ -16,4 +16,5 @@ pub mod maps;
 pub mod memory;
 pub mod search;
 pub mod server;
+pub mod sql;
 pub mod wiring;

@@ -10,8 +10,10 @@
 //! table for many files at once, deduplicated per file and table (D-145).
 
 mod clickhouse;
+mod export;
 mod schema;
 pub mod spool;
+mod sql;
 
 pub use clickhouse::{ClickHouse, ClickHouseTarget};
 pub use spool::ClickHouseSpoolWriter;

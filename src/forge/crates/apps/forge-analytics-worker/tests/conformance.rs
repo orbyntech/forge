@@ -28,8 +28,10 @@ use forge_core::{ManualClock, ServerId, ServiceId, Timestamp};
 /// 2026-11-22T10:00:00Z, on a whole hour.
 const T0: i64 = 1_795_341_600_000;
 const MIN: i64 = 60_000;
+/// Long, because the rows carry fixed dates and ClickHouse expires them by the
+/// real time.
 const RET: Retention =
-    Retention { node_metrics_days: 7, top_processes_days: 7, node_rollup_days: 365, app_logs_days: 30 };
+    Retention { node_metrics_days: 3650, top_processes_days: 3650, node_rollup_days: 3650, app_logs_days: 3650 };
 
 struct Fixture {
     svc: ServiceId,
