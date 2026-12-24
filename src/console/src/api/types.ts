@@ -738,6 +738,9 @@ export interface CheckedFacts {
   agent_version?: string;
   collected_at_ms?: number;
   log_listener_blocked?: string;
+  /** What the node's own allowlist accepts; absent when the agent does not report it. */
+  allowed_commands?: string[];
+  refused_commands?: string[];
 }
 
 /** A node's facts with every field type-checked (older servers send none). */
@@ -752,6 +755,10 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     const v = f[k];
     return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
   };
+  const list = (k: string) => {
+    const v = f[k];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : undefined;
+  };
   return {
     os: str("os"),
     os_version: str("os_version"),
@@ -762,6 +769,8 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
     log_listener_blocked: str("log_listener_blocked"),
+    allowed_commands: list("allowed_commands"),
+    refused_commands: list("refused_commands"),
     collected_at_ms: num("collected_at_ms"),
   };
 }

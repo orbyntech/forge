@@ -4,8 +4,9 @@ import { Fingerprint, Loader2, ShieldCheck } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApiError, api, setStepUpHandler } from "../api/client";
-import { useMe } from "../api/hooks";
+import { useCapabilities, useMe } from "../api/hooks";
 import { keys as queryKeys } from "../api/keys";
+import { codesCount } from "../api/mfa";
 import { usePasskeys } from "../api/passkeys";
 import { Button, Input, Modal } from "../components/ui";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -13,9 +14,11 @@ import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from ".
 interface Ctx {
   /** Ensures the session is MFA-verified, asking for a code if needed. */
   ensureMfa(reason?: string): Promise<boolean>;
+  /** Always asks, also where the server requires no MFA and every session counts as verified. */
+  verify(reason: string): Promise<boolean>;
 }
 
-const StepUpContext = createContext<Ctx>({ ensureMfa: async () => true });
+const StepUpContext = createContext<Ctx>({ ensureMfa: async () => true, verify: async () => false });
 
 /**
  * Step-up MFA: sensitive actions (packages, terminals, proxies…) need an
@@ -53,10 +56,10 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
     [me?.mfa, prompt],
   );
 
-  const enrolled = me?.mfa_enrolled ?? false;
   // Only asked while the dialog is open; an older server simply has none.
   const keys = usePasskeys(!!ask && me?.session_kind !== "bearer");
   const hasPasskey = (keys.data?.items.length ?? 0) > 0;
+  const enrolled = codesCount(useCapabilities().data, me?.mfa_enrolled ?? false, hasPasskey);
   const support = passkeySupport();
   const preferKey = hasPasskey && support.ok;
   const [keyBusy, setKeyBusy] = useState(false);
@@ -106,7 +109,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <StepUpContext.Provider value={{ ensureMfa }}>
+    <StepUpContext.Provider value={{ ensureMfa, verify: prompt }}>
       {children}
       <Modal
         open={!!ask}

@@ -92,6 +92,12 @@ interface MfaPolicyView {
   setting: boolean | null;
 }
 
+/** Which second factors people may set up (D-306). */
+export interface MfaMethods {
+  totp: boolean;
+  passkey: boolean;
+}
+
 /** The time zone of the times in emails (D-304). */
 export interface TimezoneView {
   /** IANA name, such as `Europe/Amsterdam`. */
@@ -107,6 +113,8 @@ export interface ServerSettings {
   system_email?: SystemEmailView;
   /** Absent on older servers. */
   mfa?: MfaPolicyView;
+  /** Absent on older servers. */
+  mfa_methods?: MfaMethods;
   /** Absent on older servers. */
   timezone?: TimezoneView;
   config: ServerConfigView;
@@ -165,6 +173,10 @@ export const useSetMfaPolicy = () =>
     (required: boolean) => api<MfaPolicyView>("PUT", "/api/v1/server/mfa", { required }),
     [serverKeys.all, settingsKeys.doc, keys.caps, keys.me],
   );
+
+/** Which second factors people may set up; applies at once. */
+export const useSetMfaMethods = () =>
+  useAction((methods: MfaMethods) => api<MfaMethods>("PUT", "/api/v1/server/mfa/methods", methods), [serverKeys.all, keys.caps]);
 
 export const useSetSystemEmail = () =>
   useAction(

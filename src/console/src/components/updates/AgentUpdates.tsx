@@ -45,7 +45,7 @@ const nodeLabel = (n: Pick<AgentVersionRow, "display_name" | "hostname">) => n.d
 /** A rollout over "every outdated node" includes these. */
 const eligible = (n: AgentVersionRow) => n.verdict === "will_update" || n.verdict === "unknown";
 const issueList = (list: UpdateIssue[]) => list.map((i) => ISSUE_TEXT[i]).join("; ");
-const REINSTALL_GUIDE = "https://forge.orbyntech.com/docs/guides/add-nodes/";
+const REINSTALL_GUIDE = "https://orbyntech.com/docs/forge/guides/add-nodes/";
 
 /** An error for display: the server's detail, and whether it is a "nothing to do" conflict. */
 function Problem({ error, warn }: { error: unknown; warn?: boolean }) {

@@ -236,7 +236,7 @@ function StatusPanel({ s }: { s: Settings }) {
         </div>
       )}
       {s.engine !== "off" && (
-        <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-7">
           <Cell label="CPU" title={s.engine === "duckdb" ? "vCPU the analytics worker uses / DuckDB threads" : "vCPU in use / CPUs the engine may run on"}>
             {u.cpu_vcpu === null ? "—" : `${u.cpu_vcpu.toFixed(2)} vCPU`}
             {u.allowed_cpus ? <span className="text-muted"> / {u.allowed_cpus}</span> : null}
@@ -256,6 +256,12 @@ function StatusPanel({ s }: { s: Settings }) {
           <Cell label="Ingest queue" title={`${s.queue.queued_requests} queued request(s)`}>
             {bytes(s.queue.queued_bytes)}
             {s.queue.oldest_ms !== null && <span className="text-muted"> · {duration(Date.now() - s.queue.oldest_ms)} old</span>}
+          </Cell>
+          <Cell
+            label="Rows not stored"
+            title={`Since the analytics worker started. Skipped: ${s.skipped_rows.toLocaleString()} (unreadable, or with an application key not valid on that node). Dropped: ${s.dropped_rows.toLocaleString()} (the buffer was full).`}
+          >
+            <span className={s.dropped_rows + s.skipped_rows > 0 ? "text-warn" : ""}>{(s.dropped_rows + s.skipped_rows).toLocaleString()}</span>
           </Cell>
           <Cell label="Last apply" title={s.last_apply ? time(s.last_apply.at) : undefined}>
             {s.last_apply ? ago(s.last_apply.at) : "—"}

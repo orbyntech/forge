@@ -404,6 +404,13 @@ const device = createRoute({
   validateSearch: (s: Record<string, unknown>): { code: string } => ({ code: str(s.code) }),
   component: lazyRouteComponent(() => import("../pages/Device"), "Device"),
 });
+// Verifies a second factor for `forge auth step-up --browser`; without the shell.
+const stepUp = createRoute({
+  getParentRoute: parent,
+  path: "/step-up",
+  validateSearch: (s: Record<string, unknown>): { next: string } => ({ next: str(s.next) }),
+  component: lazyRouteComponent(() => import("../pages/StepUp"), "StepUp"),
+});
 // Changes AI connectors asked for in Ask mode (issue #6); `?id=` opens one.
 const approvals = createRoute({
   getParentRoute: parent,
@@ -577,6 +584,7 @@ const routeTree = rootRoute.addChildren([
   sftpAccess,
   connect,
   device,
+  stepUp,
   stacks,
   newStack,
   newContainer,
