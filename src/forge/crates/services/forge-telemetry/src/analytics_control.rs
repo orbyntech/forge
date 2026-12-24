@@ -118,6 +118,11 @@ pub struct SettingsView {
     pub settings: Vec<SettingView>,
     pub usage: Usage,
     pub queue: QueueStats,
+    /// Rows dropped because the buffer was full, since the worker started.
+    pub dropped_rows: u64,
+    /// Rows of nodes' files that were not stored since then: unreadable, or
+    /// with an application key not valid on that node.
+    pub skipped_rows: u64,
     /// Why the CPU cap is not in effect (`null`: it is, none is set, or
     /// the engine is external).
     pub process_limits_unavailable: Option<String>,
@@ -141,7 +146,11 @@ pub struct AnalyticsStatus {
     pub last_error: Option<String>,
     /// Node and container rows the worker holds for the next write.
     pub pending_rows: usize,
+    /// Rows dropped because the buffer was full.
     pub dropped_rows: u64,
+    /// Rows of nodes' files that were not stored since the worker started:
+    /// unreadable, or with an application key not valid on that node.
+    pub skipped_rows: u64,
     #[schemars(with = "serde_json::Value")]
     pub retention: Retention,
     pub worker: WorkerState,
@@ -251,6 +260,7 @@ impl AnalyticsControl {
                 last_error: r.store.last_error,
                 pending_rows: r.store.pending_rows,
                 dropped_rows: r.store.dropped_rows,
+                skipped_rows: r.store.skipped_rows,
                 retention: r.store.retention,
                 worker,
             },
@@ -260,6 +270,7 @@ impl AnalyticsControl {
                 last_error: (self.engine != AnalyticsEngine::Off).then_some(why),
                 pending_rows: 0,
                 dropped_rows: 0,
+                skipped_rows: 0,
                 retention: self.tx.borrow().retention(),
                 worker,
             },
@@ -298,6 +309,8 @@ impl AnalyticsControl {
                 settings,
                 usage: r.usage,
                 queue: r.queue,
+                dropped_rows: r.store.dropped_rows,
+                skipped_rows: r.store.skipped_rows,
                 process_limits_unavailable: r.process_limits_unavailable,
                 pending_restart: r.pending_restart,
                 restart_at,
@@ -313,6 +326,8 @@ impl AnalyticsControl {
                 settings,
                 usage: Usage::default(),
                 queue: QueueStats::default(),
+                dropped_rows: 0,
+                skipped_rows: 0,
                 process_limits_unavailable: None,
                 pending_restart: false,
                 restart_at,
