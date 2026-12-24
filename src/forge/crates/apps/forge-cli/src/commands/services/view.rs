@@ -194,7 +194,9 @@ pub(crate) fn app_summary(
     s.insert("environment".into(), json!(ns));
 
     if runtime != "container" {
-        s.insert("unit".into(), json!(format!("forge-app-{ns}-{name}.service")));
+        // An adopted unit keeps its own name.
+        let unit = v["adopted_from"].as_str().filter(|u| !u.is_empty()).map(str::to_owned);
+        s.insert("unit".into(), json!(unit.unwrap_or_else(|| format!("forge-app-{ns}-{name}.service"))));
         s.insert("folder".into(), json!(forge_catalog::apps::app_home(&ns, name)));
         s.insert(
             "user".into(),

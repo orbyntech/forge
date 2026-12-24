@@ -36,6 +36,10 @@ fn app_summary_names_nodes_and_hides_container_fields() {
     assert!(s["spec"].get("image").is_none() && s["spec"].get("user").is_none());
     assert_eq!(s["spec"]["listen_port"], 8080);
     assert_eq!(s["env"], json!(["A=1", "S=(secret)"]));
+
+    let mut adopted = v;
+    adopted["adopted_from"] = json!("postgresql.service");
+    assert_eq!(app_summary(&adopted, &names, &ns)["unit"], "postgresql.service");
 }
 
 fn parse(args: &[&str]) -> ServicesCmd {

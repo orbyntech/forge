@@ -174,6 +174,10 @@ async fn adoption_reads_the_container_without_recreating_it_and_the_first_deploy
     assert_eq!(done["status"], "succeeded", "{done}");
     assert_eq!(fake.seen.lock().unwrap().last().unwrap().1["adopted_container"], "rustfs-old");
 
+    // So does the shell the service page opens.
+    let (_, now) = admin.get(&format!("/api/v1/services/{id}")).await;
+    assert_eq!(now["shell_targets"], json!([{ "server_id": server, "container": "rustfs-old" }]), "{now}");
+
     // The first deploy tells the node to replace it, then forgets it.
     let done = action(&admin, &id, server, "deploy").await;
     assert_eq!(done["status"], "succeeded", "{done}");
@@ -183,6 +187,8 @@ async fn adoption_reads_the_container_without_recreating_it_and_the_first_deploy
     assert_eq!(secret, Some(json!(["RUSTFS_SECRET_KEY", SECRET])), "the sealed value reaches the node");
     let (_, now) = admin.get(&format!("/api/v1/services/{id}")).await;
     assert!(now["adopted_from"].is_null(), "{now}");
+    let name = format!("forge-app-{}-rustfs-old", ns["name"].as_str().unwrap());
+    assert_eq!(now["shell_targets"], json!([{ "server_id": server, "container": name }]), "{now}");
 
     action(&admin, &id, server, "status").await;
     assert!(fake.seen.lock().unwrap().last().unwrap().1.get("adopted_container").is_none());

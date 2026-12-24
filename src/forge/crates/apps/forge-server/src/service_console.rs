@@ -166,9 +166,11 @@ pub async fn shell_targets(
             // most traffic is the one to look at.
             let slot = slots.iter().filter(|s| s.server_id == i.server_id).max_by_key(|s| s.weight);
 
-            match slot {
-                Some(s) => format!("forge-app-{env}-{}--{}", app.name, s.slot),
-                None => format!("forge-app-{env}-{}", app.name),
+            match (&app.adopted_from, slot) {
+                // The adopted container keeps its name until the first deploy.
+                (Some(adopted), _) => adopted.clone(),
+                (None, Some(s)) => format!("forge-app-{env}-{}--{}", app.name, s.slot),
+                (None, None) => format!("forge-app-{env}-{}", app.name),
             }
         });
 

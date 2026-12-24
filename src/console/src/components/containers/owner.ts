@@ -5,8 +5,9 @@ import { nsSlug } from "../../lib/nsSlug";
 
 /**
  * What a Docker container belongs to in Forge, when anything:
- * - `app`: a Forge service (`forge-app-<environment>-<service>`), or a compose
- *   service registered from a stack (matched through its labels);
+ * - `app`: a Forge service (`forge-app-<environment>-<service>`, or the
+ *   original name of an adopted container on its node), or a compose service
+ *   registered from a stack (matched through its labels);
  * - `stack`: a compose stack Forge deployed.
  */
 export type ContainerOwner =
@@ -35,8 +36,9 @@ function inStack(labels: Record<string, string>, stack: OwnerStack, environment:
   return labels[COMPOSE_PROJECT] === `forge-${env}-${stack.name}`;
 }
 
-/** Pure matcher; every input may be partial. */
+/** Pure matcher; every input may be partial. `server` is the container's node: adopted names are only unique there. */
 export function resolveOwner(
+  server: string,
   name: string | undefined,
   labels: Record<string, string> | null | undefined,
   apps: Service[] | undefined,
@@ -52,6 +54,8 @@ export function resolveOwner(
     });
     if (hit) return { kind: "app", id: hit.id, name: hit.name, app: hit };
   }
+  const adopted = list.find((a) => a.runtime === "container" && a.adopted_from === n && a.instances?.some((i) => i.server_id === server));
+  if (adopted) return { kind: "app", id: adopted.id, name: adopted.name, app: adopted };
   const stack = labels ? (stacks ?? []).find((s) => inStack(labels, s, nsNameById[s.environment_id])) : undefined;
   if (!stack) return undefined;
   const service = labels?.[COMPOSE_SERVICE];
@@ -70,13 +74,13 @@ function useOwnerData(enabled: boolean) {
 }
 
 /** Owner of one container. `ready` is false until every list has loaded, so "no owner" is only certain once it is true. */
-export function useContainerOwner(name: string | undefined, labels: Record<string, string> | null | undefined, enabled = true): { owner: ContainerOwner; ready: boolean } {
+export function useContainerOwner(server: string, name: string | undefined, labels: Record<string, string> | null | undefined, enabled = true): { owner: ContainerOwner; ready: boolean } {
   const d = useOwnerData(enabled);
-  return { owner: resolveOwner(name, labels, d.apps, d.nsNameById, d.stacks), ready: d.ready };
+  return { owner: resolveOwner(server, name, labels, d.apps, d.nsNameById, d.stacks), ready: d.ready };
 }
 
 /** Resolver for many rows at once (one set of queries). */
 export function useOwnerResolver(enabled = true) {
   const d = useOwnerData(enabled);
-  return (name: string | undefined, labels: Record<string, string> | null | undefined) => resolveOwner(name, labels, d.apps, d.nsNameById, d.stacks);
+  return (server: string, name: string | undefined, labels: Record<string, string> | null | undefined) => resolveOwner(server, name, labels, d.apps, d.nsNameById, d.stacks);
 }

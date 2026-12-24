@@ -31,7 +31,7 @@ import { ReleasesTab } from "../components/deploy/ReleasesTab";
 import { WebhooksTab } from "../components/deploy/WebhooksTab";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServicesFilePanel } from "../components/service-editor/ServicesFilePanel";
-import { cleanInput, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
+import { cleanInput, containerNameOf, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
 import { ReplicaNodes } from "../components/service/ReplicaNodes";
 import { ServiceConfig, type SaveProblem } from "../components/service/ServiceConfig";
 import { ServiceNodes } from "../components/service/ServiceNodes";
@@ -62,9 +62,6 @@ const ingressPort = (a: Service): number => {
   const host = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
   return Number(host) || 0;
 };
-
-/** Docker name of a Forge container service on a node. */
-const containerName = (a: Pick<Service, "name" | "spec">) => serviceFacts(a.spec?.environment ?? "", a.name).container;
 
 /** `/services/$serviceId`; keyed on the id so a draft never carries over to another service. */
 export function ServiceDetail() {
@@ -143,7 +140,7 @@ function ServicePage({ appId }: { appId: string }) {
   }
 
   const instances = Array.isArray(a.instances) ? a.instances : [];
-  const facts = serviceFacts(a.spec.environment ?? env?.name ?? "", a.name);
+  const facts = serviceFacts(a.spec.environment ?? env?.name ?? "", a.name, a.adopted_from);
   const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
   const openLogs = (serverId: string) => terminals.openLogs({ source: "service", appId: a.id, serverId, name: a.name, node: hostOf(serverId) });
   const status = row ? svcStatus(row.s) : "unknown";
@@ -344,7 +341,7 @@ function ServicePage({ appId }: { appId: string }) {
                   <div className="col" style={{ gap: 14 }}>
                     <Card title={swarm ? "Swarm tasks" : `Replicas · ${instances.length}`} aside={<button type="button" className="btn sm" onClick={() => setTab("placement")}><Scale className="i" />{swarm ? "Swarm" : "Placement"}</button>}>
                       {instances.length ? (
-                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerName(a) : undefined} unit={facts.unit} />
+                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined} unit={facts.unit} />
                       ) : swarm ? (
                         <p className="sm muted" style={{ margin: 0 }}>Docker Swarm places the tasks; see the Swarm tab for where they run.</p>
                       ) : (
@@ -403,7 +400,7 @@ function ServicePage({ appId }: { appId: string }) {
                     a={a}
                     nodes={nodes}
                     health={health.data ? health.data.instances : undefined}
-                    containerName={a.runtime === "container" ? containerName(a) : undefined}
+                    containerName={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined}
                     onLogs={openLogs}
                     onAction={run}
                     onRole={(server, role) => setPlacement(server, role, () => toast(`${hostOf(server)} is now a ${role === "standby" ? "standby" : "replica"}. Apply the endpoint again to update the ingress.`))}

@@ -42,7 +42,7 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
   const catalog = useCatalog().data?.packages ?? [];
   const spec = a.spec ?? ({} as Partial<Service["spec"]>);
   const rt = RUNTIMES.find((r) => r.id === a.runtime);
-  const facts = serviceFacts(spec.environment ?? environmentName ?? "", a.name);
+  const facts = serviceFacts(spec.environment ?? environmentName ?? "", a.name, a.adopted_from);
   const container = a.runtime === "container";
   const deps = Array.isArray(spec.dependencies) ? spec.dependencies : [];
   const ports = Array.isArray(spec.ports) ? spec.ports.map(String) : [];
