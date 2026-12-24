@@ -41,6 +41,7 @@ mod checks;
 mod descriptor;
 mod runner;
 mod tracked;
+pub mod units;
 
 #[cfg(test)]
 mod tests;

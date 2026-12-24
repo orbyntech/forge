@@ -20,6 +20,7 @@ fn spec(revision: i64, p: serde_json::Value) -> ApplySpec {
         fleet: Vec::new(),
         slot: String::new(),
         unit: String::new(),
+        published: Default::default(),
     }
 }
 

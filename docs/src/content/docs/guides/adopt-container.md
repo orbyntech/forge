@@ -159,7 +159,12 @@ Forge only reads the unit's state when you adopt it. Afterwards:
 - **Start**, **Stop**, **Restart**, **Status** and **Logs** act on the unit
   (`systemctl` and its journal).
 - The default health check reads the unit's state, plus a TCP connect to
-  the listen port when you give one.
+  the listen port when you give one. It starts within a minute of the
+  adoption, and you can add your own [health checks](/docs/concepts/health-checks/).
+- The node reports when the unit's state changes. A unit someone stops on the
+  node shows `inactive` and raises the **Instance failed** and **Liveness
+  failing** [alerts](/docs/guides/alerts/), if you have those rules. A unit
+  you stop from Forge raises only the liveness alert.
 - Forge never deploys over the unit. A deploy answers `409`: the package
   still owns its files and configuration.
 - Deleting the service leaves the unit installed and running.

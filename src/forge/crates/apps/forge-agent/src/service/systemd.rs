@@ -66,14 +66,23 @@ impl ServiceManager for Systemd {
 pub(super) async fn active_state(name: &str) -> AgentResult<Option<(String, String)>> {
     let unit = unit_name(name)?;
     let conn = zbus::Connection::system().await?;
+
+    // `GetUnit` knows loaded units only, and systemd unloads a stopped one
+    // that nothing refers to: `LoadUnit` tells "stopped" from "not there".
     let reply = match conn.call_method(Some(DEST), PATH, Some(MANAGER), "GetUnit", &(unit.as_str(),)).await {
-        Ok(r) => r,
-        Err(zbus::Error::MethodError(n, _, _)) if n.as_str().ends_with("NoSuchUnit") => return Ok(None),
-        Err(e) => return Err(e.into()),
+        Err(zbus::Error::MethodError(n, _, _)) if n.as_str().ends_with("NoSuchUnit") => {
+            conn.call_method(Some(DEST), PATH, Some(MANAGER), "LoadUnit", &(unit.as_str(),)).await?
+        }
+        r => r?,
     };
 
     let path: OwnedObjectPath = reply.body().deserialize()?;
     let proxy = zbus::Proxy::new(&conn, DEST, path, UNIT).await?;
+
+    if proxy.get_property::<String>("LoadState").await? == "not-found" {
+        return Ok(None);
+    }
+
     let active: String = proxy.get_property("ActiveState").await?;
     let id: Vec<u8> = proxy.get_property("InvocationID").await.unwrap_or_default();
     let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();

@@ -205,8 +205,8 @@ pub async fn reveal_env(
 }
 
 /// `GET /services/{id}/privileged-approvals`: per node, who approved the
-/// service's privileged settings with MFA, when, and whether the definition
-/// still matches (so a webhook or watched tag may deploy it).
+/// service's privileged settings, when, whether a second factor was verified,
+/// and whether the approval still counts (so a webhook or watched tag may deploy it).
 pub async fn privileged_approvals(
     State(state): State<WorkloadsState>,
     caller: Caller,
@@ -215,5 +215,5 @@ pub async fn privileged_approvals(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
 
-    Ok(Json(crate::privileged_approval::list(&state.store, &app).await?))
+    Ok(Json(crate::privileged_approval::list(&state.store, &app, caller.mfa_required()).await?))
 }

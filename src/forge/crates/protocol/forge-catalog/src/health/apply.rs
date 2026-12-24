@@ -1,6 +1,7 @@
 //! What a node needs to run a service's checks, and its revision.
 
-use std::net::IpAddr;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,35 @@ pub struct ApplySpec {
     /// Forge's own unit; empty otherwise. Not part of the revision.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unit: String,
+    /// Where the container's ports are published when that is not
+    /// `127.0.0.1` ([`published_addresses`]): a probe without a host connects
+    /// there. Not part of the revision.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub published: BTreeMap<u16, IpAddr>,
+}
+
+/// The address each published TCP port of a container is bound to, for the
+/// ports `127.0.0.1` does not reach (`192.0.2.10:8080:80`). A port bound to
+/// every address or to `127.0.0.1` is left out.
+#[must_use]
+pub fn published_addresses(ports: &[String]) -> BTreeMap<u16, IpAddr> {
+    let mut out = BTreeMap::new();
+    let mut on_loopback = BTreeSet::new();
+
+    for p in ports.iter().filter_map(|p| crate::names::published_port(p)).filter(|p| p.proto == "tcp") {
+        match p.bind {
+            Some(ip) if ip != IpAddr::V4(Ipv4Addr::LOCALHOST) => {
+                out.entry(p.port).or_insert(ip);
+            }
+            _ => {
+                on_loopback.insert(p.port);
+            }
+        }
+    }
+
+    out.retain(|port, _| !on_loopback.contains(port));
+
+    out
 }
 
 /// Most fleet addresses sent with a policy ([`ApplySpec::fleet`]).

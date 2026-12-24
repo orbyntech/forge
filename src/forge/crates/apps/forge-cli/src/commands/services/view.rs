@@ -141,7 +141,12 @@ pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String
             let node = r["server_id"].as_str().unwrap_or("?");
             let node = names.get(node).map_or(node, String::as_str);
             let at = r["at"].as_i64().map_or_else(|| "?".to_owned(), out::local_datetime);
-            let state = if r["current"] == true { "matches the definition" } else { "void: the definition changed" };
+
+            let state = match (r["current"].as_bool(), r["verified"].as_bool()) {
+                (Some(true), _) => "matches the definition",
+                (_, Some(false)) => "void: the definition changed, or MFA is required and none was verified",
+                _ => "void: the definition changed",
+            };
 
             // `by` is a principal: `{"type": "user", "id": …}`.
             let by = match (r["by"]["type"].as_str(), r["by"]["id"].as_str()) {

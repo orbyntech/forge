@@ -142,6 +142,35 @@ pub struct Heartbeat {
     /// unchanged.
     #[prost(message, optional, tag = "13")]
     pub app_states: Option<AppStates>,
+    /// The adopted systemd units (D-186) this agent checks, with their
+    /// state (D-298): on start, when one changed, and every few minutes. A
+    /// unit Forge placed here that is missing from the list has no checks
+    /// yet, so Forge sends its policy. Absent from older agents and between
+    /// two pushes.
+    #[prost(message, optional, tag = "14")]
+    pub unit_states: Option<UnitStates>,
+}
+
+/// Every adopted systemd unit an agent checks.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct UnitStates {
+    #[prost(message, repeated, tag = "1")]
+    pub units: Vec<UnitState>,
+}
+
+/// One adopted systemd unit and its state.
+#[derive(Clone, PartialEq, Eq, Hash, prost::Message)]
+pub struct UnitState {
+    #[prost(string, tag = "1")]
+    pub environment: String,
+    #[prost(string, tag = "2")]
+    pub service: String,
+    /// The unit's own name (`postgresql.service`).
+    #[prost(string, tag = "3")]
+    pub unit: String,
+    /// systemd's `ActiveState`, or `not_found`.
+    #[prost(string, tag = "4")]
+    pub state: String,
 }
 
 /// The node's native service containers.

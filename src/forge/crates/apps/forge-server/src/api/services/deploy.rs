@@ -138,7 +138,15 @@ async fn submit_deploy(
 
         let reused = match approvals {
             Approvals::Earlier if !m.is_empty() => {
-                crate::privileged_approval::covering(&state.store, &state.store, &app, i.server_id, &m).await?
+                crate::privileged_approval::covering(
+                    &state.store,
+                    &state.store,
+                    &app,
+                    i.server_id,
+                    &m,
+                    caller.mfa_required(),
+                )
+                .await?
             }
             _ => None,
         };
@@ -194,7 +202,10 @@ async fn submit_deploy(
                         &app,
                         i.server_id,
                         job.id,
-                        caller.principal(),
+                        crate::privileged_approval::Approver {
+                            principal: caller.principal(),
+                            verified: caller.proved_mfa(),
+                        },
                         state.clock.now(),
                     )
                     .await?;

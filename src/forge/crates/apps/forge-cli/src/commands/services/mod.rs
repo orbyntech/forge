@@ -4,6 +4,7 @@
 mod app_files;
 mod commands;
 pub(crate) mod file;
+mod health;
 mod logs;
 mod run;
 mod swarm;
@@ -15,6 +16,7 @@ mod tests;
 pub(crate) use app_files::*;
 pub use commands::*;
 pub use file::*;
+pub(crate) use health::*;
 pub(crate) use logs::*;
 pub use run::*;
 pub use swarm::*;

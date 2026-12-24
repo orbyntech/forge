@@ -148,7 +148,12 @@ impl Runner {
 
         let secrets = secrets.as_ref().map_or(none, |s| s.as_slice());
 
-        crate::health::probe::run(&c.probe, timeout, crate::health::probe::Context { fleet: &d.fleet, secrets }).await
+        crate::health::probe::run(
+            &c.probe,
+            timeout,
+            crate::health::probe::Context { fleet: &d.fleet, secrets, published: Some(&d.published) },
+        )
+        .await
     }
 
     pub(crate) fn note_generation(&self, d: &Descriptor, generation: &str) {

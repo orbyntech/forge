@@ -320,3 +320,12 @@ fn revisions_follow_the_policy_content() {
     let off = HealthPolicy { default_checks: false, ..HealthPolicy::default() };
     assert!(revision(None, &off) > 0, "turning the defaults off is a policy");
 }
+
+#[test]
+fn new_checks_have_the_defaults_a_policy_file_gets() {
+    let yaml = "readiness:\n  - name: a\n    probe: { type: http, port: 80 }\n  - name: b\n    probe: { type: tcp, port: 81 }\n";
+    let p: HealthPolicy = serde_json::from_value(crate::yaml::parse_document(yaml).unwrap()).unwrap();
+    let new =
+        [Check::new("a", Probe::Http(HttpProbe::get(80, "/".into()))), Check::new("b", Probe::Tcp(TcpProbe::new(81)))];
+    assert_eq!(p.readiness, new);
+}

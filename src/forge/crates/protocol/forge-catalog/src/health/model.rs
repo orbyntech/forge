@@ -94,6 +94,24 @@ pub struct Check {
     pub success_threshold: u32,
 }
 
+impl Check {
+    /// An enabled, required check with the default timing.
+    #[must_use]
+    pub fn new(name: impl Into<String>, probe: Probe) -> Self {
+        Self {
+            name: name.into(),
+            enabled: yes(),
+            required: yes(),
+            probe,
+            period_secs: ten(),
+            timeout_secs: two(),
+            initial_delay_secs: 0,
+            failure_threshold: three(),
+            success_threshold: one(),
+        }
+    }
+}
+
 const fn yes() -> bool {
     true
 }
@@ -166,6 +184,25 @@ pub struct HttpProbe {
     pub server_name: String,
 }
 
+impl HttpProbe {
+    /// A plain HTTP `GET` of the workload; any 2xx answer passes.
+    #[must_use]
+    pub fn get(port: u16, path: String) -> Self {
+        Self {
+            scheme: Scheme::Http,
+            host: String::new(),
+            allow_remote_host: false,
+            port,
+            path,
+            method: Method::Get,
+            headers: Vec::new(),
+            expected_statuses: ok_statuses(),
+            tls_verify: yes(),
+            server_name: String::new(),
+        }
+    }
+}
+
 fn root_path() -> String {
     "/".into()
 }
@@ -201,6 +238,14 @@ pub struct TcpProbe {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_remote_host: bool,
     pub port: u16,
+}
+
+impl TcpProbe {
+    /// A connection to this port of the workload.
+    #[must_use]
+    pub const fn new(port: u16) -> Self {
+        Self { host: String::new(), allow_remote_host: false, port }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

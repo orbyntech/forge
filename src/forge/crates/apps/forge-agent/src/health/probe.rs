@@ -1,7 +1,8 @@
 //! Configured HTTP and TCP health checks, run on the node (issue #12, D-085).
 //!
 //! Targets follow the policy's rules once more, here where the connection is
-//! made: an empty host is the workload itself (127.0.0.1); any other host is
+//! made: an empty host is the workload itself (127.0.0.1, or the address the
+//! container's port is published on); any other host is
 //! resolved once, every resolved address is checked (never link-local or a
 //! metadata address; loopback only unless `allow_remote_host`), and the
 //! probe connects to a checked address without resolving again. HTTP
@@ -17,7 +18,8 @@
 //! and nowhere else. Exec and shell checks are not run here: the node's
 //! helper runs them ([`crate::health::exec`]).
 
-use std::net::{IpAddr, SocketAddr};
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use forge_catalog::health::{HttpProbe, Method, Probe, Scheme, canonical, forbidden_address, transition_address};
@@ -92,13 +94,24 @@ pub struct Context<'a> {
     pub fleet: &'a [IpAddr],
     /// The check's vault-backed header values, in policy order.
     pub secrets: &'a [crate::health::secrets::ResolvedHeader],
+    /// Where the container's ports are published when that is not
+    /// `127.0.0.1`, by port on the node.
+    pub published: Option<&'a BTreeMap<u16, IpAddr>>,
+}
+
+impl Context<'_> {
+    /// Where a probe of the workload itself connects: the address the port
+    /// is published on, else `127.0.0.1`.
+    fn workload(&self, port: u16) -> IpAddr {
+        self.published.and_then(|p| p.get(&port)).copied().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
 }
 
 /// Runs one HTTP or TCP attempt within `timeout`.
 pub async fn run(probe: &Probe, timeout: Duration, ctx: Context<'_>) -> Outcome {
     let attempt = async {
         match probe {
-            Probe::Tcp(t) => match connect(&t.host, t.allow_remote_host, t.port, ctx.fleet).await {
+            Probe::Tcp(t) => match connect(&t.host, t.allow_remote_host, t.port, ctx).await {
                 Ok(_) => Outcome::pass(),
                 Err(o) => o,
             },
@@ -154,17 +167,19 @@ fn allowed_targets(addrs: &[SocketAddr], allow_remote: bool, fleet: &[IpAddr]) -
 }
 
 /// Resolves `host` once, checks every address and connects to the first.
-async fn connect(host: &str, allow_remote: bool, port: u16, fleet: &[IpAddr]) -> Result<TcpStream, Outcome> {
+async fn connect(host: &str, allow_remote: bool, port: u16, ctx: Context<'_>) -> Result<TcpStream, Outcome> {
     let addrs: Vec<SocketAddr> = if host.is_empty() {
-        vec![SocketAddr::from(([127, 0, 0, 1], port))]
+        // The published address comes from the service's own definition: it
+        // is this machine, so no remote host needs to be allowed for it.
+        allowed_targets(&[SocketAddr::new(ctx.workload(port), port)], true, ctx.fleet)?
     } else if let Ok(ip) = host.parse::<IpAddr>() {
-        allowed_targets(&[SocketAddr::new(ip, port)], allow_remote, fleet)?
+        allowed_targets(&[SocketAddr::new(ip, port)], allow_remote, ctx.fleet)?
     } else {
         let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
             .await
             .map_err(|e| Outcome::fail("connect_failed", format!("{host}: {e}")))?
             .collect();
-        allowed_targets(&found, allow_remote, fleet)?
+        allowed_targets(&found, allow_remote, ctx.fleet)?
     };
 
     let Some(addr) = addrs.first() else { return Err(Outcome::fail("connect_failed", "no address")) };
@@ -186,7 +201,7 @@ async fn http(h: &HttpProbe, ctx: Context<'_>) -> Outcome {
         Err(e) => return Outcome::fail("invalid_config", e.to_string()),
     };
 
-    let stream = match connect(&h.host, h.allow_remote_host, h.port, ctx.fleet).await {
+    let stream = match connect(&h.host, h.allow_remote_host, h.port, ctx).await {
         Ok(s) => s,
         Err(o) => return o,
     };
@@ -362,6 +377,19 @@ mod tests {
         assert_eq!((o.verdict, o.reason, o.detail.as_str()), (Verdict::Fail, "app_failure", "status 204"));
     }
 
+    /// A probe without a host goes where the container's port is published.
+    #[tokio::test]
+    async fn an_empty_host_is_the_address_the_port_is_published_on() {
+        let l = tokio::net::TcpListener::bind("127.0.0.2:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let p = probe(json!({ "type": "tcp", "port": port }));
+        assert_eq!(plain(&p, T).await.reason, "connect_failed", "nothing listens on 127.0.0.1");
+
+        let published = BTreeMap::from([(port, "127.0.0.2".parse().unwrap())]);
+        let ctx = Context { published: Some(&published), ..Context::default() };
+        assert_eq!(run(&p, T, ctx).await, Outcome::pass());
+    }
+
     /// D-111: a vault-backed header is sent with the value Forge handed
     /// out for this check; without one, nothing is sent at all.
     #[tokio::test]
@@ -372,7 +400,7 @@ mod tests {
             { "name": "Authorization", "secret": "vault:abc" }
         ] }));
         let secrets = [ResolvedHeader::new("Authorization", "Bearer s3cret")];
-        let o = run(&p, T, Context { fleet: &[], secrets: &secrets }).await;
+        let o = run(&p, T, Context { fleet: &[], secrets: &secrets, ..Context::default() }).await;
         assert_eq!(o, Outcome::pass());
         let req = seen.recv().await.unwrap();
         assert!(req.contains("X-Plain: 1\r\nAuthorization: Bearer s3cret\r\n"), "{req}");
@@ -380,7 +408,7 @@ mod tests {
 
         // No value, or a value for another header: refused before connecting.
         for secrets in [vec![], vec![ResolvedHeader::new("Cookie", "x")]] {
-            let o = run(&p, T, Context { fleet: &[], secrets: &secrets }).await;
+            let o = run(&p, T, Context { fleet: &[], secrets: &secrets, ..Context::default() }).await;
             assert_eq!((o.verdict, o.reason), (Verdict::Fail, "invalid_config"));
             assert!(o.detail.contains("Authorization") && !o.detail.contains("s3cret"), "{}", o.detail);
         }
@@ -389,7 +417,7 @@ mod tests {
 
         // A value that would add a line of its own is refused, and not quoted.
         let split = [ResolvedHeader::new("Authorization", "x\r\nHost: evil")];
-        let o = run(&p, T, Context { fleet: &[], secrets: &split }).await;
+        let o = run(&p, T, Context { fleet: &[], secrets: &split, ..Context::default() }).await;
         assert!(o.verdict == Verdict::Fail && !o.detail.contains("evil"), "{}", o.detail);
     }
 
@@ -523,7 +551,7 @@ mod tests {
 
         // Through the probe itself: refused before any connection.
         let p = probe(json!({ "type": "tcp", "host": "10.0.0.7", "allow_remote_host": true, "port": 9 }));
-        let o = run(&p, T, Context { fleet: &fleet, secrets: &[] }).await;
+        let o = run(&p, T, Context { fleet: &fleet, secrets: &[], ..Context::default() }).await;
         assert_eq!((o.verdict, o.reason), (Verdict::Fail, "invalid_config"));
     }
 
