@@ -63,6 +63,10 @@ export interface VerifyReport {
   head_hash: string | null;
   /** First failing sequence number and why. */
   first_invalid: [number, string] | null;
+  /** The newest checkpoint outside the database; null before the first one and on older servers. */
+  checkpoint: { seq: number; at: number } | null;
+  /** Why the checkpoint copies in the second folder could not be read. */
+  checkpoint_error: string | null;
 }
 
 /** Relative windows; the start is computed when the request runs, so "24 h" always means the last 24 hours. */
@@ -242,6 +246,8 @@ export const useVerifyAudit = () =>
         entries_checked: num(r?.entries_checked),
         head_hash: typeof r?.head_hash === "string" ? r.head_hash : null,
         first_invalid: Array.isArray(r?.first_invalid) ? [num(r.first_invalid[0]), str(r.first_invalid[1])] : null,
+        checkpoint: r?.checkpoint ? { seq: num(r.checkpoint.seq), at: num(r.checkpoint.at) } : null,
+        checkpoint_error: str(r?.checkpoint_error) || null,
         at: Date.now(),
       };
     },

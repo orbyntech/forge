@@ -1,9 +1,10 @@
 name: Supply chain
 
-# cargo deny and cargo audit against master, once a day and by hand. A new
+# cargo deny, cargo audit and npm audit against master, once a day and by hand. A new
 # advisory or a yanked crate shows up here instead of failing every open
 # pull request; ci.yml runs the same checks on a pull request only when it
-# changes Cargo.lock, a Cargo.toml, deny.toml or .cargo/audit.toml.
+# changes Cargo.lock, a Cargo.toml, deny.toml or .cargo/audit.toml. npm audit
+# here covers the build tools as well; ci.yml checks what is shipped.
 #
 # A failing run opens an issue titled "Supply chain check failing on master"
 # (or comments on the open one), so the failure is not only a red run in
@@ -41,9 +42,23 @@ jobs:
           command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
           cargo audit
 
+  npm:
+    name: npm audit
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit, dev dependencies included
+        run: |
+          (cd src/console && npm audit --audit-level=high)
+          (cd docs && npm audit --audit-level=high)
+
   report:
     name: Report a failure
-    needs: check
+    needs: [check, npm]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
@@ -56,7 +71,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Supply chain check failing on master"
-          body="cargo deny or cargo audit failed on master: $RUN"
+          body="cargo deny, cargo audit or npm audit failed on master: $RUN"
           n=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
                 --jq ".[] | select(.title == \"$title\") | .number" | head -1)
           if [ -n "$n" ]; then

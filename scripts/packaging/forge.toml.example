@@ -20,6 +20,12 @@ agent_hostnames = ["forge.example.com", "localhost", "127.0.0.1"]
 # PostgreSQL instead of SQLite:
 # database_url = "postgres://forge:secret@db.internal/forge"
 
+# Signed bookmarks of the audit log are kept in the data directory. To keep a
+# copy that someone on this machine cannot change, name an existing folder on
+# other storage:
+# [audit]
+# checkpoint_dir = "/mnt/audit-vault/forge"
+
 [update]
 # Offer new Forge releases in the console (platform administrators update
 # with one click; releases are verified against Forge's signing key).

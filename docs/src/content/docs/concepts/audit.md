@@ -82,9 +82,71 @@ reports the first invalid entry:
 | Editing and re-hashing | invalid signature |
 | Deleting an entry | sequence gap |
 | Reordering or splicing | prev_hash mismatch |
+| Deleting the newest entries | the entry of the newest checkpoint is missing or different |
 
-Re-signing a forged chain requires the private audit key. For defence in depth,
-export the head hash periodically to storage the control plane cannot write.
+Re-signing a forged chain requires the private audit key.
+
+## Checkpoints
+
+A chain that lost its newest entries is still a valid chain. To notice that,
+Forge writes a signed checkpoint: the number and hash of the newest entry and
+the time. The first is written 5 minutes after the server starts, then one
+every hour if there are new entries. Entries newer than the last checkpoint
+are not covered yet.
+
+Checkpoints are kept in `<data_dir>/audit/checkpoints.jsonl`. To protect them
+from someone who controls the server, name a second folder:
+
+```toml
+[audit]
+checkpoint_dir = "/mnt/audit-vault/forge"
+```
+
+Forge appends the same checkpoints to `forge-audit-checkpoints.jsonl` there.
+Forge only ever appends to these files. Use storage where the server can add
+data but not change or remove it, such as a share with snapshots or an
+append-only folder. Someone who controls the server also has the audit key and
+can add lines, but the earlier ones on such storage stay as evidence.
+
+:::tip
+Name a folder inside the mount (`/mnt/audit-vault/forge`), not the mount
+point itself, and do not let Forge create it. When the share is not mounted the
+folder is missing, and Forge reports it instead of writing to the local disk.
+:::
+
+When something is wrong, Forge tells the platform administrators once, and
+again after a restart if it still is: by
+[system email](/docs/guides/system-email/) if it is set up, as an
+`audit.checkpoint` entry with outcome `failure`, and in the server log.
+**Verify chain** also shows it.
+
+| Problem | What Forge does | What to do |
+| --- | --- | --- |
+| The log does not contain the entry of the newest checkpoint | Verification fails. No new checkpoint is written, so the old one stays as proof | If you did not restore a backup, treat it as tampering |
+| A checkpoint file has a line that the audit key did not sign, or only lines that are not checkpoints | Verification fails and no new checkpoint is written | The key or the file was replaced. If that was not you, treat it as tampering |
+| The copy cannot be written or read | Checkpoints continue on the server. The newest one is copied as soon as the folder works again | Mount the folder, or check its permissions for the user `forge` runs as |
+
+### After restoring a backup
+
+A restored database is older than the newest checkpoint, so verification
+fails. Check that the restore explains it, then start over on the server host:
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml audit accept
+```
+
+This is audited as `audit.checkpoint.accept` and adds a checkpoint marked
+`restart` to both files. The earlier ones stay there but no longer count. If a
+file cannot be written, such as on a share that is not mounted, the command
+changes nothing.
+
+### When the audit key is missing
+
+Forge makes `keys/audit.key` on the first start only. If the log has entries
+or checkpoints and the key is gone, the server refuses to start, because a new key would hide
+that the old entries can no longer be verified. Restore the key from your
+backup. If it is lost, make a new one with
+[`forge-server audit new-key`](/docs/reference/cli/forge-server/#forge-server-audit-new-key).
 
 ## Concurrency
 

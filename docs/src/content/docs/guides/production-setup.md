@@ -191,6 +191,7 @@ Everything stateful lives in `data_dir` (`/var/lib/forge`, or
 | `forge.db` (+ `-wal`, `-shm`) | SQLite database | High |
 | `keys/master.key` | Key-encryption key for secrets | **Critical** |
 | `keys/audit.key` | Audit signing key | **Critical** |
+| `audit/` | Signed [checkpoints](/docs/concepts/audit/#checkpoints) of the audit log | Medium |
 | `keys/command.key` | Agent command signing key | **Critical** |
 | `keys/ssh_user_ca`, `keys/sftp_host_ed25519` | Terminal certificate authority and SFTP gateway host key | **Critical** |
 | `pki/ca.key`, `pki/ca.crt` | Internal CA | **Critical** (key) |
@@ -226,11 +227,14 @@ without its keys restores rows you cannot use.
    archives above contain them: protect them the same way.
 3. Restore on a test machine now and then: install the same Forge version,
    stop it, replace `data_dir` with the backup, fix the owner
-   (`sudo chown -R forge:forge /var/lib/forge`) and start it.
+   (`sudo chown -R forge:forge /var/lib/forge`) and start it. If the audit
+   log then fails verification because the backup is older than the newest
+   checkpoint, see
+   [After restoring a backup](/docs/concepts/audit/#after-restoring-a-backup).
 
 :::caution
-Restoring the database without its keys makes secrets and audit signatures
-unverifiable.
+Without `keys/master.key` the secrets in a restored database cannot be read.
+Without `keys/audit.key` the server refuses to start.
 :::
 
 The Linux installer creates `/var/lib/forge` with mode `0700`, owned by

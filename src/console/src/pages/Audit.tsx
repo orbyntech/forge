@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useApiKeys } from "../api/accessControl";
@@ -247,13 +247,13 @@ export function Audit() {
       <PageHead
         title="Audit log"
         sub={scope.platform || !scope.ready ? "Every action, allowed or denied. Append-only, hash-chained and signed; newest first." : "This workspace's actions, allowed or denied. Append-only, hash-chained and signed; newest first."}
-        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry; it needs audit.read on the platform, because the chain covers every workspace. Export downloads the entries matching the current filters (up to 100 000 rows)."
+        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry and compares the log with the newest signed checkpoint outside the database; it needs audit.read on the platform, because the chain covers every workspace. Export downloads the entries matching the current filters (up to 100 000 rows)."
         actions={
           <>
             {verify.data && (
-              <span className={`badge ${verify.data.ok ? "b-ok" : "b-bad"}`} style={{ alignSelf: "center" }} title={verify.data.ok ? `${nf.format(verify.data.entries_checked)} entries verified ${ago(verify.data.at)}` : `First bad record: #${verify.data.first_invalid?.[0] ?? "?"}`}>
+              <span className={`badge ${verify.data.ok ? "b-ok" : "b-bad"}`} style={{ alignSelf: "center" }} title={verify.data.ok ? `${nf.format(verify.data.entries_checked)} entries verified ${ago(verify.data.at)}` : verify.data.first_invalid ? `First bad record: #${verify.data.first_invalid[0]}` : verify.data.checkpoint_error ?? undefined}>
                 {verify.data.ok ? <ShieldCheck className="i" /> : <ShieldAlert className="i" />}
-                {verify.data.ok ? "chain verified" : `chain broken at #${verify.data.first_invalid?.[0] ?? "?"}`}
+                {verify.data.ok ? "chain verified" : verify.data.first_invalid ? `chain broken at #${verify.data.first_invalid[0]}` : "checkpoint not trusted"}
               </span>
             )}
             <Pop
@@ -430,10 +430,13 @@ function VerifyResult({ v }: { v: Verified }) {
   return (
     <div role="status" className={`mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs ${v.ok ? "border-ok/40 bg-ok-soft text-ok" : "border-bad/40 bg-bad-soft text-bad"}`}>
       {v.ok ? <ShieldCheck className="size-3.5 shrink-0" /> : <ShieldAlert className="size-3.5 shrink-0" />}
-      <span className="font-semibold">{v.ok ? "Chain intact" : `Chain broken at entry #${bad?.[0] ?? "?"}`}</span>
+      <span className="font-semibold">{v.ok ? "Chain intact" : bad ? `Chain broken at entry #${bad[0]}` : "Checkpoint not trusted"}</span>
       {v.ok ? (
         <>
           <span>{nf.format(v.entries_checked)} entries verified</span>
+          <span title={v.checkpoint ? `Signed bookmark of ${time(v.checkpoint.at)}, kept outside the database` : "The first signed bookmark is written a few minutes after the server starts"}>
+            {v.checkpoint ? `matches the checkpoint at #${nf.format(v.checkpoint.seq)}` : "no checkpoint yet"}
+          </span>
           {v.head_hash && (
             <span className="flex min-w-0 items-center gap-1">
               head <span className="min-w-0 truncate font-mono text-2xs select-text" title={v.head_hash}>{v.head_hash.slice(0, 16)}…</span>
@@ -443,12 +446,21 @@ function VerifyResult({ v }: { v: Verified }) {
         </>
       ) : (
         <span className="min-w-0">
-          {bad?.[1] ?? "Unknown reason"}. {nf.format(v.entries_checked)} entries before it verify; entries from #{bad?.[0] ?? "?"} on cannot be trusted.
+          {bad
+            ? `${bad[1]}. ${nf.format(v.entries_checked)} entries before it verify; entries from #${bad[0]} on cannot be trusted.`
+            : `${nf.format(v.entries_checked)} entries verify, but newer ones may have been removed.`}
         </span>
       )}
       <span className="ml-auto opacity-80" title={time(v.at)}>
         checked {ago(v.at)}
       </span>
+      {v.checkpoint_error && (
+        <span className="flex w-full items-center gap-1.5 text-warn">
+          <TriangleAlert className="size-3.5 shrink-0" />
+          {v.ok || bad ? "Checkpoints: " : ""}
+          {v.checkpoint_error}
+        </span>
+      )}
     </div>
   );
 }
