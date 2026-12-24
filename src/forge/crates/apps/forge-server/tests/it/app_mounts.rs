@@ -197,4 +197,58 @@ async fn an_approval_without_a_factor_ends_when_mfa_is_required() {
     deployed(&h, &admin, &id).await;
     assert_eq!(approval(&admin, &id).await, (Some(true), Some(true)));
     assert_eq!(deliver().await, StatusCode::ACCEPTED);
+
+    // The list tells a person's factor from an elevated key (D-306).
+    let list = format!("/api/v1/services/{id}/privileged-approvals");
+    assert_eq!(admin.get(&list).await.1[0]["proof"], "factor");
+    let (_, key) = admin.post("/api/v1/api-keys", json!({ "name": "ci", "elevated": true })).await;
+    let mut ci = Client::anonymous(&h.base);
+    ci.bearer = key["secret"].as_str().map(str::to_owned);
+    deployed(&h, &ci, &id).await;
+    let (_, a) = admin.get(&list).await;
+    assert_eq!((&a[0]["proof"], &a[0]["verified"]), (&json!("elevated_token"), &json!(true)), "{a}");
+}
+
+/// D-306: with a limit, a webhook reuses an approval only that long.
+#[tokio::test]
+async fn an_approval_expires_for_webhooks_when_a_limit_is_set() {
+    let h = start_configured(|c| {
+        c.security.require_mfa = false;
+        c.security.privileged_approval_days = 7;
+    })
+    .await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "shop"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "grp1"})).await;
+    let (_, ns) = admin
+        .post("/api/v1/environments", json!({"name": "uat", "cluster_id": cl["id"], "project_id": project["id"]}))
+        .await;
+    let server = node(&h).await;
+    let id = app(&admin, &ns, "web", "/opt/vendor:/o", server).await;
+    let (_, hook) =
+        admin.post("/api/v1/webhooks", json!({"name": "ci", "target": {"kind": "service", "id": id}})).await;
+    let path = format!("{}/hooks/{}", h.base, hook["token"].as_str().unwrap());
+    let deliver = || async { reqwest::Client::new().post(&path).body("{}").send().await.unwrap().status() };
+    let list = format!("/api/v1/services/{id}/privileged-approvals");
+    let week = 7 * 24 * 3_600_000;
+
+    deployed(&h, &admin, &id).await;
+    let (_, a) = admin.get(&list).await;
+    let at = a[0]["at"].as_i64().unwrap();
+    assert_eq!((a[0]["expires_at"].as_i64(), &a[0]["current"]), (Some(at + week), &json!(true)), "{a}");
+    assert_eq!(deliver().await, StatusCode::ACCEPTED);
+
+    // A week later.
+    sqlx::query("UPDATE settings SET value = REPLACE(value, $1, $2) WHERE key LIKE 'service.privileged_approval.%'")
+        .bind(format!("\"at\":{at}"))
+        .bind(format!("\"at\":{}", at - week))
+        .execute(h.app.state.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(admin.get(&list).await.1[0]["current"], false);
+    assert_eq!(deliver().await, StatusCode::FORBIDDEN);
+
+    // Deploying by hand approves it again.
+    deployed(&h, &admin, &id).await;
+    assert_eq!(deliver().await, StatusCode::ACCEPTED);
 }

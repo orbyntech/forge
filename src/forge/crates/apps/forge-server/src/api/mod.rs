@@ -42,6 +42,7 @@ pub(crate) mod logins;
 mod logs;
 pub(crate) mod mcp;
 mod meta;
+pub mod mfa_methods;
 mod names;
 mod nodes;
 mod notifications;
@@ -397,6 +398,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/server/system-email/test", post(server_settings::test_system_email))
         .route("/server/mfa", axum::routing::put(server_settings::put_mfa))
+        .route("/server/mfa/methods", axum::routing::put(mfa_methods::put))
         .route("/server/timezone", axum::routing::put(timezone::put).delete(timezone::delete))
         .route("/branding", get(branding::get))
         .route("/branding/logo", get(branding::logo))

@@ -215,5 +215,7 @@ pub async fn privileged_approvals(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
 
-    Ok(Json(crate::privileged_approval::list(&state.store, &app, caller.mfa_required()).await?))
+    Ok(Json(
+        crate::privileged_approval::list(&state.store, &app, &super::deploy::approval_rules(&state, &caller)).await?,
+    ))
 }

@@ -142,8 +142,16 @@ fn plain(s: &str) -> Option<&str> {
     ok.then_some(s)
 }
 
+/// What the browser is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    SignIn,
+    /// A sign-in that has verified a second factor, such as a passkey.
+    Mfa,
+}
+
 /// Runs the browser flow and returns tokens for `server`.
-pub async fn browser(server: &str, ca_file: Option<&str>, timeout: Duration) -> Result<Tokens> {
+pub async fn browser(server: &str, ca_file: Option<&str>, timeout: Duration, ask: Ask) -> Result<Tokens> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
@@ -159,10 +167,15 @@ pub async fn browser(server: &str, ca_file: Option<&str>, timeout: Duration) -> 
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", &state);
 
+    if ask == Ask::Mfa {
+        url.query_pairs_mut().append_pair("acr_values", "mfa");
+    }
+
     // Shown on the success page only; a URL without a host just leaves it out.
     let host = url.host_str().unwrap_or_default().to_owned();
 
-    crate::errln!("Opening your browser to sign in to {server} …");
+    let what = if ask == Ask::Mfa { "verify it's you on" } else { "sign in to" };
+    crate::errln!("Opening your browser to {what} {server} …");
 
     if !open_browser(url.as_str()) {
         crate::errln!("Could not open a browser. Open this URL on this machine:\n\n  {url}\n");

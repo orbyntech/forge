@@ -398,6 +398,7 @@
     "DELETE /api/v1/server/branding": "Settings → Branding → Reset to default; `forge api call` for scripts",
     "GET /api/v1/branding": "the name and logo the console shows; `forge api call`",
     "PUT /api/v1/server/mfa": "Settings → Sign-in & MFA policy, or `forge-server mfa on|off` on the host; `forge api call` for scripts",
+    "PUT /api/v1/server/mfa/methods": "Settings → Sign-in & MFA policy; `forge api call` for scripts",
     "GET /api/v1/analytics/storage": "the Analytics settings page; `forge api call` for scripts",
     "GET /api/v1/analytics/storage/services": "the Analytics settings page; `forge api call` for scripts",
     "GET /api/v1/analytics/logs/export": "the download button of the Analytics settings page; `forge api call` for scripts",

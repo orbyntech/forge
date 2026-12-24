@@ -38,11 +38,19 @@ pub enum AuthCmd {
         #[arg(long, requires = "password_stdin")]
         totp_stdin: bool,
     },
-    /// Verify a one-time code so this session may run MFA-protected actions.
+    /// Verify a one-time code, or a passkey in the browser, so this session
+    /// may run MFA-protected actions.
     StepUp {
         /// The code from your authenticator app; prompted for when omitted.
         #[arg(long)]
         code: Option<String>,
+        /// Verify in your browser on this machine instead, with a passkey
+        /// or a code.
+        #[arg(long, conflicts_with = "code")]
+        browser: bool,
+        /// How long to wait for the browser.
+        #[arg(long, default_value_t = 600, requires = "browser")]
+        timeout_secs: u64,
     },
     /// Sign out: revoke the session on the server and forget it locally.
     Logout,
@@ -84,7 +92,7 @@ fn read_password_login(
 pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
     match cmd {
         AuthCmd::Sessions(s) => crate::commands::auth_sessions::run(g, s).await,
-        AuthCmd::StepUp { code } => {
+        AuthCmd::StepUp { code, browser, timeout_secs } => {
             if g.token.is_some() {
                 return Err(CliError::usage(
                     "FORGE_TOKEN cannot be stepped up: sign in with a context (`forge auth login`), then run `forge auth step-up`",
@@ -94,6 +102,16 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
 
             let t = target(g)?;
             let mut api = connect(g, &t).await?;
+
+            if browser {
+                if g.non_interactive {
+                    return Err(CliError::usage("--browser needs a person; it cannot be used with --non-interactive"));
+                }
+
+                let v = crate::commands::auth_browser::step_up(&t, api, Duration::from_secs(timeout_secs)).await?;
+
+                return show(g, &v, None);
+            }
 
             let code = match code {
                 Some(c) => c,
@@ -124,7 +142,7 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
             } else if device {
                 login::device(&t.server, t.ca_file.as_deref(), timeout).await?
             } else {
-                login::browser(&t.server, t.ca_file.as_deref(), timeout).await?
+                login::browser(&t.server, t.ca_file.as_deref(), timeout, login::Ask::SignIn).await?
             };
 
             let mut api = Api::with_context(t.server.clone(), t.ca_file.as_deref(), name.clone(), tokens.clone())?;

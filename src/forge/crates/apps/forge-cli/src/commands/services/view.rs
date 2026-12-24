@@ -145,8 +145,14 @@ pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String
             let state = match (r["current"].as_bool(), r["verified"].as_bool()) {
                 (Some(true), _) => "matches the definition",
                 (_, Some(false)) => "void: the definition changed, or MFA is required and none was verified",
-                _ => "void: the definition changed",
+                _ => "void: the definition changed, or the approval expired",
             };
+
+            // An elevated key stands in for a person's second factor.
+            let proof = if r["proof"] == "elevated_token" { ", with an elevated key" } else { "" };
+            let until = r["expires_at"].as_i64().map_or_else(String::new, |t| {
+                format!(", for webhooks and tag watches until {}", out::local_datetime(t))
+            });
 
             // `by` is a principal: `{"type": "user", "id": …}`.
             let by = match (r["by"]["type"].as_str(), r["by"]["id"].as_str()) {
@@ -154,7 +160,7 @@ pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String
                 _ => r["by"].as_str().unwrap_or("?").to_owned(),
             };
 
-            format!("{node}: approved by {by} at {at} ({state})")
+            format!("{node}: approved by {by}{proof} at {at} ({state}{until})")
         })
         .collect()
 }

@@ -66,6 +66,8 @@ pub struct TagWatchPorts {
     pub audit: Arc<dyn AuditRecorder>,
     /// Whether an approval made without a second factor counts.
     pub mfa_policy: MfaPolicy,
+    /// How long an approval counts for a watch (`None`: no limit).
+    pub approval_max_age: Option<Duration>,
     /// Submits the redeploys.
     pub jobs: Arc<JobEngine>,
     pub registries: Arc<RegistryService>,
@@ -843,7 +845,11 @@ async fn redeploy(
                 app,
                 i.server_id,
                 &mounts,
-                state.mfa_policy.required(),
+                &crate::privileged_approval::ApprovalRules {
+                    mfa_required: state.mfa_policy.required(),
+                    max_age: state.approval_max_age,
+                    now: state.clock.now(),
+                },
             )
             .await?
             .ok_or_else(|| RedeployError::NotApproved(mounts.join(", ")))?;
