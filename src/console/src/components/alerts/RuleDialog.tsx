@@ -11,6 +11,7 @@ import {
   type RuleScopeKind,
   type Severity,
   subjectInfo,
+  subjectName,
   useAlertSubjects,
   useAlertTemplates,
   useSaveRule,
@@ -605,15 +606,17 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
                     {list.map((s) => {
                       const i = subjectInfo(catalogue, s);
                       return (
-                        <option key={s} value={s}>
-                          {i?.description ? `${s} · ${i.description}` : s}
+                        <option key={s} value={s} data-hint={i?.description || undefined} data-code={s}>
+                          {subjectName(s)}
                         </option>
                       );
                     })}
                   </optgroup>
                 ))}
                 <optgroup label="Custom">
-                  <option value={CUSTOM}>{patterns.length ? `Health check: ${patterns.map((p) => p.subject).join(", ")}` : "Type a subject"}</option>
+                  <option value={CUSTOM} data-hint={patterns.length ? `Type its subject: ${patterns.map((p) => p.subject).join(", ")}` : undefined}>
+                    {patterns.length ? "Another health check" : "Type a subject"}
+                  </option>
                 </optgroup>
               </Select>
               {(custom || subjects.isError) && (

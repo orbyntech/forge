@@ -184,6 +184,31 @@ export function subjectInfo(list: SubjectInfo[] | undefined, subject: string): S
   );
 }
 
+const SUBJECT_NAMES: Record<string, string> = {
+  "node.agent.status": "Agent connection",
+  "node.cert.expires_in_days": "Agent certificate expiry",
+  "node.cpu.percent": "CPU usage",
+  "node.mem.used_percent": "Memory usage",
+  "node.disk.used_percent": "Root disk usage",
+  "node.disk.max_used_percent": "Fullest disk usage",
+  "node.swap.used_percent": "Swap usage",
+  "node.load.per_cpu": "Load per CPU",
+  "node.uptime.seconds": "Uptime",
+  "package.state": "Package service state",
+  "package.status": "Package status",
+  "app.instance.state": "Instance state",
+  "app.deploy.status": "Deployment status",
+  "app.tag_watch.failures": "Failed image tag checks",
+  "tls.cert.expires_in_days": "TLS certificate expiry",
+};
+
+/** A plain name for a rule subject; one without a name keeps its id. */
+export function subjectName(subject: string): string {
+  const [area, purpose, check] = subject.split(".");
+  if (area === "health" && purpose && check) return `${purpose[0]!.toUpperCase()}${purpose.slice(1)} check: ${check}`;
+  return SUBJECT_NAMES[subject] ?? subject;
+}
+
 // ------------------------------------------------------------- stats
 
 /** `GET /api/v1/alarms/stats`, normalized; `available` is false when the server predates it. */

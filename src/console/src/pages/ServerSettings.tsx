@@ -1,6 +1,8 @@
 import { Globe, Lock, LockOpen, Mail, TriangleAlert, X } from "lucide-react";
+import { Navigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { ApiError } from "../api/client";
 import type { SmtpTls } from "../api/notifications";
 import {
@@ -18,6 +20,7 @@ import {
 } from "../api/server";
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
+import { TimezoneForm } from "../components/settings/TimezoneForm";
 import { Badge, Button, Confirm, ErrorNote, Field, Input, Mono, Select, Skeleton, UnsavedBar } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
@@ -473,8 +476,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function ServerSettings() {
   useCrumbs([{ label: "Settings" }]);
   const q = useServerSettings();
+  const caps = useMyCapabilities().data;
   const denied = q.error instanceof ApiError && q.error.status === 403;
   const s = q.data;
+  // An Admin of the workspace has only the Analytics tab.
+  if (caps && !caps.platform_settings && caps.analytics_query) return <Navigate to="/settings/analytics" replace />;
   return (
     <>
       <PageHead
@@ -574,6 +580,11 @@ export function ServerSettings() {
                 view={s.system_email}
                 hasAddress={!!s.public_address.effective}
               />
+            </Card>
+          )}
+          {s.timezone && (
+            <Card flush title="Time zone" sub="The time zone emails from Forge show times in." aside={<Badge tone="muted">{s.timezone.name}</Badge>}>
+              <TimezoneForm key={s.timezone.name} view={s.timezone} />
             </Card>
           )}
           <Card flush

@@ -41,15 +41,15 @@ interface Tool {
 }
 
 const TOOLS: Tool[] = [
-  { id: "files", name: "File manager", sub: "Each node's Files tab", icon: Folder, color: "accent", to: "/nodes", cap: "fleet_view" },
+  { id: "files", name: "File manager", sub: "Each node's Files tab", icon: Folder, color: "accent", to: "/nodes", cap: "nodes_view" },
   { id: "terminal", name: "Terminal", sub: "Audited shell on a node", icon: SquareTerminal, color: "indigo", to: "/terminal", cap: "terminal" },
-  { id: "logs", name: "Logs", sub: "Search every service", icon: Logs, color: "teal", to: "/logs", cap: "fleet_view" },
-  { id: "docker", name: "Docker", sub: "Containers on every node", icon: Container, color: "sky", to: "/docker", cap: "fleet_view" },
+  { id: "logs", name: "Logs", sub: "Search every service", icon: Logs, color: "teal", to: "/logs", cap: "logs_view" },
+  { id: "docker", name: "Docker", sub: "Containers on every node", icon: Container, color: "sky", to: "/docker", cap: "nodes_view" },
   { id: "tunnels", name: "Port tunnels", sub: "Reach a port from your machine", icon: Cable, color: "violet", to: "/admin/tunnels", cap: "tunnels" },
   { id: "sftp", name: "SFTP access", sub: "Files over SFTP", icon: FolderLock, color: "orange", to: "/sftp-access", cap: "sftp_access" },
-  { id: "jobs", name: "Jobs", sub: "Everything Forge runs", icon: Activity, color: "pink", to: "/jobs", cap: "fleet_view" },
+  { id: "jobs", name: "Jobs", sub: "Everything Forge runs", icon: Activity, color: "pink", to: "/jobs", cap: "jobs_view" },
   { id: "templates", name: "Templates", sub: "Install apps and stacks", icon: LayoutTemplate, color: "ok", to: "/templates", cap: "package_install" },
-  { id: "installed", name: "Installed packages", sub: "Native installs per node", icon: PackageCheck, color: "warn", to: "/apps-installed", cap: "fleet_view" },
+  { id: "installed", name: "Installed packages", sub: "Native installs per node", icon: PackageCheck, color: "warn", to: "/apps-installed", cap: "nodes_view" },
 ];
 
 const running = (s: Service) => s.instances.some((i) => i.status === "running" || i.state === "running");

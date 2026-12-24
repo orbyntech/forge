@@ -463,6 +463,12 @@ only when your receiver is there, and keep channel management with people
 you trust on that network.
 :::
 
+### Audit log
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `audit.checkpoint_dir` | path | none | A second folder for the hourly signed [checkpoints](/docs/concepts/audit/#checkpoints) of the audit log, on storage apart from the server. It must exist and be writable by the user Forge runs as; Forge does not create it. Env: `FORGE_AUDIT_CHECKPOINT_DIR` |
+
 ### Local names
 
 The `[names]` section controls the [local names](/docs/concepts/local-names/)

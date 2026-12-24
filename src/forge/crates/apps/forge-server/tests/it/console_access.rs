@@ -5,8 +5,15 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const FIELDS: [&str; 18] = [
+const FIELDS: [&str; 26] = [
     "fleet_view",
+    "services_view",
+    "projects_view",
+    "infrastructure_view",
+    "nodes_view",
+    "jobs_view",
+    "logs_view",
+    "approvals",
     "terminal",
     "package_install",
     "software_updates",
@@ -22,6 +29,7 @@ const FIELDS: [&str; 18] = [
     "vault",
     "forge_updates",
     "analytics_configure",
+    "analytics_query",
     "plugins",
     "platform_settings",
 ];
@@ -60,13 +68,21 @@ async fn capabilities_follow_each_role_and_scope() {
 
     // Platform admin, signed in without MFA: everything (the MFA guardrail
     // is not a reason to hide an entry).
-    assert_eq!(caps(&admin).await, only(&FIELDS));
+    // Approvals wait for a connector.
+    let all: Vec<&str> = FIELDS.into_iter().filter(|f| *f != "approvals").collect();
+    assert_eq!(caps(&admin).await, only(&all));
 
     let wsa = user_with_role(&h, &admin, "wsa@example.com", "workspace_admin", &ws).await;
     assert_eq!(
         caps(&wsa).await,
         only(&[
             "fleet_view",
+            "services_view",
+            "projects_view",
+            "infrastructure_view",
+            "nodes_view",
+            "jobs_view",
+            "logs_view",
             "terminal",
             "package_install",
             "software_updates",
@@ -78,6 +94,7 @@ async fn capabilities_follow_each_role_and_scope() {
             "audit_view",
             "users_manage",
             "access_manage",
+            "analytics_query",
         ])
     );
 
@@ -86,17 +103,42 @@ async fn capabilities_follow_each_role_and_scope() {
     let op = user_with_role(&h, &admin, "op@example.com", "operator", &cluster).await;
     assert_eq!(
         caps(&op).await,
-        only(&["fleet_view", "terminal", "package_install", "software_updates", "sftp_access", "tunnels"])
+        only(&[
+            "fleet_view",
+            "infrastructure_view",
+            "nodes_view",
+            "jobs_view",
+            "logs_view",
+            "terminal",
+            "package_install",
+            "software_updates",
+            "sftp_access",
+            "tunnels",
+        ])
     );
 
     let dev = user_with_role(&h, &admin, "dev@example.com", "developer", &environment).await;
-    assert_eq!(caps(&dev).await, only(&["fleet_view", "tunnels"]));
+    let in_environment = ["fleet_view", "services_view", "projects_view", "jobs_view"];
+    assert_eq!(caps(&dev).await, only(&[&in_environment[..], &["logs_view", "tunnels"]].concat()));
 
     let auditor = user_with_role(&h, &admin, "aud@example.com", "auditor", &ws).await;
-    assert_eq!(caps(&auditor).await, only(&["fleet_view", "alerts_view", "audit_view"]));
+    assert_eq!(
+        caps(&auditor).await,
+        only(
+            &[&in_environment[..], &["infrastructure_view", "nodes_view", "logs_view", "alerts_view", "audit_view"]]
+                .concat()
+        )
+    );
 
     let customer = user_with_role(&h, &admin, "cust@example.com", "customer", &environment).await;
-    assert_eq!(caps(&customer).await, only(&["fleet_view"]));
+    assert_eq!(caps(&customer).await, only(&in_environment));
+
+    // A node assigned to the environment opens Nodes, not the cluster pages.
+    let node = crate::app_deploy::node(&h, "lab-a").await;
+    let body = json!({ "environment_id": ns["id"] });
+    let (s, v) = admin.call(reqwest::Method::PATCH, &format!("/api/v1/servers/{node}"), Some(body)).await;
+    assert!(s.is_success(), "{v}");
+    assert_eq!(caps(&customer).await, only(&[&in_environment[..], &["nodes_view"]].concat()));
 
     // The gates match the endpoints: what is hidden is refused.
     assert_eq!(dev.get("/api/v1/audit/page").await.0, StatusCode::FORBIDDEN);

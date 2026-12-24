@@ -251,6 +251,7 @@ many of them read:
 | D-294 | Applying a site warns about outside certificates it can stop from renewing | In force |
 | D-295 | An agent update refreshes forge-dns where it is installed | In force |
 | D-296 | A service acts only on a container Forge deployed for it | In force |
+| D-297 | Admins query the analytics store with SQL | In force |
 
 ## Entries
 
@@ -2070,3 +2071,59 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Before the node's helper replaces, starts, stops, removes, probes or reads a service's container, it inspects the container of that name. It goes on only if the labels `forge.app` and `forge.slot` both match the service and slot, and removes it by id. Otherwise a deploy fails before anything is pulled or stopped, and a removal leaves the container alone. An adopted container is used by its recorded name. Compose stacks may not set `forge.slot` or `forge.release`.
 **Why.** Environment `a-b` with service `c` and environment `a` with service `b-c` share a container name, so deploying one deleted the other's container.
 **Notes.** `forge.app` alone proves nothing: people set it to attribute logs. Every release has written all three labels.
+
+## D-297 Admins query the analytics store with SQL
+
+**Status.** In force. Extends D-141 and D-143.
+**Decision.** `analytics.query`, held by Admin and Platform admin, shows the store's sizes and runs one `SELECT` or `DELETE` in the engine's own dialect. A `DELETE` is counted first and needs a confirmation. Running needs an MFA-verified session and is audited with its SQL. Saved queries live in the operational database and are shared.
+**Why.** Retention cannot remove selected rows, and the DuckDB files are locked while the worker runs.
+**Notes.** The engine is the boundary, not the parser: DuckDB runs with external access off and may open only its own folder, and ClickHouse reads run with `readonly=1`. Minutes are rolled up before they are deleted, so the hourly history stays right. Log exports (text, TSV, Parquet) are written by the engine and passed on in 256 KiB chunks; DuckDB writes under its folder with the `parquet` feature of the bundled crate, worker only.
+
+## D-298 Adopted systemd units are checked and followed like deployed ones
+
+**Status.** In force. Extends D-085, D-177 and D-186.
+**Decision.** An adopted unit's first health policy creates its descriptor on the node. The agent sends the adopted units it checks with their state (`Heartbeat.unit_states`); the server records the state and sends the policy of any unit missing from the list. For alerts, a systemd service that is stopped while Forge wants it running counts as `failed`. A probe without a host connects to the address the container's port is published on.
+**Why.** Only a deploy wrote a descriptor, and an adopted unit is never deployed: its health stayed unknown, its state stayed as adopted, and no alert could fire.
+**Notes.** The list backfills units adopted by older versions once the agent is updated. Vault headers still go only to loopback or over verified HTTPS.
+
+## D-299 The console's name and logo are a public server setting
+
+**Status.** In force. Extends D-120.
+**Decision.** A platform administrator sets the app name, tagline, browser title, sign-in message and logo under **Settings → Branding**, with MFA like every server setting. They are one runtime setting (`server.branding`), kept in memory. Reading them needs no sign-in. The server writes the title and icon into the page itself, so a tab shows them before any script runs.
+**Why.** Teams that run Forge for others want their own name on it, on the sign-in page too.
+**Notes.** The logo is served from its own URL with a `sandbox` content security policy, because an uploaded SVG could otherwise run scripts on the console's origin. Emails, the CLI and the version line keep the Forge name.
+
+## D-300 The scope of `view` decides which console pages open
+
+**Status.** In force.
+**Decision.** The console no longer gates its pages on `view` at any scope. Service pages need `view` on a service or wider, project pages on an environment or wider, and cluster pages on a node, a cluster or wider. Logs needs `log.read`. Jobs needs more than read access to single services. Approvals shows once the user has an AI connector or a request. A user whose only page is Logs starts there.
+**Why.** Someone allowed to read one service's logs saw eleven menu entries, most of them empty.
+**Notes.** The flags are hints, as before: every endpoint authorizes each request. A node assigned to an environment is visible through it, so it opens Nodes and Docker for that environment's members.
+
+## D-301 A passkey, once set up, is needed to sign in
+
+**Status.** In force. Extends D-064 and D-285.
+**Decision.** An account with a passkey cannot sign in with a password alone or with a password and a code, and cannot finish a password reset that way: both answer `passkey_required`. Step-up in an open session still takes either factor, because the CLI can only ask for a code. A person who lost their passkeys is helped by an administrator or `forge-server reset-mfa`.
+**Why.** An account is as strong as its weakest way in, and a password with a code can be phished.
+**Notes.** The rule holds whether or not the server requires MFA: having a passkey is the user's own choice. Passkeys belong to one host name, so people who use several add one on each, from sessions opened there before the first passkey.
+
+## D-302 An approval remembers whether a second factor was verified
+
+**Status.** In force. Extends D-285.
+**Decision.** The approval of a service's privileged settings records whether its session had verified a factor. While MFA is required, webhooks, tag watches and the service reconciler reuse only verified approvals, and the reconciler deploys privileged settings only as approved; a move takes the approval along. Approvals from before this change count as unverified. An automatic redeploy's audit entry names the approving jobs.
+**Why.** An approval given while MFA was off kept working after it was turned on.
+**Notes.** Jobs already queued, restarts and certificate renewals keep the MFA state they were submitted with. Downgrading them would stop running services; the MFA guide lists them for review.
+
+## D-303 Signed checkpoints of the audit log outside the database
+
+**Status.** In force.
+**Decision.** Every hour the server signs the newest entry's number and hash into a file in the data directory, and into a second folder if `[audit] checkpoint_dir` names one. Verification expects that entry in the log. On a mismatch, or a line the audit key did not sign, no further checkpoint is written, and platform administrators are told by mail and audit entry; the same goes for a copy that fails. A missing audit key stops the start when there are entries or checkpoints.
+**Why.** A hash chain without its newest entries is still valid, and a silently replaced key hid that old entries could not be verified.
+**Notes.** The second folder is never created, so an unmounted share is noticed. `forge-server audit accept` and `audit new-key` cover a restored backup and a lost key: they append a signed `restart` checkpoint, so the files can be append-only.
+
+## D-304 Emails show times in a set time zone and in UTC
+
+**Status.** In force. Extends D-119 and D-120.
+**Decision.** A platform administrator sets one IANA time zone for the server (`server.timezone`, UTC by default). Emails write each time in it, with its name and offset, followed by UTC. Services write times through the `ShownTime` port. The zone data is compiled in (`jiff`, MIT or Unlicense, already in the lockfile).
+**Why.** People had to convert the times in alert mails, and an offset alone does not follow daylight saving.
+**Notes.** Webhook payloads, the API and logs keep epoch milliseconds or UTC. The console uses each browser's own zone.

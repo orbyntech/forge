@@ -36,8 +36,8 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
   const page = usePageCrumbs();
   const crumbs = page ?? routeCrumbs(path, ALL_ITEMS);
   const back = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
-  const jobs = useJobs();
   const caps = useMyCapabilities().data;
+  const jobs = useJobs(caps?.jobs_view === true);
   const alarms = useAlarms(true, caps?.alerts_view === true).data;
   const running = (jobs.data ?? []).filter((j) => j.status === "running" || j.status === "queued").length;
   const firing = Array.isArray(alarms) ? alarms.length : 0;
@@ -81,17 +81,23 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
         <Search className="i" />
       </button>
       <UpdateBadge />
-      <Link className="iconbtn hide-phone" to="/services/new" title="New service">
-        <Plus className="i" />
-      </Link>
-      <button type="button" className="iconbtn" onClick={onJobs} title={`Jobs (${running} active)`} aria-label={`Jobs (${running} active)`}>
-        <Activity className="i" />
-        {running > 0 && <span className="pip" style={{ background: "var(--color-accent)" }} />}
-      </button>
-      <Link className="iconbtn" to="/alerts" title={firing ? `${firing} firing alerts` : "Alerts"}>
-        <Bell className="i" />
-        {firing > 0 && <span className="pip" />}
-      </Link>
+      {caps?.projects_view && (
+        <Link className="iconbtn hide-phone" to="/services/new" title="New service">
+          <Plus className="i" />
+        </Link>
+      )}
+      {caps?.jobs_view && (
+        <button type="button" className="iconbtn" onClick={onJobs} title={`Jobs (${running} active)`} aria-label={`Jobs (${running} active)`}>
+          <Activity className="i" />
+          {running > 0 && <span className="pip" style={{ background: "var(--color-accent)" }} />}
+        </button>
+      )}
+      {caps?.alerts_view && (
+        <Link className="iconbtn" to="/alerts" title={firing ? `${firing} firing alerts` : "Alerts"}>
+          <Bell className="i" />
+          {firing > 0 && <span className="pip" />}
+        </Link>
+      )}
       <Menu.Root>
         <Menu.Trigger className="acct" aria-label="Account menu">
           <span className="avatar">{initials(name)}</span>

@@ -32,7 +32,14 @@ async fn sessions_are_listed_touched_and_revoked_by_public_id() {
     let store = Arc::new(Store::open_sqlite(&dir.path().join("s.db")).await.unwrap());
     let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
     let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
-    let svc = IdentityService::new(store.clone(), store.clone(), envelope, clock.clone(), IdentityConfig::default());
+    let svc = IdentityService::new(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        envelope,
+        clock.clone(),
+        IdentityConfig::default(),
+    );
     let log = SessionActivityLog::new(store.clone(), clock.clone());
 
     let user = svc.create_local_user("alice@example.com", "Alice", PW).await.unwrap();

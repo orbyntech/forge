@@ -57,6 +57,8 @@ pub const INVALID_TOKEN: &str = "invalid_token";
 pub const MFA_NOT_ENROLLED: &str = "mfa_not_enrolled";
 /// `mfa_required`.
 pub const MFA_REQUIRED: &str = "mfa_required";
+/// `passkey_required`: the account has a passkey, so nothing else proves it is them.
+pub const PASSKEY_REQUIRED: &str = "passkey_required";
 /// `multiple_workspaces`.
 pub const MULTIPLE_WORKSPACES: &str = "multiple_workspaces";
 /// `node_error`.
@@ -73,6 +75,10 @@ pub const PASSWORD_REQUIRED: &str = "password_required";
 pub const PIN_LIMIT: &str = "pin_limit";
 /// `provider_error`.
 pub const PROVIDER_ERROR: &str = "provider_error";
+/// `query_limit`.
+pub const QUERY_LIMIT: &str = "query_limit";
+/// `query_name_taken`.
+pub const QUERY_NAME_TAKEN: &str = "query_name_taken";
 /// `rate_limited`.
 pub const RATE_LIMITED: &str = "rate_limited";
 /// `reauthentication_required`.

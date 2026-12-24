@@ -85,6 +85,8 @@ pub async fn get(State(state): State<AdminState>, caller: Caller, Ws(ws): Ws) ->
         .filter(|(k, _)| !k.starts_with("packages.auto_patch_by."))
         // The control-plane key state (sealed) and agents' pins (D-167).
         .filter(|(k, _)| !k.starts_with(forge_nodes::agent_keys::SETTING_PREFIX))
+        // The branding holds a whole image; it has its own endpoint.
+        .filter(|(k, _)| k != forge_identity::branding::SETTING_KEY)
         // The system email settings carry the sealed SMTP password.
         .filter(|(k, _)| !k.starts_with("email."))
         .map(|(k, v)| json!({ "key": k, "value": v }))

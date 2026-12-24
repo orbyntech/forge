@@ -3,7 +3,7 @@
     "allow_attributes": 20,
     "json_macro": 268,
     "result_string": 4,
-    "system_clock": 45,
+    "system_clock": 44,
     "too_many_arguments": 2,
     "unwrap_or_default": 156
   },
@@ -106,8 +106,7 @@
     "unwrap_or_default": 19
   },
   "forge-jobs": {
-    "allow_attributes": 1,
-    "json_macro": 1
+    "allow_attributes": 1
   },
   "forge-nodes": {
     "files_over_limit": 3,
@@ -157,10 +156,10 @@
     "files_over_limit": 21,
     "json_macro": 558,
     "json_value": 155,
-    "map_err_to_string": 29,
+    "map_err_to_string": 26,
     "result_string": 35,
     "services_pub_fields": 42,
-    "state_store_in_api": 190,
+    "state_store_in_api": 189,
     "system_clock": 46,
     "too_many_arguments": 3,
     "unwrap_or_default": 123

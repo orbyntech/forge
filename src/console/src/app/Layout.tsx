@@ -2,6 +2,7 @@ import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Folder, Home, Logs, Plus, ScrollText, Server, ShieldCheck, SquareTerminal } from "lucide-react";
 import { Suspense, lazy, useCallback, useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { useVersion, useWorkspace } from "../api/hooks";
 import { useLiveEvents } from "../api/liveEvents";
 import type { LiveEvent } from "../api/types";
@@ -13,6 +14,7 @@ import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
 import { Sidebar, navActive } from "../components/Sidebar";
 import { CrumbsProvider } from "./crumbs";
+import { capAllowed } from "./nav";
 import { RouteGate } from "./RouteGate";
 import { StepUpProvider } from "./stepUp";
 import { TerminalsProvider, useTerminals } from "./terminals";
@@ -33,19 +35,20 @@ export function Layout() {
   );
 }
 
-/** Phone bottom nav (redesign `.bnav`): four pages and a central "+" for a new service. */
+/** Phone bottom nav (redesign `.bnav`): the pages the user may open and a central "+" for a new service. */
 const BNAV = [
-  { to: "/", label: "Home", icon: Home },
-  { to: "/projects", label: "Projects", icon: Folder },
-  { to: "/services/new", label: "", icon: Plus },
-  { to: "/nodes", label: "Nodes", icon: Server },
-  { to: "/logs", label: "Logs", icon: Logs },
+  { to: "/", label: "Home", icon: Home, cap: undefined },
+  { to: "/projects", label: "Projects", icon: Folder, cap: "projects_view" },
+  { to: "/services/new", label: "", icon: Plus, cap: "projects_view" },
+  { to: "/nodes", label: "Nodes", icon: Server, cap: "nodes_view" },
+  { to: "/logs", label: "Logs", icon: Logs, cap: "logs_view" },
 ] as const;
 
 /** Authenticated shell (redesign `.app`): sidebar, top bar, page, terminal dock and status bar. */
 function Shell() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const workspace = useWorkspace();
+  const caps = useMyCapabilities().data;
   const version = useVersion();
   const terminals = useTerminals();
   const [palette, setPalette] = useState(false);
@@ -119,7 +122,7 @@ function Shell() {
           </footer>
         </div>
         <nav className="bnav" aria-label="Quick">
-          {BNAV.map((b) => (
+          {BNAV.filter((b) => capAllowed(b.cap, caps)).map((b) => (
             <Link key={b.to} to={b.to} className={`${navActive(path, b.to) ? "on" : ""} ${b.label ? "" : "fab"}`} aria-label={b.label || "New service"}>
               <b.icon className="i" />
               {b.label && <span>{b.label}</span>}

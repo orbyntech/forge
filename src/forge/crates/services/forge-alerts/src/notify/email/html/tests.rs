@@ -1,5 +1,6 @@
 use forge_core::alerts::{AlarmState, Severity};
 use forge_core::notifications::DeliveryEvent;
+use forge_core::shown_time::UtcTime;
 use forge_core::{AlarmId, AlertRuleId, DeliveryId, ServerId, SilenceId, Timestamp, WorkspaceId};
 
 use super::super::super::payload::{
@@ -54,7 +55,7 @@ fn offline(event: DeliveryEvent) -> Payload {
     payload(event, Severity::Critical, "node.agent.status", serde_json::json!({"type": "state", "value": "offline"}))
 }
 
-const WHY: Why<'static> = Why { policy: "On-call", channel: "Ops mail" };
+const WHY: Why<'static> = Why { policy: "On-call", channel: "Ops mail", times: &UtcTime };
 
 #[test]
 fn titles_names_and_values_are_escaped() {
@@ -67,7 +68,7 @@ fn titles_names_and_values_are_escaped() {
         r.name = Some("<img src=x onerror=alert(1)>\"".into());
     }
 
-    let h = html(&p, Why { policy: "<b>p</b>", channel: "\"c\"" });
+    let h = html(&p, Why { policy: "<b>p</b>", channel: "\"c\"", times: &UtcTime });
     assert!(!h.contains("<script>") && !h.contains("<img src=x") && !h.contains("<b>p</b>"), "{h}");
     assert!(h.contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;"), "{h}");
     assert!(h.contains("&lt;img src=x onerror=alert(1)&gt;&quot;"), "{h}");

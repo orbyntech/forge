@@ -1488,6 +1488,9 @@ export function normServicePort(raw: unknown): ServicePort | null {
   if (port === null || !server_id) return null;
   return {
     kind: asStr(r.kind),
+    id: asStr(r.id),
+    stack: asOptStr(r.stack),
+    service: asOptStr(r.service),
     environment: asOptStr(r.environment),
     name: asStr(r.name),
     label: asStr(r.label) || asStr(r.name),
@@ -1505,17 +1508,22 @@ export interface ServicePorts {
   error: string | null;
 }
 
-/** Ports a service listens on, per node (`GET /api/v1/service-ports?service=…&kind=…`). Never throws. */
+/**
+ * Ports a service listens on, per node (`GET /api/v1/service-ports`). `service`
+ * is the service's id, the stack's id or the package's name. Never throws.
+ */
 export const useServicePorts = (service: string | undefined, kind: "app" | "stack" | "package", enabled = true) =>
   useQuery({
     queryKey: keys.servicePorts(kind, service),
     enabled: enabled && !!service,
     queryFn: (): Promise<ServicePorts> =>
-      get<unknown>(`/api/v1/service-ports?service=${enc(service ?? "")}&kind=${kind}`).then(
+      // The API finds one stack service by id, not a whole stack: that is picked here.
+      get<unknown>(`/api/v1/service-ports?kind=${kind}${kind === "stack" ? "" : `&service=${enc(service ?? "")}`}`).then(
         (raw) => {
           const r = asRec(raw);
           const list = Array.isArray(raw) ? raw : Array.isArray(r.entries) ? r.entries : Array.isArray(r.ports) ? r.ports : [];
-          return { entries: list.map(normServicePort).filter((p): p is ServicePort => !!p), supported: hasList(raw, "entries", "ports"), error: null };
+          const entries = list.map(normServicePort).filter((p): p is ServicePort => !!p && (kind !== "stack" || p.id.startsWith(`${service}/`)));
+          return { entries, supported: hasList(raw, "entries", "ports"), error: null };
         },
         (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),

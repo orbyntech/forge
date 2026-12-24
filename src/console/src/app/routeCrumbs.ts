@@ -33,7 +33,7 @@ export function segmentLabel(segment: string, parentLabel: string): string {
 /** The route's own crumbs when the page published none: its nav label, then the next segment. */
 export function routeCrumbs(path: string, items: readonly { to: string; label: string }[]): Crumb[] {
   const best = items.filter((i) => (i.to === "/" ? path === "/" : path === i.to || path.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0];
-  if (!best) return [{ label: "Orbyn Forge" }];
+  if (!best) return [{ label: "Home" }];
   if (path === best.to) return [{ label: best.label }];
   const segment = path.slice(best.to.length + 1).split("/")[0] ?? "";
   return [{ label: best.label, to: best.to }, { label: segmentLabel(segment, best.label) }];

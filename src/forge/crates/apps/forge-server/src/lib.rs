@@ -182,6 +182,16 @@ impl App {
         tasks.push(tokio::spawn(forge_identity::access::run(sweeper, rx.clone())));
         tasks.push(tokio::spawn(tag_watch::run(state.workloads.tag_watch.clone(), rx.clone())));
 
+        let checkpointer = forge_audit::Checkpointer {
+            audit: state.audit.clone(),
+            admins: std::sync::Arc::new(forge_identity::admin_mail::AdminMail {
+                email: state.admin.system_email.clone(),
+                bindings: std::sync::Arc::new(state.store.clone()),
+                users: std::sync::Arc::new(state.store.clone()),
+            }),
+        };
+        tasks.push(tokio::spawn(checkpointer.run(rx.clone())));
+
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));
         tasks.push(tokio::spawn(forge_telemetry::analytics_worker::maps::run(

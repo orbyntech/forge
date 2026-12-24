@@ -107,8 +107,8 @@ role:
    none.
 2. Select **Deploy**. Each node gets its own deploy job and its own copy of
    the service, with the same configuration and environment variables.
-3. In the **Routes** panel, select **Expose through ingress** (also in the
-   **⋯** menu next to **Deploy**). The endpoint
+3. On the **Network** tab, under **Public routes**, select **Expose** (also in
+   the **⋯** menu next to **Deploy**). The endpoint
    editor opens with this service as the target and its port filled in.
    Enter the **Domains**, pick **Balancing** (**Round robin**, **Least
    connections** or **IP hash**; shown when the service has two or more
@@ -119,9 +119,9 @@ role:
 
 Each node row shows its role as a `replica` or `standby` chip. Change it at
 any time with **Make it a standby** or **Make it a replica** in the row's
-**⋯** menu; apply the endpoint again so Nginx picks up the change. The **Routes** panel lists
-every endpoint that targets the service, with its balancing rule and the
-number of replicas and standbys it fans out to. On **Ingress**, on the cluster's **Upstreams** tab, each upstream carries a `replica` or `standby` badge.
+**⋯** menu; apply the endpoint again so Nginx picks up the change. **Public routes** on the
+**Network** tab lists every endpoint that sends traffic to the service.
+On **Ingress**, on the cluster's **Upstreams** tab, each upstream carries a `replica` or `standby` badge.
 
 :::note
 Two replicas of a stateful service, such as a database, do not replicate
@@ -652,15 +652,19 @@ and how long it took. Select a row to follow its jobs. **Recent deploys** on
 **Overview** shows the last five. Releases, made from a
 [deployment YAML](/docs/guides/deploy-with-yaml/), are listed below the deploys.
 
-The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** and **Releases**. The first two are:
+The page has the tabs **Overview**, **Network**, **Configuration**, **Health**, **Storage** and **Releases**. The first three are:
 - **Overview:** the service at a glance.
   - A status strip: **Replicas** (how many run and are healthy, for example `2/2 running · healthy`), **Last deploy** (result, when, who, and the release number when the service uses releases), **Endpoint** (the first route's domain) and **Log ingest keys** (click to jump to them).
   - **Replicas**: one box per node. Select the node's name to open the node, or the replica to open its [container page](/docs/guides/containers/); for a native service it opens the node's **Services** tab. A container also shows when it started or stopped.
   - **Nodes**: one line per node with its role chip, the last deploy result (`deployed`, `failed`…), the live state (`running`, `stopped`…) and health. **Logs** follows the output; the **⋯** menu (or a right-click on the row) has **Deployment output**, **Start**, **Stop**, **Restart**, **Log tail (one-off)**, the role change and **Remove from node**. **Add node** is under the list. The same list, per node, is on the node page's **Services** tab.
   - **Summary**: the type, the full command or image (with a copy button), runtimes, limits and variables, and under **On the node** where the service lives: **Service directory**, **Environment file**, the systemd unit or container, the user it runs as and its file roots.
-  - **Routes**, **Log ingest keys**, the service's ports, and the log of the last action you ran.
+  - **Log ingest keys** and the log of the last action you ran.
 
   On wide windows **Nodes** and **Summary** sit side by side; on narrow ones they stack.
+- **Network:** how to reach the service.
+  - **Public routes**: each domain that leads here, with the paths that go to this service, the port, the number of replicas and the balancing rule, TLS and the edges that answer. A path that reaches it only as a fallback is marked **standby target**.
+  - **Internal addresses**: the short and full name and the service IP on the [cluster network](/docs/guides/cluster-network/#internal-names). Without a cluster network there are none, and the card says so.
+  - **Ports**: each port, the nodes it listens on and the [`forge tunnel open`](/docs/reference/cli/tunnel/) command that opens it on your computer. The command names the environment, so it never reaches a service of the same name elsewhere.
 - **Configuration:** the service editor, with the same sections as on create. While you have unsaved changes a bar at the bottom offers **Discard**, **Save** and **Save and deploy**.
 
 **Deploy** is the main action in the page header. Next to it,
@@ -771,7 +775,9 @@ service while a deployment of it runs. Each action is a job under
 :::note
 If the person who last ran an instance was removed or disabled, Forge does
 nothing for it and audits `service.reconcile.refused`. Deploy it again as
-someone else.
+someone else. The same happens when a missing or moved container has privileged
+settings, such as a volume outside the service's folder, that nobody approved as
+they are now: deploy it once by hand.
 :::
 
 :::caution
@@ -940,7 +946,7 @@ the form as you type.
 | A runtime install is refused | Installing needs `package.manage` with MFA | Verify with MFA, or ask an operator to deploy |
 | An instance is `failed` with "stopped 5 times in 30 minutes" | The container keeps exiting, so Forge stopped restarting it | Read its logs, fix the cause, then **Start** or **Deploy** |
 | An instance is `stranded` and did not move | It has local data, `on_node_failure` is `alert`, or no other eligible node exists | Bring the node back, or place the service elsewhere and remove the stranded instance |
-| An exited container is not restarted | The node's agent does not report container states, or the person who last ran it was removed (`service.reconcile.refused` in the audit log) | Update the agent, or deploy once as an active user |
+| An exited container is not restarted | The node's agent does not report container states, or the person who last ran it was removed, or its privileged settings are not approved (`service.reconcile.refused` in the audit log) | Update the agent, or deploy once as an active user |
 | A container deploy fails with `unauthorized` or "the registry `<host>` refused …" | The image is on a private registry that Forge has no credentials for, or the credentials cannot read it | Add or update the registry (see [Add a container registry](/docs/guides/registries/#troubleshooting)), then deploy again |
 | A deploy fails with `this node's agent is too old to tail log files; update the agent first` | The service lists **Log files** and the node's agent does not report the `log_files` fact, or the node runs Windows | Update the agent, or clear **Log files** for a Windows node. See [Collect log files](/docs/guides/application-logs/#collect-log-files) |
 | A variable value is rejected | Values may not contain line breaks | Put multi-line content in a file and point the variable at it |

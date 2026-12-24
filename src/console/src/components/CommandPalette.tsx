@@ -131,10 +131,10 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
   const all = useMemo<Item[]>(() => {
     const go = (to: string) => () => void navigate({ to });
     return [
-      { id: "add-node", group: "Actions", label: "Add a node", icon: Plus, keywords: "onboard enroll server", run: go("/nodes/add") },
+      ...(caps?.nodes_view ? [{ id: "add-node", group: "Actions", label: "Add a node", icon: Plus, keywords: "onboard enroll server", run: go("/nodes/add") }] : []),
       ...(caps?.terminal ? [{ id: "new-session", group: "Actions", label: "New terminal session", icon: SquareTerminal, keywords: "ssh shell", run: go("/terminal") }] : []),
       ...(caps?.package_install ? [{ id: "install", group: "Actions", label: "Install a package", icon: Zap, keywords: "app store database", run: go("/app-store") }] : []),
-      { id: "jobs", group: "Actions", label: "Show recent jobs", icon: ListChecks, run: onJobs },
+      ...(caps?.jobs_view ? [{ id: "jobs", group: "Actions", label: "Show recent jobs", icon: ListChecks, run: onJobs }] : []),
       { id: "theme", group: "Actions", label: "Toggle dark mode", icon: Moon, keywords: "theme light", run: toggleTheme },
       ...(pinsData?.items ?? []).map((p) => {
         const t = pinTarget(p);

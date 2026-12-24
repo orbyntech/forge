@@ -84,6 +84,13 @@ namespace Forge {
   action "analytics.configure" in ["role:platform_admin"]
     appliesTo { principal: [User], resource: [Platform], context: RequestContext };
 
+  // SQL on the analytics store (D-297): its sizes, reading and deleting any
+  // row, saved queries. The store mixes the rows of every environment, so
+  // it is granted on the workspace only. Running a statement needs MFA,
+  // checked in the handler; the sizes and the saved list do not.
+  action "analytics.query" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Platform, Workspace], context: RequestContext };
+
   action "workspace.manage" in ["role:platform_admin", "role:workspace_admin"]
     appliesTo { principal: [User], resource: [Workspace, Tenant, Project, Environment, Cluster], context: RequestContext };
 

@@ -19,6 +19,7 @@ use std::time::Duration;
 use forge_core::mail::{DirectMail, DirectMailer, EmailInput, SendOutcome, mail_plain, same_server};
 use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::ports::SettingsRepository;
+use forge_core::shown_time::ShownTime;
 use forge_core::{DomainError, DomainResult, Timestamp, UserId};
 use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
@@ -268,6 +269,7 @@ impl SystemEmail {
         to: &str,
         server: &str,
         now: Timestamp,
+        times: &dyn ShownTime,
         allow: impl FnOnce(&str, usize, Duration) -> bool,
     ) -> Result<SendOutcome, TestSendError> {
         let key = format!("system-email-test:{sender}");
@@ -283,8 +285,10 @@ impl SystemEmail {
             subject: "[TEST] System email from Orbyn Forge".into(),
             body: format!(
                 "This is a test of the system email of the Orbyn Forge server {}.\n\n\
-                 Forge sends password reset links and account notices this way.\n",
+                 Forge sends password reset links and account notices this way.\n\n\
+                 Sent at: {}\n",
                 mail_plain(server),
+                times.show(now),
             ),
         };
 

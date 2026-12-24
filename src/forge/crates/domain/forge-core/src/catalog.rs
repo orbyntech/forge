@@ -224,6 +224,12 @@ impl Action {
                 "Change analytics retention, resource limits and search and ingest limits; restart the analytics engine.",
                 Admin,
             ),
+            Action::AnalyticsQuery => info(
+                "Platform",
+                "Query analytics",
+                "See the size of the analytics store and run SQL on it: read every stored log and metric, and delete rows.",
+                Admin,
+            ),
         }
     }
 }

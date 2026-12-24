@@ -3,7 +3,7 @@
 // promote and redeploy, and the project colour palette. Every response is
 // normalized so an older server (or a partial row) still renders; a missing
 // endpoint surfaces as a query error, which the pages show as an error state.
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 
 import { ApiError, api, get, post } from "./client";
 import { deployKeys } from "./deployments";
@@ -144,6 +144,25 @@ export const useDeploymentFeed = (f: DeployFilter, enabled = true) =>
       ),
     retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
     refetchInterval: (q) => ((q.state.data ?? []).some(feedDeployActive) ? 3_000 : 15_000),
+    staleTime: 2_000,
+  });
+
+/** Rows per page of `useDeploymentPages`. */
+const DEPLOY_PAGE = 8;
+
+/** The deployments feed page by page, newest first; `fetchNextPage` loads older ones. Refreshes like `useDeploymentFeed`. */
+export const useDeploymentPages = () =>
+  useInfiniteQuery({
+    queryKey: [...deployKeys.all, "feed-pages"] as const,
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) =>
+      get<unknown>(`/api/v1/deployments${qsOf({ before: pageParam, limit: DEPLOY_PAGE })}`).then((r) => {
+        const raw = arr(Array.isArray(r) ? r : obj(r).items);
+        return { rows: raw.flatMap(normFeedRow), full: raw.length >= DEPLOY_PAGE };
+      }),
+    getNextPageParam: (last) => (last.full ? last.rows[last.rows.length - 1]?.created_at || undefined : undefined),
+    refetchInterval: (q) => ((q.state.data?.pages ?? []).some((p) => p.rows.some(feedDeployActive)) ? 3_000 : 15_000),
+    retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
     staleTime: 2_000,
   });
 

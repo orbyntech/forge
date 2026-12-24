@@ -11,6 +11,59 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Sign-in, approvals and the audit log
+
+- **An account with a passkey now needs it to sign in.** A password with an
+  authenticator code is refused for it. Before you update, make sure
+  everyone with a passkey still has the device, and has a passkey on the
+  address they open Forge on: a passkey belongs to one host name. Someone
+  locked out is helped by an administrator (**Remove passkeys**) or, on the
+  server host, by `forge-server reset-mfa <login>`. See
+  [Passkeys](/docs/guides/passkeys/#recover-access).
+- **Where MFA is required, privileged services need one more deploy.**
+  Approvals from before the update do not say whether a second factor was
+  verified, so webhooks and tag watches no longer reuse them. Deploy each
+  such service once from an MFA-verified session. Servers that do not
+  require MFA are not affected.
+- **Forge no longer redeploys unapproved privileged settings by itself.**
+  When a container is missing or its node is lost, Forge deploys a service
+  with privileged settings only if they were approved as they are now. After
+  an edit it audits `service.reconcile.refused` instead. Deploy the service
+  once by hand.
+- **The server refuses to start without its audit key.** This applies when the
+  log has entries or checkpoints and `keys/audit.key` is missing. Before, it made a new key
+  silently. Check that your backups contain the key. See
+  [When the audit key is missing](/docs/concepts/audit/#when-the-audit-key-is-missing).
+- **The audit log gets hourly checkpoints.** Nothing to set up; name a second
+  folder to protect them. See [Checkpoints](/docs/concepts/audit/#checkpoints).
+- **Alert emails write times differently.** `2026-01-15 09:30:00 UTC` instead
+  of `2026-01-15T09:30:00Z` in the plain-text part, preceded by your own
+  [time zone](/docs/guides/settings-and-api-keys/#time-zone-of-emails) if you
+  set one. Adjust scripts that read these mails.
+
+## Health checks of adopted systemd units
+
+- **Adopted units now get health checks and a live state.** Until now their
+  health stayed **Unknown** and their state stayed as it was at adoption.
+  Nothing has to be adopted again: checks start a few minutes after you update
+  a node's agent at the latest. A unit that is down then raises the alerts you have for it.
+- **"Instance failed" also fires for a systemd service that is stopped but
+  should run.** `app.instance.state` reads `failed` for it. A service you
+  stopped from Forge does not count.
+- **A check without a host follows the published address.** If a container
+  publishes its port on one address only (`192.0.2.10:8080:80`), the check
+  now connects there instead of `127.0.0.1`.
+
+## SQL on the analytics store
+
+- **The Admin and Platform admin roles get the new action
+  `analytics.query`.** Its holders can read and delete rows of the analytics
+  store, logs included, under **Settings → Analytics**. Check who holds the
+  **Admin** role before you update. See
+  [See and query the analytics store](/docs/guides/analytics-settings/#see-and-query-the-analytics-store).
+- **DuckDB can no longer open files outside its own folder.** Forge itself
+  never did.
+
 ## Two services with one container name
 
 - **A deploy that used to replace another service's container is now

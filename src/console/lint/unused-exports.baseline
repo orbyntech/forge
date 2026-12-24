@@ -1,4 +1,3 @@
-src/api/access.ts NONE
 src/api/access.ts accessKeys
 src/api/accessControl.ts AccessCatalog
 src/api/accessControl.ts AssignInput
@@ -41,7 +40,6 @@ src/api/analyticsSettings.ts AnalyticsWorker
 src/api/analyticsSettings.ts ApplyResult
 src/api/analyticsSettings.ts WorkerRestartReason
 src/api/analyticsSettings.ts WorkerStatus
-src/api/analyticsSettings.ts analyticsSettingsKeys
 src/api/approvals.ts APPROVALS_KEY
 src/api/approvals.ts ApprovalRequest
 src/api/approvals.ts ApprovalResult
@@ -128,7 +126,6 @@ src/api/logFollow.ts LogFollow
 src/api/logs.ts LogPage
 src/api/logs.ts LogSignalFilter
 src/api/logs.ts LogStream
-src/api/logs.ts logKeys
 src/api/logs.ts useUpdateLogSignal
 src/api/notifications.ts DeliveryRecipients
 src/api/notifications.ts EmailBody
@@ -144,7 +141,6 @@ src/api/server.ts ServerSettings
 src/api/server.ts SystemEmailBody
 src/api/server.ts SystemEmailStatus
 src/api/server.ts SystemEmailTestResult
-src/api/server.ts serverKeys
 src/api/silences.ts normSilence
 src/api/silences.ts silenceKeys
 src/api/stacks.ts PreviewNode
@@ -330,7 +326,6 @@ src/components/vault/Credentials.tsx VaultItem
 src/components/vault/Credentials.tsx generatePassword
 src/lib/pow.ts ChallengeAnswer
 src/lib/pow.worker.ts PowRequest
-src/lib/webauthn.ts AssertionBody
 src/lib/webauthn.ts PasskeySupport
 src/lib/webauthn.ts RegistrationBody
 src/lib/webauthn.ts fromB64url

@@ -211,6 +211,7 @@ async fn env() -> Env {
         secrets: secrets.clone(),
         names: Arc::new(Names),
         clock: clock.clone(),
+        times: Arc::new(forge_core::shown_time::UtcTime),
         config: NotifyConfig {
             max_attempts: 3,
             retry: Backoff::new(Duration::from_secs(30), Duration::from_secs(300)),

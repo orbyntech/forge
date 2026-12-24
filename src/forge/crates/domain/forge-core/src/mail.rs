@@ -42,6 +42,14 @@ impl std::fmt::Debug for DirectMail {
     }
 }
 
+/// Tells the platform administrators about a problem of the server itself.
+#[async_trait]
+pub trait AdminNotifier: Send + Sync + std::fmt::Debug {
+    /// Best effort: without system email nobody is told, and a failure is
+    /// logged.
+    async fn notify_admins(&self, subject: &str, body: &str);
+}
+
 /// An email channel's settings as a person writes them.
 #[derive(Clone, PartialEq, Eq)]
 pub struct EmailInput {

@@ -2,12 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::model::{AgentConnection, OAuthCode, PasswordReset, Session, SessionKind, User};
+use forge_core::passkey::PasskeyRepository;
 use forge_core::ports::{ConnectorRepository, PasswordResetRepository, SessionRepository, UserRepository};
 use forge_core::{Clock, DomainError, Principal, Timestamp, UserId};
 use forge_secrets::Envelope;
 use forge_secrets::crypto::{random_token, sha256_hex};
 use serde::Serialize;
 
+use crate::password_login::FactorProof;
 use crate::{oidc::OidcClaims, password, pkce, totp};
 
 /// Errors from identity operations.
@@ -19,6 +21,10 @@ pub enum IdentityError {
     MfaRequired,
     #[error("invalid multi-factor code")]
     InvalidMfa,
+    /// The account has a passkey, which replaces every other way to prove
+    /// it is them (D-301).
+    #[error("the account's passkey is required")]
+    PasskeyRequired,
     #[error("account disabled")]
     Disabled,
     #[error("invalid grant: {0}")]
@@ -137,7 +143,9 @@ impl AuthenticatedSession {
 pub struct IdentityService {
     pub(crate) users: Arc<dyn UserRepository>,
     pub(crate) sessions: Arc<dyn SessionRepository>,
-    envelope: Envelope,
+    /// Asked at every password sign-in and reset (D-301).
+    pub(crate) passkeys: Arc<dyn PasskeyRepository>,
+    pub(crate) envelope: Envelope,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) config: IdentityConfig,
     /// MCP connectors; `None` until [`IdentityService::with_connectors`].
@@ -156,11 +164,22 @@ impl IdentityService {
     pub fn new(
         users: Arc<dyn UserRepository>,
         sessions: Arc<dyn SessionRepository>,
+        passkeys: Arc<dyn PasskeyRepository>,
         envelope: Envelope,
         clock: Arc<dyn Clock>,
         config: IdentityConfig,
     ) -> Self {
-        Self { users, sessions, envelope, clock, config, connectors: None, connectors_enabled: false, resets: None }
+        Self {
+            users,
+            sessions,
+            passkeys,
+            envelope,
+            clock,
+            config,
+            connectors: None,
+            connectors_enabled: false,
+            resets: None,
+        }
     }
 
     /// Enables password reset links sent by email (#57).
@@ -346,25 +365,21 @@ impl IdentityService {
         Ok(user)
     }
 
-    /// Sets a new password with a reset token. An account with an
-    /// authenticator app must give a current code too (`MfaRequired`
-    /// without one, `InvalidMfa` for a wrong one), so a mailbox alone does
-    /// not replace the second factor. The token is used up only when the
-    /// password is set; a wrong code or a refused password leaves it for
-    /// another try. Then as [`IdentityService::set_password`].
+    /// Sets a new password with a reset token. An account with a
+    /// passkey or an authenticator app must prove it too (`PasskeyRequired`
+    /// or `MfaRequired` without it, `InvalidMfa` for a wrong code), so a
+    /// mailbox alone does not replace the second factor. The token is used
+    /// up only when the password is set; a wrong code or a refused password
+    /// leaves it for another try. Then as [`IdentityService::set_password`].
     pub async fn complete_password_reset(
         &self,
         token: &str,
         new: &str,
-        totp_code: Option<&str>,
+        proof: FactorProof<'_>,
     ) -> Result<User, IdentityError> {
         let user = self.password_reset_user(token).await?;
 
-        if user.mfa_enabled() {
-            let code = totp_code.map(str::trim).filter(|c| !c.is_empty()).ok_or(IdentityError::MfaRequired)?;
-            self.check_totp(&user, code).await?;
-        }
-
+        self.check_second_factor(&user, proof).await?;
         password::validate(new).map_err(IdentityError::InvalidRequest)?;
 
         // Single use: of two requests with the same link, one wins.
@@ -375,73 +390,8 @@ impl IdentityService {
     }
 
     /// Finds a user by username, or by email when `login` contains `@`.
-    async fn find_by_login(&self, login: &str) -> Result<Option<User>, IdentityError> {
+    pub(crate) async fn find_by_login(&self, login: &str) -> Result<Option<User>, IdentityError> {
         Ok(crate::accounts::find_by_login(self.users.as_ref(), login).await?)
-    }
-
-    // ------------------------------------------------------------ login
-
-    /// Password login with a username or an email. If the user has TOTP
-    /// enabled, `totp_code` is required.
-    pub async fn login_password(
-        &self,
-        login: &str,
-        pw: &str,
-        totp_code: Option<&str>,
-    ) -> Result<LoginOutcome, IdentityError> {
-        let user = self.find_by_login(login).await?;
-
-        let Some(user) = user else {
-            // Spend the same time as a real verification.
-            let _ = password::verify_blocking(pw, password::dummy_hash()).await;
-            return Err(IdentityError::InvalidCredentials);
-        };
-
-        // An account without a password (single sign-on) spends the same
-        // time, so timing does not tell it apart.
-        let hash = user.password_hash.as_deref().unwrap_or_else(|| password::dummy_hash());
-        let ok = password::verify_blocking(pw, hash).await && user.password_hash.is_some();
-        if !ok {
-            return Err(IdentityError::InvalidCredentials);
-        }
-
-        if user.disabled {
-            return Err(IdentityError::Disabled);
-        }
-
-        let mfa = if user.mfa_enabled() {
-            let code = totp_code.ok_or(IdentityError::MfaRequired)?;
-            self.check_totp(&user, code).await?;
-            true
-        } else {
-            false
-        };
-
-        Ok(LoginOutcome::Authenticated { user, mfa })
-    }
-
-    /// Step-up check for destructive actions: verifies a fresh TOTP code of
-    /// a user who has MFA enrolled.
-    pub async fn verify_step_up(&self, user: &User, code: &str) -> Result<(), IdentityError> {
-        self.check_totp(user, code).await
-    }
-
-    async fn check_totp(&self, user: &User, code: &str) -> Result<(), IdentityError> {
-        let sealed = user.totp_secret_sealed.as_deref().ok_or(IdentityError::InvalidMfa)?;
-        let secret = self
-            .envelope
-            .open(sealed, &totp_aad(user.id))
-            .map_err(|e| IdentityError::Store(DomainError::internal(e)))?;
-        let step = totp::matched_step(&secret, code, self.clock.now().0 / 1000).ok_or(IdentityError::InvalidMfa)?;
-
-        // Single use: a code (or an older one) that already enrolled, signed
-        // in or stepped up is refused, so a seen code cannot be replayed. The
-        // last step is stored, so a restart does not forget it (#40).
-        if !self.users.claim_totp_step(user.id, step).await? {
-            return Err(IdentityError::InvalidMfa);
-        }
-
-        Ok(())
     }
 
     // ------------------------------------------------------------ TOTP enrollment
@@ -868,6 +818,6 @@ fn invalid_link() -> IdentityError {
     IdentityError::InvalidGrant("this reset link is not valid any more; ask for a new one".into())
 }
 
-fn totp_aad(user: UserId) -> String {
+pub(crate) fn totp_aad(user: UserId) -> String {
     format!("user:{user}:totp")
 }

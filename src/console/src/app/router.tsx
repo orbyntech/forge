@@ -433,6 +433,11 @@ const settings = createRoute({
   },
   component: lazyRouteComponent(() => import("../pages/ServerSettings"), "ServerSettings"),
 });
+const settingsBranding = createRoute({
+  getParentRoute: parent,
+  path: "/settings/branding",
+  component: lazyRouteComponent(() => import("../pages/BrandingSettings"), "BrandingSettings"),
+});
 const settingsAnalytics = createRoute({
   getParentRoute: parent,
   path: "/settings/analytics",
@@ -560,6 +565,7 @@ const routeTree = rootRoute.addChildren([
   vault,
   plugins,
   settings,
+  settingsBranding,
   settingsAnalytics,
   settingsRegistries,
   settingsSection,

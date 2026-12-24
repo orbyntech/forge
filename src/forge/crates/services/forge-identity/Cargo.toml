@@ -17,6 +17,7 @@ test-hooks = []
 forge-core.workspace = true
 forge-secrets.workspace = true
 argon2.workspace = true
+base64.workspace = true
 ring.workspace = true
 async-trait.workspace = true
 serde.workspace = true
@@ -29,6 +30,8 @@ reqwest.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 flate2.workspace = true
+# Time zones for the times in emails, with the zone data built in (D-304).
+jiff.workspace = true
 schemars.workspace = true
 toml.workspace = true
 

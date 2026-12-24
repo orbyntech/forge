@@ -17,13 +17,17 @@
 //!   assignments (the latest revision of an active profile, the one the
 //!   engine links) grants the action at any scope. No entity is scanned, so
 //!   a user with a role or a profile on one cluster or one environment sees
-//!   the section and the list shows what they can see.
+//!   the section and the list shows what they can see. For `view` the kind
+//!   of scope matters too: a role on one service opens the service pages,
+//!   not the cluster pages.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use forge_core::permissions::{AccessPolicy, PermissionRepository, ProfileAssignment};
-use forge_core::ports::{Authorizer, ResourceResolver, RoleBindingRepository};
+use forge_core::ports::{
+    ApprovalRepository, Authorizer, ConnectorRepository, ResourceResolver, RoleBindingRepository, ServerRepository,
+};
 use forge_core::{
     AccessRequest, Action, AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role,
     Timestamp, UserId, WorkspaceId,
@@ -34,9 +38,25 @@ use serde::Serialize;
 /// it stands for; see `reference/rest-api.md` (`GET /me/capabilities`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct ConsoleCapabilities {
-    /// `view` anywhere: clusters, nodes, services, environments,
-    /// services, stacks, DNS, ingress, installed packages, jobs.
+    /// `view` anywhere, whatever the scope.
     pub fleet_view: bool,
+    /// `view` on a service or something that holds services: Services.
+    pub services_view: bool,
+    /// `view` on an environment, a project or wider: Projects, stacks.
+    pub projects_view: bool,
+    /// `view` on a node, a cluster or wider: clusters, networks, ingress, DNS.
+    pub infrastructure_view: bool,
+    /// [`Self::infrastructure_view`], or `view` on a node through the
+    /// environment it is assigned to: nodes, Docker, installed packages.
+    pub nodes_view: bool,
+    /// `view` on more than single services, or on a service whose jobs the
+    /// user may start: Jobs.
+    pub jobs_view: bool,
+    /// `log.read` anywhere: Logs.
+    pub logs_view: bool,
+    /// The user has an AI connector or a request from one: Approvals. The
+    /// page itself opens for everyone, on their own requests.
+    pub approvals: bool,
     /// `terminal.open` anywhere: the Terminal page.
     pub terminal: bool,
     /// `package.manage` anywhere: the App Store.
@@ -69,6 +89,9 @@ pub struct ConsoleCapabilities {
     pub forge_updates: bool,
     /// `analytics.configure` on the platform: change analytics settings.
     pub analytics_configure: bool,
+    /// `analytics.query` on the workspace: the size of the analytics store
+    /// and SQL on it.
+    pub analytics_query: bool,
     /// `view` on the platform: Plugins.
     pub plugins: bool,
     /// `view` on the platform: server Settings.
@@ -83,10 +106,41 @@ pub struct ConsoleAccess<'a> {
     pub permissions: &'a dyn PermissionRepository,
     pub policy: &'a dyn AccessPolicy,
     pub authz: &'a dyn Authorizer,
+    pub servers: &'a dyn ServerRepository,
+    pub connectors: &'a dyn ConnectorRepository,
+    pub approvals: &'a dyn ApprovalRepository,
+}
+
+/// The actions that start a job on a service.
+const SERVICE_JOBS: [Action; 3] = [Action::Deploy, Action::JobCreate, Action::JobRetry];
+
+/// The kinds of scope each action is granted at.
+#[derive(Debug, Default)]
+struct Grants(HashMap<Action, HashSet<EntityKind>>);
+
+impl Grants {
+    fn add(&mut self, actions: impl IntoIterator<Item = Action>, scope: EntityKind) {
+        for a in actions {
+            self.0.entry(a).or_default().insert(scope);
+        }
+    }
+
+    /// Whether `action` is granted at any scope.
+    fn any(&self, action: Action) -> bool {
+        self.0.contains_key(&action)
+    }
+
+    /// Whether `action` is granted on the platform, the workspace or one of
+    /// `kinds`.
+    fn on(&self, action: Action, kinds: &[EntityKind]) -> bool {
+        self.0.get(&action).is_some_and(|granted| {
+            granted.iter().any(|k| matches!(k, EntityKind::Platform | EntityKind::Workspace) || kinds.contains(k))
+        })
+    }
 }
 
 /// Exact probes, in the order [`ConsoleAccess::for_user`] reads them.
-const EXACT: [(Action, Scope); 10] = [
+const EXACT: [(Action, Scope); 11] = [
     (Action::AlertView, Scope::Workspace),
     (Action::AlertManage, Scope::Workspace),
     (Action::NotificationManage, Scope::Workspace),
@@ -97,6 +151,7 @@ const EXACT: [(Action, Scope); 10] = [
     (Action::AnalyticsConfigure, Scope::Platform),
     (Action::View, Scope::Platform),
     (Action::AuditRead, Scope::WorkspaceAudit),
+    (Action::AnalyticsQuery, Scope::Workspace),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -163,19 +218,22 @@ async fn assignments_of(
     Ok(mine)
 }
 
-/// The actions `user`'s unexpired assignments grant at any scope: each
-/// assigned profile's latest revision, as the engine links it. An archived
-/// profile grants nothing.
-async fn assigned_actions(
+/// Adds what `user`'s unexpired assignments grant: each assigned profile's
+/// latest revision, as the engine links it. An archived profile grants
+/// nothing.
+async fn add_assigned(
+    grants: &mut Grants,
     permissions: &dyn PermissionRepository,
     user: UserId,
     now: Timestamp,
-) -> DomainResult<HashSet<Action>> {
-    let profiles: HashSet<_> =
-        assignments_of(permissions, user, now).await?.into_iter().map(|a| a.profile_id).collect();
-    let mut out = HashSet::new();
+) -> DomainResult<()> {
+    let mut scopes: HashMap<_, HashSet<EntityKind>> = HashMap::new();
 
-    for id in profiles {
+    for a in assignments_of(permissions, user, now).await? {
+        scopes.entry(a.profile_id).or_default().insert(a.scope.kind);
+    }
+
+    for (id, kinds) in scopes {
         let Some(p) = permissions.get_profile(id).await? else { continue };
 
         if p.archived_at.is_some() {
@@ -183,11 +241,13 @@ async fn assigned_actions(
         }
 
         if let Some(rev) = permissions.get_revision(p.id, p.revision).await? {
-            out.extend(rev.actions);
+            for kind in kinds {
+                grants.add(rev.actions.iter().copied(), kind);
+            }
         }
     }
 
-    Ok(out)
+    Ok(())
 }
 
 /// Whether `user` holds an unexpired access-profile assignment, directly or
@@ -267,15 +327,42 @@ impl WorkspaceReach {
 }
 
 impl ConsoleAccess<'_> {
+    /// Whether `user` may view a node through the environment it is assigned
+    /// to. Asked only when their scopes do not reach nodes on their own.
+    async fn views_assigned_node(&self, user: UserId, ws: WorkspaceId) -> DomainResult<bool> {
+        let reqs: Vec<AccessRequest> = self
+            .servers
+            .list_servers(Some(ws))
+            .await?
+            .into_iter()
+            .filter(|s| s.environment_id.is_some())
+            .map(|s| {
+                let ctx = AuthzContext { mfa: true };
+
+                AccessRequest::new(Principal::User(user), Action::View, EntityRef::server(s.id), ctx)
+            })
+            .collect();
+
+        Ok(self.authz.is_allowed_many(&reqs).await.contains(&true))
+    }
+
+    /// Whether an AI connector of `user` can ask for approval, or one did.
+    async fn has_approvals(&self, user: UserId) -> DomainResult<bool> {
+        let connected = self.connectors.list_connections(Some(user)).await?.iter().any(|c| c.revoked_at.is_none());
+
+        Ok(connected || !self.approvals.list_approvals(Some(user), 1).await?.is_empty())
+    }
+
     /// The capabilities of `user` in the deployment's workspace `ws` at
     /// `now` (assignments expired by then grant nothing).
     pub async fn for_user(&self, user: UserId, ws: WorkspaceId, now: Timestamp) -> DomainResult<ConsoleCapabilities> {
         let bindings = self.bindings.list_bindings_for_user(user).await?;
         let roles: HashSet<Role> = bindings.iter().map(|b| b.role).collect();
-        let mut anywhere = assigned_actions(self.permissions, user, now).await?;
+        let mut grants = Grants::default();
+        add_assigned(&mut grants, self.permissions, user, now).await?;
 
-        for role in &roles {
-            anywhere.extend(self.policy.role_actions(*role)?);
+        for b in &bindings {
+            grants.add(self.policy.role_actions(b.role)?, b.scope.kind);
         }
 
         // MFA-verified context on purpose: see the module documentation.
@@ -295,13 +382,27 @@ impl ConsoleAccess<'_> {
             .collect();
         let exact = self.authz.is_allowed_many(&reqs).await;
         let at = |i: usize| exact.get(i).copied().unwrap_or(false);
-        let any = |a: Action| anywhere.contains(&a);
+        let any = |a: Action| grants.any(a);
+        let in_projects = [EntityKind::Project, EntityKind::Environment];
+        let projects_view = grants.on(Action::View, &in_projects);
+        let services_view = projects_view || grants.on(Action::View, &[EntityKind::Service]);
+        let infrastructure_view = grants.on(Action::View, &[EntityKind::Cluster, EntityKind::Server]);
+        let nodes_view = infrastructure_view || (projects_view && self.views_assigned_node(user, ws).await?);
 
         let access_manage = at(5);
         let audit_platform = at(3);
 
         Ok(ConsoleCapabilities {
             fleet_view: any(Action::View),
+            services_view,
+            projects_view,
+            infrastructure_view,
+            nodes_view,
+            jobs_view: projects_view
+                || infrastructure_view
+                || (services_view && SERVICE_JOBS.into_iter().any(|a| grants.any(a))),
+            logs_view: any(Action::LogRead),
+            approvals: self.has_approvals(user).await?,
             terminal: any(Action::TerminalOpen),
             package_install: any(Action::PackageManage),
             software_updates: any(Action::ServerManage),
@@ -318,6 +419,7 @@ impl ConsoleAccess<'_> {
             vault: roles.contains(&Role::PlatformAdmin),
             forge_updates: at(6),
             analytics_configure: at(7),
+            analytics_query: at(10),
             plugins: at(8),
             platform_settings: at(8),
         })

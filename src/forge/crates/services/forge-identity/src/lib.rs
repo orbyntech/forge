@@ -16,6 +16,8 @@
 
 pub mod access;
 pub mod accounts;
+pub mod admin_mail;
+pub mod branding;
 pub mod captcha;
 pub mod cbor;
 pub mod challenge;
@@ -28,18 +30,21 @@ pub mod oidc;
 pub mod once_per_window;
 pub mod passkeys;
 pub mod password;
+mod password_login;
 pub mod password_recovery;
 pub mod pkce;
 mod service;
 pub mod session_activity;
 pub mod system_email;
 pub mod throttle;
+pub mod timezone;
 pub mod totp;
 pub mod webauthn;
 pub mod webhook_run_as;
 
 pub use connectors::{MAX_REDIRECT_URIS, redirect_host, validate_redirect_uri};
 pub use device::device_code_hash;
+pub use password_login::FactorProof;
 pub use service::{
     AuthenticatedSession, IdentityConfig, IdentityError, IdentityService, LoginOutcome, OAuthClient, TokenPair,
     WebSessionTokens, sign_in_names,

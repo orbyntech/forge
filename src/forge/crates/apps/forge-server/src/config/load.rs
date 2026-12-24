@@ -64,6 +64,10 @@ impl ServerConfig {
             cfg.names.suffix = v;
         }
 
+        if let Ok(v) = std::env::var("FORGE_AUDIT_CHECKPOINT_DIR") {
+            cfg.audit.checkpoint_dir = (!v.trim().is_empty()).then(|| v.trim().into());
+        }
+
         if let Ok(v) = std::env::var("FORGE_ENVIRONMENT") {
             cfg.environment = v.parse()?;
         }

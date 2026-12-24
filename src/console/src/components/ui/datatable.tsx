@@ -51,6 +51,11 @@ interface DataTableProps<T> {
   rows: readonly T[] | null | undefined;
   rowKey: (row: T) => string;
   columns: Column<T>[];
+  /** Header row above the filter bar, as on a `Card`. */
+  title?: string;
+  sub?: ReactNode;
+  /** Buttons at the right end of the header row. */
+  aside?: ReactNode;
   /** Text searched by the search box; without it the search box is hidden. */
   text?: (row: T) => string;
   placeholder?: string;
@@ -64,6 +69,8 @@ interface DataTableProps<T> {
   tools?: ReactNode;
   noun?: string;
   pageSize?: 10 | 25 | 50;
+  /** Compact rows until the user picks a density. */
+  dense?: boolean;
   loading?: boolean;
   error?: unknown;
   /** Shown when there are no rows at all (not when filters hide them). */
@@ -151,7 +158,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [dir, setDir] = useState(props.sort?.startsWith("-") ? -1 : 1);
   const [page, setPage] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [view, setView] = useViewPrefs(storageKey, { dense: false, grouped: !!groupBy, size: props.pageSize ?? (groupBy ? 25 : 10), hidden: columns.filter((c) => c.hidden).map((c) => c.id), order: columns.map((c) => c.id) });
+  const [view, setView] = useViewPrefs(storageKey, { dense: !!props.dense, grouped: !!groupBy, size: props.pageSize ?? (groupBy ? 25 : 10), hidden: columns.filter((c) => c.hidden).map((c) => c.id), order: columns.map((c) => c.id) });
   const searchRef = useRef<HTMLInputElement>(null);
   const nested = !!groupBy && view.grouped;
 
@@ -345,6 +352,15 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   return (
     <section className="card dt">
+      {props.title && (
+        <div className="hd">
+          <div className="grow" style={{ flexBasis: 200 }}>
+            <h2>{props.title}</h2>
+            {props.sub && <div className="xs muted">{props.sub}</div>}
+          </div>
+          {props.aside && <div className="r">{props.aside}</div>}
+        </div>
+      )}
       <div className="fbar">
         {text && (
           <label className="fsearch">

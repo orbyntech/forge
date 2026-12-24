@@ -66,7 +66,7 @@ Requests without the header behave as before. `GET` ignores it.
 | --- | --- | --- |
 | GET | `/auth/captcha[?login=<name>]` | public — whether the next password sign-in needs the [image CAPTCHA](#image-captcha), and a new picture when it does. `429` `throttled` after 60 pictures for one address (IPv6: one /64) in 15 minutes |
 | GET | `/auth/challenge[?login=<name>]` | public — a single-use [login challenge](#login-challenge) for the next password sign-in, or `{required: false}` when `[security] login_challenge` is off. `429` `throttled` when too many challenges are outstanding |
-| POST | `/auth/login` | public (throttled per account and client address, see below) — `{login, password, totp?, challenge_id?, nonce?, captcha_id?, captcha_answer?}`; each authenticator code works once; `login` is a username or an email (`email` is accepted as an alias). `challenge_id` and `nonce` are required while the login challenge is on; `captcha_id` and `captcha_answer` after failed sign-ins, see [Image CAPTCHA](#image-captcha) |
+| POST | `/auth/login` | public (throttled per account and client address, see below) — `{login, password, totp?, challenge_id?, nonce?, captcha_id?, captcha_answer?}`; an account with a passkey answers `401` `passkey_required`: sign in with [its passkey](#passkeys); each authenticator code works once; `login` is a username or an email (`email` is accepted as an alias). `challenge_id` and `nonce` are required while the login challenge is on; `captcha_id` and `captcha_answer` after failed sign-ins, see [Image CAPTCHA](#image-captcha) |
 | POST | `/auth/logout` | authenticated |
 | GET | `/me` | authenticated |
 | GET | `/me/capabilities` | authenticated — which console areas you may open, as flat booleans (see [Console capabilities](#console-capabilities)). Navigation hints only: every endpoint still authorizes its own requests |
@@ -76,7 +76,7 @@ Requests without the header behave as before. `GET` ignores it.
 | DELETE | `/me/sessions/{id}` | a signed-in session (`403` for an API key, service-account token or connector token) — signs out one of your own sessions by its `id` from the list, and ends terminals opened with it → `204`. `404` when you have no session with that id. Signing out the current session works; the next request then returns `401`. Audited (`session.revoke`, with the id and `current`) |
 | POST | `/auth/password-reset` | public — asks for a password reset link by email, see [Password reset](#password-reset) |
 | POST | `/auth/password-reset/check` | public — `{token}`: the account a reset link is for |
-| POST | `/auth/password-reset/confirm` | public — `{token, new_password, totp?}`: sets the new password |
+| POST | `/auth/password-reset/confirm` | public — `{token, new_password, totp?, passkey?}`: sets the new password |
 | POST | `/auth/step-up` | signed in, not with an API key (`403`); throttled — `{code}`: verifies an authenticator code and replaces the session with an MFA-verified one. A browser session gets new cookies and `{mfa: true, csrf_token}`. A bearer session (apps, the CLI) gets a new token pair, see [Step-up for bearer sessions](#step-up-for-bearer-sessions). `400` without an authenticator app; `401` `invalid_mfa` for a wrong code; `429` after 10 wrong codes in 15 minutes, shared with node revoke and remove. Audited (`auth.step_up`, also when denied; a throttled refusal once per person and window). Guarded actions return `403` with `title: step_up_required` when only this is missing |
 | POST | `/auth/totp` | authenticated — begin TOTP enrollment |
 | POST | `/auth/totp/confirm` | `{secret, code, password?}`: stores (or replaces) your authenticator app. Needs proof of identity, see the note below this table. `401` `invalid_mfa` for a wrong code. Audited (`auth.totp.enroll`, also when denied) |
@@ -108,7 +108,14 @@ up when it acts.
 
 | Field | Type | Cedar action and resource | Console areas |
 | --- | --- | --- | --- |
-| `fleet_view` | boolean | `view`, anywhere | **Applications**, **Projects**, **Services**, **Clusters**, **Nodes**, **Networks**, **Docker**, **Ingress**, **DNS**, **Logs**, **Jobs**, and the unlisted **Stacks** and **Installed packages** |
+| `fleet_view` | boolean | `view`, anywhere | (none: tells whether you can view anything at all) |
+| `services_view` | boolean | `view` on a service, an environment, a project or wider | **Services** |
+| `projects_view` | boolean | `view` on an environment, a project or wider | **Applications**, **Projects**, and the unlisted **Stacks** |
+| `infrastructure_view` | boolean | `view` on a node, a cluster or wider | **Applications**, **Clusters**, **Networks**, **Ingress**, **DNS** |
+| `nodes_view` | boolean | Like `infrastructure_view`, or `view` on a node through the environment it is assigned to | **Nodes**, **Docker**, and the unlisted **Installed packages** |
+| `jobs_view` | boolean | `view` on more than single services, or on a service together with `deploy`, `job.create` or `job.retry` | **Jobs** |
+| `logs_view` | boolean | `log.read`, anywhere | **Logs** |
+| `approvals` | boolean | none: you have an AI connector that is not revoked, or a request from one | **Approvals** in the sidebar (the page itself opens for every signed-in user) |
 | `terminal` | boolean | `terminal.open`, anywhere | **Terminal** |
 | `package_install` | boolean | `package.manage`, anywhere | **Templates** (and the App Store catalogue at `/app-store`) |
 | `software_updates` | boolean | `server.manage`, anywhere | **Updates** (agents), **Package updates** (`/apps-updates`) |
@@ -124,19 +131,22 @@ up when it acts.
 | `vault` | boolean | a `platform_admin` role binding | **Secrets & registries** (**Vault** and **Node logins** tabs) |
 | `forge_updates` | boolean | `system.update` on the platform | **Updates** |
 | `analytics_configure` | boolean | `analytics.configure` on the platform | (changes on **Settings → Analytics**) |
+| `analytics_query` | boolean | `analytics.query` on the workspace | **Settings → Analytics** (**Storage** and **Query**) |
 | `plugins` | boolean | `view` on the platform | **Plugins** |
 | `platform_settings` | boolean | `view` on the platform | **Settings**, **Secrets & registries** (**Registries** tab) |
 
-**Overview**, **Approvals** and **Profile** have no flag: every signed-in
-user sees them. A sidebar item with several flags shows when any of them is
-`true`.
+"Wider" means the workspace or the platform. **Overview** and **Profile**
+have no flag: every signed-in user sees them. A sidebar item with several
+flags shows when any of them is `true`. When **Logs** is the only page
+besides **Overview**, the console opens it after sign-in.
 
 ```json
-{"fleet_view": true, "terminal": true, "package_install": true, "software_updates": true,
+{"fleet_view": true, "services_view": false, "projects_view": false, "infrastructure_view": true,
+ "nodes_view": true, "jobs_view": true, "logs_view": true, "approvals": false, "terminal": true, "package_install": true, "software_updates": true,
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
  "notifications_manage": false, "audit_view": false, "audit_platform": false, "users_manage": false,
- "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false, "plugins": false,
- "platform_settings": false}
+ "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false,
+ "analytics_query": false, "plugins": false, "platform_settings": false}
 ```
 
 This example is an `operator` on one cluster.
@@ -377,10 +387,12 @@ server knows its public address; `GET /api/capabilities` then lists
    token is in the fragment, so the browser never sends it to the server; the
    console page reads it and sends it in request bodies only.
 3. `POST /api/v1/auth/password-reset/check` with `{token}` answers
-   `{"login": "alice", "mfa": true}`. `mfa` says that a code from the
-   authenticator app is needed too. The token is not used up.
+   `{"login": "alice", "mfa": true, "passkey": false}`. `mfa` says that a code from the
+   authenticator app is needed too; `passkey`, that the account's passkey is
+   needed instead. The token is not used up.
 4. `POST /api/v1/auth/password-reset/confirm` with
-   `{token, new_password, totp?}` answers `204`. The password must meet the
+   `{token, new_password, totp?, passkey?}` answers `204`. `passkey` is the
+   `{state, credential}` of a [passkey sign-in](#passkeys). The password must meet the
    policy (at least 12 characters). Then every session of the account ends
    (web, app and connector tokens; API keys stay), every reset link of the
    account is voided, and Forge emails a "password was changed" notice.
@@ -395,6 +407,7 @@ stored. Any password change voids the account's links.
 | `400` | `bad_request` | Confirm: the new password does not meet the policy. The link stays valid |
 | `401` | `mfa_required` | Confirm: the account has an authenticator app and `totp` is missing. The link stays valid |
 | `401` | `invalid_mfa` | Confirm: wrong or already-used code. The link stays valid |
+| `401` | `passkey_required` | Confirm: the account has a passkey and `passkey` is missing or another account's. The link stays valid |
 | `429` | `throttled` | Request: more than 3 requests for this `login` or 10 from this address (IPv6: one /64) in 15 minutes. Check and confirm: 10 refused links or codes from this address in 15 minutes |
 
 Audited as `auth.password.reset_requested` (actor `login:<name>`; `success`
@@ -1589,7 +1602,7 @@ Server-level settings, shown in the console under **Settings → Server**. See
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, mfa, config}` |
+| GET | `/server/settings` | `view` on the platform (a platform-scope role) — `{public_address, allowed_hosts, system_email, mfa, timezone, config}` |
 | PUT | `/server/public-address` | `system.update` on the platform, MFA-verified session — `{value}` pins the public address. Audited as `server.public_address.update` (refusals as `denied`) |
 | DELETE | `/server/public-address` | Same — clears it; background links use `public_url`, else the last administrator address. Audited as `server.public_address.clear` |
 | PUT | `/server/allowed-hosts` | `system.update` on the platform, MFA-verified session — `{hosts: [string]}` replaces the allowed host patterns. Applies at once. Audited as `server.allowed_hosts.update` with `from` and `to` (refusals as `denied`) |
@@ -1597,6 +1610,8 @@ Server-level settings, shown in the console under **Settings → Server**. See
 | PUT | `/server/system-email` | platform administrator role (`system.update` on the platform from another access profile is not enough), MFA-verified session — sets the [system email](#system-email) SMTP server. Audited as `server.system_email.update` without the password (refusals as `denied`) |
 | DELETE | `/server/system-email` | Same — forgets the settings: no account mail, no password reset by email. Audited as `server.system_email.clear` |
 | POST | `/server/system-email/test` | Same — `{to?}` sends a test message now, to `to` or your own email address. At most 5 per minute per person, then `429`. Audited as `server.system_email.test`; a throttled refusal once per person and minute |
+| PUT | `/server/timezone` | `system.update` on the platform, MFA-verified session — `{name}` sets the [time zone of emails](/docs/guides/settings-and-api-keys/#time-zone-of-emails): an IANA name such as `Europe/Amsterdam`; an unknown one is `400`. Audited as `server.timezone.update` with `from` and `to` |
+| DELETE | `/server/timezone` | Same — back to `UTC`. Audited as `server.timezone.clear` |
 | PUT | `/server/mfa` | `system.update` on the platform, MFA-verified session (or MFA not required now) — `{required: bool}` sets whether MFA-guarded actions need a verified second factor; overrides `[security] require_mfa` and applies at once to every session and token. `true` while you have no authenticator app or passkey of your own is `409` `mfa_not_enrolled`. Audited as `server.mfa_required.update` with `from` and `to` (refusals as `denied`). See [MFA policy at runtime](/docs/reference/configuration/#mfa-policy-at-runtime) |
 
 `PUT` and `DELETE /server/public-address` answer with the `public_address`
@@ -1620,6 +1635,13 @@ object:
 | `hosts` | string[] | The patterns |
 | `any` | boolean | Whether `*` is in the list |
 
+`PUT` and `DELETE /server/timezone` answer with the `timezone` object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | string | The zone's IANA name; `UTC` unless set |
+| `example` | string | The time of the answer as an email shows it, such as `2026-01-15 14:30:00 Asia/Karachi (UTC+05:00) · 2026-01-15 09:30:00 UTC` |
+
 `GET /server/settings` and `PUT /server/mfa` give the MFA policy as the `mfa`
 object:
 
@@ -1630,7 +1652,7 @@ object:
 | `configured` | boolean | `[security] require_mfa` from `forge.toml` and the environment |
 | `setting` | boolean or `null` | The runtime setting (`server.require_mfa`) |
 
-There is no `DELETE`: `forge-server mfa on|off` on the server host clears the
+There is no `DELETE` for it: `forge-server mfa on|off` on the server host clears the
 setting at the next start.
 
 ```sh
@@ -1642,6 +1664,37 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/mfa \
 ```json
 {"required":true,"source":"setting","configured":false,"setting":true}
 ```
+
+### Branding
+
+The console's name, texts and logo. See
+[Change the console's name and logo](/docs/guides/branding/).
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/branding` | none (public): the sign-in page shows it |
+| GET | `/branding/logo` | none (public): the uploaded image, or `404` while Forge's own logo is in use |
+| PUT | `/server/branding` | `system.update` on the platform, MFA-verified session. Replaces the texts. Audited as `server.branding.update` with `from` and `to`, without the image |
+| DELETE | `/server/branding` | Same. Goes back to the defaults and deletes the logo. Audited as `server.branding.reset` |
+
+The `PUT` body. An empty or missing text uses its default:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `app_name` | string | At most 40 characters |
+| `tagline` | string | At most 60 characters |
+| `browser_title` | string | At most 60 characters; the default is `app_name` |
+| `login_message` | string | At most 120 characters |
+| `logo` | string | A `data:image/…;base64,…` URL of a PNG, JPEG, WebP, GIF or SVG, at most 256 KB encoded. `""` removes the logo; without the field it stays |
+
+`GET`, `PUT` and `DELETE` answer with the branding in effect:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `app_name`, `tagline`, `browser_title`, `login_message` | string | The texts the console shows |
+| `logo` | string or `null` | Identifies the uploaded logo; add it to the image's URL as `?v=<logo>` so browsers fetch a new one. `null` for Forge's own |
+| `custom` | boolean | Whether anything differs from the defaults |
+| `defaults` | object | The four default texts |
 
 `config` holds `public_url` (string or `null`), `node_public_url`,
 `agent_public_url`, `cookie_secure` and `trusted_proxies` from `forge.toml`,
@@ -1895,6 +1948,87 @@ returned by `GET /analytics/status`.
 Each restart is audited as `analytics.worker.restart` (actor `system:forge`)
 with `details.reason` and `details.detail`.
 
+## Analytics storage and queries
+
+What the analytics store holds, SQL on it and saved queries. The console
+shows them under **Admin → Settings → Analytics**. See
+[See and query the analytics store](/docs/guides/analytics-settings/#see-and-query-the-analytics-store).
+
+Every endpoint needs `analytics.query` on the workspace, which the
+**Admin** and **Platform admin** roles have.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/analytics/storage` | Sizes, row counts and columns → storage view below |
+| GET | `/analytics/storage/services` | Stored log events per service → `{items: [{service_id, rows, text_bytes, oldest, newest}]}`, the largest first, at most 500. `service_id` is `null` for events of no service. `text_bytes` is their text before compression; `oldest` and `newest` are event times in epoch ms. Reads every event, so call it sparingly |
+| GET | `/analytics/logs/export?format=&service=&name=&check=` | MFA-verified session — stored log events as a file, streamed → [below](#get-analyticslogsexport). Audited as `analytics.logs.export` with `format` and `scope` |
+| POST | `/analytics/query` | MFA-verified session — `{sql, limit?, confirm?}` runs one statement → outcome below. Audited as `analytics.query.run` or `analytics.query.delete_rows` with the first 2,000 characters of the SQL |
+| GET | `/analytics/queries` | `{items: [{id, name, sql, created_at, updated_at}]}`, by name |
+| POST | `/analytics/queries` | `{name, sql}` → `201` with the query. Audited as `analytics.saved_query.create` |
+| PUT | `/analytics/queries/{id}` | `{name, sql}` → the changed query. Audited as `analytics.saved_query.update` |
+| DELETE | `/analytics/queries/{id}` | `204`, also when it is already gone. Audited as `analytics.saved_query.delete` |
+
+Everyone with the permission shares one list of saved queries: at most 200,
+with a unique name of 1 to 80 characters and up to 20,000 bytes of SQL.
+
+### `GET /analytics/storage`
+
+`{engine, groups}`. `engine` is `duckdb` or `clickhouse`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `groups[].kind` | string | `logs`, `metrics` (per minute), `processes` (top processes) or `rollups` (hourly history) |
+| `groups[].bytes`, `groups[].files` | integer | Size on disk, and the number of files (DuckDB) or active parts (ClickHouse) |
+| `groups[].tables[]` | object | `{name, rows, bytes, oldest, newest, columns}`. `bytes` is `null` when the tables of a group share their files (DuckDB). `oldest` and `newest` are event times in epoch ms, or `null` |
+| `groups[].tables[].columns[]` | object | `{name, kind}`, with the engine's type name |
+
+### `GET /analytics/logs/export`
+
+| Parameter | Description |
+| --- | --- |
+| `format` | `txt`, `tsv` or `parquet`. Required |
+| `service` | A service id, also of a removed service, or `none` for events of no service. Left out: every event |
+| `name` | File name without its extension, up to 100 characters. Default `forge-logs` |
+| `check` | `true` only checks the permission, the MFA verification and the parameters → `204` |
+
+The answer is `application/octet-stream` with a `Content-Disposition`, sent
+in chunks while the engine writes it. If the engine fails after the download
+began, the connection is closed before the body is complete.
+
+TSV and Parquet have the columns `time`, `level`, `service_id`, `server_id`,
+`source`, `stack`, `container_name`, `container_id`, `stream`, `message`,
+`message_template`, `exception`, `trace_id`, `span_id` and `properties`
+(JSON). `time` is in UTC. In TSV, tabs, line breaks and backslashes in a value
+are written as `\t`, `\n`, `\r` and `\\`. A `txt` line is `<time> <level>
+<message>`, with the container name, or else the service id, before the message.
+
+### `POST /analytics/query`
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sql` | string | One `SELECT` (or `WITH … SELECT`), or `DELETE FROM <table> [WHERE <condition>]`, in the engine's SQL dialect |
+| `limit` | integer | Most rows to return, 1 to 5000. Default 500 |
+| `confirm` | boolean | `true` deletes the rows a `DELETE` matches. Default `false`: they are only counted |
+
+The answer depends on `kind`:
+
+| `kind` | Fields |
+| --- | --- |
+| `rows` | `columns` (`{name, kind}`), `rows` (each cell is text or `null`) and `truncated`, `true` when there were more rows, or more than 8 MiB. A cell is cut at 8 KiB |
+| `would_delete` | `table` and `rows`, the number of rows the `DELETE` matches. Nothing was deleted |
+| `deleted` | `table` and `rows`, the number of rows deleted |
+
+| Status | Code | When |
+| --- | --- | --- |
+| `400` | `bad_request` | The engine or Forge refused the statement; `detail` has the reason |
+| `403` | `step_up_required` | The session is not MFA-verified |
+| `409` | `query_name_taken` | Another saved query has the name |
+| `409` | `query_limit` | 200 queries are saved |
+| `503` | `search_busy` | Four statements, or two exports, are already running |
+
+The `503` codes of an analytics store that cannot be reached are the same
+as for [log searches](#service-logs).
+
 ## Clusters and onboarding
 
 | Method | Path | Permission |
@@ -2044,7 +2178,8 @@ approved and a fingerprint of the whole definition except the image tag
 (the runtime, every spec field including the image repository, and every
 variable). A later delivery reuses it on a node when the definition still
 has that fingerprint and the approving job covered every privileged
-setting the node needs. The node's job then runs as that approving
+setting the node needs. While MFA is required, an approval given without a
+verified factor does not count. The node's job then runs as that approving
 deploy's principal and context, and the job engine re-checks
 `stack.privileged` against them at every step. Any other change to the
 service (another repository, port, volume or variable) voids the approval:
@@ -2321,7 +2456,7 @@ rm -f report-header
 | POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
 | GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
 | POST | `/services/{id}/convert-to-stack` | `deploy` on the service, `stack.manage` on its environment and, when the service has sealed variables, `secret.read` on the environment (MFA step-up; refused with an API key, `403` audited as a denial) — `{name?, server_id?, dry_run?}` → `201 {stack, preview}`. With `dry_run: true` (default `false`), only `deploy` on the service is checked and nothing is created: → `200 {stack, compose, variables, sealed}`, the stack name, the compose file and the variable names (all, and the sealed ones), never values. Creates a compose stack from a single-container service: the compose file has one service named after the stack, with the image, ports, volumes and other settings, and references every variable as `${KEY}`. The values, sealed ones included, go into the stack's sealed `.env` on the server and never into the answer. `name` defaults to the service's name; `server_id` defaults to the one node the service is placed on (`400` when it is on no node or on several). The first revision's note is `converted from service <name>`. Nothing is deployed and the service stays. Refused (`400`) for a native service, a Swarm service and a service that mounts credential vault files (`secret_files`). Audited as `service.convert_to_stack` with `service`, `stack`, `variables` and `sealed` (names only) |
-| GET | `/services/{id}/privileged-approvals` | `view` on the service → `[{server_id, job, fingerprint, by, at, current}]`: per node, the MFA-approved deploy job that approved the service's privileged settings, who approved (`{type, id}`), when (epoch ms), the definition's fingerprint (SHA-256, hex) and `current`, `true` while the definition still matches except for the image tag, so a webhook or watched tag may deploy it. Empty when no deploy with privileged settings ran with MFA |
+| GET | `/services/{id}/privileged-approvals` | `view` on the service → `[{server_id, job, fingerprint, by, at, verified, current}]`: per node, the MFA-approved deploy job that approved the service's privileged settings, who approved (`{type, id}`), when (epoch ms), the definition's fingerprint (SHA-256, hex), `verified`, whether the approver had verified a second factor, and `current`, `true` while the definition still matches except for the image tag (and, where MFA is required, `verified` is `true`), so a webhook or watched tag may deploy it. Empty when no deploy with privileged settings ran with MFA |
 | GET / PUT / DELETE | `/services/{id}/watch` | `GET`: `view` on the service → the [watch object](#watched-image-tags) or `null`. `PUT`: `deploy` on the service — `{interval_minutes, window?}` → the watch object; audited as `service.tag_watch.set`. `DELETE`: `deploy` on the service → `204`; audited as `service.tag_watch.off`. See [Watched image tags](#watched-image-tags) |
 | POST | `/services/{id}/env/{key}/reveal` | `secret.read` on the service's environment (`platform_admin`, `workspace_admin`), MFA step-up; refused with an API key (`403`, audited as a denial) — no body → `{key, value}`: the stored value of the variable `key`. A secret variable's sealed value is opened; a plain variable returns its value. `404` when the service has no such variable. Every reveal is audited as `service.env_reveal` with the service and variable name, never the value |
 | PUT | `/services/{id}/instances` | `deploy` + `server.manage` on each node — `[{server_id, role: active\|standby}]`. For a `systemd` service, each newly added Linux node gets an `app.action` job with action `prepare`: the node creates the service's account and folder `/srv/forge/apps/<environment>/<service>`, and Forge approves a writable service file root on it, so you can upload code before the first deploy. Removing a placement that was never deployed removes that root |
@@ -3845,6 +3980,17 @@ curl -s -H "Authorization: Bearer $FORGE_TOKEN" \
 Fetch the next page with `before=4120` and the same filters. New entries
 written in the meantime don't shift the pages, because the cursor is a
 sequence number, not an offset.
+
+`GET /audit/verify` walks the whole chain and answers:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `ok` | boolean | Whether every entry verifies and the newest checkpoint matches |
+| `entries_checked` | integer | Entries that verified |
+| `head_hash` | string or `null` | Hash of the newest entry; `null` when verification failed |
+| `first_invalid` | `[seq, reason]` or `null` | The first entry that fails, and why |
+| `checkpoint` | `{seq, at}` or `null` | The newest [checkpoint](/docs/concepts/audit/#checkpoints); `null` before the first one |
+| `checkpoint_error` | string or `null` | Why the copies in `[audit] checkpoint_dir` could not be read, or that a checkpoint file has lines the audit key did not sign (`ok` is then `false`, and `first_invalid` may be `null`) |
 
 Each entry has `source_ip`: the client address of the request behind it (the
 TCP peer, or behind a trusted proxy the forwarded client), or `null` for

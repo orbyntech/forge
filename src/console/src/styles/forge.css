@@ -804,8 +804,10 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .bp-nav { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--color-muted); padding: 5px 7px; border-radius: 7px; }
 .bp-nav svg { width: 13px; height: 13px; }
 .bp-nav.on { background: color-mix(in srgb, var(--a) 14%, transparent); color: var(--a); font-weight: 600; }
-.bp-login { border: 1px solid var(--color-line); border-radius: 12px; padding: 14px 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; background: radial-gradient(circle at 30% 0, color-mix(in srgb, var(--a2) 18%, transparent), transparent 60%), var(--color-panel); }
-.bp-btn { margin-top: 4px; padding: 4px 16px; border-radius: 8px; color: #fff; font-size: 11.5px; font-weight: 600; background: linear-gradient(135deg, var(--a), var(--a2)); }
+.bp-login { border: 1px solid var(--color-line); border-radius: 12px; padding: 14px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--color-panel); }
+.bp-login .bp-brand { margin-bottom: 4px; }
+.bp-field { height: 18px; border: 1px solid var(--color-line); border-radius: 6px; }
+.bp-btn { margin-top: 4px; padding: 4px 16px; text-align: center; border-radius: 8px; color: #fff; font-size: 11.5px; font-weight: 600; background: linear-gradient(135deg, var(--a), var(--a2)); }
 .smtp-pre { display: flex; flex-wrap: wrap; gap: 6px; }
 .smtp-pre .pick { padding: 7px 12px; font: inherit; font-weight: 600; font-size: 12.5px; }
 .smtp-pre .pick.on::after { display: none; }
@@ -834,7 +836,9 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .menu svg { color: var(--color-muted); }
 .menu hr { border: 0; border-top: 1px solid var(--color-line); margin: 4px 0; }
 .menu .danger { color: var(--color-bad); } .menu .danger svg { color: var(--color-bad); }
-.brand .logo img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.brand .logo img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; }
+/* An uploaded logo brings its own background */
+.brand .logo.own { background: none; box-shadow: none; flex: none; }
 @media (max-width: 1180px) { .acct-t { display: none; } .acct { padding-right: 6px; } }
 
 /* ---------- Applications launcher ---------- */

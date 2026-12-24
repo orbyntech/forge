@@ -12,6 +12,7 @@ use crate::agent_hub::CommandQueue;
 use crate::api::NodeJobRunner;
 use crate::state::AppState;
 use forge_telemetry::analytics_control::AnalyticsControl;
+use forge_telemetry::analytics_queries::AnalyticsQueries;
 use forge_telemetry::container_telemetry::ContainerTelemetry;
 use forge_telemetry::log_signals::LogSignalService;
 use forge_telemetry::logs::Logs;
@@ -42,6 +43,8 @@ pub struct TelemetryArea {
     pub container_telemetry: Arc<ContainerTelemetry>,
     /// Analytics settings changed at runtime (D-136).
     pub analytics_control: Arc<AnalyticsControl>,
+    /// The analytics store for administrators: figures, SQL, saved queries (D-297).
+    pub analytics_queries: Arc<AnalyticsQueries>,
     /// The nodes the handlers read, and the peers of a connectivity check.
     pub nodes: Arc<TelemetryNodes>,
     /// Containers of many nodes at once (`GET /docker/containers`).
