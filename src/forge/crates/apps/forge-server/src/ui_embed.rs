@@ -100,6 +100,7 @@ mod tests {
         let mut b = BrandingView {
             texts: texts("A <b> & C"),
             logo: Some("abc".into()),
+            logo_in_email: true,
             custom: true,
             defaults: texts("Orbyn Forge"),
         };

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use forge_core::Clock;
 use forge_core::alerts::AlertRepository;
+use forge_core::mail_brand::MailBranding;
 use forge_core::notifications::NotificationRepository;
 use forge_core::shown_time::ShownTime;
 
@@ -25,6 +26,8 @@ pub struct Notifier {
     pub clock: Arc<dyn Clock>,
     /// Writes the times in emails (D-304).
     pub times: Arc<dyn ShownTime>,
+    /// The name and picture emails carry (D-305).
+    pub brand: Arc<dyn MailBranding>,
     pub config: NotifyConfig,
     pub pauses: ChannelPauses,
     pub silences: Silences,

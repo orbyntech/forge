@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 
 import { type Branding, type BrandingTexts, logoUrl, useResetBranding, useSetBranding } from "../../api/branding";
 import { errorText, useToast } from "../../app/toast";
-import { imageToDataUrl } from "../ClusterBadge";
+import { emailLogo, imageToDataUrl } from "../ClusterBadge";
 import { Badge, Button, Confirm, Input, UnsavedBar } from "../ui";
 import { Card } from "../ui/forge";
 import { BrandingPreview } from "./BrandingPreview";
@@ -15,7 +15,7 @@ const MAX_LOGO = 256 * 1024;
 type Key = keyof BrandingTexts;
 
 const FIELDS: { key: Key; label: string; hint: string; max: number }[] = [
-  { key: "app_name", label: "App name", hint: "In the sidebar and on the sign-in page.", max: 40 },
+  { key: "app_name", label: "App name", hint: "In the sidebar, on the sign-in page and in emails.", max: 40 },
   { key: "tagline", label: "Tagline", hint: "The small line under the name in the sidebar.", max: 60 },
   { key: "browser_title", label: "Browser title", hint: "On the browser tab and in bookmarks. Follows the app name when empty.", max: 60 },
   { key: "login_message", label: "Sign-in message", hint: "Under the name on the sign-in page.", max: 120 },
@@ -58,6 +58,8 @@ export function BrandingForm({ branding }: { branding: Branding }) {
   const [form, setForm] = useState(initial);
   /** undefined: the stored logo; "": Forge's own; else the new image. */
   const [logo, setLogo] = useState<string>();
+  /** `logo` as emails show it. */
+  const [mailLogo, setMailLogo] = useState<string>();
   const [over, setOver] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -82,6 +84,7 @@ export function BrandingForm({ branding }: { branding: Branding }) {
     try {
       const url = await imageToDataUrl(file);
       if (url.length > MAX_LOGO) return toast("The logo is too large: at most 190 KB", "error");
+      setMailLogo(await emailLogo(url));
       setLogo(url);
     } catch {
       toast("This image cannot be read", "error");
@@ -97,14 +100,14 @@ export function BrandingForm({ branding }: { branding: Branding }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate({ ...form, logo }, { onSuccess: () => toast("Branding saved"), onError: (err) => toast(errorText(err), "error") });
+        save.mutate({ ...form, logo, email_logo: logo ? mailLogo : undefined }, { onSuccess: () => toast("Branding saved"), onError: (err) => toast(errorText(err), "error") });
       }}
     >
       <div className="split">
         <Card
           flush
           title="Identity"
-          sub="Everyone who opens this console sees it, before and after sign-in."
+          sub="Everyone who opens this console sees it, before and after sign-in, and in the emails it sends."
           aside={
             <span className="flex items-center gap-2">
               <Badge tone={branding.custom ? "ok" : "muted"}>{branding.custom ? "custom" : "default"}</Badge>
@@ -137,7 +140,8 @@ export function BrandingForm({ branding }: { branding: Branding }) {
             <div className="min-w-0 flex-1 basis-56 space-y-2">
               <div>
                 <p className="text-sm-dense font-semibold">Logo</p>
-                <p className="text-xs text-muted">Also the browser tab icon. A square PNG, JPEG, WebP, GIF or SVG; drop it here or upload it.</p>
+                <p className="text-xs text-muted">Also the browser tab icon, and in emails. A square PNG, JPEG, WebP, GIF or SVG; drop it here or upload it.</p>
+                {logo === undefined && branding.logo && !branding.logo_in_email && <p className="text-xs text-warn">Emails show only the app name: upload the logo again to add it there.</p>}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={() => picker.current?.click()}>

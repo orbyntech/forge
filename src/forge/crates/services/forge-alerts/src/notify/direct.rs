@@ -12,7 +12,7 @@ pub use forge_core::mail::{DirectMail, accepted};
 use forge_core::notifications::{EmailSettings, FailureClass};
 use forge_core::{DeliveryId, DomainResult};
 
-use super::email::mail_plain;
+use super::email::{letter, mail_plain};
 use super::{EmailInput, Notifier, OutboundMail, SendOutcome};
 
 impl Notifier {
@@ -35,6 +35,8 @@ impl Notifier {
             _ => mail.subject.clone(),
         };
 
+        let brand = self.brand.mail_brand();
+
         let out = OutboundMail {
             host,
             port: smtp.smtp_port,
@@ -46,7 +48,8 @@ impl Notifier {
             bcc: Vec::new(),
             subject,
             body: mail.body.clone(),
-            html: None,
+            html: Some(letter(mail, &brand)),
+            mark: brand.mark,
             delivery_id: DeliveryId::new(),
             at: self.clock.now(),
         };

@@ -134,6 +134,7 @@ pub(crate) async fn agent_key(config: ServerConfig, cmd: AgentKeyCmd) -> anyhow:
 pub(crate) async fn system_email(config: ServerConfig, action: SystemEmailAction) -> anyhow::Result<()> {
     use forge_alerts::notify::SendOutcome;
     use forge_alerts::notify::direct::{DirectMail, accepted};
+    use forge_core::mail::mail_plain;
     use forge_identity::system_email::{AUDIT_CLEAR, AUDIT_TEST, AUDIT_UPDATE, SystemEmailInput};
 
     let state = Services::build(config).await?;
@@ -184,10 +185,12 @@ pub(crate) async fn system_email(config: ServerConfig, action: SystemEmailAction
             println!("System email cleared: Forge sends no account mail.");
         }
         SystemEmailAction::Test { to } => {
+            let name = mail_plain(&mail.brand().name);
             let m = DirectMail {
                 to: to.clone(),
-                subject: "[TEST] System email from Orbyn Forge".into(),
-                body: "This is a test of the system email of Orbyn Forge, sent from the server host.\n".into(),
+                subject: format!("[TEST] System email from {name}"),
+                body: format!("This is a test of the system email of {name}, sent from the server host.\n"),
+                action: None,
             };
             let outcome = mail.send(&m).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             let sent = accepted(outcome);

@@ -25,7 +25,8 @@ fn resource_label(p: &Payload) -> String {
 }
 
 /// One paragraph saying what happened, and what to check, by subject family.
-pub(super) fn explain(p: &Payload, a: &AlarmView) -> (String, &'static [&'static str]) {
+/// `forge` is this installation's name; the checks say `Forge`.
+pub(super) fn explain(p: &Payload, a: &AlarmView, forge: &str) -> (String, &'static [&'static str]) {
     let who = resource_label(p);
     let subject = p.observation.as_ref().map_or("", |o| o.subject.as_str());
     let value = value_text(p);
@@ -50,7 +51,7 @@ pub(super) fn explain(p: &Payload, a: &AlarmView) -> (String, &'static [&'static
         let why = mail_plain(a.end_reason.as_deref().unwrap_or("tracking stopped"));
         return (
             format!(
-                "Forge stopped tracking the alarm \u{201c}{}\u{201d} on {} without seeing it recover ({why}). The problem may still be there.",
+                "{forge} stopped tracking the alarm \u{201c}{}\u{201d} on {} without seeing it recover ({why}). The problem may still be there.",
                 mail_plain(&a.title),
                 who.to_lowercase_first()
             ),
@@ -68,7 +69,7 @@ pub(super) fn explain(p: &Payload, a: &AlarmView) -> (String, &'static [&'static
     if subject == "node.agent.status" {
         return (
             format!(
-                "{who} has{still} not reported to Forge for {open}. Its agent status is {val}, so Forge cannot see or manage it."
+                "{who} has{still} not reported to {forge} for {open}. Its agent status is {val}, so {forge} cannot see or manage it."
             ),
             &[
                 "Is the machine powered on and reachable on the network?",

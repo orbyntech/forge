@@ -26,7 +26,22 @@ pub const fn accepted(outcome: SendOutcome) -> bool {
     matches!(outcome, SendOutcome::Smtp(200..=299))
 }
 
-/// One plain-text email to one person.
+/// The one thing a message asks its reader to do.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MailAction {
+    /// On the button.
+    pub label: &'static str,
+    /// May carry a secret (a reset link).
+    pub url: String,
+}
+
+impl std::fmt::Debug for MailAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MailAction").field("label", &self.label).finish_non_exhaustive()
+    }
+}
+
+/// One email to one person.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DirectMail {
     pub to: String,
@@ -34,6 +49,9 @@ pub struct DirectMail {
     /// Plain text. It may carry a secret (a reset link), so it is never
     /// printed.
     pub body: String,
+    /// A link in `body`, on a line of its own, that the HTML part shows as a
+    /// button.
+    pub action: Option<MailAction>,
 }
 
 impl std::fmt::Debug for DirectMail {

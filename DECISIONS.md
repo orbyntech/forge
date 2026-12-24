@@ -2088,7 +2088,7 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 
 ## D-299 The console's name and logo are a public server setting
 
-**Status.** In force. Extends D-120.
+**Status.** Amended by D-305. Extends D-120.
 **Decision.** A platform administrator sets the app name, tagline, browser title, sign-in message and logo under **Settings → Branding**, with MFA like every server setting. They are one runtime setting (`server.branding`), kept in memory. Reading them needs no sign-in. The server writes the title and icon into the page itself, so a tab shows them before any script runs.
 **Why.** Teams that run Forge for others want their own name on it, on the sign-in page too.
 **Notes.** The logo is served from its own URL with a `sandbox` content security policy, because an uploaded SVG could otherwise run scripts on the console's origin. Emails, the CLI and the version line keep the Forge name.
@@ -2127,3 +2127,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A platform administrator sets one IANA time zone for the server (`server.timezone`, UTC by default). Emails write each time in it, with its name and offset, followed by UTC. Services write times through the `ShownTime` port. The zone data is compiled in (`jiff`, MIT or Unlicense, already in the lockfile).
 **Why.** People had to convert the times in alert mails, and an offset alone does not follow daylight saving.
 **Notes.** Webhook payloads, the API and logs keep epoch milliseconds or UTC. The console uses each browser's own zone.
+
+## D-305 Emails carry the administrator's name and logo
+
+**Status.** In force. Amends D-299; extends D-119.
+**Decision.** Every email uses the app name and logo from **Settings → Branding**, read through the `MailBranding` port for each message. The console stores a square PNG of the logo beside it, attached inline as Forge's own mark is. Without a picture that mail clients show, the email has the name only. Reset links, notices and test messages get an HTML part too.
+**Why.** People got mail from "Orbyn Forge" for a console with another name, which looks like phishing.
+**Notes.** The PNG is made in the browser, so the server needs no SVG renderer. Webhook and Slack messages and the CLI keep the Forge name.

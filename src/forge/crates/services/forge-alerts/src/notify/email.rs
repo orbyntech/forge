@@ -11,6 +11,7 @@
 //! message.
 
 use forge_core::alerts::AlarmState;
+use forge_core::mail_brand::{FORGE_NAME, MailBrand};
 use forge_core::notifications::DeliveryEvent;
 use forge_core::shown_time::ShownTime;
 
@@ -20,7 +21,12 @@ use super::payload::Payload;
 
 pub mod html;
 
-pub use html::{MARK_CID, Why, html};
+pub use html::{MARK_CID, Why, html, letter};
+
+/// A channel test's message, which names Forge for every kind of channel.
+fn test_message(p: &Payload, brand: &MailBrand) -> String {
+    p.message.as_deref().unwrap_or("Test notification from Orbyn Forge.").replace(FORGE_NAME, &brand.name)
+}
 
 /// The marker of an event in the subject: `FIRING`, `REMINDER`, `RESOLVED`,
 /// `ENDED` or `TEST`.
@@ -39,7 +45,7 @@ pub const fn marker(event: DeliveryEvent) -> &'static str {
 /// channel's prefix, with ` (after silence)` when a silence held the news
 /// back.
 #[must_use]
-pub fn subject(p: &Payload, prefix: Option<&str>) -> String {
+pub fn subject(p: &Payload, prefix: Option<&str>, brand: &MailBrand) -> String {
     let mut s = String::new();
 
     if let Some(pre) = prefix.map(mail_plain).filter(|x| !x.trim().is_empty()) {
@@ -60,7 +66,7 @@ pub fn subject(p: &Payload, prefix: Option<&str>) -> String {
                 s.push_str(&mail_plain(r.name.as_deref().unwrap_or(&r.id)));
             }
         }
-        None => s.push_str(" Test notification from Orbyn Forge"),
+        None => s.push_str(&format!(" Test notification from {}", mail_plain(&brand.name))),
     }
 
     if p.after_silence.is_some() {
@@ -80,11 +86,12 @@ fn observed(value: &serde_json::Value) -> Option<String> {
 
 /// The plain-text body; `times` writes its times.
 #[must_use]
-pub fn body(p: &Payload, times: &dyn ShownTime) -> String {
+pub fn body(p: &Payload, times: &dyn ShownTime, brand: &MailBrand) -> String {
     let Some(alarm) = &p.alarm else {
         return format!(
-            "{}\n\nThis channel can deliver Orbyn Forge alarm notifications.\nSent at: {}\nDelivery: {}\n",
-            p.message.as_deref().unwrap_or_default(),
+            "{}\n\nThis channel can deliver {} alarm notifications.\nSent at: {}\nDelivery: {}\n",
+            test_message(p, brand),
+            mail_plain(&brand.name),
             times.show(p.event.at),
             p.delivery_id
         );
@@ -205,22 +212,29 @@ mod tests {
 
     #[test]
     fn subjects_name_the_event_severity_alarm_and_resource() {
-        assert_eq!(subject(&payload(DeliveryEvent::Fired), None), "[FIRING][critical] Node offline \u{2014} lab-b");
         assert_eq!(
-            subject(&payload(DeliveryEvent::Resolved), Some("[prod]")),
+            subject(&payload(DeliveryEvent::Fired), None, &MailBrand::FORGE),
+            "[FIRING][critical] Node offline \u{2014} lab-b"
+        );
+        assert_eq!(
+            subject(&payload(DeliveryEvent::Resolved), Some("[prod]"), &MailBrand::FORGE),
             "[prod] [RESOLVED][critical] Node offline \u{2014} lab-b"
         );
-        assert!(subject(&payload(DeliveryEvent::Reminder), None).starts_with("[REMINDER][critical]"));
-        assert!(subject(&payload(DeliveryEvent::Ended), None).starts_with("[ENDED]"));
+        assert!(
+            subject(&payload(DeliveryEvent::Reminder), None, &MailBrand::FORGE).starts_with("[REMINDER][critical]")
+        );
+        assert!(subject(&payload(DeliveryEvent::Ended), None, &MailBrand::FORGE).starts_with("[ENDED]"));
         let mut p = payload(DeliveryEvent::Fired);
         p.after_silence = Some(AfterSilence { silence_id: SilenceId::new() });
-        assert!(subject(&p, None).ends_with("lab-b (after silence)"));
+        assert!(subject(&p, None, &MailBrand::FORGE).ends_with("lab-b (after silence)"));
         let mut t = payload(DeliveryEvent::Test);
         t.alarm = None;
         t.resource = None;
         t.message = Some("Test notification from Orbyn Forge. No alarm fired.".into());
-        assert_eq!(subject(&t, Some("  ")), "[TEST] Test notification from Orbyn Forge");
-        assert!(body(&t, &UtcTime).starts_with("Test notification from Orbyn Forge. No alarm fired."));
+        assert_eq!(subject(&t, Some("  "), &MailBrand::FORGE), "[TEST] Test notification from Orbyn Forge");
+        assert!(
+            body(&t, &UtcTime, &MailBrand::FORGE).starts_with("Test notification from Orbyn Forge. No alarm fired.")
+        );
     }
 
     #[test]
@@ -230,17 +244,17 @@ mod tests {
             a.title = "x\r\nBcc: victim@example.com\u{202e} see https://evil.example".into();
         }
 
-        let s = subject(&p, Some("[ops]\r\nX-Evil: 1"));
+        let s = subject(&p, Some("[ops]\r\nX-Evil: 1"), &MailBrand::FORGE);
         assert!(!s.contains('\n') && !s.contains('\r') && !s.contains('\u{202e}'), "{s}");
         assert!(!s.contains("https://evil"), "{s}");
-        let b = body(&p, &UtcTime);
+        let b = body(&p, &UtcTime, &MailBrand::FORGE);
         assert!(!b.contains("\nBcc:") && !b.contains("https://evil"), "{b}");
         assert_eq!(mail_plain(&"y".repeat(500)).chars().count(), 200);
     }
 
     #[test]
     fn the_body_carries_the_facts_and_the_console_link() {
-        let b = body(&payload(DeliveryEvent::Fired), &UtcTime);
+        let b = body(&payload(DeliveryEvent::Fired), &UtcTime, &MailBrand::FORGE);
 
         for want in [
             "An alarm is firing.",
@@ -256,7 +270,7 @@ mod tests {
 
         let mut r = payload(DeliveryEvent::Reminder);
         r.links = None;
-        let b = body(&r, &UtcTime);
+        let b = body(&r, &UtcTime, &MailBrand::FORGE);
         assert!(b.contains("Nobody has acknowledged") && !b.contains("Open the alarm"), "{b}");
     }
 }

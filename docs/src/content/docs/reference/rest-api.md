@@ -1667,8 +1667,8 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/mfa \
 
 ### Branding
 
-The console's name, texts and logo. See
-[Change the console's name and logo](/docs/guides/branding/).
+The name, texts and logo of the console and its emails. See
+[Change the name and logo](/docs/guides/branding/).
 
 | Method | Path | Permission |
 | --- | --- | --- |
@@ -1686,6 +1686,7 @@ The `PUT` body. An empty or missing text uses its default:
 | `browser_title` | string | At most 60 characters; the default is `app_name` |
 | `login_message` | string | At most 120 characters |
 | `logo` | string | A `data:image/…;base64,…` URL of a PNG, JPEG, WebP, GIF or SVG, at most 256 KB encoded. `""` removes the logo; without the field it stays |
+| `email_logo` | string | The new `logo` as a square PNG `data:` URL, for emails: mail apps do not show SVG, and not all show WebP. Only together with `logo`; otherwise `400` |
 
 `GET`, `PUT` and `DELETE` answer with the branding in effect:
 
@@ -1693,6 +1694,7 @@ The `PUT` body. An empty or missing text uses its default:
 | --- | --- | --- |
 | `app_name`, `tagline`, `browser_title`, `login_message` | string | The texts the console shows |
 | `logo` | string or `null` | Identifies the uploaded logo; add it to the image's URL as `?v=<logo>` so browsers fetch a new one. `null` for Forge's own |
+| `logo_in_email` | boolean | Whether emails show the uploaded logo; `false` for an SVG or WebP without `email_logo`, and for Forge's own logo |
 | `custom` | boolean | Whether anything differs from the defaults |
 | `defaults` | object | The four default texts |
 

@@ -731,7 +731,9 @@ impl Services {
             forge_health::RecorderConfig::default(),
         );
         let timezone = forge_identity::timezone::Timezone::load(Arc::new(store.clone())).await?;
+        let branding = forge_identity::branding::Branding::load(Arc::new(store.clone())).await?;
         let notifier = forge_alerts::notify::Notifier {
+            brand: Arc::new(branding.clone()),
             times: Arc::new(timezone.clone()),
             store: Arc::new(store.clone()),
             alerts: Arc::new(store.clone()),
@@ -767,11 +769,11 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
-        let branding = forge_identity::branding::Branding::load(Arc::new(store.clone())).await?;
         let system_email = forge_identity::system_email::SystemEmail::new(
             Arc::new(store.clone()),
             envelope.clone(),
             Arc::new(notifier.clone()),
+            Arc::new(branding.clone()),
         );
         let signed_out = broadcast::channel(64).0;
         let password_recovery = forge_identity::password_recovery::PasswordRecovery::new(

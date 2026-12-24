@@ -11,28 +11,34 @@
 //! the transport attaches under [`MARK_CID`].
 
 mod explain;
+mod letter;
 
 use std::fmt::Write as _;
 
 use forge_core::alerts::{AlarmState, Severity};
+use forge_core::mail_brand::{FORGE_NAME, MailBrand, MailMark};
 use forge_core::notifications::DeliveryEvent;
 use forge_core::shown_time::ShownTime;
 
+pub use self::letter::letter;
+
 use self::explain::explain;
 use super::super::payload::{AlarmView, Payload};
-use super::{mail_plain, observed};
+use super::{mail_plain, observed, test_message};
 
 /// The `Content-ID` of the brand mark the transport attaches; the HTML
 /// shows it as `cid:` + this.
 pub const MARK_CID: &str = "forge-mark@orbyn-forge";
 
 /// Who the message is for: names of the policy and channel that sent it,
-/// as they were when the delivery was planned. And how its times are written.
+/// as they were when the delivery was planned. And how it writes times and
+/// whose name it carries.
 #[derive(Debug, Clone, Copy)]
 pub struct Why<'a> {
     pub policy: &'a str,
     pub channel: &'a str,
     pub times: &'a dyn ShownTime,
+    pub brand: &'a MailBrand,
 }
 
 // Brand and state colours, from `src/console/src/styles.css` and the brand mark.
@@ -218,7 +224,35 @@ fn details(out: &mut String, p: &Payload, a: &AlarmView, times: &dyn ShownTime) 
     out.push_str("</table>");
 }
 
-fn head(out: &mut String, title: &str, preheader: &str) {
+/// The picture and the name at the top.
+fn masthead(brand: &MailBrand) -> String {
+    let img = |style: &str| {
+        format!(
+            "<td style=\"vertical-align:middle;padding-right:10px;\"><img src=\"cid:{MARK_CID}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;{style}\"></td>"
+        )
+    };
+
+    let mark = match &brand.mark {
+        MailMark::Forge => img(""),
+        // On white: a logo made for a light page may not show on the bar.
+        MailMark::Own(_) => img("background:#ffffff;border-radius:6px;padding:3px;object-fit:contain;"),
+        MailMark::None => String::new(),
+    };
+
+    let name = if brand.name == FORGE_NAME {
+        format!("Orbyn <span style=\"color:{ACCENT_2};\">Forge</span>")
+    } else {
+        v(&brand.name)
+    };
+
+    format!(
+        "{mark}<td style=\"vertical-align:middle;font-family:{FONT};font-size:18px;font-weight:600;color:#ffffff;letter-spacing:0.2px;\">{name}</td>"
+    )
+}
+
+fn head(out: &mut String, title: &str, preheader: &str, brand: &MailBrand) {
+    let bar = masthead(brand);
+
     let _ = write!(
         out,
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -231,8 +265,7 @@ fn head(out: &mut String, title: &str, preheader: &str) {
          <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:600px;background:#ffffff;border:1px solid {LINE};border-radius:8px;font-family:{FONT};color:{FG};\">\
          <tr><td style=\"background:{NAVY};padding:16px 24px;border-radius:8px 8px 0 0;\">\
          <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
-         <td style=\"vertical-align:middle;padding-right:10px;\"><img src=\"cid:{MARK_CID}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;\"></td>\
-         <td style=\"vertical-align:middle;font-family:{FONT};font-size:18px;font-weight:600;color:#ffffff;letter-spacing:0.2px;\">Orbyn <span style=\"color:{ACCENT_2};\">Forge</span></td>\
+         {bar}\
          </tr></table></td></tr>"
     );
 }
@@ -261,10 +294,13 @@ fn button(out: &mut String, href: &str, label: &str) {
 }
 
 fn foot(out: &mut String, p: &Payload, why: Why<'_>, alarm: Option<&AlarmView>) {
+    let brand = v(&why.brand.name);
     let mut reason = String::from("You get this email because ");
 
     match (why.policy.trim(), why.channel.trim()) {
-        ("", "") => reason.push_str("an Orbyn Forge notification channel sends to this address."),
+        ("", "") => {
+            let _ = write!(reason, "a notification channel of {brand} sends to this address.");
+        }
         ("", c) => {
             let _ = write!(reason, "the notification channel \u{201c}{}\u{201d} sends to this address.", v(c));
         }
@@ -293,7 +329,7 @@ fn foot(out: &mut String, p: &Payload, why: Why<'_>, alarm: Option<&AlarmView>) 
         out,
         "<tr><td style=\"padding:16px 24px 20px;border-top:1px solid {LINE};font-family:{FONT};font-size:12px;line-height:18px;color:{MUTED};\">\
          <p style=\"margin:0 0 8px;\">{reason}</p>\
-         <p style=\"margin:0;\"><strong style=\"color:{FG};\">Orbyn Forge</strong> \u{b7} {ids}</p>\
+         <p style=\"margin:0;\"><strong style=\"color:{FG};\">{brand}</strong> \u{b7} {ids}</p>\
          </td></tr></table></td></tr></table></body></html>"
     );
 }
@@ -306,14 +342,15 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
     let note = p.after_silence.is_some().then_some("sent after a silence ended");
 
     let Some(a) = &p.alarm else {
-        let msg = v(p.message.as_deref().unwrap_or("Test notification from Orbyn Forge."));
-        head(&mut out, "Test notification from Orbyn Forge", &msg);
+        let msg = v(&test_message(p, why.brand));
+        let brand = v(&why.brand.name);
+        head(&mut out, &format!("Test notification from {brand}"), &msg, why.brand);
         state_banner(&mut out, colour, words, None);
         let _ = write!(
             out,
             "<tr><td style=\"padding:24px;font-family:{FONT};\">\
              <h1 style=\"margin:0 0 12px;font-size:20px;line-height:26px;color:{FG};\">Test notification</h1>\
-             <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver Orbyn Forge alarm notifications, and this is how they look.</p>\
+             <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver {brand} alarm notifications, and this is how they look.</p>\
              <p style=\"margin:12px 0 0;font-size:13px;line-height:20px;color:{MUTED};\">Sent at {}</p>\
              </td></tr>",
             v(&why.times.show(p.event.at)),
@@ -323,9 +360,9 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
         return out;
     };
 
-    let (explanation, checks) = explain(p, a);
+    let (explanation, checks) = explain(p, a, why.brand.short());
     let title = v(&a.title);
-    head(&mut out, &title, &escape(&explanation));
+    head(&mut out, &title, &escape(&explanation), why.brand);
     state_banner(&mut out, colour, words, note);
     let _ = write!(
         out,
@@ -356,14 +393,14 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
     );
 
     for c in checks {
-        let _ = write!(out, "<li style=\"margin:0 0 4px;\">{}</li>", escape(c));
+        let _ = write!(out, "<li style=\"margin:0 0 4px;\">{}</li>", escape(&c.replace("Forge", why.brand.short())));
     }
 
     out.push_str("</ul>");
     details(&mut out, p, a, why.times);
 
     if let Some(link) = console_link(p) {
-        button(&mut out, link, "Open alarm in Forge");
+        button(&mut out, link, &format!("Open alarm in {}", v(why.brand.short())));
         let silences = link.split_once("/alerts?").map(|(base, _)| format!("{base}/alerts?tab=silences"));
         let _ = write!(
             out,

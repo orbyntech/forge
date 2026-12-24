@@ -9,28 +9,65 @@ use super::*;
 
 const NEW_PASSWORD: &str = "a brand new passphrase";
 
-/// The plain-text body of a captured message, transfer encoding undone.
-fn body_text(data: &str) -> String {
+/// The text parts of a captured message, plain text first and then the HTML,
+/// transfer encodings undone. The logo is left out.
+fn text_parts(data: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+
+    for line in data.lines() {
+        if line.starts_with("--") {
+            parts.push(String::new());
+        } else if let Some(part) = parts.last_mut() {
+            part.push_str(line);
+            part.push('\n');
+        }
+    }
+
+    parts.iter().filter_map(|p| p.split_once("\n\n")).filter_map(|(head, body)| decoded_text(head, body)).collect()
+}
+
+/// The body of one part, or `None` when it is not text.
+fn decoded_text(head: &str, body: &str) -> Option<String> {
     use base64::Engine as _;
+    let head = head.to_ascii_lowercase();
 
-    if data.contains("Content-Transfer-Encoding: base64") {
-        let start = data.find("\n\n").map_or(0, |i| i + 2);
-        let b64: String = data[start..].lines().collect();
+    if !head.contains("content-type: text/") {
+        return None;
+    }
 
-        return String::from_utf8(base64::engine::general_purpose::STANDARD.decode(b64).unwrap()).unwrap();
+    if head.contains("content-transfer-encoding: base64") {
+        let b64: String = body.lines().collect();
+
+        return Some(String::from_utf8(base64::engine::general_purpose::STANDARD.decode(b64).unwrap()).unwrap());
     }
 
     // Quoted-printable: soft line breaks and `=3D`.
-    data.replace("=\n", "").replace("=3D", "=")
+    if head.contains("content-transfer-encoding: quoted-printable") {
+        return Some(body.replace("=\n", "").replace("=3D", "="));
+    }
+
+    Some(body.to_owned())
+}
+
+/// The plain text and the HTML of a message from the system email.
+fn text_and_html(data: &str) -> (String, String) {
+    let parts = text_parts(data);
+    let [text, html] = parts.as_slice() else { panic!("expected plain text and HTML in {data}") };
+    assert!(html.contains("<html"), "{html}");
+
+    (text.clone(), html.clone())
 }
 
 /// The token of the reset link in a message.
 fn token_in(data: &str, base: &str) -> String {
-    let text = body_text(data);
+    let (text, html) = text_and_html(data);
     let prefix = format!("{base}/reset-password#token=");
     let at = text.find(&prefix).unwrap_or_else(|| panic!("no reset link in {text}"));
 
-    text[at + prefix.len()..].split_whitespace().next().unwrap().to_owned()
+    let token = text[at + prefix.len()..].split_whitespace().next().unwrap().to_owned();
+    assert!(html.contains(&format!("href=\"{prefix}{token}\"")), "the button opens the same link: {html}");
+
+    token
 }
 
 async fn capability(h: &Harness) -> bool {
@@ -144,7 +181,8 @@ async fn a_forgotten_password_is_reset_with_an_emailed_link() {
     // A notice follows; neither it nor the audit log carries the token.
     let mails = mails_to(&smtp, "ada@example.com", 2).await;
     assert!(subject(&mails[1]).contains("password was changed"), "{}", mails[1]);
-    assert!(!body_text(&mails[1]).contains(&token));
+    let (text, html) = text_and_html(&mails[1]);
+    assert!(!text.contains(&token) && !html.contains(&token), "the notice never holds the token");
     let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
     let text = audit.to_string();
     assert!(text.contains("auth.password.reset_requested") && text.contains("auth.password.reset\""), "{text}");
@@ -305,7 +343,7 @@ async fn test_messages_are_limited_per_person() {
     let (s, _) = forgot(&h, ADMIN_EMAIL).await;
     assert_eq!(s, StatusCode::ACCEPTED);
     let mails = mails_to(&smtp, ADMIN_EMAIL, 6).await;
-    assert!(mails.iter().any(|m| body_text(m).contains("/reset-password#token=")), "no reset link sent");
+    assert!(mails.iter().any(|m| text_and_html(m).0.contains("/reset-password#token=")), "no reset link sent");
 
     // Someone who may not use the system email is refused as such every
     // time: the limit is counted after the access checks.

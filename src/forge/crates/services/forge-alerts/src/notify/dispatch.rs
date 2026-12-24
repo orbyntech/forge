@@ -242,6 +242,8 @@ impl Notifier {
             None => (e.to.clone(), Vec::new()),
         };
 
+        let brand = self.brand.mail_brand();
+
         Ok(OutboundMail {
             host,
             port: e.smtp_port,
@@ -251,12 +253,18 @@ impl Notifier {
             from: e.from.clone(),
             to,
             bcc,
-            subject: email::subject(doc, e.subject_prefix.as_deref()),
-            body: email::body(doc, self.times.as_ref()),
+            subject: email::subject(doc, e.subject_prefix.as_deref(), &brand),
+            body: email::body(doc, self.times.as_ref(), &brand),
             html: Some(email::html(
                 doc,
-                email::Why { policy: &d.policy_name, channel: &d.channel_name, times: self.times.as_ref() },
+                email::Why {
+                    policy: &d.policy_name,
+                    channel: &d.channel_name,
+                    times: self.times.as_ref(),
+                    brand: &brand,
+                },
             )),
+            mark: brand.mark,
             delivery_id: d.id,
             at: self.clock.now(),
         })
