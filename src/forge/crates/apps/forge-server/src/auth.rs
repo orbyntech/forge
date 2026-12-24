@@ -429,34 +429,6 @@ mod webhook;
 pub use sign_in::{PlatformSignIns, still_signed_in, token_mfa};
 pub use webhook::WebhookCallers;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_cookies() {
-        let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, "a=1; forge_session=abc; b=2".parse().unwrap_or_else(|_| unreachable!()));
-        assert_eq!(cookie(&h, SESSION_COOKIE), Some("abc"));
-        assert_eq!(cookie(&h, "missing"), None);
-    }
-
-    #[test]
-    fn only_allowed_elevated_tokens_count_as_mfa() {
-        assert!(token_mfa(false, false, false), "MFA off: every key");
-        assert!(token_mfa(true, true, true), "elevated and allowed");
-        assert!(!token_mfa(true, false, true), "a normal key needs step-up");
-        assert!(!token_mfa(true, true, false), "the policy downgrades elevated keys");
-    }
-
-    #[test]
-    fn session_cookie_is_httponly_strict() {
-        let [s, c] = session_cookies("t", "c", 60, true);
-        assert!(s.contains("HttpOnly") && s.contains("SameSite=Strict") && s.contains("Secure"));
-        assert!(!c.contains("HttpOnly"));
-    }
-}
-
 /// The deployment's workspace. One Forge deployment is one workspace
 /// (DECISIONS.md D-016), so it is resolved implicitly instead of being part
 /// of every URL. It is created by `forge-server init`.
@@ -508,5 +480,33 @@ impl FromRequestParts<AppState> for SecureCookies {
             },
         );
         Ok(Self(secure))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cookies() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, "a=1; forge_session=abc; b=2".parse().unwrap_or_else(|_| unreachable!()));
+        assert_eq!(cookie(&h, SESSION_COOKIE), Some("abc"));
+        assert_eq!(cookie(&h, "missing"), None);
+    }
+
+    #[test]
+    fn only_allowed_elevated_tokens_count_as_mfa() {
+        assert!(token_mfa(false, false, false), "MFA off: every key");
+        assert!(token_mfa(true, true, true), "elevated and allowed");
+        assert!(!token_mfa(true, false, true), "a normal key needs step-up");
+        assert!(!token_mfa(true, true, false), "the policy downgrades elevated keys");
+    }
+
+    #[test]
+    fn session_cookie_is_httponly_strict() {
+        let [s, c] = session_cookies("t", "c", 60, true);
+        assert!(s.contains("HttpOnly") && s.contains("SameSite=Strict") && s.contains("Secure"));
+        assert!(!c.contains("HttpOnly"));
     }
 }
