@@ -33,6 +33,20 @@ export function ClusterBadge({ c, size = 36, className = "" }: { c: BadgeInput; 
   );
 }
 
+/** The image of a data URL as a square PNG of 128 px, for emails: mail clients show no SVG and stretch other shapes. */
+export async function emailLogo(url: string): Promise<string> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  // An SVG may have no size of its own.
+  const [w, h] = [img.naturalWidth || 128, img.naturalHeight || 128];
+  const scale = 128 / Math.max(w, h);
+  canvas.getContext("2d")?.drawImage(img, (128 - w * scale) / 2, (128 - h * scale) / 2, w * scale, h * scale);
+  return canvas.toDataURL("image/png");
+}
+
 /** Read an image file as a data URL; raster images are scaled down to at most 128 px. */
 export async function imageToDataUrl(file: File): Promise<string> {
   const raw = await new Promise<string>((ok, fail) => {

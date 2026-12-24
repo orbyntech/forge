@@ -10,26 +10,35 @@
 //! images, no scripts and no tracking: the brand mark is an inline image
 //! the transport attaches under [`MARK_CID`].
 
+mod explain;
+mod letter;
+
 use std::fmt::Write as _;
 
 use forge_core::alerts::{AlarmState, Severity};
+use forge_core::mail_brand::{FORGE_NAME, MailBrand, MailMark};
 use forge_core::notifications::DeliveryEvent;
 use forge_core::shown_time::ShownTime;
 
+pub use self::letter::letter;
+
+use self::explain::explain;
 use super::super::payload::{AlarmView, Payload};
-use super::{mail_plain, observed};
+use super::{mail_plain, observed, test_message};
 
 /// The `Content-ID` of the brand mark the transport attaches; the HTML
 /// shows it as `cid:` + this.
 pub const MARK_CID: &str = "forge-mark@orbyn-forge";
 
 /// Who the message is for: names of the policy and channel that sent it,
-/// as they were when the delivery was planned. And how its times are written.
+/// as they were when the delivery was planned. And how it writes times and
+/// whose name it carries.
 #[derive(Debug, Clone, Copy)]
 pub struct Why<'a> {
     pub policy: &'a str,
     pub channel: &'a str,
     pub times: &'a dyn ShownTime,
+    pub brand: &'a MailBrand,
 }
 
 // Brand and state colours, from `src/console/src/styles.css` and the brand mark.
@@ -109,190 +118,12 @@ fn span(ms: i64) -> String {
     }
 }
 
-/// The resource as a reader names it: `Node lab-b`, `server s-1`.
-fn resource_label(p: &Payload) -> String {
-    match &p.resource {
-        Some(r) => {
-            let name = mail_plain(r.name.as_deref().unwrap_or(&r.id));
-
-            let kind = match r.kind.as_str() {
-                "server" => "Node".to_owned(),
-                "service" => "Service".to_owned(),
-                k => mail_plain(k),
-            };
-
-            format!("{kind} {name}")
-        }
-        None => "The resource".to_owned(),
-    }
-}
-
 /// The observed value as a reader reads it, with `%` for percentages.
 fn value_text(p: &Payload) -> Option<String> {
     let o = p.observation.as_ref()?;
     let val = observed(&o.value)?;
 
     Some(if o.subject.ends_with("percent") { format!("{val}%") } else { val })
-}
-
-/// One paragraph saying what happened, and what to check, by subject family.
-fn explain(p: &Payload, a: &AlarmView) -> (String, &'static [&'static str]) {
-    let who = resource_label(p);
-    let subject = p.observation.as_ref().map_or("", |o| o.subject.as_str());
-    let value = value_text(p);
-    let open = span(p.event.at.0 - a.fired_at.0);
-    let closed = a.resolved_at.map(|r| span(r.0 - a.fired_at.0));
-
-    if p.event.kind == DeliveryEvent::Resolved {
-        let took = closed.unwrap_or(open);
-        return (
-            format!(
-                "{who} is back to normal. The alarm \u{201c}{}\u{201d} recovered after {took}.",
-                mail_plain(&a.title)
-            ),
-            &[
-                "Nothing is needed now. Look at the alarm's history if this keeps happening.",
-                "If the cause was a change or an outage, note it for your team.",
-            ],
-        );
-    }
-
-    if p.event.kind == DeliveryEvent::Ended {
-        let why = mail_plain(a.end_reason.as_deref().unwrap_or("tracking stopped"));
-        return (
-            format!(
-                "Forge stopped tracking the alarm \u{201c}{}\u{201d} on {} without seeing it recover ({why}). The problem may still be there.",
-                mail_plain(&a.title),
-                who.to_lowercase_first()
-            ),
-            &[
-                "Check whether the resource still exists or was moved out of the rule's scope.",
-                "Check whether the rule was changed or turned off.",
-                "Confirm the resource is healthy before you forget about it.",
-            ],
-        );
-    }
-
-    let still = if p.event.kind == DeliveryEvent::Reminder { " still" } else { "" };
-    let val = value.as_deref().unwrap_or("unknown");
-
-    if subject == "node.agent.status" {
-        return (
-            format!(
-                "{who} has{still} not reported to Forge for {open}. Its agent status is {val}, so Forge cannot see or manage it."
-            ),
-            &[
-                "Is the machine powered on and reachable on the network?",
-                "Is the forge-agent service running on it (systemctl status forge-agent, or Services on Windows)?",
-                "Can the node reach the Forge server's address and port (firewall, DNS, proxy)?",
-                "Did the agent's certificate expire or get revoked?",
-            ],
-        );
-    }
-
-    let metric = |what: &str| format!("{who} is{still} reporting high {what}: {val}. This started {open} ago.");
-
-    match subject {
-        "node.cpu.percent" => (
-            metric("CPU use"),
-            &[
-                "Which processes use the most CPU (top, or Task Manager on Windows)?",
-                "Did a deployment, backup or scheduled job start around this time?",
-                "Does the node need more CPU, or should load move elsewhere?",
-            ],
-        ),
-        "node.mem.used_percent" => (
-            metric("memory use"),
-            &[
-                "Which processes use the most memory, and is one growing (a leak)?",
-                "Is the system swapping, or has the kernel killed processes (out of memory)?",
-                "Does the node need more memory, or should load move elsewhere?",
-            ],
-        ),
-        "node.disk.used_percent" => (
-            metric("disk use on its system drive"),
-            &[
-                "What is filling the disk: logs, container images, backups or temporary files?",
-                "Can old logs, images or packages be removed (journalctl --vacuum-size, docker system prune)?",
-                "Does the volume need to grow before services fail to write?",
-            ],
-        ),
-        s if s.starts_with("health.") => {
-            let check = s.rsplit('.').next().unwrap_or(s);
-            (
-                format!(
-                    "The health check \u{201c}{}\u{201d} on {} is{still} failing (observed: {val}). This started {open} ago.",
-                    mail_plain(check),
-                    who.to_lowercase_first()
-                ),
-                &[
-                    "Open the health check in Forge and read its last result and output.",
-                    "Is the service it checks running, and does it answer locally?",
-                    "Did a recent deployment or configuration change break it?",
-                ],
-            )
-        }
-        s if s.starts_with("app.") => (
-            format!("{who} is{still} unhealthy (observed {}: {val}). This started {open} ago.", mail_plain(s)),
-            &[
-                "Open the service in Forge and look at its instances and recent events.",
-                "Read the logs of the failing instance.",
-                "Did a recent deployment or change of configuration cause it?",
-            ],
-        ),
-        s if s.starts_with("package.") => (
-            format!("{who} has{still} a package problem (observed {}: {val}). This started {open} ago.", mail_plain(s)),
-            &[
-                "Open the node's packages in Forge and look at the last package job.",
-                "Is the package source reachable, and is the package manager locked by another process?",
-                "Are security updates waiting to be installed?",
-            ],
-        ),
-        s if s.starts_with("tls.") => (
-            format!(
-                "A TLS certificate on {} needs attention (observed {}: {val}). This started {open} ago.",
-                who.to_lowercase_first(),
-                mail_plain(s)
-            ),
-            &[
-                "When does the certificate expire, and is automatic renewal working?",
-                "Does the certificate cover the host names clients use?",
-                "Is the full chain served, including intermediates?",
-            ],
-        ),
-        s if s.starts_with("node.") => (
-            format!("{who} is{still} reporting {}: {val}. This started {open} ago.", mail_plain(s)),
-            &[
-                "Open the node in Forge and look at its recent metrics and events.",
-                "Did anything change on the node around this time?",
-            ],
-        ),
-        _ => {
-            let what = if subject.is_empty() { String::new() } else { format!(" ({} = {val})", mail_plain(subject)) };
-            (
-                format!(
-                    "A rule's condition is{still} met on {}{what}. This started {open} ago.",
-                    who.to_lowercase_first()
-                ),
-                &[
-                    "Open the alarm in Forge to see the rule and the value that fired it.",
-                    "Check the resource for recent changes.",
-                ],
-            )
-        }
-    }
-}
-
-trait LowerFirst {
-    fn to_lowercase_first(&self) -> String;
-}
-
-impl LowerFirst for String {
-    /// `Node lab-b` reads `node lab-b` inside a sentence.
-    fn to_lowercase_first(&self) -> String {
-        let mut c = self.chars();
-        c.next().map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
-    }
 }
 
 /// The console link, when it is an absolute `http(s)` URL (the console has
@@ -393,7 +224,35 @@ fn details(out: &mut String, p: &Payload, a: &AlarmView, times: &dyn ShownTime) 
     out.push_str("</table>");
 }
 
-fn head(out: &mut String, title: &str, preheader: &str) {
+/// The picture and the name at the top.
+fn masthead(brand: &MailBrand) -> String {
+    let img = |style: &str| {
+        format!(
+            "<td style=\"vertical-align:middle;padding-right:10px;\"><img src=\"cid:{MARK_CID}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;{style}\"></td>"
+        )
+    };
+
+    let mark = match &brand.mark {
+        MailMark::Forge => img(""),
+        // On white: a logo made for a light page may not show on the bar.
+        MailMark::Own(_) => img("background:#ffffff;border-radius:6px;padding:3px;object-fit:contain;"),
+        MailMark::None => String::new(),
+    };
+
+    let name = if brand.name == FORGE_NAME {
+        format!("Orbyn <span style=\"color:{ACCENT_2};\">Forge</span>")
+    } else {
+        v(&brand.name)
+    };
+
+    format!(
+        "{mark}<td style=\"vertical-align:middle;font-family:{FONT};font-size:18px;font-weight:600;color:#ffffff;letter-spacing:0.2px;\">{name}</td>"
+    )
+}
+
+fn head(out: &mut String, title: &str, preheader: &str, brand: &MailBrand) {
+    let bar = masthead(brand);
+
     let _ = write!(
         out,
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -406,8 +265,7 @@ fn head(out: &mut String, title: &str, preheader: &str) {
          <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:600px;background:#ffffff;border:1px solid {LINE};border-radius:8px;font-family:{FONT};color:{FG};\">\
          <tr><td style=\"background:{NAVY};padding:16px 24px;border-radius:8px 8px 0 0;\">\
          <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
-         <td style=\"vertical-align:middle;padding-right:10px;\"><img src=\"cid:{MARK_CID}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;\"></td>\
-         <td style=\"vertical-align:middle;font-family:{FONT};font-size:18px;font-weight:600;color:#ffffff;letter-spacing:0.2px;\">Orbyn <span style=\"color:{ACCENT_2};\">Forge</span></td>\
+         {bar}\
          </tr></table></td></tr>"
     );
 }
@@ -436,10 +294,13 @@ fn button(out: &mut String, href: &str, label: &str) {
 }
 
 fn foot(out: &mut String, p: &Payload, why: Why<'_>, alarm: Option<&AlarmView>) {
+    let brand = v(&why.brand.name);
     let mut reason = String::from("You get this email because ");
 
     match (why.policy.trim(), why.channel.trim()) {
-        ("", "") => reason.push_str("an Orbyn Forge notification channel sends to this address."),
+        ("", "") => {
+            let _ = write!(reason, "a notification channel of {brand} sends to this address.");
+        }
         ("", c) => {
             let _ = write!(reason, "the notification channel \u{201c}{}\u{201d} sends to this address.", v(c));
         }
@@ -468,7 +329,7 @@ fn foot(out: &mut String, p: &Payload, why: Why<'_>, alarm: Option<&AlarmView>) 
         out,
         "<tr><td style=\"padding:16px 24px 20px;border-top:1px solid {LINE};font-family:{FONT};font-size:12px;line-height:18px;color:{MUTED};\">\
          <p style=\"margin:0 0 8px;\">{reason}</p>\
-         <p style=\"margin:0;\"><strong style=\"color:{FG};\">Orbyn Forge</strong> \u{b7} {ids}</p>\
+         <p style=\"margin:0;\"><strong style=\"color:{FG};\">{brand}</strong> \u{b7} {ids}</p>\
          </td></tr></table></td></tr></table></body></html>"
     );
 }
@@ -481,14 +342,15 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
     let note = p.after_silence.is_some().then_some("sent after a silence ended");
 
     let Some(a) = &p.alarm else {
-        let msg = v(p.message.as_deref().unwrap_or("Test notification from Orbyn Forge."));
-        head(&mut out, "Test notification from Orbyn Forge", &msg);
+        let msg = v(&test_message(p, why.brand));
+        let brand = v(&why.brand.name);
+        head(&mut out, &format!("Test notification from {brand}"), &msg, why.brand);
         state_banner(&mut out, colour, words, None);
         let _ = write!(
             out,
             "<tr><td style=\"padding:24px;font-family:{FONT};\">\
              <h1 style=\"margin:0 0 12px;font-size:20px;line-height:26px;color:{FG};\">Test notification</h1>\
-             <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver Orbyn Forge alarm notifications, and this is how they look.</p>\
+             <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver {brand} alarm notifications, and this is how they look.</p>\
              <p style=\"margin:12px 0 0;font-size:13px;line-height:20px;color:{MUTED};\">Sent at {}</p>\
              </td></tr>",
             v(&why.times.show(p.event.at)),
@@ -498,9 +360,9 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
         return out;
     };
 
-    let (explanation, checks) = explain(p, a);
+    let (explanation, checks) = explain(p, a, why.brand.short());
     let title = v(&a.title);
-    head(&mut out, &title, &escape(&explanation));
+    head(&mut out, &title, &escape(&explanation), why.brand);
     state_banner(&mut out, colour, words, note);
     let _ = write!(
         out,
@@ -531,14 +393,14 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
     );
 
     for c in checks {
-        let _ = write!(out, "<li style=\"margin:0 0 4px;\">{}</li>", escape(c));
+        let _ = write!(out, "<li style=\"margin:0 0 4px;\">{}</li>", escape(&c.replace("Forge", why.brand.short())));
     }
 
     out.push_str("</ul>");
     details(&mut out, p, a, why.times);
 
     if let Some(link) = console_link(p) {
-        button(&mut out, link, "Open alarm in Forge");
+        button(&mut out, link, &format!("Open alarm in {}", v(why.brand.short())));
         let silences = link.split_once("/alerts?").map(|(base, _)| format!("{base}/alerts?tab=silences"));
         let _ = write!(
             out,

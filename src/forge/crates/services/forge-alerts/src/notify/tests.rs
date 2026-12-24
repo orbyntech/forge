@@ -204,6 +204,7 @@ async fn env() -> Env {
     });
     let access = Arc::new(Access::default());
     let n = Notifier {
+        brand: Arc::new(forge_core::mail_brand::MailBrand::FORGE),
         store: store.clone(),
         alerts: store.clone(),
         transport: receiver.clone(),

@@ -10,6 +10,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use forge_core::image_data;
+use forge_core::mail_brand::{FORGE_NAME, MailBrand, MailBranding, MailLogo, MailMark};
 use forge_core::ports::SettingsRepository;
 use forge_core::{DomainError, DomainResult, Timestamp};
 use forge_secrets::crypto::sha256_hex;
@@ -25,7 +26,7 @@ pub const AUDIT_RESET: &str = "server.branding.reset";
 /// Largest logo, as a data URL.
 pub const MAX_LOGO: usize = 256 * 1024;
 
-const APP_NAME: &str = "Orbyn Forge";
+const APP_NAME: &str = FORGE_NAME;
 const TAGLINE: &str = "control plane";
 const LOGIN_MESSAGE: &str = "Sign in to your control plane";
 
@@ -43,6 +44,9 @@ struct Stored {
     /// A data URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     logo: Option<String>,
+    /// `logo` as a PNG for emails, a data URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    email_logo: Option<String>,
 }
 
 /// The branding texts.
@@ -65,6 +69,9 @@ pub struct BrandingView {
     pub texts: BrandingTexts,
     /// Identifies the uploaded logo, for its URL; `null` for Forge's own.
     pub logo: Option<String>,
+    /// Whether emails show the uploaded logo. `false`: mail clients do not
+    /// show its type and there is no PNG of it.
+    pub logo_in_email: bool,
     /// Whether anything differs from Forge's own values.
     pub custom: bool,
     /// Forge's own values.
@@ -91,6 +98,10 @@ pub struct BrandingInput {
     /// 256 KB); an empty string removes it; absent keeps it.
     #[serde(default)]
     pub logo: Option<String>,
+    /// The new `logo` as a PNG data URL, for emails: mail clients do not
+    /// show SVG and not all show WebP. Only together with `logo`.
+    #[serde(default)]
+    pub email_logo: Option<String>,
 }
 
 /// Why a change was refused.
@@ -102,6 +113,8 @@ pub enum BrandingError {
     Logo(#[from] image_data::ImageDataError),
     #[error("logo: the content does not match its image type")]
     LogoContent,
+    #[error("email_logo: must be a PNG, sent together with a new logo")]
+    EmailLogo,
     #[error(transparent)]
     Store(#[from] DomainError),
 }
@@ -165,6 +178,52 @@ fn decode(url: &str) -> Result<Logo, BrandingError> {
     Ok(Logo { mime: image.mime, bytes })
 }
 
+/// The picture emails show for these settings.
+fn mail_mark(s: &Stored) -> MailMark {
+    let Some(logo) = &s.logo else { return MailMark::Forge };
+
+    // Checked when stored; one edited in the database is treated as absent.
+    let shown = [s.email_logo.as_ref(), Some(logo)]
+        .into_iter()
+        .flatten()
+        .filter_map(|url| decode(url).ok())
+        .find(|l| matches!(l.mime, "image/png" | "image/jpeg" | "image/gif"));
+
+    shown.map_or(MailMark::None, |l| MailMark::Own(MailLogo { mime: l.mime, bytes: l.bytes }))
+}
+
+/// The logo to store with its PNG for emails: `None` keeps `old`, an empty
+/// one removes both.
+fn logos(old: Stored, input: &BrandingInput) -> Result<(Option<String>, Option<String>), BrandingError> {
+    let png = input.email_logo.as_deref().map(str::trim).filter(|p| !p.is_empty());
+
+    let logo = match input.logo.as_deref().map(str::trim) {
+        Some(url) if !url.is_empty() => url,
+        _ if png.is_some() => return Err(BrandingError::EmailLogo),
+        Some(_) => return Ok((None, None)),
+        None => return Ok((old.logo, old.email_logo)),
+    };
+
+    decode(logo)?;
+
+    if let Some(p) = png
+        && decode(p)?.mime != "image/png"
+    {
+        return Err(BrandingError::EmailLogo);
+    }
+
+    Ok((Some(logo.to_owned()), png.map(str::to_owned)))
+}
+
+impl MailBranding for Branding {
+    fn mail_brand(&self) -> MailBrand {
+        let s = self.stored();
+        let mark = mail_mark(&s);
+
+        MailBrand { name: s.app_name.map_or(MailBrand::FORGE.name, Into::into), mark }
+    }
+}
+
 impl Branding {
     /// Reads the stored branding. One that does not parse is ignored with a
     /// warning: Forge's own values apply.
@@ -190,6 +249,7 @@ impl Branding {
     pub fn view(&self) -> BrandingView {
         let s = self.stored();
         let custom = s != Stored::default();
+        let logo_in_email = matches!(mail_mark(&s), MailMark::Own(_));
         let own = defaults();
         let app_name = s.app_name.unwrap_or(own.app_name);
 
@@ -201,6 +261,7 @@ impl Branding {
                 login_message: s.login_message.unwrap_or(own.login_message),
             },
             logo: s.logo.map(|l| sha256_hex(l.as_bytes()).chars().take(12).collect()),
+            logo_in_email,
             custom,
             defaults: defaults(),
         }
@@ -218,15 +279,7 @@ impl Branding {
     /// leaves both unchanged.
     pub async fn set(&self, input: &BrandingInput, now: Timestamp) -> Result<BrandingView, BrandingError> {
         let app_name = text("app_name", &input.app_name, 40, APP_NAME)?;
-
-        let logo = match input.logo.as_deref().map(str::trim) {
-            None => self.stored().logo,
-            Some("") => None,
-            Some(url) => {
-                decode(url)?;
-                Some(url.to_owned())
-            }
-        };
+        let (logo, email_logo) = logos(self.stored(), input)?;
 
         let next = Stored {
             tagline: text("tagline", &input.tagline, 60, TAGLINE)?,
@@ -234,6 +287,7 @@ impl Branding {
             login_message: text("login_message", &input.login_message, 120, LOGIN_MESSAGE)?,
             app_name,
             logo,
+            email_logo,
         };
 
         self.save(next, now).await?;
@@ -316,5 +370,37 @@ mod tests {
         }
 
         assert!(!b.view().custom);
+    }
+
+    #[tokio::test]
+    async fn emails_carry_the_name_and_a_logo_mail_clients_show() {
+        const SVG: &str = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+        let (b, _store, _dir) = branding().await;
+        assert_eq!(b.mail_brand(), MailBrand::FORGE);
+
+        let input = |logo: Option<&str>, email_logo: Option<&str>| BrandingInput {
+            app_name: "Acme Cloud".into(),
+            logo: logo.map(Into::into),
+            email_logo: email_logo.map(Into::into),
+            ..BrandingInput::default()
+        };
+
+        // A PNG is shown as it is; an SVG only through its PNG.
+        assert!(b.set(&input(Some(PNG), None), Timestamp(1)).await.unwrap().logo_in_email);
+        let v = b.set(&input(Some(SVG), None), Timestamp(2)).await.unwrap();
+        assert_eq!((v.logo_in_email, b.mail_brand().mark), (false, MailMark::None));
+        assert!(b.set(&input(Some(SVG), Some(PNG)), Timestamp(3)).await.unwrap().logo_in_email);
+        assert!(b.set(&input(None, None), Timestamp(4)).await.unwrap().logo_in_email, "a change of texts keeps it");
+        let brand = b.mail_brand();
+        assert_eq!((brand.name.as_ref(), brand.short()), ("Acme Cloud", "Acme Cloud"));
+        assert!(matches!(brand.mark, MailMark::Own(MailLogo { mime: "image/png", .. })));
+
+        // Not on its own, and nothing but a PNG.
+        for bad in [input(None, Some(PNG)), input(Some(SVG), Some(SVG))] {
+            assert!(matches!(b.set(&bad, Timestamp(5)).await, Err(BrandingError::EmailLogo)));
+        }
+
+        b.set(&input(Some(""), None), Timestamp(6)).await.unwrap();
+        assert_eq!(b.mail_brand().mark, MailMark::Forge, "without a logo of its own");
     }
 }

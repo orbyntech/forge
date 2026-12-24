@@ -18,6 +18,8 @@ export interface BrandingTexts {
 export interface Branding extends BrandingTexts {
   /** The uploaded logo's id; null for Forge's own. */
   logo: string | null;
+  /** Whether emails can show the uploaded logo. */
+  logo_in_email: boolean;
   custom: boolean;
   defaults: BrandingTexts;
 }
@@ -25,6 +27,8 @@ export interface Branding extends BrandingTexts {
 /** A change: an empty text goes back to Forge's own; leave `logo` out to keep it, "" removes it. */
 interface BrandingBody extends BrandingTexts {
   logo?: string;
+  /** The new logo as a square PNG: mail clients do not show SVG. */
+  email_logo?: string;
 }
 
 const DEFAULTS: BrandingTexts = { app_name: "Orbyn Forge", tagline: "control plane", browser_title: "Orbyn Forge", login_message: "Sign in to your control plane" };
@@ -44,7 +48,7 @@ const texts = (v: Record<string, unknown>, or: BrandingTexts): BrandingTexts => 
 export function normBranding(raw: unknown): Branding {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const defaults = texts((v.defaults && typeof v.defaults === "object" ? v.defaults : {}) as Record<string, unknown>, DEFAULTS);
-  return { ...texts(v, defaults), logo: typeof v.logo === "string" && v.logo ? v.logo : null, custom: v.custom === true, defaults };
+  return { ...texts(v, defaults), logo: typeof v.logo === "string" && v.logo ? v.logo : null, logo_in_email: v.logo_in_email === true, custom: v.custom === true, defaults };
 }
 
 /** The last branding this browser saw, so a reload does not flash Forge's own first. */

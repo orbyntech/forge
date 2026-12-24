@@ -1,4 +1,6 @@
 use forge_core::alerts::{AlarmState, Severity};
+use forge_core::mail::{DirectMail, MailAction};
+use forge_core::mail_brand::MailLogo;
 use forge_core::notifications::DeliveryEvent;
 use forge_core::shown_time::UtcTime;
 use forge_core::{AlarmId, AlertRuleId, DeliveryId, ServerId, SilenceId, Timestamp, WorkspaceId};
@@ -55,7 +57,7 @@ fn offline(event: DeliveryEvent) -> Payload {
     payload(event, Severity::Critical, "node.agent.status", serde_json::json!({"type": "state", "value": "offline"}))
 }
 
-const WHY: Why<'static> = Why { policy: "On-call", channel: "Ops mail", times: &UtcTime };
+const WHY: Why<'static> = Why { policy: "On-call", channel: "Ops mail", times: &UtcTime, brand: &MailBrand::FORGE };
 
 #[test]
 fn titles_names_and_values_are_escaped() {
@@ -68,7 +70,7 @@ fn titles_names_and_values_are_escaped() {
         r.name = Some("<img src=x onerror=alert(1)>\"".into());
     }
 
-    let h = html(&p, Why { policy: "<b>p</b>", channel: "\"c\"", times: &UtcTime });
+    let h = html(&p, Why { policy: "<b>p</b>", channel: "\"c\"", times: &UtcTime, brand: &MailBrand::FORGE });
     assert!(!h.contains("<script>") && !h.contains("<img src=x") && !h.contains("<b>p</b>"), "{h}");
     assert!(h.contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;"), "{h}");
     assert!(h.contains("&lt;img src=x onerror=alert(1)&gt;&quot;"), "{h}");
@@ -183,6 +185,44 @@ fn links_appear_only_with_a_public_url() {
     p.links = Some(Links { alarm: "/alerts?alarm=a-1".into() });
     let h = html(&p, WHY);
     assert!(!h.contains("href=") && !h.contains("Open alarm in Forge"), "{h}");
+}
+
+/// D-305: the administrator's name and logo replace Forge's everywhere.
+#[test]
+fn an_own_brand_replaces_forges_name_and_mark() {
+    let own = MailBrand { name: "Acme <Cloud>".into(), mark: MailMark::None };
+    let why = Why { brand: &own, ..WHY };
+    let mut test = offline(DeliveryEvent::Test);
+    test.alarm = None;
+    test.message = Some("Test notification from Orbyn Forge. No alarm fired.".into());
+
+    for p in [offline(DeliveryEvent::Fired), offline(DeliveryEvent::Ended), test] {
+        let h = html(&p, why);
+        assert!(!h.contains("Forge") && !h.contains("<img "), "{h}");
+        assert!(h.contains("Acme &lt;Cloud&gt;") && !h.contains("<Cloud>"), "{h}");
+    }
+
+    let logo = MailBrand { mark: MailMark::Own(MailLogo { mime: "image/png", bytes: vec![1] }), ..own.clone() };
+    assert_eq!(html(&offline(DeliveryEvent::Fired), Why { brand: &logo, ..WHY }).matches("<img ").count(), 1);
+}
+
+#[test]
+fn a_letter_shows_its_link_as_a_button_and_escapes_the_rest() {
+    let url = "https://forge.example.com/reset-password#token=abc&x";
+    let mut mail = DirectMail {
+        to: "ada@example.com".into(),
+        subject: "Reset your password".into(),
+        body: format!("Hello <b>ada</b>.\nSecond line.\n\n{url}\n\nBye.\n"),
+        action: Some(MailAction { label: "Choose a new password", url: url.into() }),
+    };
+    let h = letter(&mail, &MailBrand::FORGE);
+    assert!(h.contains(">Choose a new password</a>"), "{h}");
+    assert_eq!(h.matches("href=\"https://forge.example.com/reset-password#token=abc&amp;x\"").count(), 2, "{h}");
+    assert!(h.contains("Hello &lt;b&gt;ada&lt;/b&gt;.<br>Second line."), "{h}");
+
+    // Only the link the sender named becomes one.
+    mail.action = None;
+    assert!(!letter(&mail, &MailBrand::FORGE).contains("href="));
 }
 
 /// Writes one rendered email per event to `target/email-preview/` for a

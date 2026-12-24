@@ -14,7 +14,8 @@
 //! A message with an HTML part (D-119) is `multipart/alternative`: the plain
 //! text first, then `multipart/related` with the HTML and the brand mark as
 //! an inline PNG (`Content-ID: <forge-mark@orbyn-forge>`). The mark is
-//! compiled in; nothing is fetched from elsewhere.
+//! compiled in, or the administrator's own logo (D-305); nothing is fetched
+//! from elsewhere.
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
@@ -23,6 +24,7 @@ use crate::notify::email::MARK_CID;
 use crate::notify::target::{TargetRules, address_allowed};
 use crate::notify::{MailTransport, OutboundMail, SendOutcome};
 use async_trait::async_trait;
+use forge_core::mail_brand::MailMark;
 use forge_core::notifications::{FailureClass, SmtpTls};
 use forge_core::{DomainError, DomainResult};
 use lettre::message::header::{ContentType, Header, HeaderName, HeaderValue};
@@ -107,7 +109,7 @@ impl SmtpMailer {
 
         match &m.html {
             None => b.header(ContentType::TEXT_PLAIN).body(m.body.clone()),
-            Some(html) => b.multipart(alternative(&m.body, html)),
+            Some(html) => b.multipart(alternative(&m.body, html, &m.mark)),
         }
     }
 
@@ -169,14 +171,23 @@ impl SmtpMailer {
     }
 }
 
-/// Plain text and HTML with its inline brand mark.
-fn alternative(text: &str, html: &str) -> MultiPart {
-    let png = ContentType::parse("image/png").unwrap_or(ContentType::TEXT_PLAIN);
-    MultiPart::alternative().singlepart(SinglePart::plain(text.to_owned())).multipart(
-        MultiPart::related()
-            .singlepart(SinglePart::html(html.to_owned()))
-            .singlepart(Attachment::new_inline(MARK_CID.to_owned()).body(MARK_PNG.to_vec(), png)),
-    )
+/// Plain text and HTML with its inline brand mark, if there is one.
+fn alternative(text: &str, html: &str, mark: &MailMark) -> MultiPart {
+    let related = MultiPart::related().singlepart(SinglePart::html(html.to_owned()));
+
+    let related = match mark {
+        MailMark::Forge => related.singlepart(inline("image/png", MARK_PNG.to_vec())),
+        MailMark::Own(logo) => related.singlepart(inline(logo.mime, logo.bytes.clone())),
+        MailMark::None => related,
+    };
+
+    MultiPart::alternative().singlepart(SinglePart::plain(text.to_owned())).multipart(related)
+}
+
+fn inline(mime: &str, bytes: Vec<u8>) -> SinglePart {
+    let mime = ContentType::parse(mime).unwrap_or(ContentType::TEXT_PLAIN);
+
+    Attachment::new_inline(MARK_CID.to_owned()).body(bytes, mime)
 }
 
 /// The outcome of a failed send: the SMTP reply code when the server
@@ -231,6 +242,7 @@ mod tests {
             subject: "[TEST] Test notification from Orbyn Forge".into(),
             body: "hello\n".into(),
             html: None,
+            mark: MailMark::Forge,
             delivery_id: DeliveryId::new(),
             at: Timestamp(1_763_285_400_000),
         }

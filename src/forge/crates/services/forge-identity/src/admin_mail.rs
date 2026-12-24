@@ -43,7 +43,7 @@ impl AdminMail {
         }
 
         for to in self.addresses().await? {
-            let mail = DirectMail { to, subject: subject.to_owned(), body: body.to_owned() };
+            let mail = DirectMail { to, subject: subject.to_owned(), body: body.to_owned(), action: None };
 
             match self.email.send(&mail).await {
                 Ok(o) if accepted(o) => {}
