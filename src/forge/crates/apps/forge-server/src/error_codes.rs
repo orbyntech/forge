@@ -53,6 +53,8 @@ pub const INVALID_REDIRECT_URI: &str = "invalid_redirect_uri";
 pub const INVALID_TARGET: &str = "invalid_target";
 /// `invalid_token`.
 pub const INVALID_TOKEN: &str = "invalid_token";
+/// `mfa_method_off`.
+pub const MFA_METHOD_OFF: &str = "mfa_method_off";
 /// `mfa_not_enrolled`: the caller has no MFA factor of their own.
 pub const MFA_NOT_ENROLLED: &str = "mfa_not_enrolled";
 /// `mfa_required`.
@@ -93,6 +95,8 @@ pub const SIGNAL_LIMIT: &str = "signal_limit";
 pub const SIGNAL_NAME_TAKEN: &str = "signal_name_taken";
 /// `stale_version`.
 pub const STALE_VERSION: &str = "stale_version";
+/// `reason_required`.
+pub const REASON_REQUIRED: &str = "reason_required";
 /// `step_up_required`.
 pub const STEP_UP_REQUIRED: &str = "step_up_required";
 /// `throttled`.
