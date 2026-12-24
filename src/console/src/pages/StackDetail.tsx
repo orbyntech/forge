@@ -235,7 +235,7 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
               {d.nodes.map((n) => (
                 <NodePart key={n.server_id} d={d} n={n} pending={pending} onAction={runService} onLogs={(service) => setDialog({ k: "logs", service, server: n.server_id })} onDown={() => setDialog({ k: "down", node: n })} />
               ))}
-              <ServicePorts kind="stack" service={s.name} />
+              <ServicePorts kind="stack" service={s.id} />
             </div>
           )
         ) : tab === "compose" ? (

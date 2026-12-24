@@ -29,11 +29,12 @@ export function tunnelCommand(t: TunnelTarget, node?: string | null, port?: numb
   }
 }
 
-/** The command for one catalogue entry of a service page. */
-export function portCommand(e: ServicePort, kind: "app" | "stack" | "package", service: string, several: boolean): string {
+/** The command for one catalogue entry of a service page. The environment is named: another one may have a service of the same name. */
+export function portCommand(e: ServicePort, several: boolean): string {
   const node = e.server || e.server_id.slice(0, 8);
-  if (kind === "stack") return tunnelCommand({ kind, ref: `${service}/${e.name}`, label: e.label }, node, several ? e.port : null);
-  return tunnelCommand({ kind, ref: service, label: e.label }, node);
+  const env = e.environment ? ` --environment ${e.environment}` : "";
+  const ref = e.kind === "stack" ? `${e.stack}/${e.service}` : e.name;
+  return `${tunnelCommand({ kind: e.kind, ref, label: e.label })}${env} --node ${node}${several ? ` --port ${e.port}` : ""}`;
 }
 
 /** Resolves a target to the page it refers to; nodes are always linkable. */

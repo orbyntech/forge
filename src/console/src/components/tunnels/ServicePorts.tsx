@@ -1,17 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { Cable } from "lucide-react";
 
 import { useServers, useServicePorts } from "../../api/hooks";
 import { nodeName, type ServicePort } from "../../api/types";
-import { CopyValue, Skeleton } from "../ui";
+import { Badge, CopyValue, Skeleton } from "../ui";
+import { Card } from "../ui/forge";
 import { portCommand } from "./parts";
 
 /**
- * Read-only "Ports" block for a service page: port · role · nodes · the
- * `forge tunnel open …` line that reaches it. Thin border, one line per port.
- * Renders nothing when the service has no known ports.
+ * Read-only "Ports" card of a service page: port · role · nodes · the
+ * `forge tunnel open …` line that reaches it from a computer. Renders
+ * nothing when the service has no known ports.
  */
-export function ServicePorts({ kind, service, only, className = "" }: { kind: "app" | "stack" | "package"; service: string | undefined; /** Stack pages for one service: show only this service. */ only?: string; className?: string }) {
+export function ServicePorts({ kind, service, only, className = "" }: { kind: "app" | "stack" | "package"; /** The service's id, the stack's id or the package's name. A name alone would also match a service of another environment. */ service: string | undefined; /** Stack pages for one service: show only this service. */ only?: string; className?: string }) {
   const q = useServicePorts(service, kind);
   const nodes = useServers().data ?? [];
   const data = q.data;
@@ -22,14 +22,14 @@ export function ServicePorts({ kind, service, only, className = "" }: { kind: "a
   // One line per (service, port, role); nodes collected.
   const rows = new Map<string, { e: ServicePort; nodes: ServicePort[] }>();
   for (const e of data.entries) {
-    if (only && e.name !== only) continue;
-    const key = `${e.name}:${e.port}:${e.role ?? ""}`;
-    const r = rows.get(key);
-    if (r) r.nodes.push(e);
-    else rows.set(key, { e, nodes: [e] });
+    if (only && e.service !== only) continue;
+    const key = `${e.id}:${e.port}:${e.role ?? ""}`;
+    const r = kind === "package" ? undefined : rows.get(key);
+    if (!r) rows.set(kind === "package" ? `${key}:${e.server_id}` : key, { e, nodes: [e] });
+    else if (!r.nodes.some((n) => n.server_id === e.server_id)) r.nodes.push(e);
   }
   const perService = new Map<string, number>();
-  for (const { e } of rows.values()) perService.set(e.name, (perService.get(e.name) ?? 0) + 1);
+  for (const { e } of rows.values()) perService.set(e.id, (perService.get(e.id) ?? 0) + 1);
   if (rows.size === 0 && !data.error) return null;
 
   const label = (e: ServicePort) => {
@@ -38,43 +38,31 @@ export function ServicePorts({ kind, service, only, className = "" }: { kind: "a
   };
 
   return (
-    <section className={`rounded-md border border-line ${className}`} aria-label="Ports">
-      <header className="flex items-center gap-1.5 border-b border-line px-3 py-1.5 text-2xs font-semibold tracking-wide text-faint uppercase">
-        <Cable className="size-3.5" aria-hidden /> Ports
-        <span className="ml-auto font-normal normal-case tracking-normal">reach them with <span className="font-mono">forge tunnel</span>; the console cannot open one</span>
-      </header>
+    <Card flush className={className} title="Ports" sub="Open one on your own computer with the forge CLI; the tunnel stays private to you.">
       {data.error ? (
-        <p className="px-3 py-2 text-xs text-bad">{data.error}</p>
+        <p className="px-4 py-3 text-xs text-bad">{data.error}</p>
       ) : (
         <ul className="divide-y divide-line">
-          {[...rows.values()].map(({ e, nodes: on }) => {
-            const several = (perService.get(e.name) ?? 0) > 1;
-            const cmd = portCommand(on[0] ?? e, kind, service, several);
-            return (
-              <li key={`${e.name}:${e.port}:${e.role ?? ""}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-xs">
-                <span className="w-14 shrink-0 font-mono text-2xs tabular-nums">{e.port}</span>
-                <span className="w-16 shrink-0 truncate text-muted" title={e.role ?? undefined}>
-                  {e.role ?? "—"}
-                </span>
-                {kind === "stack" && (
-                  <span className="w-24 shrink-0 truncate font-mono text-2xs" title={e.name}>
-                    {e.name}
-                  </span>
-                )}
-                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  {on.map((n, i) => (
-                    <Link key={n.server_id} to="/nodes/$nodeId" params={{ nodeId: n.server_id }} className="truncate hover:text-accent" title={n.dial_ip ? `${label(n)} · dials ${n.dial_ip}` : label(n)}>
-                      {label(n)}
-                      {i < on.length - 1 ? "," : ""}
-                    </Link>
-                  ))}
-                </span>
-                <CopyValue text={cmd} label="command" className="max-w-full sm:max-w-[360px]" />
-              </li>
-            );
-          })}
+          {[...rows.entries()].map(([key, { e, nodes: on }]) => (
+            <li key={key} className="space-y-2 px-4 py-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                <span className="font-mono text-sm-dense font-semibold tabular-nums">{e.port}</span>
+                {e.role && <Badge tone="muted">{e.role}</Badge>}
+                {e.service && <span className="truncate font-mono">{e.service}</span>}
+                <span className="text-faint">on</span>
+                {on.map((n) => (
+                  <Link key={n.server_id} to="/nodes/$nodeId" params={{ nodeId: n.server_id }} className="max-w-48 truncate text-accent hover:underline" title={n.dial_ip ? `${label(n)} · listens on ${n.dial_ip}` : label(n)}>
+                    {label(n)}
+                  </Link>
+                ))}
+              </div>
+              <div className="flex min-w-0 rounded-md border border-line bg-panel-2 px-3 py-1.5">
+                <CopyValue text={portCommand(on[0] ?? e, (perService.get(e.id) ?? 0) > 1)} label="command" />
+              </div>
+            </li>
+          ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }
