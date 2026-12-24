@@ -11,7 +11,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-17647e)](LICENSE)
 ![Platforms](https://img.shields.io/badge/nodes-Windows%20%7C%20Linux-0a2444)
 
-[Website](https://forge.orbyntech.com) · [Download](https://forge.orbyntech.com/download/) · [Quick start](#-quick-start) · [Features](#-what-you-get) · [How it works](#-how-it-works) · [Docs](https://forge.orbyntech.com/docs/) · [Security](docs/src/content/docs/security/index.md) · [Roadmap](docs/src/content/docs/roadmap.md)
+[Website](https://orbyntech.com/products/forge) · [Download](https://github.com/orbyntech/forge/releases/latest) · [Quick start](#-quick-start) · [Features](#-what-you-get) · [How it works](#-how-it-works) · [Docs](https://orbyntech.com/docs/forge/getting-started/quickstart/) · [Security](docs/src/content/docs/security/index.md) · [Roadmap](docs/src/content/docs/roadmap.md)
 
 </div>
 
@@ -65,18 +65,18 @@ stopped. Agents dial out over mutual TLS, so nodes need no inbound ports.
 | 🐳 | **Containers** | Manage Docker containers and images on any node with Docker. Deploy Docker Compose stacks across nodes from a visual preview, or create a single container from a form; host-access settings need an administrator with MFA, ports stay internal unless marked public, and services can be exposed through Nginx. |
 | 🐝 | **Docker Swarm** | Run a cluster in Docker Swarm mode: create and join nodes (mesh addresses preferred), deploy compose files as Swarm stacks, scale, roll out and roll back, manage Swarm secrets and configs from Forge, share an encrypted overlay between stacks, NFS/CIFS volumes, per-task CPU and memory, ingress to the routing mesh, and convert a Default cluster to Swarm. Everything is also in `forge swarm`. |
 | 📂 | **File explorer** | Browse, edit, upload, search and restore files on Linux and Windows nodes and in containers, with a code editor, conflict-safe saves, trash and revisions. Hand out expiring SFTP access for FileZilla or WinSCP without node accounts. Operators get only approved directories, links are never followed, Forge keys stay protected and every access is audited. |
-| 🛰️ | **Port tunnels** | Reach a service's port from your laptop through the API port alone: `forge tunnel open --app site`, `--stack seq-b --service seq`, `--db orders-pg` or `--ssh`. Targets come from what actually listens, access from a role on the service's namespace or an explicit, expiring grant; every tunnel is audited, listed and revocable. |
+| 🛰️ | **Port tunnels** | Reach a service's port from your laptop through the API port alone: `forge tunnel open --app site`, `--stack seq-b --service seq`, `--db orders-pg` or `--ssh`. Targets come from what actually listens, access from a role on the service's namespace or an explicit, expiring grant; a raw port needs an administrator and a reason; every tunnel is audited, listed and revocable. |
 | 📦 | **Services** | Run systemd services and containers with first-class environment variables (env file, `.env`, sealed secrets, package variables) and active/standby placement. Forge restarts exited containers, marks drift from the deployed release, moves services without local data off a lost or drained node and alerts for the rest. Describe them in a Compose / Swarm format file and `forge services plan` / `apply` it: replicas, global mode, constraints, spread and reservations, no Docker Swarm needed. Mount credential vault items as secret and config files (names stored, values only in the signed deploy command). Adopt a container that already runs on a node as a service without restarting it, follow a moving image tag (`forge services watch`) and turn a service into a compose stack with its sealed variables. |
 | 🚢 | **Releases & rollouts** | Describe a release in a `forge.deploy.yaml` and roll it out with `forge deploy apply --wait` from a terminal or CI: rolling, blue-green, canary (with error-rate and latency gates), recreate or manual strategies, side-by-side slots with traffic shifted through the edges, health gates, four-eyes approvals, crash-safe resume and automatic rollback. |
 | 🌐 | **Sites & DNS** | Route domains through Nginx on one node or a cluster edge group: proxy, load-balancer, redirect and static rules, TLS, caching, access control, per-endpoint logs and an allowlisted custom config with automatic rollback. Publish records on PowerDNS. |
-| 🛡️ | **Access control** | Roles on everything or per cluster, project, environment or service, enforced by [Cedar](https://www.cedarpolicy.com) at every layer. Sensitive actions require MFA, which is on by default and is each server's operator's choice. API keys for scripts and CI. |
-| 🔑 | **Sign-in** | Local accounts with TOTP or passkeys, single sign-on (OIDC), and OAuth + PKCE for desktop and mobile apps. A self-hosted proof-of-work login challenge and per-account and per-address limits slow password guessing, codes work once, and refresh tokens expire. Forgotten passwords are reset with an emailed single-use link (through the server's own SMTP settings) or with `forge-server reset-password` on the server host. See [Security](docs/src/content/docs/security/index.md). |
-| ⌨️ | **`forge` CLI** | Manage nodes, agents, jobs, projects, services, stacks, files and the audit log from a terminal or a pipeline, or call any API route with `forge api`. Named contexts, browser or device-code sign-in for SSH sessions, MFA step-up when an action needs it, JSON output and stable exit codes. A local, redacted history of every command and its output (`forge history`), searchable in the terminal or a live browser page. Ships with every release for Linux and Windows. |
+| 🛡️ | **Access control** | Roles on everything or per cluster, project, environment or service, enforced by [Cedar](https://www.cedarpolicy.com) at every layer. The operator can require MFA for sensitive actions (`[security] require_mfa`, off by default) and limit how long an approval of privileged settings is reused. API keys for scripts and CI. |
+| 🔑 | **Sign-in** | Local accounts with TOTP or passkeys (an administrator chooses which people can set up), single sign-on (OIDC), and OAuth + PKCE for desktop and mobile apps. A self-hosted proof-of-work login challenge and per-account and per-address limits slow password guessing, codes work once, and refresh tokens expire. Forgotten passwords are reset with an emailed single-use link (through the server's own SMTP settings) or with `forge-server reset-password` on the server host. See [Security](docs/src/content/docs/security/index.md). |
+| ⌨️ | **`forge` CLI** | Manage nodes, agents, jobs, projects, services, stacks, files and the audit log from a terminal or a pipeline, or call any API route with `forge api`. Named contexts, browser or device-code sign-in for SSH sessions, MFA step-up with a code or, in the browser, a passkey, JSON output and stable exit codes. A local, redacted history of every command and its output (`forge history`), searchable in the terminal or a live browser page. Ships with every release for Linux and Windows. |
 | 🤖 | **AI agents (MCP)** | Connect Claude, ChatGPT, Gemini CLI, Codex and Cursor to Forge's built-in MCP endpoint. Approve each agent in the console as read-only or auto; it acts with your permissions, destructive and MFA-protected actions stay with a person, and every change is audited with the agent's name. Off by default. |
-| 📜 | **Durable jobs & audit** | Every operation is a job that survives restarts; every action lands in a hash-chained, signed audit log. |
+| 📜 | **Durable jobs & audit** | Every operation is a job that survives restarts; every action lands in a hash-chained, signed audit log, with signed checkpoints outside the database that show when entries were removed. |
 | 🚨 | **Alerts & notifications** | Rules open an alarm when a node goes offline, when CPU, memory or disk stay high, or when a health check fails. Missing data never counts as recovery. Acknowledge alarms, and send them to a signed webhook, a Slack-compatible chat or email over SMTP with retries, reminders and a delivery history. Silence alarms or schedule maintenance windows without losing alarm history. |
 | 🔎 | **Service logs** | Services send structured logs with any Seq client (Serilog, Python, Node.js or plain CLEF over HTTP), OpenTelemetry (OTLP/HTTP, protobuf or JSON), JSON lines, Loki push or Elasticsearch bulk, using a per-service ingest key that Forge can inject at deploy. Search by text or property, filter by level, follow a live tail and see counts per level over time, in the console or with `forge logs`. Nodes also receive syslog and GELF (attributed by service name, no key) and read container output and the journal of native services: Serilog, logfmt and pipe-style prefixes set the level, and stack traces join into one event. Stored in the analytics database (DuckDB inside Forge by default; embedded ClickHouse or a ClickHouse server for heavy load) with its own retention, and purged per service or as a whole with `forge logs purge`; admins see the store's size and run saved SQL queries on it in the console; who reads which service's logs is a Cedar permission. |
-| 🎨 | **Your own branding** | Give the console your own name, logo, browser title and sign-in message, with a live preview and a one-click reset. |
+| 🎨 | **Your own branding** | Give the console your own name, logo, browser title and sign-in message, in emails too, with a live preview and a one-click reset. |
 | 🔄 | **Agent updates** | Bring the agents on Linux nodes up to the control plane's version from the console or the CLI. Each update is verified, and a node rolls back on its own if the new agent does not come back. |
 | 🔌 | **Plugins** | Signed WebAssembly extensions in a strict sandbox. |
 
@@ -111,7 +111,7 @@ sudo sh get-forge.sh
 and checksum, and runs the installer. The installer asks a few questions
 (press **Enter** for the defaults), then
 prints the console address and the administrator password. Full walkthrough:
-[Quickstart](https://forge.orbyntech.com/docs/getting-started/quickstart/).
+[Quickstart](https://orbyntech.com/docs/forge/getting-started/quickstart/).
 
 </details>
 
@@ -122,7 +122,7 @@ Releases do not include the Windows control plane or the Windows agent yet.
 The Windows code is in the source, so you can build them yourself, but those
 builds are not verified. On Windows, releases publish only the `forge` CLI
 (`forge-cli-x86_64-pc-windows-msvc.exe`); see
-[Install on Windows](https://forge.orbyntech.com/docs/reference/cli/#install-on-windows).
+[Install on Windows](https://orbyntech.com/docs/forge/reference/cli/#install-on-windows).
 
 </details>
 
@@ -208,8 +208,8 @@ web console (`src/console`) and the documentation site (`docs/`).
 
 | Read | For |
 | --- | --- |
-| [Website](https://forge.orbyntech.com) | Features, use cases and downloads |
-| [Documentation](https://forge.orbyntech.com/docs/) | Guides, concepts and API reference (source in [docs/](docs/)) |
+| [Website](https://orbyntech.com/products/forge) | Features and use cases |
+| [Documentation](https://orbyntech.com/docs/forge/getting-started/quickstart/) | Guides, concepts and API reference (source in [docs/](docs/)) |
 | [Security](docs/src/content/docs/security/index.md) | How Forge protects a fleet, what it enforces and open security work |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, trust boundaries, data model |
 | [DECISIONS.md](DECISIONS.md) | Why things are the way they are |
@@ -226,10 +226,10 @@ Contributions arrive as pull requests from forks:
 git clone https://github.com/<your-user>/forge.git   # your fork of orbyntech/forge
 cd forge
 git remote add upstream https://github.com/orbyntech/forge.git
-git switch -c <topic> upstream/master
+git switch -c <topic> upstream/develop
 ```
 
-Before you open a PR into `master`, run:
+Before you open a PR into `develop`, run:
 
 ```sh
 cd src/forge
