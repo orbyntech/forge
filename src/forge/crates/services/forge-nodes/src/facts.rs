@@ -112,6 +112,9 @@ pub fn keep(v: &Value) -> Value {
         "arch",
         "cpus",
         "agent_version",
+        // The node's own allowlist: what it lets Forge do (D-306).
+        "allowed_commands",
+        "refused_commands",
         "address",
         "ssh_principals",
         // Direct port tunnels over the node's SSH (#35 phase 2).
@@ -304,6 +307,10 @@ mod tests {
         assert_eq!(k["mesh_network"], true);
         assert_eq!(k["docker_version"], "29.1.0");
         assert_eq!(k["forge_dns"], "running");
+
+        // The node page shows what the node's own allowlist refuses (D-306).
+        let k = keep(&serde_json::json!({ "refused_commands": ["files"] }));
+        assert_eq!(k["refused_commands"][0], "files");
 
         // The node page warns when containers can't reach the log listener.
         let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
