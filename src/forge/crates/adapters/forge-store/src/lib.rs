@@ -9,6 +9,7 @@
 
 mod alert_stats;
 mod alerts;
+mod analytics_queries;
 mod approvals;
 mod audit;
 mod certificates;
@@ -106,6 +107,7 @@ fn postgres_migrator() -> Result<sqlx::migrate::Migrator, DomainError> {
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: AnyPool,
+    is_sqlite: bool,
     /// Serialises observation writes in this process. A transition takes
     /// `MAX(seq) + 1` inside its transaction; on Postgres two concurrent
     /// transactions would read the same maximum and collide on the key
@@ -136,7 +138,7 @@ impl Store {
         }
 
         let pool = opts.connect(url).await.map_err(DomainError::internal)?;
-        let store = Self { pool, observation_writes: std::sync::Arc::default() };
+        let store = Self { pool, is_sqlite, observation_writes: std::sync::Arc::default() };
 
         if is_sqlite {
             store.migrate().await?;
@@ -169,7 +171,7 @@ impl Store {
         };
         older.run(&pool).await.map_err(DomainError::internal)?;
 
-        Ok(Self { pool, observation_writes: std::sync::Arc::default() })
+        Ok(Self { pool, is_sqlite: true, observation_writes: std::sync::Arc::default() })
     }
 
     async fn migrate(&self) -> Result<(), DomainError> {

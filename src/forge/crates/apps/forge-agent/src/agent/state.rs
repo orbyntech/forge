@@ -59,6 +59,8 @@ pub struct Agent {
     pub(super) stack_push: (u64, Option<Instant>),
     /// Native service container rows last pushed (hash) and when (D-177).
     pub(super) app_push: (u64, Option<Instant>),
+    /// Adopted systemd units last pushed (D-298).
+    pub(super) unit_push: crate::health::units::LastPush,
     /// Spool, local log listener and uploader (D-142); `None` when the
     /// spool folder cannot be opened (the agent then runs without it).
     pub(super) analytics: Option<crate::telemetry::node_analytics::NodeAnalytics>,
@@ -165,6 +167,7 @@ impl Agent {
             container_ack: 0,
             stack_push: (0, None),
             app_push: (0, None),
+            unit_push: None,
             analytics,
             pins,
             pins_broken: false,

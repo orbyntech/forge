@@ -88,7 +88,15 @@ async fn audit_caps(allowed: Vec<EntityRef>, ws: WorkspaceId) -> (bool, bool) {
     let authz = AuditReadOn(allowed);
     let dir = tempfile::tempdir().unwrap();
     let store = forge_store::Store::open_sqlite(&dir.path().join("c.db")).await.unwrap();
-    let access = ConsoleAccess { bindings: &NoBindings, permissions: &store, policy: &NoPolicy, authz: &authz };
+    let access = ConsoleAccess {
+        bindings: &NoBindings,
+        permissions: &store,
+        policy: &NoPolicy,
+        authz: &authz,
+        servers: &store,
+        connectors: &store,
+        approvals: &store,
+    };
     let caps = access.for_user(UserId::new(), ws, forge_core::Timestamp(1)).await.unwrap();
 
     (caps.audit_view, caps.audit_platform)

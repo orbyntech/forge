@@ -2,11 +2,13 @@
 //! server.
 
 mod args;
+mod audit;
 mod db;
 mod mfa;
 mod settings;
 
 pub(crate) use args::*;
+pub(crate) use audit::*;
 pub(crate) use db::*;
 pub(crate) use mfa::*;
 pub(crate) use settings::*;

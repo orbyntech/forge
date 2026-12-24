@@ -27,7 +27,7 @@ fn worker_binary() -> Option<std::path::PathBuf> {
     exe.ancestors().skip(1).take(6).map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
-fn require_or_skip() -> Option<std::path::PathBuf> {
+pub(crate) fn require_or_skip() -> Option<std::path::PathBuf> {
     let bin = worker_binary();
     if bin.is_none() {
         assert!(
@@ -50,7 +50,7 @@ async fn start_with_worker(bin: std::path::PathBuf, limit_mb: u32) -> Harness {
 }
 
 /// Polls the analytics status until the worker runs a pid other than `not`.
-async fn running(admin: &Client, not: Option<u64>) -> Value {
+pub(crate) async fn running(admin: &Client, not: Option<u64>) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
 
     loop {
@@ -67,7 +67,7 @@ async fn running(admin: &Client, not: Option<u64>) -> Value {
 }
 
 /// A service with an ingest key: `(service id, token)`.
-async fn service_with_key(h: &Harness, admin: &Client) -> (String, String) {
+pub(crate) async fn service_with_key(h: &Harness, admin: &Client) -> (String, String) {
     let (_, cl) = admin.post("/api/v1/clusters", json!({ "name": "logs" })).await;
     let (_, project) = admin.post("/api/v1/projects", json!({ "name": "logs" })).await;
     let (s, env) = admin
@@ -89,7 +89,7 @@ async fn service_with_key(h: &Harness, admin: &Client) -> (String, String) {
     (id, key["token"].as_str().unwrap().to_owned())
 }
 
-async fn ingest(h: &Harness, token: &str, message: &str) -> (StatusCode, Value) {
+pub(crate) async fn ingest(h: &Harness, token: &str, message: &str) -> (StatusCode, Value) {
     let body = format!("{{\"@t\":\"2024-05-01T10:00:00Z\",\"@mt\":\"{message}\",\"@l\":\"Warning\"}}\n");
     let r = reqwest::Client::new()
         .post(format!("{}/api/events/raw?clef", h.base))

@@ -24,11 +24,15 @@ pub async fn capabilities(
     caller: Caller,
     Ws(ws): Ws,
 ) -> ApiResult<Json<MyCapabilities>> {
+    let store = &state.store;
     let access = ConsoleAccess {
-        bindings: &state.store,
-        permissions: &state.store,
+        bindings: store,
+        permissions: store,
         policy: state.policy.as_ref(),
         authz: state.authz.as_ref(),
+        servers: store,
+        connectors: store,
+        approvals: store,
     };
     let capabilities = access.for_user(caller.session.user.id, ws, state.clock.now()).await?;
 

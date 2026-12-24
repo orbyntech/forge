@@ -20,7 +20,7 @@ use crate::catalog::{
 use crate::{Evaluator, SeriesSample, SeriesSource};
 use async_trait::async_trait;
 use forge_core::alerts::TagWatchFailures;
-use forge_core::model::{AgentStatus, Installation, Server, ServiceInstance, TlsCertificate};
+use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, ServiceInstance, TlsCertificate};
 use forge_core::observation::ObservationQuery;
 use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
 use forge_core::{Clock, DomainResult, EntityKind, EntityRef, Timestamp};
@@ -86,13 +86,23 @@ fn server_samples(servers: &[Server], subject: &str, p: Pass) -> Vec<SeriesSampl
         .collect()
 }
 
+/// The state rules compare. systemd calls a unit that was stopped by hand
+/// `inactive`, as one Forge stopped; when Forge wants the service running it
+/// counts as `failed`, so "Instance failed" fires for it too (D-298).
+fn instance_state(i: &ServiceInstance) -> Option<&str> {
+    match i.state.as_deref() {
+        Some("inactive" | "not_found") if i.desired == InstanceDesired::Running => Some("failed"),
+        s => s,
+    }
+}
+
 /// `app.instance.state` and `app.deploy.status`: one series per instance
 /// (the service on one node).
 fn instance_samples(instances: &[ServiceInstance], subject: &str, p: Pass) -> Vec<SeriesSample> {
     instances
         .iter()
         .map(|i| {
-            let v = if subject == SERVICE_INSTANCE_STATE { i.state.as_deref() } else { Some(i.status.as_str()) };
+            let v = if subject == SERVICE_INSTANCE_STATE { instance_state(i) } else { Some(i.status.as_str()) };
             p.sample(EntityRef::new(EntityKind::Service, i.service_id), Some(i.server_id), state_value(v))
         })
         .collect()
@@ -280,6 +290,32 @@ mod tests {
         assert_eq!(st[0].server, Some(i.server_id));
         let dep = instance_samples(&[i], APP_DEPLOY_STATUS, P);
         assert_eq!(values(&dep), vec![Some(Value::State("failed".into()))]);
+    }
+
+    /// D-298: stopped behind Forge's back is a failure; stopped by Forge is not.
+    #[test]
+    fn a_unit_that_should_run_but_is_stopped_counts_as_failed() {
+        let i = |state: &str, desired| ServiceInstance {
+            service_id: ServiceId::new(),
+            server_id: ServerId::new(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
+            state: Some(state.into()),
+            last_job_id: None,
+            last_error: None,
+            updated_at: Timestamp(1),
+            desired,
+            deployed_release: None,
+            exit_code: None,
+        };
+        let all = [
+            i("inactive", InstanceDesired::Running),
+            i("not_found", InstanceDesired::Running),
+            i("inactive", InstanceDesired::Stopped),
+            i("active", InstanceDesired::Running),
+        ];
+        let want = ["failed", "failed", "inactive", "active"].map(|s| Some(Value::State(s.into())));
+        assert_eq!(values(&instance_samples(&all, SERVICE_INSTANCE_STATE, P)), want);
     }
 
     #[test]

@@ -75,6 +75,7 @@ out at every assignable scope.
 | `workspace.create` | ✓ | | | | | | |
 | `system.update` † | ✓ | | | | | | |
 | `analytics.configure` † | ✓ | | | | | | |
+| `analytics.query` | ✓ | ✓ | | | | | |
 | `workspace.manage` | ✓ | ✓ | | | | | |
 | `user.manage` | ✓ | ✓ | | | | | |
 | `server.enroll` | ✓ | ✓ | ✓ | | | | |

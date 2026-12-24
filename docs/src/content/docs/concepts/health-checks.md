@@ -150,6 +150,9 @@ Checks run on your nodes, so Forge bounds what they can reach and run:
 - **Targets.** HTTP and TCP checks probe the workload itself by default:
   `127.0.0.1` on the node, which is the service's own port for native
   apps and the port the container publishes on the node for containers.
+  When that port is published on another address only, such as
+  `192.0.2.10:8080:80`, the check connects to that address instead. A vault
+  header goes there only over HTTPS with certificate verification.
   Any other host must be allowed explicitly on the check. Cloud metadata and
   link-local addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) are
   always refused, including encoded forms such as `2852039166`,

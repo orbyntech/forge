@@ -101,4 +101,6 @@ typed_id!(
     LogKeyId,
     /// Saved log filter ("signal") of one user.
     LogSignalId,
+    /// Saved SQL query on the analytics store (D-297).
+    AnalyticsQueryId,
 );

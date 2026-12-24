@@ -11,6 +11,7 @@
 //!   account mail through (#57).
 //! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
 //! * `POST /api/v1/server/system-email/test` — sends a test message.
+//! * `PUT`/`DELETE /api/v1/server/timezone` — see [`super::timezone`].
 //! * `PUT /api/v1/server/mfa` — whether MFA-guarded actions need a verified
 //!   second factor; overrides `[security] require_mfa` (D-285).
 //!
@@ -35,6 +36,7 @@ use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
     AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
 };
+use forge_identity::timezone::TimezoneView;
 
 /// Audit action of a public address change.
 pub const AUDIT_PUBLIC_ADDRESS_UPDATE: &str = "server.public_address.update";
@@ -111,6 +113,8 @@ pub struct ServerSettings {
     /// Whether MFA-guarded actions need a verified second factor, and where
     /// that comes from.
     pub mfa: MfaPolicyView,
+    /// The time zone emails show times in.
+    pub timezone: TimezoneView,
     pub config: ConfigView,
 }
 
@@ -162,6 +166,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
             None
         },
         mfa: state.sign_in.mfa_policy.view(),
+        timezone: state.timezone.view(state.clock.now()),
         config: ConfigView {
             public_url: c.public_url.clone(),
             node_public_url: c.node_forge_url().to_owned(),
@@ -197,7 +202,8 @@ async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -
     Ok(platform)
 }
 
-async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+/// What every write of a server setting needs.
+pub(super) async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
     let platform = EntityRef::platform();
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;
     caller.require_mfa(action, &platform).await?;
@@ -405,8 +411,9 @@ pub async fn test_system_email(
     let server = state.public_address.get();
 
     let now = state.clock.now();
+    let times = &state.timezone;
 
-    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, allow).await {
+    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, times, allow).await {
         Ok(o) => o,
         Err(TestSendError::Throttled { report }) => {
             // Once per person and window: refusals cannot flood the log.

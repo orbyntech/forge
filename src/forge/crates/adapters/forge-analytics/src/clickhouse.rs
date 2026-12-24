@@ -83,9 +83,9 @@ fn db_err(e: impl std::fmt::Display) -> DomainError {
 }
 
 /// One query: SQL with `{name:Type}` placeholders and its parameters.
-struct Query<'a> {
-    sql: String,
-    params: Vec<(&'a str, String)>,
+pub(crate) struct Query<'a> {
+    pub(crate) sql: String,
+    pub(crate) params: Vec<(&'a str, String)>,
 }
 
 /// Engine settings sent with every query; a search overrides some of them
@@ -107,24 +107,32 @@ impl ClickHouse {
         Ok(Self { http, target })
     }
 
+    pub(crate) fn database(&self) -> &str {
+        &self.target.database
+    }
+
+    /// A signed-in request to the HTTP interface.
+    pub(crate) fn post(&self) -> reqwest::RequestBuilder {
+        self.http
+            .post(format!("{}/", self.target.endpoint))
+            .header("X-ClickHouse-User", &self.target.user)
+            .header("X-ClickHouse-Key", &self.target.password)
+    }
+
     /// Runs `q` against `database` (`None`: the server's default database).
     async fn send(&self, database: Option<&str>, q: Query<'_>, body: Option<String>) -> DomainResult<String> {
         self.send_with(database, q, body, &[]).await
     }
 
     /// [`send`](Self::send) with engine settings that replace the base ones.
-    async fn send_with(
+    pub(crate) async fn send_with(
         &self,
         database: Option<&str>,
         q: Query<'_>,
         body: Option<String>,
         settings: &[(&str, String)],
     ) -> DomainResult<String> {
-        let mut req = self
-            .http
-            .post(format!("{}/", self.target.endpoint))
-            .header("X-ClickHouse-User", &self.target.user)
-            .header("X-ClickHouse-Key", &self.target.password);
+        let mut req = self.post();
 
         for (k, v) in BASE_SETTINGS {
             if !settings.iter().any(|(o, _)| *o == k) {
@@ -180,7 +188,7 @@ impl ClickHouse {
         self.send(Some(&self.target.database), Query { sql, params: Vec::new() }, None).await.map(drop)
     }
 
-    async fn rows<T: DeserializeOwned>(&self, q: Query<'_>) -> DomainResult<Vec<T>> {
+    pub(crate) async fn rows<T: DeserializeOwned>(&self, q: Query<'_>) -> DomainResult<Vec<T>> {
         self.rows_with(q, &[]).await
     }
 

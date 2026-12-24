@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.8"
+version = "0.0.9"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -83,6 +83,7 @@ schemars = { version = "1.2", default-features = false, features = ["derive", "s
 # Compose files (issue #7, D-058): YAML 1.2 with merge keys and an alias/depth budget; server only.
 serde-saphyr = { version = "=2.1.1", default-features = false, features = ["deserialize"] }
 toml = "1"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 prost = "0.13"
 uuid = { version = "1.10", features = ["v4", "v7", "serde"] }
 hex = "0.4"
@@ -123,7 +124,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"]
 clap = { version = "4.5", features = ["derive", "env"] }
 tempfile = "3"
 # The DuckDB analytics store (D-143): MIT, bundled C++ build, worker only.
-duckdb = { version = "1.20001", default-features = false, features = ["bundled", "json"] }
+duckdb = { version = "1.20001", default-features = false, features = ["bundled", "json", "parquet"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

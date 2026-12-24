@@ -26,6 +26,10 @@ and covered by tests. For gaps that are still open, see
   what, not only what succeeded.
 - **The log is hash-chained.** Removing, editing or reordering an entry breaks
   the chain. See [Audit log](/docs/concepts/audit/).
+- **Checkpoints catch removed entries.** Every hour Forge signs a bookmark of
+  the newest entry in a file outside the database. Set `[audit]
+  checkpoint_dir` to keep a copy on storage that an intruder on the server
+  cannot change. See [Checkpoints](/docs/concepts/audit/#checkpoints).
 
 ## Sessions and the web API
 

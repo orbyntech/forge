@@ -70,6 +70,8 @@ export interface CodeFieldProps {
   "aria-label"?: string;
   placeholder?: string;
   onBlur?: () => void;
+  /** Ctrl+Enter (Cmd+Enter), with the text at that moment: `value` may be a render behind. */
+  onSubmit?: (text: string) => void;
   invalid?: boolean;
   readOnly?: boolean;
   /** Visible lines: it grows from `minLines` up to `maxLines`, then scrolls. */
@@ -98,11 +100,13 @@ const PAD = 8;
  * find (Ctrl+F). It grows with its content and follows `value` when it
  * changes from outside (the form, an import, discard).
  */
-export function CodeField({ value, onChange, lang, id, placeholder, onBlur, invalid = false, readOnly = false, minLines = 3, maxLines = 30, gutter, wrap = true, diagnostics, "aria-label": label }: CodeFieldProps) {
+export function CodeField({ value, onChange, lang, id, placeholder, onBlur, onSubmit, invalid = false, readOnly = false, minLines = 3, maxLines = 30, gutter, wrap = true, diagnostics, "aria-label": label }: CodeFieldProps) {
   const host = useRef<HTMLDivElement>(null);
   const ed = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const cb = useRef({ onChange, onBlur });
-  cb.current = { onChange, onBlur };
+  const cb = useRef({ onChange, onBlur, onSubmit });
+  cb.current = { onChange, onBlur, onSubmit };
+  /** Texts reported to `onChange` that have not come back as `value` yet. */
+  const sent = useRef<string[]>([]);
   const numbers = gutter ?? minLines >= 6;
 
   useEffect(() => {
@@ -131,6 +135,8 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, inva
       domReadOnly: readOnly,
       renderValidationDecorations: "on",
     });
+    // Only when used: otherwise Ctrl+Enter keeps inserting a line below.
+    if (cb.current.onSubmit) e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => cb.current.onSubmit?.(e.getValue()));
     // Grow with the content between minLines and maxLines.
     const fit = () => {
       const h = Math.min(maxLines * LINE + PAD, Math.max(minLines * LINE + PAD, e.getContentHeight()));
@@ -140,7 +146,11 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, inva
     fit();
     const subs = [
       e.onDidContentSizeChange(fit),
-      e.onDidChangeModelContent(() => cb.current.onChange(e.getValue())),
+      e.onDidChangeModelContent(() => {
+        const text = e.getValue();
+        sent.current.push(text);
+        cb.current.onChange(text);
+      }),
       e.onDidBlurEditorWidget(() => cb.current.onBlur?.()),
     ];
     if (id) e.getDomNode()?.querySelector("textarea")?.setAttribute("id", id);
@@ -158,8 +168,15 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, inva
     ed.current?.updateOptions({ wordWrap: wrap ? "on" : "off" });
   }, [wrap, readOnly, numbers, minLines, maxLines, placeholder, id, label]);
 
-  // Outside changes replace the text; the user's own edits already match it.
+  // Outside changes replace the text. One of the user's own edits coming back
+  // does not, even when they have typed on since: that would undo the newer keys.
   useEffect(() => {
+    const own = sent.current.lastIndexOf(value);
+    if (own >= 0) {
+      sent.current.splice(0, own + 1);
+      return;
+    }
+    sent.current = [];
     const e = ed.current;
     if (e && e.getValue() !== value) e.setValue(value);
   }, [value]);

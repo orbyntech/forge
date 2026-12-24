@@ -5,13 +5,14 @@ import type { ContainerSummary } from "../../../api/hooks";
 import { useStack } from "../../../api/stacks";
 import type { Server } from "../../../api/types";
 import { nsSlug } from "../../../lib/nsSlug";
+import { containerNameOf } from "../../service-editor/sections";
 import { isStackService } from "../../stacks/StackBadge";
 import { Badge, CopyIcon, bytes } from "../../ui";
 import { Ports } from "./PortMapping";
 import type { Ctx, Row } from "./types";
 import { fromPublished, parsePorts, type Port } from "./utils/ports";
 
-/** Container names of a service on this node: Forge's naming for apps, the stack's last `compose ps` for compose services. */
+/** Container names of a service on this node: Forge's naming for apps (the original name of an adopted one), the stack's last `compose ps` for compose services. */
 export function useContainerNames(
   r: Row,
   node: Server,
@@ -42,9 +43,7 @@ export function useContainerNames(
       )
       .map((c) => c.name);
   }
-  return [
-    `forge-app-${r.app.spec?.environment ?? r.env?.name ?? ""}-${r.app.name}`,
-  ];
+  return [containerNameOf(r.app, r.env?.name)];
 }
 
 /** Ports for a service without a known container (system services): the published ports from local names. */

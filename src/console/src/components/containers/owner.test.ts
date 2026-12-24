@@ -14,15 +14,21 @@ const compose = (project: string) => ({ "com.docker.compose.project": project, "
 
 describe("resolveOwner", () => {
   it("finds the stack by its compose project, in the right environment", () => {
-    expect(resolveOwner("forge-production-shop-worker-1", compose("forge-production-shop"), [], envs, stacks)).toMatchObject({ kind: "stack", id: "s1", service: "worker" });
-    expect(resolveOwner("x", compose("forge-test-lab-shop"), [], envs, stacks)).toMatchObject({ kind: "stack", id: "s2" });
+    expect(resolveOwner("n1", "forge-production-shop-worker-1", compose("forge-production-shop"), [], envs, stacks)).toMatchObject({ kind: "stack", id: "s1", service: "worker" });
+    expect(resolveOwner("n1", "x", compose("forge-test-lab-shop"), [], envs, stacks)).toMatchObject({ kind: "stack", id: "s2" });
   });
 
   it("prefers the service Forge registered for that part of the stack", () => {
-    expect(resolveOwner("x", { ...compose("forge-production-shop"), "forge.stack": "production/shop" }, [worker], envs, stacks)).toMatchObject({ kind: "app", id: "w", stackId: "s1", stackName: "shop" });
+    expect(resolveOwner("n1", "x", { ...compose("forge-production-shop"), "forge.stack": "production/shop" }, [worker], envs, stacks)).toMatchObject({ kind: "app", id: "w", stackId: "s1", stackName: "shop" });
+  });
+
+  it("finds an adopted container by its original name, on its own node only", () => {
+    const rustfs = { id: "r", name: "rustfs", environment_id: "e1", runtime: "container", spec: { environment: "production" }, adopted_from: "platform-rustfs-1", instances: [{ server_id: "n1" }] } as unknown as Service;
+    expect(resolveOwner("n1", "/platform-rustfs-1", {}, [rustfs], envs, stacks)).toMatchObject({ kind: "app", id: "r" });
+    expect(resolveOwner("n2", "platform-rustfs-1", {}, [rustfs], envs, stacks)).toBeUndefined();
   });
 
   it("does not claim a project that only shares a stack's name", () => {
-    expect(resolveOwner("shop-worker-1", compose("shop"), [worker], envs, stacks)).toBeUndefined();
+    expect(resolveOwner("n1", "shop-worker-1", compose("shop"), [worker], envs, stacks)).toBeUndefined();
   });
 });

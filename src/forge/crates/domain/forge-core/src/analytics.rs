@@ -405,7 +405,7 @@ pub enum AnalyticsError {
     #[error("the analytics database is low on disk space")]
     DiskLow,
     /// Every search slot is in use; retry shortly.
-    #[error("too many log searches are running; retry shortly")]
+    #[error("too many log searches or exports are running; retry shortly")]
     SearchBusy,
     /// The request itself is wrong (window, filter).
     #[error("{0}")]

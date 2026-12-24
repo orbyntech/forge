@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { useBrandedPage } from "./api/branding";
 import { useCapabilities, useMe } from "./api/hooks";
 import { PrefsProvider } from "./app/prefs";
 import { router } from "./app/router";
@@ -25,6 +26,7 @@ const queryClient = new QueryClient({
 
 /** Shows the login page until a session exists, then the routed console. */
 function Gate() {
+  useBrandedPage();
   const me = useMe();
   const caps = useCapabilities();
   // A password reset link works signed in or not (#57).

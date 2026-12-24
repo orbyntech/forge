@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use forge_catalog::apps::{AppSpec, Runtime};
 use forge_catalog::health::{HealthPolicy, Purpose};
 
+use super::error::HealthError;
 use super::*;
 
 fn svc(name: &str, port: Option<u16>) -> Descriptor {
@@ -19,6 +20,7 @@ fn svc(name: &str, port: Option<u16>) -> Descriptor {
         fleet: Vec::new(),
         slot: String::new(),
         adopted_unit: String::new(),
+        published: Default::default(),
     }
 }
 
@@ -417,6 +419,31 @@ fn a_pushed_policy_replaces_the_descriptor_of_a_deployed_app() {
     // An invalid policy and a bad name are refused.
     assert!(apply_in(dir.path(), &spec("api", 0)).unwrap_err().to_string().contains("invalid health policy"));
     assert!(apply_in(dir.path(), &spec("../x", 9)).is_err());
+}
+
+/// D-298: an adopted unit is never deployed, so its first policy creates the
+/// descriptor; only a unit Forge may adopt is taken.
+#[test]
+fn the_first_policy_of_an_adopted_unit_creates_its_descriptor() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = |runtime: &str, unit: &str| {
+        serde_json::json!({ "environment": "uat", "name": "db", "runtime": runtime, "revision": 0, "unit": unit })
+            .to_string()
+    };
+
+    for (runtime, unit) in
+        [("systemd", "ssh.service"), ("systemd", "forge-app-uat-x.service"), ("container", "a.service")]
+    {
+        assert!(matches!(apply_in(dir.path(), &spec(runtime, unit)), Err(HealthError::BadUnit)), "{runtime} {unit}");
+    }
+
+    apply_in(dir.path(), &spec("systemd", "postgresql.service")).unwrap();
+    let d = load_all(dir.path()).pop().unwrap();
+    assert_eq!((d.unit().as_str(), d.default_checks), ("postgresql", true));
+
+    // A planted file that names a unit Forge may not adopt is not read.
+    save(dir.path(), &Descriptor { adopted_unit: "ssh.service".into(), ..svc("db", None) }).unwrap();
+    assert!(load_all(dir.path()).is_empty());
 }
 
 #[test]

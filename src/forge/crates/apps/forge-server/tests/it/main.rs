@@ -28,6 +28,7 @@ mod agent_rollout;
 mod agent_updates;
 mod alert_templates;
 mod alerts;
+mod analytics_queries;
 mod analytics_settings;
 // Every test in this module is Unix-only; its helpers are dead code elsewhere.
 #[cfg(unix)]

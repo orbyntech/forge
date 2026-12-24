@@ -3,7 +3,7 @@
 // Web UI & access tab, autoscale, node-group targeting and Git builds are not
 // built yet (ui-replacement.md); logs open in the bottom dock and on /logs.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Eye, FileCode, Globe, HeartPulse, Layers, Loader2, Play, RotateCw, Rocket, Scale, ScrollText, Settings2, Square, Tag, Trash2, Waypoints, Webhook as WebhookIcon } from "lucide-react";
+import { AlertTriangle, Eye, FileCode, Globe, HeartPulse, Layers, Loader2, Play, RotateCw, Rocket, Scale, ScrollText, Settings2, Square, Tag, Trash2, Webhook as WebhookIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ApiError } from "../api/client";
@@ -22,7 +22,6 @@ import { HealthTab } from "../components/health/HealthTab";
 import { HealthWarnings } from "../components/health/InstanceHealth";
 import { EndpointDialog, type EndpointInitial } from "../components/ingress/EndpointDialog";
 import { ServiceRoutes } from "../components/ingress/ServiceRoutes";
-import { IpTags, leaseOf, useClusterFabric } from "../components/IpTag";
 import { JobDetail } from "../components/JobsDrawer";
 import { LogIngestKeys } from "../components/logs/LogIngestKeys";
 import { PinToggle } from "../components/Pins";
@@ -31,7 +30,7 @@ import { ReleasesTab } from "../components/deploy/ReleasesTab";
 import { WebhooksTab } from "../components/deploy/WebhooksTab";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServicesFilePanel } from "../components/service-editor/ServicesFilePanel";
-import { cleanInput, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
+import { cleanInput, containerNameOf, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
 import { ReplicaNodes } from "../components/service/ReplicaNodes";
 import { ServiceConfig, type SaveProblem } from "../components/service/ServiceConfig";
 import { ServiceNodes } from "../components/service/ServiceNodes";
@@ -42,6 +41,7 @@ import { ServiceSwarm } from "../components/service/ServiceSwarm";
 import { StackServiceDetail } from "../components/service/StackServiceDetail";
 import { isStackService } from "../components/stacks/StackBadge";
 import { TagEditor } from "../components/TagEditor";
+import { ServiceAddresses } from "../components/service/ServiceAddresses";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { Confirm, Drawer, ErrorNote, Skeleton, ago, time } from "../components/ui";
 import { replicaProblems } from "../lib/explorerTree";
@@ -62,9 +62,6 @@ const ingressPort = (a: Service): number => {
   const host = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
   return Number(host) || 0;
 };
-
-/** Docker name of a Forge container service on a node. */
-const containerName = (a: Pick<Service, "name" | "spec">) => serviceFacts(a.spec?.environment ?? "", a.name).container;
 
 /** `/services/$serviceId`; keyed on the id so a draft never carries over to another service. */
 export function ServiceDetail() {
@@ -113,7 +110,6 @@ function ServicePage({ appId }: { appId: string }) {
   const env = w.environments.find((n) => n.id === a?.environment_id);
   const project = w.projects.find((p) => p.id === env?.project_id);
   const cluster = w.clusterOf(env?.cluster_id);
-  const fabric = useClusterFabric(env?.cluster_id).data;
   // Per-node health; hidden entirely when the server has no health endpoint (404) or denies it.
   const health = useServiceHealth(a && !isStackService(a) ? a.id : undefined, { live: true });
   const profile = useClusterProfile(env?.cluster_id ?? undefined, { retry: false });
@@ -143,7 +139,7 @@ function ServicePage({ appId }: { appId: string }) {
   }
 
   const instances = Array.isArray(a.instances) ? a.instances : [];
-  const facts = serviceFacts(a.spec.environment ?? env?.name ?? "", a.name);
+  const facts = serviceFacts(a.spec.environment ?? env?.name ?? "", a.name, a.adopted_from);
   const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
   const openLogs = (serverId: string) => terminals.openLogs({ source: "service", appId: a.id, serverId, name: a.name, node: hostOf(serverId) });
   const status = row ? svcStatus(row.s) : "unknown";
@@ -344,7 +340,7 @@ function ServicePage({ appId }: { appId: string }) {
                   <div className="col" style={{ gap: 14 }}>
                     <Card title={swarm ? "Swarm tasks" : `Replicas · ${instances.length}`} aside={<button type="button" className="btn sm" onClick={() => setTab("placement")}><Scale className="i" />{swarm ? "Swarm" : "Placement"}</button>}>
                       {instances.length ? (
-                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerName(a) : undefined} unit={facts.unit} />
+                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined} unit={facts.unit} />
                       ) : swarm ? (
                         <p className="sm muted" style={{ margin: 0 }}>Docker Swarm places the tasks; see the Swarm tab for where they run.</p>
                       ) : (
@@ -403,7 +399,7 @@ function ServicePage({ appId }: { appId: string }) {
                     a={a}
                     nodes={nodes}
                     health={health.data ? health.data.instances : undefined}
-                    containerName={a.runtime === "container" ? containerName(a) : undefined}
+                    containerName={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined}
                     onLogs={openLogs}
                     onAction={run}
                     onRole={(server, role) => setPlacement(server, role, () => toast(`${hostOf(server)} is now a ${role === "standby" ? "standby" : "replica"}. Apply the endpoint again to update the ingress.`))}
@@ -417,26 +413,11 @@ function ServicePage({ appId }: { appId: string }) {
               <ReleasesTab app={a} swarm={swarm} />
             ) : tab === "network" ? (
               <div className="col" style={{ gap: 14 }}>
-                <Card title="Internal address">
-                  <IpTags
-                    tags={[
-                      { label: "Service IP", value: leaseOf(fabric, "service", a.id) },
-                      { label: "Name", value: fabric?.spec && env ? `${a.name}.${env.name}.${fabric.spec.domain}` : undefined, title: "Internal DNS name (copy)" },
-                      { label: "Short name", value: env ? `${a.name}.${env.name}` : undefined },
-                    ]}
-                  />
-                </Card>
-                <div>
-                  <ServiceRoutes app={a} onExpose={noProfile ? undefined : () => setExpose(true)} />
-                  <div className="row mt">
-                    {exposeWhy && <span className="xs faint grow">{exposeWhy}</span>}
-                    <button type="button" className="btn sm" onClick={openIngress}>
-                      <Waypoints className="i" />
-                      Open Ingress
-                    </button>
-                  </div>
+                <ServiceRoutes app={a} onExpose={noProfile ? undefined : () => setExpose(true)} note={exposeWhy} onOpenIngress={openIngress} />
+                <div className="grid items-start gap-3.5 lg:grid-cols-[2fr_3fr]">
+                  <ServiceAddresses app={a} environment={env?.name} clusterId={clusterId} />
+                  <ServicePorts kind="app" service={a.id} />
                 </div>
-                <ServicePorts kind="app" service={a.name} />
               </div>
             ) : tab === "yaml" ? (
               <ServiceYamlTab id={a.id} environmentId={a.environment_id} />

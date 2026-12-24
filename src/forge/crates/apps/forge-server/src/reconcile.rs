@@ -20,6 +20,8 @@
 //! decisions are audited as [`ACTOR`]. Services with an active deployment,
 //! and instances that are busy, are left alone.
 
+mod acting;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,12 +35,14 @@ use forge_core::ports::{
     StatusSwap, UserRepository,
 };
 use forge_core::tags::FactsRepository;
-use forge_core::{AuthzContext, Clock, DomainResult, EntityKind, EntityRef, Principal, ServerId, ServiceId, Timestamp};
+use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_identity::mfa_policy::MfaPolicy;
 use forge_jobs::JobEngine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use self::acting::Acting;
 use crate::service_jobs::{AppActionRequest, app_action_job};
 
 /// How often the reconciler looks at every instance.
@@ -345,6 +349,8 @@ pub struct ServiceReconciler {
     pub job_repo: Arc<dyn JobRepository>,
     pub users: Arc<dyn UserRepository>,
     pub settings: Arc<dyn SettingsRepository>,
+    /// Whether approvals made without a second factor still count.
+    pub mfa_policy: MfaPolicy,
     /// Approved file roots per node: which volumes need `stack.privileged`.
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
@@ -368,6 +374,7 @@ impl ServiceReconciler {
             job_repo: ports.job_repo,
             users: ports.users,
             settings: ports.settings,
+            mfa_policy: ports.mfa_policy,
             files: ports.files,
             facts: ports.facts,
             audit: ports.audit,
@@ -596,8 +603,13 @@ impl ServiceReconciler {
             RetryVerdict::Go => {}
         }
 
-        let Some((principal, context)) = self.acting_as(app, i, action).await? else { return Ok(()) };
-        let mounts = if action == "deploy" { self.privileged_mounts(app, i.server_id).await } else { Vec::new() };
+        let acting = if action == "deploy" {
+            self.deploying_as(app, i, i.server_id).await?
+        } else {
+            self.acting_as(app, i, action).await?
+        };
+
+        let Some(Acting { principal, context, mounts, .. }) = acting else { return Ok(()) };
         let job = self
             .jobs
             .submit(app_action_job(AppActionRequest {
@@ -677,7 +689,9 @@ impl ServiceReconciler {
             return self.strand_only(app, i, node, Some("no other eligible node")).await;
         };
 
-        let Some((principal, context)) = self.acting_as(app, i, "deploy").await? else { return Ok(()) };
+        let Some(acting) = self.deploying_as(app, i, target).await? else { return Ok(()) };
+        let approver = acting.approver();
+        let Acting { principal, context, mounts, .. } = acting;
         let now = self.clock.now();
         let placed = ServiceInstance {
             service_id: app.id,
@@ -694,7 +708,6 @@ impl ServiceReconciler {
         };
         self.services.put_instance(&placed).await?;
 
-        let mounts = self.privileged_mounts(app, target).await;
         let submitted = self
             .jobs
             .submit(app_action_job(AppActionRequest {
@@ -719,6 +732,11 @@ impl ServiceReconciler {
                 return Err(e);
             }
         };
+
+        // The approval moves along. It counts once this job has succeeded.
+        if let Some(by) = approver {
+            crate::privileged_approval::record(self.settings.as_ref(), app, target, job.id, by, now).await?;
+        }
 
         if self.strand(app, i, node, None).await? {
             let details = json!({
@@ -770,7 +788,7 @@ impl ServiceReconciler {
     /// Removes a moved instance from the node that came back. The `remove`
     /// job deletes the placement when it succeeds.
     async fn remove_stranded(&self, app: &Service, i: &ServiceInstance) -> DomainResult<()> {
-        let Some((principal, context)) = self.acting_as(app, i, "remove").await? else { return Ok(()) };
+        let Some(Acting { principal, context, .. }) = self.acting_as(app, i, "remove").await? else { return Ok(()) };
         let now = self.clock.now();
         let job = self
             .jobs
@@ -812,53 +830,6 @@ impl ServiceReconciler {
         Ok(())
     }
 
-    /// The principal and context of the instance's last job, when that
-    /// person still exists and is enabled. Otherwise audits a refusal (once
-    /// per instance until it can act again) and returns `None`.
-    async fn acting_as(
-        &self,
-        app: &Service,
-        i: &ServiceInstance,
-        action: &str,
-    ) -> DomainResult<Option<(Principal, AuthzContext)>> {
-        let key = (app.id, i.server_id);
-
-        let found = match i.last_job_id {
-            Some(id) => self.job_repo.get_job(id).await.ok().map(|j| (j.principal, j.context)),
-            None => None,
-        };
-
-        let why = match &found {
-            None => Some("no earlier job records who runs it"),
-            Some((Principal::User(uid), _)) => match self.users.get_user(*uid).await {
-                Ok(u) if !u.disabled => None,
-                Ok(_) => Some("the person who last ran it is disabled"),
-                Err(_) => Some("the person who last ran it was removed"),
-            },
-        };
-
-        let Some(why) = why else {
-            self.refused.lock().map_err(|_| poisoned())?.remove(&key);
-
-            return Ok(found);
-        };
-
-        if self.refused.lock().map_err(|_| poisoned())?.insert(key) {
-            let details = json!({ "service": app.name, "server_id": i.server_id, "action": action, "reason": why });
-            self.record(app, AUDIT_REFUSED, AuditOutcome::Denied, details).await;
-        }
-
-        Ok(None)
-    }
-
-    /// Volumes of `app` on `server` that need `stack.privileged`.
-    async fn privileged_mounts(&self, app: &Service, server: ServerId) -> Vec<String> {
-        let Ok(spec) = crate::jobs::app::build_spec(app, None) else { return Vec::new() };
-        let roots = forge_core::stacks::bind_roots(self.files.as_ref(), server).await;
-
-        crate::jobs::app::privileged_mounts(&spec, &roots)
-    }
-
     async fn record(&self, app: &Service, action: &str, outcome: AuditOutcome, details: Value) {
         let ev = AuditEvent::new(ACTOR, action, EntityRef::new(EntityKind::Service, app.id), outcome)
             .in_org(Some(app.workspace_id))
@@ -879,6 +850,8 @@ pub struct ReconcilerPorts {
     pub job_repo: Arc<dyn JobRepository>,
     pub users: Arc<dyn UserRepository>,
     pub settings: Arc<dyn SettingsRepository>,
+    /// Whether approvals made without a second factor still count.
+    pub mfa_policy: MfaPolicy,
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
     pub audit: Arc<dyn AuditRecorder>,
@@ -1060,7 +1033,7 @@ mod tests {
             runtime: forge_core::model::Runtime::Container.into(),
             spec: json!({ "image": "nginx" }),
             env: Vec::new(),
-            created_by: Principal::User(forge_core::UserId::new()),
+            created_by: forge_core::Principal::User(forge_core::UserId::new()),
             created_at: Timestamp(0),
             updated_at: Timestamp(0),
             version: 0,

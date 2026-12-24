@@ -252,8 +252,11 @@ impl Notifier {
             to,
             bcc,
             subject: email::subject(doc, e.subject_prefix.as_deref()),
-            body: email::body(doc),
-            html: Some(email::html(doc, email::Why { policy: &d.policy_name, channel: &d.channel_name })),
+            body: email::body(doc, self.times.as_ref()),
+            html: Some(email::html(
+                doc,
+                email::Why { policy: &d.policy_name, channel: &d.channel_name, times: self.times.as_ref() },
+            )),
             delivery_id: d.id,
             at: self.clock.now(),
         })

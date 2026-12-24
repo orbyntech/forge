@@ -2,21 +2,19 @@
 // and quick ways into the work. No problem list: problems live on Alerts and
 // on each object's page.
 import { Link } from "@tanstack/react-router";
-import { Bell, Box, Container, FolderKanban, LayoutGrid, Loader2, Network, Plus, Rocket, Server, Workflow, Zap } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Bell, Box, Container, FolderKanban, LayoutGrid, Loader2, Network, Plus, Rocket, Server, Zap } from "lucide-react";
+import { useMemo } from "react";
 
 import { useAlarmStats, useAlarms } from "../api/alerts";
-import { useClusters, useJobs, useMe, useProjects, useServers, useServices } from "../api/hooks";
+import { useClusters, useMe, useProjects, useServers, useServices } from "../api/hooks";
 import { type MetricsHistory, useMetricsHistory } from "../api/metrics";
-import type { Cluster, Job, Project, Server as Node, Service } from "../api/types";
-import { type DeployBucket, DEPLOY_SOURCE_LABEL, type FeedDeployment, feedDeployActive, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
+import type { Cluster, Project, Server as Node, Service } from "../api/types";
+import { type DeployBucket, feedDeployActive, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
-import { FeedDeploymentDrawer } from "../components/deploy/FeedDeploymentDrawer";
+import { RecentDeployments } from "../components/deploy/RecentDeployments";
 import { liveState } from "../components/InstanceState";
-import { PrincipalName } from "../components/PrincipalName";
 import { MiniArea, MiniBars, type MiniPoint, dayLabel, hourLabel } from "../components/charts/Mini";
-import { jobAction, useJobNames } from "../components/jobMeta";
-import { Skeleton, ago, time } from "../components/ui";
+import { Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, Kpi, PageHead, Pill, StatusBadge } from "../components/ui/forge";
 
 const HOUR = 3_600_000;
@@ -56,7 +54,7 @@ export function Overview() {
   const since = hourStart() - 23 * HOUR;
   const fleet = useMetricsHistory({ spanMs: DAY, bucketMs: HOUR });
   const stats = useDeploymentStats({ since, bucket: "hour" });
-  // The same query as Recent deployments (one request): what runs now.
+  // What runs now.
   const recent = useDeploymentFeed({ since: since - 6 * DAY, limit: 6 });
   const inProgress = (Array.isArray(recent.data) ? recent.data : []).filter(feedDeployActive).length;
   const alarmStats = useAlarmStats(7 * DAY);
@@ -195,7 +193,6 @@ export function Overview() {
           </Card>
         </div>
         <div className="col">
-          <RecentDeployments since={since - 6 * DAY} />
           <Card title="Quick start" icon={<Zap className="i" />}>
             <div className="col" style={{ gap: 8 }}>
               <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/projects/new">
@@ -220,6 +217,7 @@ export function Overview() {
               </Link>
             </div>
           </Card>
+          <RecentDeployments />
         </div>
       </div>
     </>
@@ -280,72 +278,5 @@ function ClusterCard({ c, nodes }: { c: Cluster; nodes: Node[] | null }) {
         {nodes ? `${up}/${mine.length}` : "—"} nodes online · CPU {typeof last === "number" && Number.isFinite(last) ? `${Math.round(last)}%` : "—"}
       </div>
     </Link>
-  );
-}
-
-/** Newest deployments as a timeline; on an older server without the feed, the newest jobs. */
-function RecentDeployments({ since }: { since: number }) {
-  const feed = useDeploymentFeed({ since, limit: 6 });
-  const fallback = feed.isError;
-  const jobs = useJobs(fallback);
-  const names = useJobNames();
-  const rows: FeedDeployment[] = Array.isArray(feed.data) ? feed.data : [];
-  const recentJobs: Job[] = (Array.isArray(jobs.data) ? jobs.data : []).slice(0, 6);
-  const tone = (s: string) => (s === "succeeded" || s === "success" ? "ok" : s === "failed" || s === "aborted" ? "bad" : s === "rolled_back" ? "warn" : "");
-  const [open, setOpen] = useState<FeedDeployment>();
-  return (
-    <Card title={fallback ? "Recent jobs" : "Recent deployments"} icon={<Rocket className="i" />} aside={<Link className="btn sm" to="/jobs">Jobs</Link>}>
-      {fallback ? (
-        recentJobs.length === 0 ? (
-          <div className="sm muted">Nothing has run yet.</div>
-        ) : (
-          <div className="timeline">
-            {recentJobs.map((j) => (
-              <div key={j.id} className={`ev2 ${tone(j.status)}`}>
-                <b className="trunc" style={{ display: "block" }} title={jobAction(j, names)}>
-                  {jobAction(j, names)}
-                </b>
-                <div className="sm muted">
-                  <span title={time(j.created_at)}>{ago(j.created_at)}</span> · {j.status}
-                </div>
-              </div>
-            ))}
-          </div>
-        )
-      ) : feed.isLoading ? (
-        <div className="xs faint">Loading…</div>
-      ) : rows.length === 0 ? (
-        <div className="sm muted">
-          No deployments this week. <Link to="/services/new">Deploy a service</Link>
-        </div>
-      ) : (
-        <div className="timeline">
-          {rows.map((d) => (
-            <div key={d.id} className={`ev2 ${tone(d.status)}`}>
-              <div className="row" style={{ gap: 6, minWidth: 0 }}>
-                <button type="button" className="linkbtn trunc" style={{ fontWeight: 600, fontSize: "inherit", textAlign: "left" }} onClick={() => setOpen(d)} title={`Open the deploy of ${d.target_name}`}>
-                  {d.stack_id ? `stack ${d.target_name}` : d.target_name}
-                </button>
-                {d.release && <span className="mono xs faint">r{d.release}</span>}
-                <span className="grow" />
-                {feedDeployActive(d) && <Loader2 className="i animate-spin" aria-label="In progress" />}
-                <StatusBadge status={d.status} />
-              </div>
-              <div className="sm muted">
-                <span title={time(d.created_at)}>{ago(d.created_at)}</span> · {DEPLOY_SOURCE_LABEL[d.source]}
-                {d.principal && (
-                  <>
-                    {" · "}
-                    <PrincipalName value={d.principal} />
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {open && <FeedDeploymentDrawer row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(undefined)} />}
-      {fallback && <div className="xs faint mt"><Workflow className="i" /> The deployments feed needs a newer server; showing jobs.</div>}
-    </Card>
   );
 }

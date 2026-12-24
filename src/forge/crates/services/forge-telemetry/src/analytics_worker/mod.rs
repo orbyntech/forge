@@ -4,8 +4,10 @@
 
 pub mod binary;
 pub mod client;
+mod export;
 mod listener_cert;
 pub mod maps;
+mod sql;
 pub mod supervisor;
 
 pub use client::{CallError, WorkerClient};

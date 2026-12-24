@@ -20,7 +20,10 @@ fix. It stays on this page so you can judge it for your own machines.
 
 | Item | Area | Status |
 | --- | --- | --- |
-| [MFA enrolment without re-authentication](#mfa-enrolment-without-re-authentication) | Identity | Deferred |
+| [MFA enrolment without re-authentication](#mfa-enrolment-without-re-authentication) | Identity | Fixed |
+| [A passkey can be bypassed with a password and code](#a-passkey-can-be-bypassed-with-a-password-and-code) | Identity | Fixed |
+| [Approvals from before MFA was required](#approvals-from-before-mfa-was-required) | Apps | Fixed |
+| [Removing the newest audit entries goes unnoticed](#removing-the-newest-audit-entries-goes-unnoticed) | Audit | Fixed |
 | [Windows agent runs as LocalSystem](#windows-agent-runs-as-localsystem) | Agents | Accepted |
 | [Changing a password leaves other sign-ins open](#changing-a-password-leaves-other-sign-ins-open) | Identity | Fixed |
 | [An authenticator code can be used twice](#an-authenticator-code-can-be-used-twice) | Identity | Fixed |
@@ -65,10 +68,45 @@ now have an MFA-verified session and can run sensitive actions.
 the person, not only the session. This matters only on installations that
 use MFA.
 
-**What we will do:** Require the current password to enrol or replace an
-authenticator, and the current code too when MFA is already on.
+**Status:** Fixed. The first factor needs the current password, or a single
+sign-on sign-in at most 5 minutes old for an account without one. Every
+further factor needs a session that verified an existing one.
 
-**Status:** Deferred.
+## A passkey can be bypassed with a password and code
+
+**What could happen:** An account had a passkey, but its password still
+signed in alone, or with an authenticator code when it also had an app. A
+stolen password was enough, although the owner had set up a passkey.
+
+**Why it matters:** A passkey cannot be phished; a password and a code can.
+The account was only as strong as the weaker way in.
+
+**Status:** Fixed. An account with a passkey needs it for a password sign-in
+and for a password reset. See
+[Passkeys](/docs/guides/passkeys/#sign-in-with-a-passkey).
+
+## Approvals from before MFA was required
+
+**What could happen:** While MFA was off, someone deployed a service with
+privileged settings. After MFA was turned on, webhooks and tag watches still
+reused that approval, although nobody had verified a second factor.
+
+**Why it matters:** Privileged settings can give a container control of its
+node. Turning MFA on should cover them.
+
+**Status:** Fixed. An approval records whether a factor was verified. While
+MFA is required, only verified ones count.
+
+## Removing the newest audit entries goes unnoticed
+
+**What could happen:** Someone with write access to the database deletes the
+newest audit entries. The hash chain that is left is shorter, but valid.
+
+**Why it matters:** The newest entries are the ones an intruder wants gone.
+
+**Status:** Fixed. Forge writes a signed checkpoint outside the database
+every hour, and a copy in a second folder you choose. Verification compares
+the log with it. See [Audit log](/docs/concepts/audit/#checkpoints).
 
 ## Windows agent runs as LocalSystem
 

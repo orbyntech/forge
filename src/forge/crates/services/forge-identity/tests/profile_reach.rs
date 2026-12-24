@@ -142,8 +142,16 @@ fn direct(user: UserId) -> Grant {
 }
 
 async fn caps(f: &Fixture, user: UserId) -> ConsoleCapabilities {
-    let access =
-        ConsoleAccess { bindings: f.store.as_ref(), permissions: f.store.as_ref(), policy: &NoRoles, authz: &DenyAll };
+    let store = f.store.as_ref();
+    let access = ConsoleAccess {
+        bindings: store,
+        permissions: store,
+        policy: &NoRoles,
+        authz: &DenyAll,
+        servers: store,
+        connectors: store,
+        approvals: store,
+    };
 
     access.for_user(user, f.ws, NOW).await.unwrap()
 }
@@ -223,4 +231,39 @@ async fn a_group_assignment_counts_for_its_members_and_an_archived_profile_for_n
     // An archived profile grants nothing, so the capability goes with it.
     f.store.archive_profile(tunnels, Timestamp(2)).await.unwrap();
     assert!(!caps(&f, dave).await.tunnels);
+}
+
+/// The kind of scope decides which pages `view` opens.
+#[tokio::test]
+async fn a_grant_on_one_service_opens_the_service_pages_only() {
+    use forge_core::EntityKind::{Cluster, Environment, Project, Server, Service, Workspace};
+
+    let f = fixture().await;
+    let viewer = profile(&f.store, "Log viewer", vec![Action::View, Action::LogRead]).await;
+    let deployer = profile(&f.store, "Deployer", vec![Action::View, Action::Deploy]).await;
+    let logs_only = profile(&f.store, "Logs", vec![Action::LogRead]).await;
+
+    // The profile, its scope, then: services, projects, infrastructure, jobs, logs.
+    let cases = [
+        (viewer, Service, [true, false, false, false, true]),
+        (deployer, Service, [true, false, false, true, false]),
+        (logs_only, Service, [false, false, false, false, true]),
+        (viewer, Environment, [true, true, false, true, true]),
+        (viewer, Project, [true, true, false, true, true]),
+        (viewer, Cluster, [false, false, true, true, true]),
+        (viewer, Server, [false, false, true, true, true]),
+        (viewer, Workspace, [true, true, true, true, true]),
+    ];
+
+    for (i, (profile, kind, expected)) in cases.into_iter().enumerate() {
+        let u = user(&f.store, &format!("u{i}")).await;
+        let scope = EntityRef::new(kind, forge_core::ServiceId::new());
+        assign(&f.store, profile, scope, direct(u)).await;
+
+        let c = caps(&f, u).await;
+        let got = [c.services_view, c.projects_view, c.infrastructure_view, c.jobs_view, c.logs_view];
+        assert_eq!(got, expected, "case {i}, {kind:?}: {c:?}");
+        assert_eq!(c.nodes_view, c.infrastructure_view, "no node is assigned to an environment");
+        assert!(!c.approvals, "no connector and no request");
+    }
 }

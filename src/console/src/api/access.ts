@@ -8,7 +8,22 @@ import { get } from "./client";
 
 /** One flag per gated navigation entry; see the REST reference. */
 export interface ConsoleCapabilities {
+  /** `view` anywhere, whatever the scope. */
   fleet_view: boolean;
+  /** `view` on a service, or on what holds services. */
+  services_view: boolean;
+  /** `view` on an environment, a project or wider. */
+  projects_view: boolean;
+  /** `view` on a node, a cluster or wider. */
+  infrastructure_view: boolean;
+  /** Some node is visible, also through the environment it is assigned to. */
+  nodes_view: boolean;
+  /** Jobs can be there to see: more than read access to single services. */
+  jobs_view: boolean;
+  /** `log.read` anywhere. */
+  logs_view: boolean;
+  /** You have an AI connector, or a request from one. */
+  approvals: boolean;
   terminal: boolean;
   package_install: boolean;
   software_updates: boolean;
@@ -27,6 +42,8 @@ export interface ConsoleCapabilities {
   forge_updates: boolean;
   /** Change analytics settings and restart the managed engine (`analytics.configure`). */
   analytics_configure: boolean;
+  /** See the size of the analytics store and run SQL on it (`analytics.query`). */
+  analytics_query: boolean;
   plugins: boolean;
   platform_settings: boolean;
 }
@@ -35,6 +52,13 @@ export type Capability = keyof ConsoleCapabilities;
 
 const FIELDS: Capability[] = [
   "fleet_view",
+  "services_view",
+  "projects_view",
+  "infrastructure_view",
+  "nodes_view",
+  "jobs_view",
+  "logs_view",
+  "approvals",
   "terminal",
   "package_install",
   "software_updates",
@@ -50,6 +74,7 @@ const FIELDS: Capability[] = [
   "vault",
   "forge_updates",
   "analytics_configure",
+  "analytics_query",
   "plugins",
   "platform_settings",
 ];
@@ -57,6 +82,13 @@ const FIELDS: Capability[] = [
 /** Nothing allowed: the state before the answer arrives. */
 export const NONE = (): ConsoleCapabilities => ({
   fleet_view: false,
+  services_view: false,
+  projects_view: false,
+  infrastructure_view: false,
+  nodes_view: false,
+  jobs_view: false,
+  logs_view: false,
+  approvals: false,
   terminal: false,
   package_install: false,
   software_updates: false,
@@ -72,6 +104,7 @@ export const NONE = (): ConsoleCapabilities => ({
   vault: false,
   forge_updates: false,
   analytics_configure: false,
+  analytics_query: false,
   plugins: false,
   platform_settings: false,
 });
@@ -89,10 +122,12 @@ function toCapabilities(x: unknown): ConsoleCapabilities {
   return out;
 }
 
+/** The query behind {@link useMyCapabilities}, also asked once right after sign-in. */
+export const capabilitiesQuery = {
+  queryKey: accessKeys.capabilities,
+  queryFn: async () => toCapabilities(await get<unknown>("/api/v1/me/capabilities")),
+  staleTime: 60_000,
+};
+
 /** The signed-in user's console capabilities. */
-export const useMyCapabilities = () =>
-  useQuery({
-    queryKey: accessKeys.capabilities,
-    queryFn: async () => toCapabilities(await get<unknown>("/api/v1/me/capabilities")),
-    staleTime: 60_000,
-  });
+export const useMyCapabilities = () => useQuery(capabilitiesQuery);

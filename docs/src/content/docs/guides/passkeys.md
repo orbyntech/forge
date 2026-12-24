@@ -33,9 +33,15 @@ every endpoint and field, see [REST API](/docs/reference/rest-api/#passkeys).
 :::caution
 A passkey belongs to the host name you register it on: the address in your
 browser. Forge answers on any name, but a passkey made on `forge.example.com`
-is not offered on `192.0.2.10` or `ops.example.com`. There, sign in with your
-password and code, or add a passkey on that name too. Browsers offer
-passkeys only on HTTPS or `localhost`.
+is not offered on `192.0.2.10` or `ops.example.com`. Because an account with a
+passkey needs it to sign in, you can then sign in only on a name you have a
+passkey for.
+
+If you use several names, set up an authenticator app and sign in on each name
+**before** you add your first passkey. Then add a passkey on each name from those
+open sessions, verifying with a code. To use a new name later, or when the
+console moves to another name, an administrator has to remove your passkeys first
+(see [Recover access](#recover-access)).
 :::
 
 ## Add a passkey
@@ -57,11 +63,19 @@ and last used. You can register up to 20 passkeys per account.
 
 ## Sign in with a passkey
 
+Once your account has a passkey, every sign-in needs one. A password with an
+authenticator code no longer signs you in, so someone who learns both cannot
+get in without your device.
+
 1. Open the console sign-in page and select **Sign in with a passkey**.
 2. Pick your account in the browser's prompt and unlock the passkey.
 
 You don't enter a username or password. The session is MFA-verified, as if
 you had signed in with a password and an authenticator code.
+
+You can also start with your username and password: Forge then asks for the
+passkey. Setting a new password from a [reset link](/docs/guides/recover-access/)
+asks for it too.
 
 ## Step up with a passkey
 
@@ -107,15 +121,21 @@ there too, in your browser's or operating system's passkey settings.
 | `the passkey response does not match this sign-in: user verification (PIN or biometrics) is required` | The authenticator did not verify you. Some security keys have no PIN set, and some browsers skip verification. | Set a PIN on the security key, or use an authenticator with biometrics or a device PIN. Forge always requires user verification. |
 | `this passkey sign-in expired or was already used; try again` | Each passkey prompt is valid once, for 5 minutes. The prompt was left open too long, or the same response was sent twice. | Start again. Forge issues a new challenge each time. |
 | `the passkey's counter went backwards; it may have been cloned` | The authenticator reported a signature counter that is not higher than the last one Forge saw. This happens when a hardware key's secret was copied, or after the authenticator was reset. | Treat it as a possible compromise. Remove the passkey under **Profile → Password & security → Passkeys**, register a new one, and review the [audit log](/docs/concepts/audit/) for sign-ins you don't recognise. |
-| `unknown passkey` | The passkey was removed from Forge, or it belongs to another Forge installation. | Sign in another way and add the passkey again. |
+| `this account signs in with a passkey` (`passkey_required`) | The account has a passkey, and you used a password with or without a code. | Confirm with the passkey. On the CLI, use the browser or `--device` sign-in. |
+| `unknown passkey` | The passkey was removed from Forge, or it belongs to another Forge installation. | Use another passkey, or ask an administrator to remove your passkeys, then add it again. |
 | `at most 20 passkeys per account` | You reached the limit. | Remove passkeys you no longer use. |
 | `429 throttled` | 10 failed attempts within 15 minutes for this passkey (sign-in) or your account (step-up). | Wait 15 minutes. |
-| You lost the device that holds your passkey | The passkey is gone with the device. | Sign in with another passkey, or with your password and authenticator code, and remove the lost passkey. If you have no other way in, follow [Recover access](#recover-access). |
+| You lost the device that holds your passkey | The passkey is gone with the device. | Sign in with another passkey and remove the lost one. If you have no other passkey, follow [Recover access](#recover-access). |
 
 ## Recover access
 
 When a user has lost every passkey, an administrator removes them. The user
-then signs in with their password and adds new ones.
+then signs in with their password (and authenticator code, if they have one)
+and adds new ones.
+
+:::tip
+Add two passkeys, on two devices. Losing one then costs you nothing.
+:::
 
 ### An administrator removes someone's passkeys
 

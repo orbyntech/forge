@@ -36,8 +36,10 @@ use forge_core::ports::{AuditRecorder, JobRepository, ServiceRepository, Setting
 use forge_core::registries::{DOCKER_HUB, image_host};
 use forge_core::stacks::{StackPlans, StackRepository};
 use forge_core::{
-    AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, JobId, Principal, ServiceId, Timestamp,
+    AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, JobId, Principal, ServerId, ServiceId,
+    Timestamp,
 };
+use forge_identity::mfa_policy::MfaPolicy;
 use forge_jobs::JobEngine;
 use forge_nodes::swarm::SwarmService;
 use futures::StreamExt;
@@ -62,6 +64,8 @@ pub struct TagWatchPorts {
     /// Approved bind roots, for a service's privileged mounts.
     pub files: Arc<dyn FileRepository>,
     pub audit: Arc<dyn AuditRecorder>,
+    /// Whether an approval made without a second factor counts.
+    pub mfa_policy: MfaPolicy,
     /// Submits the redeploys.
     pub jobs: Arc<JobEngine>,
     pub registries: Arc<RegistryService>,
@@ -661,17 +665,20 @@ async fn check_one(
 
     if step == Step::Deploy {
         match redeploy(state, &app, &w.by, &digest, w.deploy_failures).await {
-            Ok(jobs) => {
+            Ok(Redeployed { jobs, approved_by }) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
                 state
                     .deploy_log
                     .note(crate::stack_tag_watch::feed_entry(app.workspace_id, DeployTarget::Service(id), &w))
                     .await;
-                let details = json!({ "image": image, "digest": digest, "jobs": jobs });
+                let details = json!({
+                    "image": image, "digest": digest, "jobs": jobs, "approved_by_jobs": approved_by,
+                });
                 record(state, &app, AUDIT_REDEPLOY, AuditOutcome::Success, details).await;
             }
-            Err(why) => {
+            Err(e) => {
+                let why = e.to_string();
                 w.last_error = Some(why.clone());
                 w.pending = true;
                 w.result = Some("held".into());
@@ -780,6 +787,33 @@ fn merge_check(stored: &mut Watch, checked: &Watch) {
     stored.deploy_failures = checked.deploy_failures;
 }
 
+/// Why [`redeploy`] started nothing, or not everything.
+#[derive(Debug, thiserror::Error)]
+enum RedeployError {
+    /// The stored definition cannot be deployed.
+    #[error("{0}")]
+    Spec(String),
+    #[error("privileged settings without an MFA-approved deploy: {0}")]
+    NotApproved(String),
+    #[error(transparent)]
+    Domain(#[from] forge_core::DomainError),
+}
+
+/// What [`redeploy`] started.
+struct Redeployed {
+    jobs: Vec<JobId>,
+    approved_by: Vec<ApprovedBy>,
+}
+
+/// Whose earlier approval covers the privileged settings on a node, as the
+/// audit log and the webhook deploys name it.
+#[derive(Debug, serde::Serialize)]
+struct ApprovedBy {
+    job: JobId,
+    by: String,
+    server_id: ServerId,
+}
+
 /// Submits a deploy of `app` on each of its nodes as `by`. Privileged
 /// settings need an earlier MFA-approved deploy that covers them. Each job
 /// has the key `tag-watch:<service>:<node>:<digest>:<attempt>`, so
@@ -790,10 +824,11 @@ async fn redeploy(
     by: &Principal,
     digest: &str,
     attempt: u32,
-) -> Result<Vec<JobId>, String> {
-    let instances = state.services.list_instances(app.id).await.map_err(|e| e.to_string())?;
-    let spec = crate::jobs::app::build_spec(app, None)?;
+) -> Result<Redeployed, RedeployError> {
+    let instances = state.services.list_instances(app.id).await?;
+    let spec = crate::jobs::app::build_spec(app, None).map_err(RedeployError::Spec)?;
     let mut planned = Vec::new();
+    let mut approved_by = Vec::new();
 
     // Everything is checked before anything starts.
     for i in &instances {
@@ -808,10 +843,12 @@ async fn redeploy(
                 app,
                 i.server_id,
                 &mounts,
+                state.mfa_policy.required(),
             )
-            .await
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("privileged settings without an MFA-approved deploy: {}", mounts.join(", ")))?;
+            .await?
+            .ok_or_else(|| RedeployError::NotApproved(mounts.join(", ")))?;
+            approved_by.push(ApprovedBy { job: a.job, by: a.principal.to_string(), server_id: i.server_id });
+
             (a.principal, a.context)
         };
 
@@ -835,12 +872,11 @@ async fn redeploy(
                 idempotency_key: Some(format!("tag-watch:{}:{server}:{digest}:{attempt}", app.id)),
                 pinned_digest: Some(digest),
             }))
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         jobs.push(job.id);
     }
 
-    Ok(jobs)
+    Ok(Redeployed { jobs, approved_by })
 }
 
 async fn record(state: &TagWatchPorts, app: &Service, action: &str, outcome: AuditOutcome, details: serde_json::Value) {

@@ -10,6 +10,10 @@
 //! runs with the approving deploy's principal and context, as the service
 //! reconciler already does for restarts (D-177). Any other change voids the
 //! approval, so the next deploy needs MFA again.
+//!
+//! While the server does not require MFA, every session may approve. Such an
+//! approval counts only for as long: once MFA is required, a second factor
+//! must have been verified for it (D-302).
 
 use forge_core::model::{Job, JobStatus, Service};
 use forge_core::ports::{JobRepository, SettingsRepository};
@@ -40,6 +44,25 @@ pub struct Record {
     pub by: Principal,
     #[schemars(with = "i64")]
     pub at: Timestamp,
+    /// A second factor was verified, or the token was one the operator
+    /// allows in its place. Approvals from before this was recorded: no.
+    #[serde(default)]
+    pub verified: bool,
+}
+
+impl Record {
+    /// Whether it still counts while the server does (not) require MFA.
+    fn counts(&self, mfa_required: bool) -> bool {
+        self.verified || !mfa_required
+    }
+}
+
+/// Who approves a deploy's privileged settings now.
+#[derive(Debug, Clone)]
+pub struct Approver {
+    pub principal: Principal,
+    /// See [`Record::verified`].
+    pub verified: bool,
 }
 
 /// A node's approval, as `GET /services/{id}/privileged-approvals` lists it.
@@ -49,7 +72,8 @@ pub struct NodeApproval {
     pub server_id: ServerId,
     #[serde(flatten)]
     pub record: Record,
-    /// The definition still matches: a webhook or watched tag may deploy.
+    /// The approval still counts and the definition still matches: a webhook
+    /// or watched tag may deploy.
     pub current: bool,
 }
 
@@ -60,6 +84,8 @@ pub struct Approval {
     pub job: JobId,
     pub principal: Principal,
     pub context: AuthzContext,
+    /// See [`Record::verified`].
+    pub verified: bool,
 }
 
 /// `image` without its tag or digest: the repository stays in the
@@ -104,16 +130,16 @@ fn canonical(v: &Value) -> Value {
 
 /// Records `job` as the approval of `app`'s privileged settings on
 /// `server`, by `by`. Called after a deploy whose submitter held
-/// `stack.privileged` in an MFA-verified session.
+/// `stack.privileged` and passed the MFA policy.
 pub async fn record(
     settings: &dyn SettingsRepository,
     app: &Service,
     server: ServerId,
     job: JobId,
-    by: Principal,
+    by: Approver,
     now: Timestamp,
 ) -> DomainResult<()> {
-    let r = Record { job, fingerprint: fingerprint(app), by, at: now };
+    let r = Record { job, fingerprint: fingerprint(app), by: by.principal, at: now, verified: by.verified };
     let v = serde_json::to_string(&r).map_err(DomainError::internal)?;
 
     settings.put_setting(&key(app.id, server), &v, now).await
@@ -131,7 +157,11 @@ pub async fn forget(settings: &dyn SettingsRepository, service: ServiceId) -> Do
 }
 
 /// Every node's approval of `app`, and whether it still matches.
-pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainResult<Vec<NodeApproval>> {
+pub async fn list(
+    settings: &dyn SettingsRepository,
+    app: &Service,
+    mfa_required: bool,
+) -> DomainResult<Vec<NodeApproval>> {
     let prefix = format!("{KEY_PREFIX}{}.", app.id);
     let now = fingerprint(app);
     let mut out = Vec::new();
@@ -144,7 +174,11 @@ pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainRes
             continue;
         };
 
-        out.push(NodeApproval { server_id: server, current: record.fingerprint == now, record });
+        out.push(NodeApproval {
+            server_id: server,
+            current: record.fingerprint == now && record.counts(mfa_required),
+            record,
+        });
     }
 
     Ok(out)
@@ -152,20 +186,22 @@ pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainRes
 
 /// The recorded approval for `app` on `server` when the definition still
 /// has the approved fingerprint and the approving job covers every one of
-/// `needed`; `None` otherwise.
+/// `needed`; `None` otherwise, or when MFA is required now and the approval
+/// was made without a second factor.
 pub async fn covering(
     settings: &dyn SettingsRepository,
     jobs: &dyn JobRepository,
     app: &Service,
     server: ServerId,
     needed: &[String],
+    mfa_required: bool,
 ) -> DomainResult<Option<Approval>> {
     let Some(v) = settings.get_setting(&key(app.id, server)).await? else { return Ok(None) };
 
     // A value this module did not write is no approval.
     let Ok(r) = serde_json::from_str::<Record>(&v) else { return Ok(None) };
 
-    if r.fingerprint != fingerprint(app) {
+    if r.fingerprint != fingerprint(app) || !r.counts(mfa_required) {
         return Ok(None);
     }
 
@@ -176,6 +212,7 @@ pub async fn covering(
         job: job.id,
         principal: job.principal.clone(),
         context: job.context,
+        verified: r.verified,
     }))
 }
 
@@ -257,6 +294,16 @@ mod tests {
             j.status = status;
             assert!(!covers(&j, svc, node, std::slice::from_ref(&certs)), "a {status:?} deploy approves nothing");
         }
+    }
+
+    #[test]
+    fn an_approval_from_before_the_flag_counts_only_without_mfa() {
+        let old = json!({
+            "job": JobId::new(), "fingerprint": "f", "by": Principal::User(UserId::new()), "at": Timestamp(1),
+        });
+        let old: Record = serde_json::from_value(old).unwrap();
+        assert!(old.counts(false) && !old.counts(true));
+        assert!(Record { verified: true, ..old }.counts(true));
     }
 
     #[test]

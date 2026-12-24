@@ -63,6 +63,7 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | [`forge services list`](#forge-services-list) | Lists the services and services you can see |
 | [`forge services show`](#forge-services-show) | Shows one service with its instances |
 | [`forge services health`](#forge-services-health) | Shows the service's health checks, one line each |
+| [`forge services set-health`](#forge-services-set-health) | Sets the service's health checks |
 | [`forge services action`](#forge-services-action) | Runs `start`, `stop`, `restart` or `status` on one instance |
 | [`forge services deploy`](#forge-services-deploy) | Deploys the service on its nodes, installing missing runtimes and Docker Engine first |
 | [`forge services delete`](#forge-services-delete) | Deletes a service that runs on no node |
@@ -294,8 +295,9 @@ Exit codes: `0` success; `2` ambiguous name; `3` not signed in; `4` no
 
 Shows the service's startup, readiness and liveness checks, one line per
 check, with a plain-language summary of what each check does and when it
-changes state. Needs `health.view` on the service. Checks are edited in
-the console (form or YAML); see [Health checks](/docs/concepts/health-checks/).
+changes state. Needs `health.view` on the service. Change them with
+[`forge services set-health`](#forge-services-set-health) or in the console;
+see [Health checks](/docs/concepts/health-checks/).
 
 **Synopsis**
 
@@ -316,8 +318,8 @@ forge services health <SERVICE> [--environment <ENVIRONMENT>]
 # The checks of one service
 forge services health api --environment staging
 
-# The full policy as JSON, e.g. to edit and send back with `forge api call`
-forge -o json services health api | jq '.result.policy'
+# The full policy as JSON, to edit and save with `forge services set-health --file`
+forge -o json services health api | jq '.result.policy' > policy.json
 ```
 
 **Output**
@@ -339,6 +341,56 @@ and `updated_at`. See
 | --- | --- | --- |
 | `no service named ... that you can see` | Wrong name, or no access | Check the name and your roles |
 | `403 Forbidden` | You lack `health.view` | Ask for a role on the environment |
+
+### forge services set-health
+
+Sets the service's health checks. Use flags to add, replace or remove one
+check, or `--file` to replace the whole policy. The service's nodes run the
+new checks at once, without a deploy. Prints the checks that now apply.
+
+Needs `health.configure` on the service, and `health.command` (MFA) when a
+check in the file runs a command or a script.
+
+**Synopsis**
+
+```text
+forge services set-health [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | none | yes | The service | `api` |
+| `--http <PORT[/PATH]>` | port and path | none | no | Add an HTTP check; any 2xx answer passes | `8080/healthz` |
+| `--tcp <PORT>` | port | none | no | Add a check that connects to this port | `5432` |
+| `--for <PURPOSE>` | `startup`, `readiness` or `liveness` | `readiness` | no | What the check added or removed is for | `liveness` |
+| `--name <NAME>` | check name | `http` or `tcp` | no | The new check's name. A check of the same name and purpose is replaced | `api` |
+| `--remove <NAME>` | check name | none | no | Remove this check from the purpose in `--for` | `api` |
+| `--default-checks <on\|off>` | switch | unchanged | no | Turn Forge's own checks on or off | `off` |
+| `--clear` | flag | off | no | Remove every configured check first | |
+| `-f`, `--file <FILE>` | path or `-` | none | no | Replace the policy with this [YAML or JSON](/docs/reference/health-policy/) file; not with the flags above | `policy.yaml` |
+| `--environment` | environment id or name | none | no | Needed when the name exists in several environments | `staging` |
+| `--yes` | flag | off | no | Save without asking | |
+
+**Examples**
+
+```sh
+# Report the service as not live when /healthz stops answering
+forge services set-health api --http 8080/healthz --for liveness
+
+# Take that check off again
+forge services set-health api --remove http --for liveness
+
+# Save a whole policy
+forge services set-health api --file policy.yaml --yes
+```
+
+Exit codes: `0` success; `2` nothing to change, or an invalid check or file;
+`3` not signed in; `4` not allowed; `6` no such service. When someone saved
+the service while you were editing, nothing changes and the command fails.
+
+**See also**: [`forge services health`](#forge-services-health).
 
 ### forge services action
 

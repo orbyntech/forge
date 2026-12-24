@@ -2,8 +2,9 @@
 //!
 //! The first frame on every connection is [`Request::Hello`]; the worker
 //! closes a connection whose secret is wrong or whose protocol differs.
-//! Each request gets exactly one [`Response`]. Requests on one connection
-//! are answered in order; forge-server keeps a small pool of connections.
+//! Each request gets exactly one [`Response`], except [`Request::ExportLogs`],
+//! which gets one per chunk. Requests on one connection are answered in
+//! order; forge-server keeps a small pool of connections.
 
 use forge_core::analytics::{AnalyticsMaps, ContainerHistory, Histogram, NodeHistory, NodeReport};
 use forge_core::logs::{LogEvent, LogQuery};
@@ -90,6 +91,16 @@ pub enum Request {
     },
     /// Deletes stored log events (issue #93); answered with [`Reply::Purged`].
     PurgeLogs(forge_core::analytics::LogPurge),
+    /// Sizes and row counts of the store (D-297).
+    Storage,
+    /// Log events and their size per service (D-297).
+    LogServices,
+    /// One administrator statement (D-297).
+    RunSql(forge_core::analytics_sql::SqlRequest),
+    /// Stored log events as a file (D-297): answered with
+    /// [`Reply::ExportChunk`] frames, whose blobs make up the file, and a
+    /// final [`Reply::ExportEnd`]. An error frame at any point ends it.
+    ExportLogs(forge_core::analytics_sql::LogExport),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +128,13 @@ pub enum Reply {
     Purged {
         rows: u64,
     },
+    Storage(forge_core::analytics_sql::StorageStats),
+    LogServices(Vec<forge_core::analytics_sql::ServiceLogs>),
+    Sql(forge_core::analytics_sql::SqlOutcome),
+    /// The next bytes of an export, in the frame's blob.
+    ExportChunk,
+    /// The export is complete.
+    ExportEnd,
 }
 
 /// Why the worker refused a request. A closed set of codes; free text only
@@ -132,7 +150,7 @@ pub enum WorkerError {
     Busy,
     #[error("the analytics database is low on disk space")]
     DiskLow,
-    #[error("too many log searches are running; retry shortly")]
+    #[error("too many log searches or exports are running; retry shortly")]
     SearchBusy,
     #[error("{reason}")]
     Invalid { reason: String },

@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use forge_core::ports::ServiceRepository;
 use forge_core::tags::FactsRepository;
 use forge_proto::messages::{CommandBody, CommandResult, command_body::Command};
 use prost::Message;
@@ -91,6 +92,16 @@ async fn agent(h: &Harness, server: forge_core::ServerId, facts: Value) -> Node 
     Node { seen, task }
 }
 
+/// Waits up to a minute for `done`.
+async fn until(what: &str, done: impl AsyncFn() -> bool) {
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+
+    while !done().await {
+        assert!(std::time::Instant::now() < end, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn environment(admin: &Client, name: &str) -> Value {
     let (_, cl) = admin.post("/api/v1/clusters", json!({ "name": format!("{name}-cl") })).await;
     let (_, pr) = admin.post("/api/v1/projects", json!({ "name": format!("{name}-pr") })).await;
@@ -174,6 +185,10 @@ async fn adoption_reads_the_container_without_recreating_it_and_the_first_deploy
     assert_eq!(done["status"], "succeeded", "{done}");
     assert_eq!(fake.seen.lock().unwrap().last().unwrap().1["adopted_container"], "rustfs-old");
 
+    // So does the shell the service page opens.
+    let (_, now) = admin.get(&format!("/api/v1/services/{id}")).await;
+    assert_eq!(now["shell_targets"], json!([{ "server_id": server, "container": "rustfs-old" }]), "{now}");
+
     // The first deploy tells the node to replace it, then forgets it.
     let done = action(&admin, &id, server, "deploy").await;
     assert_eq!(done["status"], "succeeded", "{done}");
@@ -183,6 +198,8 @@ async fn adoption_reads_the_container_without_recreating_it_and_the_first_deploy
     assert_eq!(secret, Some(json!(["RUSTFS_SECRET_KEY", SECRET])), "the sealed value reaches the node");
     let (_, now) = admin.get(&format!("/api/v1/services/{id}")).await;
     assert!(now["adopted_from"].is_null(), "{now}");
+    let name = format!("forge-app-{}-rustfs-old", ns["name"].as_str().unwrap());
+    assert_eq!(now["shell_targets"], json!([{ "server_id": server, "container": name }]), "{now}");
 
     action(&admin, &id, server, "status").await;
     assert!(fake.seen.lock().unwrap().last().unwrap().1.get("adopted_container").is_none());
@@ -294,6 +311,101 @@ async fn an_existing_systemd_unit_is_adopted_and_never_deployed() {
 
     let (_, audit) = admin.get("/api/v1/audit?limit=200").await;
     assert!(audit.to_string().contains("postgresql.service"), "the adoption is audited");
+}
+
+/// D-298: an adopted unit is never deployed, so its checks start with the
+/// adoption (or, for one adopted before, when its agent lists the units it
+/// checks without it), and its state follows what the agent reports. Stopped
+/// by hand, it raises "Instance failed" and a liveness alert.
+#[tokio::test]
+async fn a_stopped_adopted_unit_raises_both_alerts() {
+    use forge_proto::messages::{HealthReport, UnitState, UnitStates};
+
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let server = node(&h, "lab-c").await;
+    let ns = environment(&admin, "prod").await;
+    let fake = agent(&h, server, json!({ "adopted_units": true })).await;
+    let ingest = h.app.state.health_area.ingest.clone();
+    let sent = |unit: &str| {
+        let seen = fake.seen.lock().unwrap();
+        seen.iter().any(|(k, v)| k == "health" && v["unit"] == unit)
+    };
+
+    let body = json!({ "environment_id": ns["id"], "server_id": server, "unit": "postgresql" });
+    let (s, r) = admin.post("/api/v1/services/adopt", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let id = r["service"]["id"].as_str().unwrap().to_owned();
+    let environment = r["service"]["spec"]["environment"].as_str().unwrap().to_owned();
+    until("the policy sent at adoption", async || sent("postgresql.service")).await;
+
+    // Adopted by an older Forge, which sent nothing.
+    let store = &h.app.state.store;
+    let mut old: forge_core::model::Service = serde_json::from_value(r["service"].clone()).unwrap();
+    let mut old_instance: forge_core::model::ServiceInstance = serde_json::from_value(r["instance"].clone()).unwrap();
+    old.id = forge_core::ServiceId::new();
+    old.name = "old".into();
+    old.adopted_from = Some("old.service".into());
+    old_instance.service_id = old.id;
+    store.put_service(&old).await.unwrap();
+    store.put_instance(&old_instance).await.unwrap();
+    assert!(!sent("old.service"));
+    ingest.observe_units(server, &UnitStates::default()).await;
+    until("the backfilled policy", async || sent("old.service")).await;
+
+    let rule = |name: &str, subject: &str, bad: &str, good: &str| {
+        json!({
+            "name": name, "severity": "critical", "scope": { "kind": "services", "ids": [id] }, "subject": subject,
+            "spec": {
+                "trigger": { "kind": "state_in", "states": [bad] },
+                "mode": { "mode": "immediate" },
+                "recovery": { "condition": { "kind": "state_in", "states": [good] }, "hold_ms": 0 },
+            },
+        })
+    };
+
+    for r in [
+        rule("Instance failed", "app.instance.state", "failed", "active"),
+        rule("Not live", "health.liveness.default", "failing", "passing"),
+    ] {
+        let (s, v) = admin.post("/api/v1/alert-rules", r).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+    }
+
+    // `systemctl stop postgresql` on the node: what its agent then reports.
+    let unit = UnitState {
+        environment: environment.clone(),
+        service: "postgresql".into(),
+        unit: "postgresql.service".into(),
+        state: "inactive".into(),
+    };
+    ingest.observe_units(server, &UnitStates { units: vec![unit] }).await;
+    let (_, now) = admin.get(&format!("/api/v1/services/{id}")).await;
+    assert_eq!(now["instances"][0]["state"], "inactive", "{now}");
+    ingest.ingest(
+        server,
+        vec![HealthReport {
+            environment,
+            app: "postgresql".into(),
+            purpose: "liveness".into(),
+            check: "default".into(),
+            state: "failing".into(),
+            reason: "app_failure".into(),
+            detail: "the systemd unit is inactive".into(),
+            observed_at_ms: h.app.state.clock.now().0,
+            fresh_for_ms: 600_000,
+            ..HealthReport::default()
+        }],
+    );
+
+    until("both alarms", async || {
+        let (_, v) = admin.get("/api/v1/alarms?active=true").await;
+        let v = v.to_string();
+        v.contains("app.instance.state") && v.contains("health.liveness.default")
+    })
+    .await;
+    h.app.stop().await;
 }
 
 /// D-187 (issue 5): a service that asks for it gets a managed ingest key in

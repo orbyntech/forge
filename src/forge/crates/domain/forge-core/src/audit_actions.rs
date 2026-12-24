@@ -56,6 +56,12 @@ pub const APIKEY_CREATE: &str = "apikey.create";
 pub const APIKEY_REVOKE: &str = "apikey.revoke";
 /// `apikey.revoke_all`.
 pub const APIKEY_REVOKE_ALL: &str = "apikey.revoke_all";
+/// `audit.checkpoint`: a checkpoint failed or no longer matches the log.
+pub const AUDIT_CHECKPOINT: &str = "audit.checkpoint";
+/// `audit.checkpoint.accept`: an operator started new checkpoint files.
+pub const AUDIT_CHECKPOINT_ACCEPT: &str = "audit.checkpoint.accept";
+/// `audit.key.new`: an operator made a new signing key on the server.
+pub const AUDIT_KEY_NEW: &str = "audit.key.new";
 /// `audit.export`.
 pub const AUDIT_EXPORT: &str = "audit.export";
 /// `auth.login`.

@@ -37,7 +37,7 @@ export function ContainerLogTab({ server, name, containerId, labels }: Props) {
   const [picked, setPicked] = useState<View>();
   const filter: LogFilter = useMemo(() => ({ nodes: [server], container: name, source: "container" }), [server, name]);
   const events = useLogEvents(filter);
-  const { owner, ready } = useContainerOwner(name, labels);
+  const { owner, ready } = useContainerOwner(server, name, labels);
   const off = analyticsUnavailable(events.error);
 
   if (events.isPending) return <Skeleton rows={8} />;

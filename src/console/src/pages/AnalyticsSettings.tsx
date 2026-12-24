@@ -17,6 +17,7 @@ import {
 } from "../api/analyticsSettings";
 import { ApiError } from "../api/client";
 import { errorText, useToast } from "../app/toast";
+import { AnalyticsStore } from "../components/analytics/AnalyticsStore";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { ago, Badge, bytes, Button, Confirm, duration, ErrorNote, Input, Modal, Skeleton, time, UnsavedBar } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
@@ -126,6 +127,7 @@ export function AnalyticsSettings() {
   const q = useAnalyticsSettings();
   const caps = useMyCapabilities();
   const canEdit = caps.data?.analytics_configure === true;
+  const canQuery = caps.data?.analytics_query === true;
   const denied = q.error instanceof ApiError && q.error.status === 403;
   const missing = q.error instanceof ApiError && q.error.status === 404;
   const s = q.data;
@@ -133,7 +135,11 @@ export function AnalyticsSettings() {
     <>
       <PageHead title="Settings" sub="Settings of this Forge server. Your own account and preferences are under Profile." />
       <SettingsTabs />
-      {denied ? (
+      {denied && canQuery ? (
+        <div className="space-y-4">
+          <AnalyticsStore />
+        </div>
+      ) : denied ? (
         <Card flush title="Analytics">
           <p className="p-4 text-sm-dense text-muted">Only platform administrators can see analytics settings.</p>
         </Card>
@@ -150,16 +156,17 @@ export function AnalyticsSettings() {
           <Skeleton rows={6} />
         </Card>
       ) : (
-        <AnalyticsBody s={s} canEdit={canEdit} />
+        <AnalyticsBody s={s} canEdit={canEdit} canQuery={canQuery} />
       )}
     </>
   );
 }
 
-function AnalyticsBody({ s, canEdit }: { s: Settings; canEdit: boolean }) {
+function AnalyticsBody({ s, canEdit, canQuery }: { s: Settings; canEdit: boolean; canQuery: boolean }) {
   return (
     <div className="space-y-4">
       <StatusPanel s={s} />
+      {canQuery && s.engine !== "off" && s.ready && <AnalyticsStore />}
       {s.engine !== "off" && <WorkerPanel w={s.worker} />}
       {s.jobs.length > 0 && <JobsPanel jobs={s.jobs} />}
       {s.engine !== "off" && (s.pending_restart || s.restart_at) && <RestartBanner s={s} canEdit={canEdit} />}

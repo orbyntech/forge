@@ -5,6 +5,7 @@ use std::sync::Arc;
 use forge_core::Clock;
 use forge_core::alerts::AlertRepository;
 use forge_core::notifications::NotificationRepository;
+use forge_core::shown_time::ShownTime;
 
 use self::people::People;
 use crate::silence::Silences;
@@ -22,6 +23,8 @@ pub struct Notifier {
     pub secrets: Arc<dyn ChannelSecrets>,
     pub names: Arc<dyn ResourceNames>,
     pub clock: Arc<dyn Clock>,
+    /// Writes the times in emails (D-304).
+    pub times: Arc<dyn ShownTime>,
     pub config: NotifyConfig,
     pub pauses: ChannelPauses,
     pub silences: Silences,

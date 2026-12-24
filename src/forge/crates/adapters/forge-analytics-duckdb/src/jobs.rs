@@ -120,8 +120,8 @@ pub fn rollups(w: &mut Writer) -> Result<u64, Error> {
 }
 
 /// Deletes the log rows `p` selects from every day file that may hold them
-/// (issue #93); returns how many. The files stay (empty ones go with the
-/// retention); their space is reused by later writes.
+/// (issue #93); returns how many. The files shrink but stay (empty ones go
+/// with the retention).
 pub fn purge_logs(w: &mut Writer, p: forge_core::analytics::LogPurge) -> Result<u64, Error> {
     let before = p.before.map_or(i64::MAX, |t| t.0);
     let service = p.service.map(|s| s.to_string());
@@ -143,6 +143,13 @@ pub fn purge_logs(w: &mut Writer, p: forge_core::analytics::LogPurge) -> Result<
         };
 
         deleted += u64::try_from(n).unwrap_or(0);
+
+        // The hourly compaction does it when a reader is in the way now.
+        if n > 0
+            && let Err(e) = w.catalog.checkpoint(part)
+        {
+            tracing::debug!(file = %part.file_name(), error = %e, "the space of purged logs is freed later");
+        }
     }
 
     Ok(deleted)

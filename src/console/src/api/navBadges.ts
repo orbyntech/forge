@@ -34,10 +34,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  */
 export function useNavBadges(): NavBadges {
   const caps = useMyCapabilities().data;
-  const fleet = caps?.fleet_view === true;
-  const servers = useServers(fleet).data;
-  const jobs = useJobs(fleet).data;
-  const projects = useProjects(fleet).data;
+  const servers = useServers(caps?.nodes_view === true).data;
+  const jobs = useJobs(caps?.jobs_view === true).data;
+  const projects = useProjects(caps?.projects_view === true).data;
   const alarms = useAlarms(true, caps?.alerts_view === true).data;
   const updates = usePackageUpdates(caps?.software_updates === true).data;
   const forge = useForgeUpdate(caps?.forge_updates === true).data;

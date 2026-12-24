@@ -285,6 +285,12 @@ pub(super) async fn heartbeat(
         tokio::spawn(async move { reconciler.observe_node(id, &json, names).await });
     }
 
+    // Adopted systemd units: their state, and checks for new ones (D-298).
+    if let Some(units) = &hb.unit_states {
+        let (ingest, id, units) = (state.health_area.ingest.clone(), server.id, units.clone());
+        tokio::spawn(async move { ingest.observe_units(id, &units).await });
+    }
+
     // The fleet's names (D-084): on change, on reconnect and every few minutes.
     state.nodes.names.on_heartbeat(server.id, server.status != AgentStatus::Online);
 

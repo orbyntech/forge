@@ -9,8 +9,9 @@
 //!   URL fragment, which browsers do not send to the server, so it stays out
 //!   of request logs. Only the token's hash is stored; it lives
 //!   [`RESET_TTL`] and is used up by a reset or any password change.
-//! * An account with an authenticator app gives a current code as well:
-//!   access to the mailbox alone does not reset the password.
+//! * An account with a passkey verifies it as well, and one with an
+//!   authenticator app gives a current code: access to the mailbox alone
+//!   does not reset the password.
 //! * A reset signs every session of the account out and sends a notice to
 //!   its email address.
 //!
@@ -21,7 +22,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{IdentityError, IdentityService};
+use crate::{FactorProof, IdentityError, IdentityService};
 use forge_core::mail::{DirectMail, SendOutcome, accepted, mail_plain};
 use forge_core::model::{AuditEvent, AuditOutcome, User};
 use forge_core::ports::AuditRecorder;
@@ -49,6 +50,8 @@ pub struct ResetLinkInfo {
     pub login: String,
     /// Whether a code from the authenticator app is needed too.
     pub mfa: bool,
+    /// Whether the account's passkey is needed too (then no code is).
+    pub passkey: bool,
 }
 
 /// Forgot-password requests and resets.
@@ -134,26 +137,38 @@ impl PasswordRecovery {
         self.record(&actor, AUDIT_RESET_REQUESTED, Some(user.id), result, details).await;
     }
 
-    /// The account a reset link is for and whether it needs a code.
+    /// The account a reset link is for and which factor it needs.
     pub async fn inspect(&self, token: &str) -> Result<ResetLinkInfo, IdentityError> {
         let user = self.identity.password_reset_user(token).await?;
 
-        Ok(ResetLinkInfo { login: user.login().to_owned(), mfa: user.mfa_enabled() })
+        let passkey = self.identity.has_passkey(user.id).await?;
+
+        Ok(ResetLinkInfo { login: user.login().to_owned(), mfa: user.mfa_enabled() && !passkey, passkey })
+    }
+
+    /// Audits that the reset with link `token` was refused.
+    pub async fn refused(&self, token: &str, reason: &str) {
+        let user = self.identity.password_reset_user(token).await.ok().map(|u| u.id);
+        let actor = user.map_or_else(|| "anonymous".to_owned(), |u| format!("user:{u}"));
+        self.record(&actor, AUDIT_RESET, user, AuditOutcome::Denied, json!({ "via": "email", "reason": reason })).await;
     }
 
     /// Sets the new password with a reset link (see
     /// [`IdentityService::complete_password_reset`]), signs the account out
     /// everywhere and emails a notice. Refusals are audited.
-    pub async fn complete(&self, token: &str, new: &str, totp: Option<&str>) -> Result<User, IdentityError> {
-        let user = match self.identity.complete_password_reset(token, new, totp).await {
+    pub async fn complete(&self, token: &str, new: &str, proof: FactorProof<'_>) -> Result<User, IdentityError> {
+        let offered = matches!(proof, FactorProof::Passkey(_));
+
+        let user = match self.identity.complete_password_reset(token, new, proof).await {
             Ok(u) => u,
             Err(e) => {
-                // A missing code is a step of the form, not a refusal.
-                if !matches!(e, IdentityError::MfaRequired | IdentityError::InvalidRequest(_)) {
-                    let user = self.identity.password_reset_user(token).await.ok().map(|u| u.id);
-                    let actor = user.map_or_else(|| "anonymous".to_owned(), |u| format!("user:{u}"));
-                    let details = json!({ "via": "email", "reason": e.to_string() });
-                    self.record(&actor, AUDIT_RESET, user, AuditOutcome::Denied, details).await;
+                // A missing factor is a step of the form, not a refusal;
+                // another account's passkey is one.
+                let step = matches!(e, IdentityError::MfaRequired | IdentityError::InvalidRequest(_))
+                    || (matches!(e, IdentityError::PasskeyRequired) && !offered);
+
+                if !step {
+                    self.refused(token, &e.to_string()).await;
                 }
 
                 return Err(e);

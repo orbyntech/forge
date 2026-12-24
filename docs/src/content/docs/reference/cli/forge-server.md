@@ -39,6 +39,7 @@ Commands:
   check-migrations  Exits non-zero when the database has applied migrations this binary does not know (it is older than the database). Used by the self-update dry run; never changes the database
   analytics         The embedded analytics engine: install its binary
   db                The operational database: test it, create it, show the configuration
+  audit             The audit log's key and checkpoints: `accept` or `new-key`
   enroll-token      Creates an enrollment token for a node on this host (installer use). Creates the cluster if it is missing. Prints only the token on stdout. Run as root on the server host; audited as system:forge
   release    Release signing (CI): `keygen` prints a new key pair; `sign <file>` prints the base64 signature of a file (key in FORGE_RELEASE_KEY)
   help       Print this message or the help of the given subcommand(s)
@@ -977,6 +978,46 @@ sudo runuser -u forge -- /opt/forge/forge-server --config /etc/forge/forge.toml 
 $ forge-server --config /etc/forge/forge.toml db show
 operational: postgres://forge:***@db1:5432/forge_op
 analytics:   engine=Off database=forge_op_analytics
+```
+
+## forge-server audit
+
+Recovery of the [audit log](/docs/concepts/audit/)'s key and checkpoints on
+the server host.
+
+```text
+Usage: forge-server audit [OPTIONS] <COMMAND>
+```
+
+### forge-server audit accept
+
+Accepts the audit log as it is now, after you restored the database from a
+backup. It adds a checkpoint marked `restart` to the checkpoint files; the
+earlier ones stay there but no longer count. Audited as
+`audit.checkpoint.accept` with what verification said before (actor
+`system:forge`). If a checkpoint file cannot be written, it changes nothing.
+It can be run again.
+
+:::caution
+Use it only when you know why the log does not match. Verification no longer
+reports it afterwards.
+:::
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml audit accept
+```
+
+### forge-server audit new-key
+
+Makes a new audit key when `keys/audit.key` is lost and no backup has it. The
+server does not start without the key. Entries signed with the old key can no
+longer be verified; the command prints up to which one, and audits
+`audit.key.new`. Checkpoints start over as with `audit accept`. It refuses
+while a key exists, or when a checkpoint file cannot be written. Stop the
+server first if it is still running.
+
+```sh
+sudo -u forge /opt/forge/forge-server --config /etc/forge/forge.toml audit new-key
 ```
 
 ## forge-server enroll-token

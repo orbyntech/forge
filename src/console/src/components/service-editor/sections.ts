@@ -422,15 +422,23 @@ export function serviceUser(environment: string, service: string): string {
   return name.length <= 32 ? name : `${name.slice(0, 25).replace(/-+$/, "")}-<hash>`;
 }
 
-/** Paths and names of a service on its nodes. */
-export function serviceFacts(environment: string, service: string): { home: string; envFile: string; unit: string; user: string; container: string } {
+/**
+ * Paths and names of a service on its nodes. An adopted service keeps its
+ * container or unit under the original name (`adoptedFrom`) until its first
+ * deploy.
+ */
+export function serviceFacts(environment: string, service: string, adoptedFrom?: string | null): { home: string; envFile: string; unit: string; user: string; container: string } {
   const env = environment || "<environment>";
   const svc = service || "<service>";
   return {
     home: `/srv/forge/apps/${env}/${svc}`,
     envFile: `/etc/forge/apps/${env}/${svc}.env`,
-    unit: `forge-app-${env}-${svc}.service`,
+    unit: adoptedFrom || `forge-app-${env}-${svc}.service`,
     user: serviceUser(env, svc),
-    container: `forge-app-${env}-${svc}`,
+    container: adoptedFrom || `forge-app-${env}-${svc}`,
   };
 }
+
+/** Docker name of a container service on its nodes. `environment` is the environment's name, for a spec that does not carry it. */
+export const containerNameOf = (a: Pick<Service, "name" | "spec" | "adopted_from">, environment?: string): string =>
+  serviceFacts(a.spec?.environment || environment || "", a.name, a.adopted_from).container;

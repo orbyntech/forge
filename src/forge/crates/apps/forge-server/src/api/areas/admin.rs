@@ -42,6 +42,10 @@ pub struct AdminArea {
     pub pins: Arc<crate::pins::PinService>,
     /// The SMTP server Forge sends account mail through (#57).
     pub system_email: forge_identity::system_email::SystemEmail,
+    /// The console's name, titles and logo (D-299).
+    pub branding: forge_identity::branding::Branding,
+    /// The time zone emails show times in (D-304).
+    pub timezone: forge_identity::timezone::Timezone,
     /// Cross-area: sign-in, for the password-reset rate limit and whether
     /// recovery and SSO are offered (S5 findings).
     pub sign_in: SignInState,

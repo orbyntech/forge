@@ -74,6 +74,11 @@ each time the feed is read. It is `running` while a job is queued or
 running, then `failed`, `aborted` (a job was cancelled) or `succeeded`. Nothing
 has to follow the jobs, and the status cannot fall behind them.
 
+The **Recent deployments** card shows the last seven days in figures (deploys,
+failures and rollbacks), then the deployments, newest first. Each row has the
+project and environment, the status, what started it and how long it took.
+**Load more** shows older ones.
+
 Select a deploy in the feed to watch it: a rollout opens its steps and
 events; any other deploy shows its trigger, its target, who it ran as, and
 each job's steps and output live, one tab per node.

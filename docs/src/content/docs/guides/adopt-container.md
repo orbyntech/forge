@@ -76,8 +76,9 @@ service after adoption if the container uses one.
 
 - The service records `adopted_from`, the original container name, and one
   instance on that node, marked deployed and running.
-- Until the first deploy, **Start**, **Stop**, **Restart**, status and logs
-  act on the adopted container.
+- Until the first deploy, **Start**, **Stop**, **Restart**, status, logs and
+  **Terminal** act on the adopted container, and the console links to it by
+  its original name.
 - The service reconciler leaves an adopted service alone. It is not
   restarted or moved to another node.
 - The first deploy stops the adopted container and creates the normal
@@ -158,7 +159,12 @@ Forge only reads the unit's state when you adopt it. Afterwards:
 - **Start**, **Stop**, **Restart**, **Status** and **Logs** act on the unit
   (`systemctl` and its journal).
 - The default health check reads the unit's state, plus a TCP connect to
-  the listen port when you give one.
+  the listen port when you give one. It starts within a minute of the
+  adoption, and you can add your own [health checks](/docs/concepts/health-checks/).
+- The node reports when the unit's state changes. A unit someone stops on the
+  node shows `inactive` and raises the **Instance failed** and **Liveness
+  failing** [alerts](/docs/guides/alerts/), if you have those rules. A unit
+  you stop from Forge raises only the liveness alert.
 - Forge never deploys over the unit. A deploy answers `409`: the package
   still owns its files and configuration.
 - Deleting the service leaves the unit installed and running.

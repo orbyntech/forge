@@ -170,9 +170,10 @@ fn with_cookies(mut resp: Response, cookies: [String; 2]) -> Response {
     resp
 }
 
-async fn audit_login(state: &SignIn, actor: &str, outcome: AuditOutcome, method: &str) {
+/// Records a sign-in. `factor` is the second factor it verified.
+async fn audit_login(state: &SignIn, actor: &str, outcome: AuditOutcome, method: &str, factor: Option<&str>) {
     let ev = AuditEvent::new(actor, forge_core::audit_actions::AUTH_LOGIN, EntityRef::platform(), outcome)
-        .with_details(json!({ "method": method }));
+        .with_details(json!({ "method": method, "factor": factor }));
 
     if let Err(e) = state.audit.append(ev).await {
         tracing::error!(error = %e, "audit write failed");
@@ -203,14 +204,16 @@ pub async fn login(
     let LoginOutcome::Authenticated { user, mfa } = match outcome {
         Ok(o) => o,
         Err(e) => {
-            if !matches!(e, forge_identity::IdentityError::MfaRequired) {
+            // Asking for the second factor is a step of the sign-in, not a failure.
+            if !matches!(e, forge_identity::IdentityError::MfaRequired | forge_identity::IdentityError::PasskeyRequired)
+            {
                 for l in &limits {
                     state.login_throttle.record_failure(&l.key);
                 }
 
                 state.login_challenges.failed(&key, Some(ip));
                 state.captchas.failed(&key, ip);
-                audit_login(&state, &format!("login:{key}"), AuditOutcome::Denied, "password").await;
+                audit_login(&state, &format!("login:{key}"), AuditOutcome::Denied, "password", None).await;
             }
 
             return Err(e.into());
@@ -227,7 +230,7 @@ pub async fn login(
     state.login_challenges.succeeded(&key);
     state.captchas.succeeded(&key);
     let tokens = state.identity.create_web_session(user.id, mfa).await?;
-    audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "password").await;
+    audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "password", mfa.then_some("totp")).await;
     crate::public_address::record_admin_address(
         &state.admin_address,
         state.authz.as_ref(),
@@ -485,7 +488,7 @@ pub async fn step_up(
                 forge_core::audit_actions::AUTH_STEP_UP,
                 &EntityRef::new(EntityKind::User, user.id),
                 None,
-                json!({ "session": "bearer" }),
+                json!({ "method": "totp", "session": "bearer" }),
             )
             .await;
         let mut resp = Json(tokens).into_response();
@@ -501,7 +504,12 @@ pub async fn step_up(
     }
 
     caller
-        .audit(forge_core::audit_actions::AUTH_STEP_UP, &EntityRef::new(EntityKind::User, user.id), None, json!({}))
+        .audit(
+            forge_core::audit_actions::AUTH_STEP_UP,
+            &EntityRef::new(EntityKind::User, user.id),
+            None,
+            json!({ "method": "totp" }),
+        )
         .await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let body = Json(json!({ "mfa": true, "csrf_token": tokens.csrf_token })).into_response();
@@ -746,7 +754,7 @@ pub async fn oidc_callback(
     // The callback must come back to the browser that started the sign-in:
     // a callback link sent by someone else (login CSRF) has no matching cookie.
     if !oidc_state_bound(&headers, &q.state) {
-        audit_login(&state, "oidc:unbound", AuditOutcome::Denied, "oidc").await;
+        audit_login(&state, "oidc:unbound", AuditOutcome::Denied, "oidc", None).await;
         return Err(ApiError::bad_request("this sign-in was started in another browser; start it again here"));
     }
 
@@ -756,7 +764,7 @@ pub async fn oidc_callback(
     let user = match state.identity.login_oidc(&claims).await {
         Ok(u) => u,
         Err(e) => {
-            audit_login(&state, &format!("oidc:{}", claims.subject), AuditOutcome::Denied, "oidc").await;
+            audit_login(&state, &format!("oidc:{}", claims.subject), AuditOutcome::Denied, "oidc", None).await;
             return Err(e.into());
         }
     };
@@ -766,7 +774,7 @@ pub async fn oidc_callback(
     // Do not assume the IdP performed MFA: without verified `amr` evidence the
     // session is not MFA-verified, so sensitive actions still need step-up.
     let tokens = state.identity.create_web_session(user.id, false).await?;
-    audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "oidc").await;
+    audit_login(&state, &format!("user:{}", user.id), AuditOutcome::Success, "oidc", None).await;
     let ttl = state.identity.config().web_session_ttl.as_secs();
     let mut resp = with_cookies(
         Redirect::to("/").into_response(),

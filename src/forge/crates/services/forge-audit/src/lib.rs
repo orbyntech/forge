@@ -7,9 +7,12 @@
 //!
 //! Editing any field, deleting an entry or reordering entries breaks the
 //! chain. Re-signing a forged chain requires the private audit key, which is
-//! why exported checkpoints (head hash) should also be stored off-host.
+//! why checkpoints of the newest entry are kept outside the database
+//! ([`CheckpointFiles`]), if possible on other storage.
 
 mod canonical;
+mod checkpoint;
+mod checkpointer;
 mod export;
 mod histogram;
 mod signer;
@@ -19,10 +22,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_core::model::{AuditEntry, AuditEvent, AuditFilter};
 use forge_core::ports::{AuditRecorder, AuditRepository};
-use forge_core::{Clock, DomainError, DomainResult};
+use forge_core::{Clock, DomainError, DomainResult, Timestamp};
 use serde::Serialize;
 use tokio::sync::Mutex;
 
+pub use checkpoint::{Checkpoint, CheckpointFiles};
+pub use checkpointer::{CheckpointProblem, Checkpointer};
 pub use export::{AuditExport, CSV_HEADER, ExportFormat, MAX_EXPORT_ROWS, csv_field, csv_line};
 pub use histogram::{AuditHistogram, AuditHistogramBucket, MAX_BUCKETS};
 pub use signer::{AuditSigner, AuditVerifier};
@@ -82,13 +87,22 @@ pub struct AuditLog {
     /// Serializes appends within this process; the `UNIQUE(seq)` constraint
     /// handles other processes.
     append_lock: Mutex<()>,
+    checkpoints: Option<CheckpointFiles>,
 }
 
 impl AuditLog {
     /// Creates an audit log that signs entries with `signer`.
     #[must_use]
     pub fn new(repo: Arc<dyn AuditRepository>, signer: Arc<AuditSigner>, clock: Arc<dyn Clock>) -> Self {
-        Self { repo, signer, clock, append_lock: Mutex::new(()) }
+        Self { repo, signer, clock, append_lock: Mutex::new(()), checkpoints: None }
+    }
+
+    /// Keeps signed checkpoints in `files` and checks the log against them.
+    #[must_use]
+    pub fn with_checkpoints(mut self, files: CheckpointFiles) -> Self {
+        self.checkpoints = Some(files);
+
+        self
     }
 
     /// A verifier for the signatures this log writes.
@@ -144,10 +158,95 @@ impl AuditLog {
         histogram::build(self.repo.as_ref(), filter, buckets, self.clock.now().0).await
     }
 
-    /// Verifies the whole chain.
+    /// Verifies the whole chain, and that it still holds the entry of the
+    /// newest checkpoint.
     pub async fn verify(&self) -> DomainResult<VerifyReport> {
-        verify_chain(self.repo.as_ref(), &self.verifier()).await
+        // Read before the walk: the log only grows meanwhile.
+        let found = self.newest_checkpoints().await?;
+        let mut report = verify_chain(self.repo.as_ref(), &self.verifier()).await?;
+        report.checkpoint_error = found.copy_error.as_ref().map(ToString::to_string);
+
+        if found.foreign {
+            report.ok = false;
+            report.head_hash = None;
+            report.checkpoint_error = Some(CheckpointProblem::Foreign.to_string());
+        }
+
+        let Some(c) = found.latest() else { return Ok(report) };
+        report.checkpoint = Some(CheckpointView { seq: c.seq, at: c.at });
+
+        if report.first_invalid.is_none() && !self.contains(c).await? {
+            let last = i64::try_from(report.entries_checked).unwrap_or(i64::MAX);
+            let why = if last < c.seq {
+                format!("entries up to {} were recorded by a checkpoint and are missing", c.seq)
+            } else {
+                "the entry is not the one a checkpoint recorded".to_owned()
+            };
+
+            report.ok = false;
+            report.head_hash = None;
+            report.first_invalid = Some((c.seq.min(last + 1), why));
+        }
+
+        Ok(report)
     }
+
+    /// Records the newest entry in the checkpoint files, unless the log no
+    /// longer holds what an earlier checkpoint recorded.
+    pub async fn checkpoint(&self) -> DomainResult<Option<CheckpointProblem>> {
+        let Some(files) = self.checkpoints.clone() else { return Ok(None) };
+        let found = self.newest_checkpoints().await?;
+
+        if let Some(c) = found.latest()
+            && !self.contains(c).await?
+        {
+            return Ok(Some(CheckpointProblem::Mismatch { seq: c.seq }));
+        }
+
+        if found.foreign {
+            return Ok(Some(CheckpointProblem::Foreign));
+        }
+
+        let Some(c) = self.newest_entry(false).await? else { return Ok(None) };
+        let copy_error = blocking(move || Ok(files.add(&c, &found)?.or(found.copy_error))).await?;
+
+        Ok(copy_error.map(|e| CheckpointProblem::Copy { reason: e.to_string() }))
+    }
+
+    /// Starts over from the newest entry: an operator accepts the log as it
+    /// is. Not atomic over the two files; after a failure, run it again.
+    pub async fn restart_checkpoints(&self) -> DomainResult<()> {
+        let Some(files) = self.checkpoints.clone() else { return Ok(()) };
+        let Some(c) = self.newest_entry(true).await? else { return Ok(()) };
+
+        blocking(move || files.add_everywhere(&c)).await
+    }
+
+    /// A checkpoint of the newest entry, which is on disk from here on: a
+    /// power cut must not take back what the checkpoint says.
+    async fn newest_entry(&self, restart: bool) -> DomainResult<Option<Checkpoint>> {
+        let Some(last) = self.repo.last_entry().await? else { return Ok(None) };
+        self.repo.flush().await?;
+
+        Ok(Some(Checkpoint::of(&last, self.clock.now(), restart, &self.signer)))
+    }
+
+    async fn newest_checkpoints(&self) -> DomainResult<checkpoint::Newest> {
+        let Some(files) = self.checkpoints.clone() else { return Ok(checkpoint::Newest::default()) };
+        let verifier = self.verifier();
+
+        blocking(move || files.newest(&verifier)).await
+    }
+
+    /// Whether the log still has the entry `c` recorded.
+    async fn contains(&self, c: &Checkpoint) -> DomainResult<bool> {
+        Ok(self.repo.entries_from(c.seq, 1).await?.first().is_some_and(|e| e.seq == c.seq && e.hash == c.hash))
+    }
+}
+
+/// File work off the async threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> DomainResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(DomainError::internal)?.map_err(DomainError::internal)
 }
 
 #[async_trait]
@@ -155,6 +254,13 @@ impl AuditRecorder for AuditLog {
     async fn record(&self, event: AuditEvent) -> DomainResult<AuditEntry> {
         self.append(event).await
     }
+}
+
+/// The checkpoint a verification compared the log with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CheckpointView {
+    pub seq: i64,
+    pub at: Timestamp,
 }
 
 /// Outcome of a chain verification.
@@ -165,6 +271,13 @@ pub struct VerifyReport {
     pub head_hash: Option<String>,
     /// First failing sequence number and why.
     pub first_invalid: Option<(i64, String)>,
+    /// The newest checkpoint: deletions up to its entry are detected.
+    /// `None` before the first one.
+    pub checkpoint: Option<CheckpointView>,
+    /// Why the checkpoints in the second folder could not be read, or that a
+    /// checkpoint file has lines the audit key did not sign (`ok` is then
+    /// `false`).
+    pub checkpoint_error: Option<String>,
 }
 
 /// Walks the chain from seq 1 and checks hashes, links, ordering and signatures.
@@ -186,6 +299,8 @@ pub async fn verify_chain(repo: &dyn AuditRepository, verifier: &AuditVerifier) 
                 entries_checked: checked,
                 head_hash: None,
                 first_invalid: Some((e.seq, why.to_owned())),
+                checkpoint: None,
+                checkpoint_error: None,
             };
 
             if e.seq != expected_seq {
@@ -215,5 +330,7 @@ pub async fn verify_chain(repo: &dyn AuditRepository, verifier: &AuditVerifier) 
         entries_checked: checked,
         head_hash: (checked > 0).then_some(expected_prev),
         first_invalid: None,
+        checkpoint: None,
+        checkpoint_error: None,
     })
 }

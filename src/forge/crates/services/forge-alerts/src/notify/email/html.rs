@@ -14,20 +14,22 @@ use std::fmt::Write as _;
 
 use forge_core::alerts::{AlarmState, Severity};
 use forge_core::notifications::DeliveryEvent;
+use forge_core::shown_time::ShownTime;
 
 use super::super::payload::{AlarmView, Payload};
-use super::{mail_plain, observed, utc};
+use super::{mail_plain, observed};
 
 /// The `Content-ID` of the brand mark the transport attaches; the HTML
 /// shows it as `cid:` + this.
 pub const MARK_CID: &str = "forge-mark@orbyn-forge";
 
 /// Who the message is for: names of the policy and channel that sent it,
-/// as they were when the delivery was planned.
-#[derive(Debug, Clone, Copy, Default)]
+/// as they were when the delivery was planned. And how its times are written.
+#[derive(Debug, Clone, Copy)]
 pub struct Why<'a> {
     pub policy: &'a str,
     pub channel: &'a str,
+    pub times: &'a dyn ShownTime,
 }
 
 // Brand and state colours, from `src/console/src/styles.css` and the brand mark.
@@ -105,11 +107,6 @@ fn span(ms: i64) -> String {
         (d, 0, _) => unit(d, "day"),
         (d, h, _) => format!("{} {}", unit(d, "day"), unit(h, "hour")),
     }
-}
-
-/// `2025-11-16 09:30:00 UTC`.
-fn when(ms: i64) -> String {
-    utc(ms).replace('T', " ").replace('Z', " UTC")
 }
 
 /// The resource as a reader names it: `Node lab-b`, `server s-1`.
@@ -313,7 +310,7 @@ fn row(out: &mut String, label: &str, value_html: &str) {
     );
 }
 
-fn details(out: &mut String, p: &Payload, a: &AlarmView) {
+fn details(out: &mut String, p: &Payload, a: &AlarmView, times: &dyn ShownTime) {
     out.push_str("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse;\">");
     let sev = a.severity.as_str();
     row(
@@ -374,14 +371,22 @@ fn details(out: &mut String, p: &Payload, a: &AlarmView) {
     row(
         out,
         "Fired at",
-        &format!("{} <span style=\"color:{MUTED};\">({} ago)</span>", when(a.fired_at.0), span(now - a.fired_at.0)),
+        &format!(
+            "{} <span style=\"color:{MUTED};\">({} ago)</span>",
+            v(&times.show(a.fired_at)),
+            span(now - a.fired_at.0)
+        ),
     );
 
     if let Some(at) = a.resolved_at {
         row(
             out,
             "Closed at",
-            &format!("{} <span style=\"color:{MUTED};\">(after {})</span>", when(at.0), span(at.0 - a.fired_at.0)),
+            &format!(
+                "{} <span style=\"color:{MUTED};\">(after {})</span>",
+                v(&times.show(at)),
+                span(at.0 - a.fired_at.0)
+            ),
         );
     }
 
@@ -484,7 +489,9 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
             "<tr><td style=\"padding:24px;font-family:{FONT};\">\
              <h1 style=\"margin:0 0 12px;font-size:20px;line-height:26px;color:{FG};\">Test notification</h1>\
              <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver Orbyn Forge alarm notifications, and this is how they look.</p>\
-             </td></tr>"
+             <p style=\"margin:12px 0 0;font-size:13px;line-height:20px;color:{MUTED};\">Sent at {}</p>\
+             </td></tr>",
+            v(&why.times.show(p.event.at)),
         );
         foot(&mut out, p, why, None);
 
@@ -528,7 +535,7 @@ pub fn html(p: &Payload, why: Why<'_>) -> String {
     }
 
     out.push_str("</ul>");
-    details(&mut out, p, a);
+    details(&mut out, p, a, why.times);
 
     if let Some(link) = console_link(p) {
         button(&mut out, link, "Open alarm in Forge");

@@ -4,6 +4,8 @@ mod access;
 pub(crate) mod agent_updates;
 mod alarm_stats;
 mod alerts;
+pub mod analytics_export;
+pub mod analytics_queries;
 pub mod analytics_settings;
 mod app_health;
 pub(crate) mod approvals;
@@ -11,6 +13,7 @@ pub(crate) mod areas;
 mod audit;
 mod audit_export;
 mod audit_value;
+pub mod branding;
 pub(crate) mod cert_renewal;
 mod certificates;
 mod clusters;
@@ -77,6 +80,7 @@ mod tags;
 mod telemetry;
 mod tenancy;
 mod terminal;
+pub mod timezone;
 mod traffic;
 mod tunnels;
 mod users;
@@ -325,6 +329,12 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/history", get(telemetry::history))
         .route("/servers/{id}/report", get(telemetry::report))
         .route("/analytics/status", get(telemetry::analytics_status))
+        .route("/analytics/storage", get(analytics_queries::storage))
+        .route("/analytics/storage/services", get(analytics_queries::log_services))
+        .route("/analytics/logs/export", get(analytics_export::export))
+        .route("/analytics/query", axum::routing::post(analytics_queries::run))
+        .route("/analytics/queries", get(analytics_queries::list).post(analytics_queries::create))
+        .route("/analytics/queries/{id}", put(analytics_queries::update).delete(analytics_queries::delete))
         .route("/analytics/settings", get(analytics_settings::get).put(analytics_settings::put))
         .route(
             "/analytics/restart",
@@ -387,6 +397,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/server/system-email/test", post(server_settings::test_system_email))
         .route("/server/mfa", axum::routing::put(server_settings::put_mfa))
+        .route("/server/timezone", axum::routing::put(timezone::put).delete(timezone::delete))
+        .route("/branding", get(branding::get))
+        .route("/branding/logo", get(branding::logo))
+        .route("/server/branding", axum::routing::put(branding::put).delete(branding::delete))
         .route("/settings/{key}", axum::routing::put(settings::put).delete(settings::delete))
         .route("/access/catalog", get(access::catalog))
         .route("/access/profiles", get(access::list).post(access::create))

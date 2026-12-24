@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { useAnswerConsent, useConsentRequest, type AgentMode, type ConsentRequest } from "../api/connectors";
 import { errorText } from "../app/toast";
-import { ForgeMark } from "../components/ForgeMark";
+import { BrandLine } from "../components/branding/BrandLogo";
 import { Button, CopyIcon, Skeleton, ago, time } from "../components/ui";
 
 const EXPIRED = "This sign-in request expired or was already answered. Start again from the app.";
@@ -29,9 +29,7 @@ export function Connect() {
   return (
     <main className="grid min-h-screen place-items-center bg-bg px-4 py-8">
       <div className="w-full max-w-lg">
-        <div className="mb-3 flex items-center gap-2 text-sm-dense font-semibold text-muted">
-          <ForgeMark className="size-4 text-accent" /> Orbyn Forge
-        </div>
+        <BrandLine />
         <section className="rounded-lg border border-line bg-panel shadow-[var(--shadow-card)]">
           {!id ? (
             <Problem>This page is opened by an app that connects to Forge. Start again from the app.</Problem>

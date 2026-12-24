@@ -26,7 +26,7 @@ use crate::writer::{self, Cmd, Rolled, Rows, Writer, guard};
 /// Pooled read connections kept.
 const MAX_POOL: usize = 16;
 /// Timeout of reads other than log searches.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Commands queued for the writer.
 const QUEUE: usize = 64;
 /// How often the jobs run.
@@ -140,7 +140,7 @@ impl DuckDb {
     }
 
     /// Runs `job` on the writer thread.
-    async fn job(&self, job: writer::Job) -> Result<(), Error> {
+    pub(crate) async fn job(&self, job: writer::Job) -> Result<(), Error> {
         let (reply, rx) = oneshot::channel();
         self.send(Cmd::Job(job, reply)).await?;
 
@@ -150,7 +150,7 @@ impl DuckDb {
     /// Runs `f` on a pooled connection off the async threads. On timeout
     /// the query is interrupted; its slot is held until it has stopped, so
     /// timed-out queries never pile up.
-    async fn read<T, F>(&self, kind: ReadKind, timeout: Duration, f: F) -> Result<T, Error>
+    pub(crate) async fn read<T, F>(&self, kind: ReadKind, timeout: Duration, f: F) -> Result<T, Error>
     where
         T: Send + 'static,
         F: FnOnce(&Arc<Catalog>, &Rolled, &Connection) -> Result<T, Error> + Send + 'static,
@@ -228,6 +228,11 @@ impl DuckDb {
     #[must_use]
     pub fn catalog(&self) -> &Arc<Catalog> {
         &self.catalog
+    }
+
+    /// Now, epoch ms.
+    pub(crate) fn now(&self) -> i64 {
+        self.clock.now().0
     }
 
     fn record(&self, name: &str, started: Instant, at: i64, r: Result<u64, Error>) {
@@ -318,7 +323,7 @@ impl DuckDb {
 
 /// Which slots a read takes.
 #[derive(Debug, Clone, Copy)]
-enum ReadKind {
+pub(crate) enum ReadKind {
     Search,
     Other,
 }
@@ -492,12 +497,12 @@ fn search_err(e: Error) -> DomainError {
 /// Free space on the volume holding `dir`. `None` when it can't be read:
 /// the stat is informational, so an unknown value is shown as unknown.
 #[cfg(unix)]
-fn free_disk_bytes(dir: &std::path::Path) -> Option<u64> {
+pub(crate) fn free_disk_bytes(dir: &std::path::Path) -> Option<u64> {
     rustix::fs::statvfs(dir).ok().map(|s| s.f_bavail.saturating_mul(s.f_frsize))
 }
 
 /// Not reported on Windows yet (no statvfs); the console shows it as unknown.
 #[cfg(not(unix))]
-fn free_disk_bytes(_dir: &std::path::Path) -> Option<u64> {
+pub(crate) fn free_disk_bytes(_dir: &std::path::Path) -> Option<u64> {
     None
 }

@@ -48,7 +48,7 @@ function ContainerPage({ nodeId, containerId }: { nodeId: string; containerId: s
   const c = q.data?.result;
   const id = c?.id || containerId;
   const since = c?.running ? c.started_at : c?.finished_at;
-  const place = useContainerPlace(c);
+  const place = useContainerPlace(nodeId, c);
   const { owner } = place;
   const nodeLabel = n ? nodeName(n) : nodeId.slice(0, 8);
   const title = c?.name || containerId.slice(0, 12);
@@ -229,8 +229,8 @@ function ContainerPage({ nodeId, containerId }: { nodeId: string; containerId: s
 }
 
 /** Where a container belongs: its owner, and that owner's environment and project. */
-function useContainerPlace(c: ContainerInspect | undefined): ContainerPlace {
-  const { owner, ready } = useContainerOwner(c?.name, c?.labels, !!c);
+function useContainerPlace(server: string, c: ContainerInspect | undefined): ContainerPlace {
+  const { owner, ready } = useContainerOwner(server, c?.name, c?.labels, !!c);
   const w = useWorkloads();
   const envId = owner?.kind === "stack" ? owner.environmentId : owner?.app.environment_id;
   const environment = w.environments.find((e) => e.id === envId);

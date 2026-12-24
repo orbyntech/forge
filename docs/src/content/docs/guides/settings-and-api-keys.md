@@ -56,6 +56,31 @@ Keys that start with `agents.` cannot be set or deleted here (`400`). They
 belong to **Admin → Updates → Automatic updates**. See
 [Update agents automatically](/docs/guides/update-agents/#update-agents-automatically).
 
+## Time zone of emails
+
+Emails from Forge, such as alerts, show each time in UTC. A platform
+administrator can add the time zone your team works in:
+
+1. Open **Admin → Settings** and find **Time zone**.
+2. Pick a zone, or select **Use mine** for the zone of your browser.
+3. Select **Save**. It needs an MFA-verified session where the server requires
+   MFA, and applies to the next email.
+
+A time then looks like this, in both the HTML and the plain-text part:
+
+```text
+2026-01-15 14:30:00 Asia/Karachi (UTC+05:00) · 2026-01-15 09:30:00 UTC
+```
+
+Daylight saving time is taken into account for the date shown. To check it,
+send a test message from an [email channel](/docs/guides/email-alerts/) or
+from **System email**: both show when they were sent. Choose **UTC (default)**
+to go back.
+
+The console shows times in each person's own browser time. Webhooks and the
+API keep epoch milliseconds. On the CLI, use
+[`forge settings timezone`](/docs/reference/cli/settings/#forge-settings-timezone-set).
+
 ## Create an API key
 
 1. Open **Profile → Tokens & API keys** in the account menu.

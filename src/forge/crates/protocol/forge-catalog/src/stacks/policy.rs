@@ -12,6 +12,10 @@ pub(crate) const BLOCKED_KEYS: &[(&str, &str)] = &[
     ("extends", "`extends` reads other files and is not supported"),
 ];
 
+/// Labels by which the node tells a service's own container from others
+/// (D-296). `forge.app` alone is not one: it attributes logs.
+const FORGE_LABELS: &[&str] = &["forge.slot", "forge.release"];
+
 /// Service keys of the Compose specification Forge accepts (plus `x-*`).
 /// Anything else is refused, so a new Compose feature that reaches the host
 /// is never let through by default. Some of these are checked further.
@@ -370,6 +374,10 @@ pub(crate) fn check_service(r: &mut Report, name: &str, svc: &Value, p: &Policy,
         }
     }
 
+    for l in label_names(s.get("labels")).into_iter().filter(|l| FORGE_LABELS.contains(l)) {
+        r.push(name, Severity::Blocked, format!("the label `{l}` is reserved: it marks containers Forge deploys"));
+    }
+
     for v in strings(s.get("volumes_from")) {
         if v.starts_with("container:") {
             r.push(name, Severity::Privileged, format!("`volumes_from: {v}` reads a container outside the stack"));
@@ -386,6 +394,15 @@ pub(crate) fn check_service(r: &mut Report, name: &str, svc: &Value, p: &Policy,
 
     for v in s.get("volumes").and_then(Value::as_array).into_iter().flatten() {
         check_volume(r, name, v, p);
+    }
+}
+
+/// The names in a `labels:` mapping or `name=value` list.
+fn label_names(v: Option<&Value>) -> Vec<&str> {
+    match v {
+        Some(Value::Object(m)) => m.keys().map(String::as_str).collect(),
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str()?.split('=').next()).collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -5,7 +5,7 @@ use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
 
-use crate::common::{ADMIN_EMAIL, Client, PASSWORD, start, user_with_role};
+use crate::common::{ADMIN_EMAIL, Client, PASSWORD, login_body, start, start_configured, user_with_role};
 
 fn b64(d: &[u8]) -> String {
     forge_secrets::crypto::b64url(d)
@@ -161,6 +161,10 @@ async fn passkeys_register_sign_in_and_step_up() {
     let (s, _) = anon.post("/api/v1/auth/passkey/finish", assertion).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED, "replay refused");
 
+    // The password alone no longer signs in, with MFA required or not (D-301).
+    let (s, e) = anon.post("/api/v1/auth/login", login_body(&h.base, ADMIN_EMAIL, PASSWORD).await).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::UNAUTHORIZED, Some("passkey_required")), "{e}");
+
     // The same assertion sent twice at once: exactly one session.
     let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
     let a = auth.get(&opts);
@@ -249,4 +253,45 @@ async fn a_failure_after_removing_passkeys_is_audited_and_the_removal_can_be_rep
     let (s, _) =
         admin.call(Method::DELETE, &format!("/api/v1/users/{}/passkeys", forge_core::UserId::new()), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+/// D-301: a passkey protects an account also where MFA is not required, and
+/// a reset link asks for it.
+#[tokio::test]
+async fn a_passkey_guards_password_sign_in_and_reset_with_mfa_off() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let mut auth = Authenticator::new(&h.base);
+    let (_, opts) = admin.post("/api/v1/me/passkeys/register/begin", json!({ "password": PASSWORD })).await;
+    let (s, r) = admin.post("/api/v1/me/passkeys/register/finish", auth.create(&opts)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+
+    let anon = Client::anonymous(&h.base);
+    let (s, e) = anon.post("/api/v1/auth/login", login_body(&h.base, ADMIN_EMAIL, PASSWORD).await).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::UNAUTHORIZED, Some("passkey_required")), "{e}");
+
+    let issued = h.app.state.identity.issue_password_reset(ADMIN_EMAIL, std::time::Duration::from_secs(600)).await;
+    let (_, token) = issued.unwrap().unwrap();
+    let (_, info) = anon.post("/api/v1/auth/password-reset/check", json!({ "token": token })).await;
+    assert_eq!((info["mfa"].as_bool(), info["passkey"].as_bool()), (Some(false), Some(true)), "{info}");
+
+    let new = "another long password";
+    let confirm = |passkey: Value| json!({ "token": token, "new_password": new, "passkey": passkey });
+    let (s, e) = anon.post("/api/v1/auth/password-reset/confirm", confirm(Value::Null)).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::UNAUTHORIZED, Some("passkey_required")), "{e}");
+
+    let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
+    let answer = auth.get(&opts);
+    let mut forged = answer.clone();
+    forged["signature"] = json!(b64(b"not a signature"));
+    let (s, e) = anon.post("/api/v1/auth/password-reset/confirm", confirm(forged)).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::UNAUTHORIZED, Some("invalid_passkey")), "{e}");
+    let (s, _) = anon.post("/api/v1/auth/password-reset/confirm", confirm(answer)).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "its challenge is used up");
+
+    let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
+    let (s, e) = anon.post("/api/v1/auth/password-reset/confirm", confirm(auth.get(&opts))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+    let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
+    assert_eq!(anon.post("/api/v1/auth/passkey/finish", auth.get(&opts)).await.0, StatusCode::OK);
 }

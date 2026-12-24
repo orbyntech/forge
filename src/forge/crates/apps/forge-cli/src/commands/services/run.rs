@@ -288,33 +288,9 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             app_files(g, &mut api, &a, &node, op).await
         }
         ServicesCmd::Health { app, environment } => {
-            let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
-            let id = a["id"].as_str().unwrap_or_default().to_owned();
-            let v = api.get(&format!("/api/v1/services/{id}/health")).await?;
-
-            if g.output.is_machine() {
-                return show(g, &v, None);
-            }
-
-            let rows: Vec<Value> = v["summaries"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| {
-                    json!({
-                        "purpose": s["purpose"],
-                        "name": s["name"],
-                        "enabled": if s["enabled"] == true { "yes" } else { "no" },
-                        "summary": s["summary"],
-                    })
-                })
-                .collect();
-            show(
-                g,
-                &Value::Array(rows),
-                Some(&[("PURPOSE", "/purpose"), ("NAME", "/name"), ("ENABLED", "/enabled"), ("SUMMARY", "/summary")]),
-            )
+            crate::commands::services::health(g, &mut api, &app, environment.as_deref()).await
         }
+        ServicesCmd::SetHealth(a) => crate::commands::services::set_health(g, &mut api, &a).await,
         ServicesCmd::Action { app, action, node, environment, yes } => {
             if !matches!(action.as_str(), "start" | "stop" | "restart" | "status" | "prepare") {
                 return Err(CliError::usage("action: start, stop, restart, status or prepare"));

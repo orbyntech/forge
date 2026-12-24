@@ -115,7 +115,7 @@ export function StackServiceDetail({ a, env }: { a: Service; env?: Environment }
         </Card>
       </div>
       <div className="mt">
-        <ServicePorts kind="stack" service={a.spec?.stack} only={a.spec?.service} />
+        <ServicePorts kind="stack" service={a.spec?.stack_id} only={a.spec?.service} />
       </div>
     </>
   );

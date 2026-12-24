@@ -70,6 +70,10 @@ In the console: the service's **Health Checks** tab, **Add alert**, or
 | `service-stranded` | Service stranded | critical | `app.deploy.status` | state in `stranded` | immediate | trigger no longer holds, hold `0` |
 | `service-tag-watch-failing` | Watched tag cannot be checked | major | `app.tag_watch.failures` | `ge` `3` | immediate | trigger no longer holds, hold `0` |
 
+`app.instance.state` counts a systemd service that is `inactive` or
+`not_found` as `failed` while Forge wants it running, for example after
+`systemctl stop` on the node. One you stopped from Forge stays `inactive`.
+
 `service-tag-watch-failing` has one series per service, not per instance:
 the registry checks of a [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves)
 that failed in a row. No redeploy happens until a check succeeds.

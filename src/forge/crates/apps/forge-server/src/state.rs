@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use forge_audit::{AuditLog, AuditSigner};
+use forge_audit::{AuditLog, AuditSigner, CheckpointFiles};
 use forge_authz::{CedarAuthorizer, PolicyEngine};
-use forge_core::ports::{Authorizer, RoleBindingRepository};
+use forge_core::ports::{AuditRepository, Authorizer, RoleBindingRepository};
 use forge_core::{Backoff, Clock, SystemClock};
 use forge_identity::oidc::{OidcConfig, OidcProvider, OpenIdConnectProvider};
 use forge_identity::{IdentityConfig, IdentityService};
@@ -246,11 +246,16 @@ impl Services {
         forge_identity::accounts::load_liveness(&store, &store, policy.as_ref()).await?;
         let authz: Arc<dyn Authorizer> = Arc::new(CedarAuthorizer::new(policy.clone(), Arc::new(store.clone())));
 
-        let audit = Arc::new(AuditLog::new(
-            Arc::new(store.clone()),
-            Arc::new(AuditSigner::load_or_create(&data.join("keys/audit.key"))?),
-            clock.clone(),
-        ));
+        let checkpoints = CheckpointFiles::new(&data, config.audit.checkpoint_dir.as_deref());
+        let key_in_use = store.last_entry().await?.is_some() || checkpoints.any();
+        let audit = Arc::new(
+            AuditLog::new(
+                Arc::new(store.clone()),
+                Arc::new(AuditSigner::load(&config.audit_key_path(), key_in_use)?),
+                clock.clone(),
+            )
+            .with_checkpoints(checkpoints),
+        );
 
         let ca = Arc::new(CertificateAuthority::load_or_create(&data.join("pki"), clock.now())?);
         let signer = Arc::new(CommandSigner::load_or_create(&data.join("keys/command.key"))?);
@@ -321,6 +326,7 @@ impl Services {
             ..IdentityConfig::default()
         };
         let identity = IdentityService::new(
+            Arc::new(store.clone()),
             Arc::new(store.clone()),
             Arc::new(store.clone()),
             envelope.clone(),
@@ -633,6 +639,7 @@ impl Services {
             job_repo: Arc::new(store.clone()),
             users: Arc::new(store.clone()),
             settings: Arc::new(store.clone()),
+            mfa_policy: mfa_policy.clone(),
             files: Arc::new(store.clone()),
             facts: Arc::new(store.clone()),
             audit: audit.clone(),
@@ -723,7 +730,9 @@ impl Services {
             clock.clone(),
             forge_health::RecorderConfig::default(),
         );
+        let timezone = forge_identity::timezone::Timezone::load(Arc::new(store.clone())).await?;
         let notifier = forge_alerts::notify::Notifier {
+            times: Arc::new(timezone.clone()),
             store: Arc::new(store.clone()),
             alerts: Arc::new(store.clone()),
             transport: Arc::new(
@@ -758,6 +767,7 @@ impl Services {
                 resolver: Arc::new(store.clone()),
             },
         };
+        let branding = forge_identity::branding::Branding::load(Arc::new(store.clone())).await?;
         let system_email = forge_identity::system_email::SystemEmail::new(
             Arc::new(store.clone()),
             envelope.clone(),
@@ -821,6 +831,11 @@ impl Services {
             log_signals,
             container_telemetry: container_telemetry.clone(),
             analytics_control,
+            analytics_queries: Arc::new(forge_telemetry::analytics_queries::AnalyticsQueries {
+                sql: analytics_client.clone(),
+                saved: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
             nodes: Arc::new(forge_telemetry::telemetry_nodes::TelemetryNodes::new(
                 Arc::new(platform.store.clone()),
                 Arc::new(platform.store.clone()),
@@ -1172,6 +1187,7 @@ impl Services {
                 job_records: Arc::new(platform.store.clone()),
                 files: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
+                mfa_policy: sign_in.mfa_policy.clone(),
                 jobs: platform.jobs.clone(),
                 registries: registries.clone(),
                 swarm: swarm.clone(),
@@ -1225,6 +1241,8 @@ impl Services {
             plugins,
             pins,
             system_email,
+            branding,
+            timezone,
             sign_in: sign_in.clone(),
             tenancy: tenancy.clone(),
             remote_sessions: remote_sessions.clone(),

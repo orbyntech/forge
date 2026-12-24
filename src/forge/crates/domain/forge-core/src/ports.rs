@@ -410,6 +410,8 @@ pub trait JobRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait AuditRepository: Send + Sync + std::fmt::Debug {
     async fn last_entry(&self) -> DomainResult<Option<AuditEntry>>;
+    /// Makes sure that the entries so far survive a power cut.
+    async fn flush(&self) -> DomainResult<()>;
     /// Inserts an entry. Must fail with `Conflict` if `seq` already exists,
     /// which keeps the chain linear even with concurrent writers.
     async fn insert_entry(&self, entry: &AuditEntry) -> DomainResult<()>;

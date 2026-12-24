@@ -19,6 +19,7 @@ impl Agent {
         let containers = self.poll_containers().await;
         let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
         let (app_states, app_hash) = self.poll_app_states().await.unzip();
+        let (unit_states, unit_hash) = crate::health::units::poll(self.unit_push).await.unzip();
         let mut metrics = self.sampler.sample().await;
         let now = crate::telemetry::node_analytics::now_ms();
 
@@ -54,6 +55,7 @@ impl Agent {
             pinned_server_keys: self.pins.fingerprints(),
             stack_states,
             app_states,
+            unit_states,
         };
 
         let body = match self.link.request(http::Method::POST, paths::HEARTBEAT, hb.encode_to_vec()).await {
@@ -68,12 +70,18 @@ impl Agent {
         };
 
         // Only a delivered push counts: a failed heartbeat resends it
+        let sent_at = Instant::now();
+
         if let Some(h) = stack_hash {
-            self.stack_push = (h, Some(Instant::now()));
+            self.stack_push = (h, Some(sent_at));
         }
 
         if let Some(h) = app_hash {
-            self.app_push = (h, Some(Instant::now()));
+            self.app_push = (h, Some(sent_at));
+        }
+
+        if let Some(h) = unit_hash {
+            self.unit_push = Some((h, sent_at));
         }
 
         let resp = HeartbeatResponse::decode(body.as_slice())?;

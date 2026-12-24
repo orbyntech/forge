@@ -27,6 +27,6 @@ describe("routeCrumbs", () => {
     expect(routeCrumbs("/stacks/new", items)).toEqual([{ label: "Stacks", to: "/stacks" }, { label: "New stack" }]);
     expect(routeCrumbs("/stacks", items)).toEqual([{ label: "Stacks" }]);
     expect(routeCrumbs("/", items)).toEqual([{ label: "Overview" }]);
-    expect(routeCrumbs("/nowhere", [])).toEqual([{ label: "Orbyn Forge" }]);
+    expect(routeCrumbs("/nowhere", [])).toEqual([{ label: "Home" }]);
   });
 });

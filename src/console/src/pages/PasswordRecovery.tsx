@@ -6,10 +6,12 @@ import { ArrowLeft, CheckCircle2, MailCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError } from "../api/client";
+import { beginPasskey } from "../api/passkeys";
 import { confirmPasswordReset, requestPasswordReset, useResetLink } from "../api/server";
 import { errorText } from "../app/toast";
 import { Button, Field, Input, Mono } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
+import { getPasskey, passkeyErrorText, passkeySupport } from "../lib/webauthn";
 import { AuthShell } from "./Login";
 
 /** Shortest password the server accepts (forge_identity::password::MIN_LENGTH). */
@@ -116,6 +118,7 @@ export function ResetPassword() {
   const [token] = useState(tokenFromHash);
   const link = useResetLink(token);
   const [form, setForm] = useState({ password: "", again: "", totp: "", busy: false, done: false, error: "" });
+  const support = passkeySupport();
   const toSignIn = () => location.assign("/");
 
   // Keep the token out of the address bar and the browser history.
@@ -128,10 +131,15 @@ export function ResetPassword() {
     if (form.password !== form.again) return setForm((f) => ({ ...f, error: "The two passwords differ." }));
     setForm((f) => ({ ...f, busy: true, error: "" }));
     try {
-      await confirmPasswordReset({ token, new_password: form.password, totp: link.data?.mfa ? form.totp.trim() : undefined });
+      await confirmPasswordReset({
+        token,
+        new_password: form.password,
+        totp: link.data?.mfa ? form.totp.trim() : undefined,
+        passkey: link.data?.passkey ? await getPasskey(await beginPasskey()) : undefined,
+      });
       setForm((f) => ({ ...f, busy: false, done: true }));
     } catch (err) {
-      const text = err instanceof ApiError && err.code === "invalid_mfa" ? "That code is not valid. Try the current one." : errorText(err);
+      const text = err instanceof ApiError && err.code === "invalid_mfa" ? "That code is not valid. Try the current one." : passkeyErrorText(err);
       setForm((f) => ({ ...f, busy: false, error: text }));
     }
   };
@@ -211,8 +219,15 @@ export function ResetPassword() {
             />
           </Field>
         )}
+        {link.data.passkey && (
+          <p className="text-xs text-muted">
+            {support.ok
+              ? "This account has a passkey: the link alone is not enough. Your browser asks for it when you continue."
+              : `This account has a passkey, which cannot be used here. ${support.reason}`}
+          </p>
+        )}
         {form.error && <Alert>{form.error}</Alert>}
-        <Button type="submit" variant="primary" disabled={form.busy} className="w-full py-2">
+        <Button type="submit" variant="primary" disabled={form.busy || (link.data.passkey && !support.ok)} className="w-full py-2">
           {form.busy ? "Saving…" : "Set new password"}
         </Button>
       </form>

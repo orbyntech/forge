@@ -27,7 +27,7 @@ Library crates:
 | `forge-authz` | Cedar schema, role templates, guardrails, `CedarAuthorizer` |
 | `forge-store` | `sqlx` repositories + migrations (SQLite default, PostgreSQL feature) |
 | `forge-jobs` | Durable job engine: leases, fencing tokens, idempotency, step state, retry with backoff |
-| `forge-audit` | Append-only, hash-chained, signed audit log + verifier |
+| `forge-audit` | Append-only, hash-chained, signed audit log, its verifier and hourly signed checkpoints outside the database (D-303) |
 | `forge-health` | Observations: validation, freshness on the server clock, change detection and the ordered transition feed (D-085); the health check report ingest and policy push to nodes (`health_ingest`), vault-backed probe headers (`health_secrets`), per-node health and the probe target rule (`app_health_status`, `health_checks`) and node measurements as observations (`measures`) |
 | `forge-deploy-log` | Deploy runs: records every deploy that is not a release rollout (manual, webhook, stack, tag watch) with its jobs, source and principal, so the deployments feed and its counts cover every deploy; a run's state is derived from its jobs when the feed is read. Moves into `forge-workloads` with the rest of the area |
 | `forge-file-gateway` | Forge-managed SFTP gateway (`russh` + `russh-sftp`): temporary access grants, SFTP only, every request through `forge-files` |
@@ -41,7 +41,7 @@ Library crates:
 | `forge-analytics-duckdb` | DuckDB adapter of `AnalyticsStore` and `SpoolFileWriter`: one DuckDB file per UTC day and family, one writer thread, hourly rollups, retention and compaction (D-143). Linked only into the worker |
 | `forge-secrets` | Envelope encryption (AES-256-GCM via `ring`), pluggable key providers |
 | `forge-identity` | Passwords (Argon2id), TOTP, sessions, CSRF, OAuth 2.1 + PKCE, OIDC SSO, passkeys; sign-in protection (throttles, proof-of-work challenges, image CAPTCHA), password recovery and the system email, the MFA setting, access assignments, console access, and the service accounts deploy webhooks run as |
-| `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, and the analytics settings changed at runtime (D-128, D-136, D-141) |
+| `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, the analytics settings changed at runtime, and SQL on the store with its saved queries (D-128, D-136, D-141, D-297) |
 | `forge-remote` | Remote access: port tunnels and their grants, tunnel targets and connections (relayed or direct SSH), browser terminals' node lookups and SSH endpoints, container shells, the open remote sessions, file transport through the agent link and Docker endpoints (D-091, D-100, D-114) |
 | `forge-ingress` | Ingress: sites and their edges, upstream refresh and re-apply after a rollout, endpoint checks (static roots, basic auth), routing, cluster ingress profiles and their DNS health loop, uploaded TLS certificates and Let's Encrypt renewal (D-169, D-203) |
 | `forge-plugin-host` | Manifest, signatures, lifecycle, permissions, quarantine, runner supervision |

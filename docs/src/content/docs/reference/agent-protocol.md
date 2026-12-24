@@ -275,6 +275,8 @@ containers back so names follow replicas without a deploy.
 | | `upstream_forge_dns` (6) | repeated string | The IPs of the server host's forge-dns (`[dns] listen`); may be empty |
 | `Heartbeat` | `stack_states` (12) | `StackStates` | The node's compose containers. Sent only when they changed, at most every 10 seconds. Absent from older agents |
 | `Heartbeat` | `app_states` (13) | `AppStates` | The node's native service containers (label `forge.app`) as a JSON array of `{app, slot, release, state, exit_code, container_id}`. Sent only when they changed, at most every 10 seconds. Agents that send it report the fact `app_states: true`. Absent from older agents |
+| `Heartbeat` | `unit_states` (14) | `UnitStates` | The adopted systemd units the agent checks, with their state. Sent on start, when one changed, and every 5 minutes. The server records each state, and sends the health policy of an adopted unit that is missing from the list. Absent from older agents, on nodes without systemd, and between two pushes |
+| `UnitStates` | `units` (1) | repeated `UnitState` | `{environment, service, unit, state}`; `state` is systemd's `ActiveState`, or `not_found` |
 | `StackStates` | `states_json` (1) | string | JSON object: stack label (`<environment>/<stack>`) → rows `{service, name, number, state, health, mesh_ip}` |
 
 The agent reads its containers through the helper on every heartbeat. That

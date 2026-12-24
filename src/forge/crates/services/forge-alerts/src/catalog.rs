@@ -671,7 +671,7 @@ fn build() -> Vec<AlertTemplate> {
             "service-instance-failed",
             Service,
             "Instance failed",
-            "An instance reports `failed` for 1 minute.",
+            "An instance reports `failed`, or is a stopped systemd service that should run, for 1 minute.",
             Critical,
             SERVICE_INSTANCE_STATE,
             Services,

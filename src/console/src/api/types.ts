@@ -972,6 +972,11 @@ export interface TunnelGrant {
 /** One port a service listens on, on one node (`GET /api/v1/service-ports`). */
 export interface ServicePort {
   kind: string;
+  /** The service id, `<stack id>/<service>` or the installation id. */
+  id: string;
+  /** Stack service: the stack's name and the compose service. */
+  stack: string | null;
+  service: string | null;
   environment: string | null;
   name: string;
   label: string;

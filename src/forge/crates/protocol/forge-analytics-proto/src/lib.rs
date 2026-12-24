@@ -15,7 +15,7 @@ pub mod socket_path;
 pub mod tuning;
 pub mod views;
 
-pub use frame::{FrameError, Limits, REQUEST_LIMITS, RESPONSE_LIMITS, read_message, write_message};
+pub use frame::{EXPORT_LIMITS, FrameError, Limits, REQUEST_LIMITS, RESPONSE_LIMITS, read_message, write_message};
 pub use messages::{PROTOCOL, Reply, Request, Response, WorkerError};
 
 #[cfg(test)]

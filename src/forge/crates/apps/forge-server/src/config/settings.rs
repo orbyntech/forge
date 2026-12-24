@@ -344,3 +344,11 @@ pub struct OidcSettings {
     #[serde(default)]
     pub auto_provision: bool,
 }
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AuditSettings {
+    /// An existing folder on other storage (a network share, another disk)
+    /// where a copy of the audit log's signed checkpoints goes.
+    pub checkpoint_dir: Option<std::path::PathBuf>,
+}

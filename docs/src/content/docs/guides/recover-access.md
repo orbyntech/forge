@@ -28,8 +28,9 @@ passkey, see [Passkeys](/docs/guides/passkeys/#recover-access).
 3. Open the email **Reset your Orbyn Forge password** and click the link
    within 30 minutes. The link works once.
 4. Type the new password twice (at least 12 characters). If your account has
-   an authenticator app, also type a current code: the link alone is not
-   enough to take over an account.
+   a passkey, Forge asks you to confirm with it; if it has an authenticator app
+   only, also type a current code. The link alone is not enough to take over an
+   account.
 5. Click **Set new password**, then sign in with it.
 
 Forge signs out every session of the account (browser, apps, CLI and AI
@@ -93,6 +94,7 @@ change it under **Profile → Password & security** after they sign in.
 | No email arrives | The account has no email address, is disabled or signs in only through SSO; or the SMTP server refused the message | Check the audit entry `auth.password.reset_requested`: its `reason` or `result` says which |
 | "This link does not work" | The link was used, is older than 30 minutes, or a newer password change voided it | Ask for a new link |
 | "That code is not valid" | The authenticator code is wrong or was already used | Wait for the next code. Lost the device? An administrator runs `forge-server reset-mfa` |
+| The page asks for a passkey you no longer have | The account has a passkey, so a code is not accepted | An administrator removes the passkeys or runs `forge-server reset-mfa`. See [Passkeys](/docs/guides/passkeys/#recover-access) |
 | `429 throttled` | Too many requests for the name or from the address | Wait 15 minutes |
 | `reset-password` says `password must be at least 12 characters` | The password policy | Use a longer password, or `--generate` |
 

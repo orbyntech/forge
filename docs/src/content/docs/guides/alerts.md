@@ -27,7 +27,7 @@ be told about them, see
    duration; see [Create alerts from templates](/docs/guides/alert-templates/).)
    - **Name**: `Node offline`
    - **Severity**: `critical`
-   - **Subject**: `node.agent.status`
+   - **Subject**: **Agent connection** (`node.agent.status`)
    - **Watches**: **Nodes**; leave all off to watch every node
    - **Condition**: **State is**, **States** `offline`
    - **When**: **For a duration**, **Minutes** `1`
@@ -61,7 +61,7 @@ forge alerts create-rule @node-offline.json
 The same form watches numbers. For "CPU above 85 % for 30 minutes, clear
 below 75 % for 5 minutes":
 
-- **Subject**: `node.cpu.percent` (the condition switches to **Number**)
+- **Subject**: **CPU usage** (`node.cpu.percent`; the condition switches to **Number**)
 - **Compare** `>`, **Threshold** `85`
 - **When**: **For a duration**, **Minutes** `30`
 - **Recovers past**: `75`, **Hold (minutes)**: `5`

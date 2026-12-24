@@ -22,6 +22,9 @@ pub enum HealthError {
     /// The environment or app name is not a slug.
     #[error("invalid app name")]
     BadAppName,
+    /// The adopted unit is not one Forge may adopt.
+    #[error("the unit is not one Forge can adopt")]
+    BadUnit,
     /// The policy failed validation; the first problem found.
     #[error("invalid health policy: {field}: {message}")]
     BadPolicy { field: String, message: String },
@@ -68,6 +71,7 @@ impl From<HealthError> for AgentError {
         match e {
             H::BadSpec(_)
             | H::BadAppName
+            | H::BadUnit
             | H::BadPolicy { .. }
             | H::BadPath
             | H::NoVaultValue { .. }
@@ -97,6 +101,7 @@ mod tests {
             (HealthError::NotSetUp, "Failed", s("health checks are not set up on this agent")),
             (HealthError::BadSpec(json()), "Invalid", format!("invalid health spec: {bad_json}")),
             (HealthError::BadAppName, "Invalid", s("invalid app name")),
+            (HealthError::BadUnit, "Invalid", s("the unit is not one Forge can adopt")),
             (
                 HealthError::BadPolicy { field: s("liveness[0].probe.port"), message: s("must be 1-65535") },
                 "Invalid",

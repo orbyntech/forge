@@ -3,9 +3,10 @@ import { X } from "lucide-react";
 import { useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
+import { useBranding } from "../api/branding";
 import { useNavBadges, type NavBadge } from "../api/navBadges";
 import { isGroup, type NavItem, visibleSections } from "../app/nav";
-import { ForgeMark } from "./ForgeMark";
+import { BrandLogo } from "./branding/BrandLogo";
 import { PinnedNav } from "./Pins";
 
 /** The live counter beside a nav item: a number, red when it needs attention. */
@@ -30,7 +31,9 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const caps = useMyCapabilities().data;
   const badges = useNavBadges();
-  const sections = visibleSections(caps);
+  const branding = useBranding();
+  // A request can arrive before the capabilities are asked for again.
+  const sections = visibleSections(caps && badges.approvals ? { ...caps, approvals: true } : caps);
   const [pinsOpen, setPinsOpen] = useState<Set<string>>(() => new Set(["pins"]));
   const setGroup = (id: string, v: boolean) =>
     setPinsOpen((s) => {
@@ -50,11 +53,10 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
   return (
     <aside className="side" aria-label="Main">
       <div className="brand">
-        <div className="logo">
-          <ForgeMark />
-        </div>
-        <div>
-          Orbyn Forge<small>control plane</small>
+        <BrandLogo />
+        <div className="min-w-0 break-words">
+          {branding.app_name}
+          <small>{branding.tagline}</small>
         </div>
         <button type="button" className="iconbtn only-phone" onClick={onClose} aria-label="Close menu">
           <X className="i" />

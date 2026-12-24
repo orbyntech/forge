@@ -59,6 +59,7 @@ pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
     use forge_catalog::health::Probe;
     let mut checks = vec![json!({ "name": "default", "ok": default.0, "detail": default.1 })];
     let mut ready = default.0;
+    let published = forge_catalog::health::published_addresses(&spec.ports);
 
     if let Some(policy) = &spec.health {
         for c in policy.readiness.iter().filter(|c| c.enabled) {
@@ -76,7 +77,7 @@ pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
             }
 
             let timeout = Duration::from_secs(u64::from(c.timeout_secs.max(1)));
-            let ctx = crate::health::probe::Context { fleet: &[], secrets: &[] };
+            let ctx = crate::health::probe::Context { published: Some(&published), ..Default::default() };
             let o = crate::health::probe::run(&c.probe, timeout, ctx).await;
             let ok = o.verdict == crate::health::probe::Verdict::Pass;
             if c.required && !ok {

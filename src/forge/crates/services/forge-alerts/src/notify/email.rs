@@ -12,6 +12,7 @@
 
 use forge_core::alerts::AlarmState;
 use forge_core::notifications::DeliveryEvent;
+use forge_core::shown_time::ShownTime;
 
 pub use forge_core::mail::mail_plain;
 
@@ -69,25 +70,6 @@ pub fn subject(p: &Payload, prefix: Option<&str>) -> String {
     s
 }
 
-/// A time in epoch ms as RFC 3339 UTC (`2026-11-16T09:30:00Z`).
-fn utc(ms: i64) -> String {
-    let secs = ms.div_euclid(1000);
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
 fn observed(value: &serde_json::Value) -> Option<String> {
     match value.get("value") {
         Some(serde_json::Value::String(s)) => Some(mail_plain(s)),
@@ -96,13 +78,14 @@ fn observed(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// The plain-text body.
+/// The plain-text body; `times` writes its times.
 #[must_use]
-pub fn body(p: &Payload) -> String {
+pub fn body(p: &Payload, times: &dyn ShownTime) -> String {
     let Some(alarm) = &p.alarm else {
         return format!(
-            "{}\n\nThis channel can deliver Orbyn Forge alarm notifications.\nDelivery: {}\n",
+            "{}\n\nThis channel can deliver Orbyn Forge alarm notifications.\nSent at: {}\nDelivery: {}\n",
             p.message.as_deref().unwrap_or_default(),
+            times.show(p.event.at),
             p.delivery_id
         );
     };
@@ -139,10 +122,10 @@ pub fn body(p: &Payload) -> String {
         }
     }
 
-    lines.push(format!("Fired at: {}", utc(alarm.fired_at.0)));
+    lines.push(format!("Fired at: {}", times.show(alarm.fired_at)));
 
     if let Some(at) = alarm.resolved_at {
-        lines.push(format!("Closed at: {}", utc(at.0)));
+        lines.push(format!("Closed at: {}", times.show(at)));
     }
 
     match p.event.kind {
@@ -177,6 +160,8 @@ mod tests {
     use forge_core::{AlarmId, DeliveryId, SilenceId, Timestamp, WorkspaceId};
 
     use super::super::payload::{AfterSilence, AlarmView, EventView, Links, ObservationView, ResourceView};
+    use forge_core::shown_time::UtcTime;
+
     use super::*;
 
     fn payload(event: DeliveryEvent) -> Payload {
@@ -235,7 +220,7 @@ mod tests {
         t.resource = None;
         t.message = Some("Test notification from Orbyn Forge. No alarm fired.".into());
         assert_eq!(subject(&t, Some("  ")), "[TEST] Test notification from Orbyn Forge");
-        assert!(body(&t).starts_with("Test notification from Orbyn Forge. No alarm fired."));
+        assert!(body(&t, &UtcTime).starts_with("Test notification from Orbyn Forge. No alarm fired."));
     }
 
     #[test]
@@ -248,14 +233,14 @@ mod tests {
         let s = subject(&p, Some("[ops]\r\nX-Evil: 1"));
         assert!(!s.contains('\n') && !s.contains('\r') && !s.contains('\u{202e}'), "{s}");
         assert!(!s.contains("https://evil"), "{s}");
-        let b = body(&p);
+        let b = body(&p, &UtcTime);
         assert!(!b.contains("\nBcc:") && !b.contains("https://evil"), "{b}");
         assert_eq!(mail_plain(&"y".repeat(500)).chars().count(), 200);
     }
 
     #[test]
     fn the_body_carries_the_facts_and_the_console_link() {
-        let b = body(&payload(DeliveryEvent::Fired));
+        let b = body(&payload(DeliveryEvent::Fired), &UtcTime);
 
         for want in [
             "An alarm is firing.",
@@ -263,7 +248,7 @@ mod tests {
             "Severity: critical",
             "Resource: server lab-b",
             "Observed: node.agent.status = offline",
-            "Fired at: 2025-11-16T09:30:00Z",
+            "Fired at: 2025-11-16 09:30:00 UTC",
             "Open the alarm: https://forge.example.com/alerts?alarm=a",
         ] {
             assert!(b.contains(want), "{want} in {b}");
@@ -271,14 +256,7 @@ mod tests {
 
         let mut r = payload(DeliveryEvent::Reminder);
         r.links = None;
-        let b = body(&r);
+        let b = body(&r, &UtcTime);
         assert!(b.contains("Nobody has acknowledged") && !b.contains("Open the alarm"), "{b}");
-    }
-
-    #[test]
-    fn utc_formats_epoch_milliseconds() {
-        assert_eq!(utc(0), "1970-01-01T00:00:00Z");
-        assert_eq!(utc(951_782_400_000), "2000-02-29T00:00:00Z");
-        assert_eq!(utc(1_763_285_400_000), "2025-11-16T09:30:00Z");
     }
 }

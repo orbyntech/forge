@@ -9,6 +9,7 @@
 //! changes or its freshness runs below half, and history gets a row on every
 //! change plus one keep-alive row per [`RecorderConfig::history_keepalive_ms`].
 
+pub mod adopted_units;
 pub mod app_health_status;
 pub mod health_checks;
 pub mod health_ingest;

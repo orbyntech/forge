@@ -521,6 +521,32 @@ export const sitesForApp = (
         siteTargets(s).some((t) => t.kind === "app" && t.service_id === appId),
       )
     : [];
+/** One path of an endpoint that forwards to a service. */
+export interface AppRoute {
+  path: string;
+  match: MatchKind;
+  /** 0 when the endpoint names none. */
+  port: number;
+  /** Used only while every active target is down. */
+  standby: boolean;
+  balance: Balance;
+}
+
+/** Where endpoint `s` uses service `appId`: its default route and each path rule. */
+export const appRoutes = (s: Site, appId: string): AppRoute[] => {
+  const uses = (r: { targets?: Target[]; standby_targets?: Target[] }, path: string, match: MatchKind, balance: Balance) => {
+    const own = (list: Target[] | undefined) => arrOf(list).flatMap((t) => (t.kind === "app" && t.service_id === appId ? [t.port || 0] : []));
+    const active = own(r.targets);
+    const ports = active.length ? active : own(r.standby_targets);
+    return [...new Set(ports)].map((port) => ({ path, match, port, standby: active.length === 0, balance }));
+  };
+
+  return [
+    ...uses(s.config, "/", "prefix", s.config.spec.balance),
+    ...arrOf(s.config.spec.rules).flatMap((r) => uses(r, r.path, r.match_kind, r.balance)),
+  ];
+};
+
 /** A link for an endpoint domain, or undefined for a wildcard (`*.example.com` has no single address to open). */
 export const domainHref = (
   domain: string,

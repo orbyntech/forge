@@ -63,7 +63,7 @@ export function Templates() {
         sub="Ready-made stacks and packages with good defaults. What you deploy becomes a normal service or installation you can edit."
         actions={
           <>
-            {caps?.fleet_view && (
+            {caps?.nodes_view && (
               <Link to="/apps-installed" className="btn" title="Packages installed on your nodes">
                 <PackageCheck className="i" />
                 Installed
