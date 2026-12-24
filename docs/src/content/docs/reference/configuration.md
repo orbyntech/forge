@@ -46,6 +46,7 @@ sign-in needs a login challenge. Both are on by default. See
 | `security.captcha_after_failures` | integer (failed sign-ins) | `2` | After this many failed password sign-ins for a sign-in name, or from one client address, within 15 minutes, the next sign-in also needs the characters from an image CAPTCHA (`GET /api/v1/auth/captcha`). Failures count per name and per address, loopback included; a successful sign-in clears the name's count, not the address's. `0` turns it off. Passkey and SSO sign-in are not affected. Env: `FORGE_CAPTCHA_AFTER_FAILURES` |
 | `security.refresh_token_days` | integer (days) | `30` | Absolute lifetime of an app's refresh token, counted from the original sign-in. Refreshing gives new tokens but never extends it; after it the app must sign in again. `1` to `365` |
 | `security.allow_elevated_tokens` | boolean | `true` | API keys and service-account tokens marked elevated count as MFA-verified, so CI can run MFA-guarded actions without a prompt. `false` refuses new elevated tokens (`elevated_tokens_disabled`) and makes existing ones act as normal tokens. Change it with `forge-server elevated-tokens on\|off` and restart. Env: `FORGE_ALLOW_ELEVATED_TOKENS` (`false`, `0`, `off` or `no` turn it off) |
+| `security.privileged_approval_days` | integer (days) | `0` | How long [webhooks and watched tags](/docs/guides/deploy-webhooks/#privileged-settings) may reuse the approval of a service's privileged settings. After that, the next automatic deploy is refused until someone deploys the service again. `0`: no limit; at most `3650`. Forge still repairs and moves what was approved, so an expired approval never keeps a service down |
 | `security.trusted_proxies` | list of IP addresses or CIDRs | `[]` | Reverse proxies, such as ingress edge nodes, whose `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` headers Forge trusts. `X-Forwarded-For` gives the client address for per-address sign-in limits and the `source_ip` of audit entries. `X-Forwarded-Host` and `X-Forwarded-Proto` give the address the browser used, for links, same-origin checks, [allowed hosts](#allowed-hosts) and passkeys; `X-Forwarded-Proto: https` also makes session cookies `Secure` when `cookie_secure = false`. Forge uses the **last** value of each header. From any other peer the headers are ignored. `0.0.0.0/0` and `::/0` are refused at start. Installer: `--trusted-proxies <list>`. Example: `["127.0.0.1", "10.0.0.0/8"]` |
 
 ```toml
@@ -55,6 +56,7 @@ login_challenge = true
 captcha_after_failures = 2
 refresh_token_days = 30
 allow_elevated_tokens = true
+privileged_approval_days = 0
 trusted_proxies = ["127.0.0.1"]
 ```
 

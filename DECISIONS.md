@@ -2102,7 +2102,7 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 
 ## D-301 A passkey, once set up, is needed to sign in
 
-**Status.** In force. Extends D-064 and D-285.
+**Status.** Amended by D-306. Extends D-064 and D-285.
 **Decision.** An account with a passkey cannot sign in with a password alone or with a password and a code, and cannot finish a password reset that way: both answer `passkey_required`. Step-up in an open session still takes either factor, because the CLI can only ask for a code. A person who lost their passkeys is helped by an administrator or `forge-server reset-mfa`.
 **Why.** An account is as strong as its weakest way in, and a password with a code can be phished.
 **Notes.** The rule holds whether or not the server requires MFA: having a passkey is the user's own choice. Passkeys belong to one host name, so people who use several add one on each, from sessions opened there before the first passkey.
@@ -2134,3 +2134,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Every email uses the app name and logo from **Settings → Branding**, read through the `MailBranding` port for each message. The console stores a square PNG of the logo beside it, attached inline as Forge's own mark is. Without a picture that mail clients show, the email has the name only. Reset links, notices and test messages get an HTML part too.
 **Why.** People got mail from "Orbyn Forge" for a console with another name, which looks like phishing.
 **Notes.** The PNG is made in the browser, so the server needs no SVG renderer. Webhook and Slack messages and the CLI keep the Forge name.
+
+## D-306 Security settings show what they rest on, and some can be tightened
+
+**Status.** In force. Amends D-301; extends D-097, D-302 and D-303.
+**Decision.** An approval records its proof: a person's factor or an elevated key. `[security] privileged_approval_days` can make approvals expire for webhooks and tag watches (off by default). A platform administrator chooses which second factors people may set up; existing ones keep working, but where codes are off, an account with a passkey cannot step up with a code. The CLI steps up through the browser. Raw port tunnels need a reason. Nodes report their own allowlist.
+**Why.** Operators could not see these facts, or could not demand more.
+**Notes.** Repair ignores the expiry: an old approval must not keep a service down. The main checkpoint file failing is now told like the copy.

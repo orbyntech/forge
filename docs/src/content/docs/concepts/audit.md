@@ -124,6 +124,7 @@ again after a restart if it still is: by
 | --- | --- | --- |
 | The log does not contain the entry of the newest checkpoint | Verification fails. No new checkpoint is written, so the old one stays as proof | If you did not restore a backup, treat it as tampering |
 | A checkpoint file has a line that the audit key did not sign, or only lines that are not checkpoints | Verification fails and no new checkpoint is written | The key or the file was replaced. If that was not you, treat it as tampering |
+| The main file cannot be written or read | Checkpoints are still written to the copy, if you set one up. Without a copy, nothing outside the database protects the newest entries meanwhile | Check the free disk space, and the permissions of `<data_dir>/audit` for the user `forge` runs as |
 | The copy cannot be written or read | Checkpoints continue on the server. The newest one is copied as soon as the folder works again | Mount the folder, or check its permissions for the user `forge` runs as |
 
 ### After restoring a backup

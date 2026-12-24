@@ -439,6 +439,7 @@ ServerConfig {
         login_challenge: true,
         captcha_after_failures: 2,
         refresh_token_days: 30,
+        privileged_approval_days: 0,
         trusted_proxies: [],
     },
     ...
