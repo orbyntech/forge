@@ -59,7 +59,7 @@ fn offers_passkeys(origin: &str) -> bool {
 }
 
 /// `PUT /server/mfa/methods`.
-#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MfaMethodsRequest {
     /// People may set up an authenticator app.
