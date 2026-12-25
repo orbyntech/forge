@@ -28,7 +28,7 @@ use forge_nodes::jobs::agent_command::AgentCommandJob;
 use forge_nodes::jobs::diagnostics::DiagnosticsJob;
 use forge_nodes::jobs::node_bootstrap::NodeBootstrapJob;
 
-pub type AppState = Arc<Services>;
+pub use crate::app_state::AppState;
 
 /// All services, constructed once at start-up.
 #[derive(Debug)]
@@ -1319,7 +1319,7 @@ impl Services {
             )),
             exec_streams,
         });
-        let state = Arc::new(Self {
+        let state = AppState::new(Self {
             platform,
             policy,
             authz,

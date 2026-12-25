@@ -2141,3 +2141,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** An approval records its proof: a person's factor or an elevated key. `[security] privileged_approval_days` can make approvals expire for webhooks and tag watches (off by default). A platform administrator chooses which second factors people may set up; existing ones keep working, but where codes are off, an account with a passkey cannot step up with a code. The CLI steps up through the browser. Raw port tunnels need a reason. Nodes report their own allowlist.
 **Why.** Operators could not see these facts, or could not demand more.
 **Notes.** Repair ignores the expiry: an old approval must not keep a service down. The main checkpoint file failing is now told like the copy.
+
+## D-307 The server state is a trait object, and tests run with an optimised Cedar and SQLite
+
+**Status.** In force.
+**Decision.** `AppState` wraps `Arc<dyn AsRef<Services> + Send + Sync>` instead of being `Arc<Services>`, and is used the same way through `Deref`. Development builds optimise `cedar-policy`, `cedar-policy-core`, `libsqlite3-sys`, `ring` and `forge-secrets`, as they already did for password hashing.
+**Why.** To prove that a handler is `Send`, the compiler walked every type in the server, about 12 ms for each of 20,000 checks: more than half the build time of `forge-server`. Each test server spent 4 of its 6 seconds validating access policies with unoptimised code.
+**Notes.** No validation was removed. `cargo nextest run` is faster than `cargo test` here, because tests in one process share limits such as password hashing.
