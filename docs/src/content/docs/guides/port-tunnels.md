@@ -168,6 +168,7 @@ Tunnels opened under a grant end when the grant expires.
 | `no role or grant allows a tunnel to <service>` | You hold no role on the service's environment and have no grant | Ask for **Developer** or **Operator** on the environment, or for a grant under **Admin → Tunnels & SFTP → Grants** |
 | `a raw port needs --reason` | No service explains a raw port, so the audit log asks why | Add `--reason "<why>"` |
 | `reason_required` | The CLI is older than the server | [Update the CLI](/docs/reference/cli/), then add `--reason` |
+| ``unknown field `reason` `` | The server is older than the CLI | [Update the server](/docs/guides/update-forge/). Until then, open a tunnel to a service without `--reason`; raw ports need the older CLI |
 | `raw ports need network.tunnel.any` | `--port` without a service is for administrators | Use `--app`, `--stack --service`, `--db` or `--ssh`, or ask an administrator |
 | `<service> listens on several ports` without a prompt | No terminal to ask on | Pass `--port <n>` or `--all` |
 | `step_up_required` or `mfa_required` | `network.tunnel` needs a verified second factor | Sign in with your authenticator or passkey (`forge auth login`); API keys work only where MFA is off |
