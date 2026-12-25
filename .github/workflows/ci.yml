@@ -127,7 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
-          save-if: true
+          save-if: ${{ github.event_name == 'push' }}
       # DuckDB's bundled C++ (and the other C/C++ build scripts) through
       # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
       # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
@@ -162,7 +162,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
-          save-if: true
+          save-if: ${{ github.event_name == 'push' }}
       # DuckDB's bundled C++ (and the other C/C++ build scripts) through
       # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
       # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
@@ -255,7 +255,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
-          save-if: true
+          save-if: ${{ github.event_name == 'push' }}
       # DuckDB's bundled C++ (and the other C/C++ build scripts) through
       # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
       # Cargo.lock change, does not compile DuckDB again. Rust compiles stay

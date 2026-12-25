@@ -151,14 +151,6 @@ codegen-units = 1
 panic = "abort"
 strip = "symbols"
 
-# The two largest crates compile on every core. Fat LTO still merges and
-# optimises the whole program as one module when it links (D-318).
-[profile.release.package.forge-server]
-codegen-units = 16
-
-[profile.release.package.forge-agent]
-codegen-units = 16
-
 # Size-optimised profile for the node agent (`cargo build --profile agent -p forge-agent`).
 # Optimized but quick to build: scale tests and local profiling.
 [profile.perf]
