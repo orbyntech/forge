@@ -13,7 +13,7 @@ import { PodCircle, PodLink } from "../workloads/Pods";
 const TONE = { ok: "ok", ready: "ok", warn: "warn", bad: "bad", off: "" } as const;
 
 /** What the page does for a pod's menu. */
-export interface PodActions {
+interface PodActions {
   /** Start, stop or restart the copy that serves on the node. */
   onAction: (serverId: string, action: ServiceAction) => void;
   onLogs: (serverId: string) => void;
@@ -53,16 +53,16 @@ export function ServicePods({ s, rollout, ...on }: { s: TreeService; rollout?: F
                 return (
                   <div key={pod.key} className="task pod-row" {...rm.rowProps(actions, `Actions for ${pod.name}`)}>
                     <PodCircle pod={pod} />
-                    <PodLink pod={pod} runtime={s.runtime} serviceId={s.id} className="mono grow trunc">
-                      {pod.name}
-                    </PodLink>
-                    {pod.release > 0 && <span className="xs faint">release {pod.release}</span>}
-                    {pods.length > 1 && (
-                      <span className="xs mono" title="Share of this node's traffic">
-                        {pod.weight}% traffic
-                      </span>
-                    )}
-                    {s.runtime === "container" && !pod.pending && <Since server={pod.serverId} container={pod.name} />}
+                    <div className="grow">
+                      <PodLink pod={pod} runtime={s.runtime} serviceId={s.id} className="mono pod-name">
+                        {pod.name}
+                      </PodLink>
+                      <div className="pod-meta">
+                        {pod.release > 0 && <span>release {pod.release}</span>}
+                        {pods.length > 1 && <span title="Share of this node's traffic">{pod.weight}% of traffic</span>}
+                        {s.runtime === "container" && !pod.pending && <Since server={pod.serverId} container={pod.name} />}
+                      </div>
+                    </div>
                     <span title={pod.why}>
                       <StatusBadge status={pod.state} tone={TONE[pod.tone]} />
                     </span>
@@ -148,7 +148,7 @@ function Since({ server, container }: { server: string; container: string }) {
   const at = c?.running ? c.started_at : c?.finished_at;
   if (!c || !at) return null;
   return (
-    <span className="xs faint whitespace-nowrap" title={time(at)}>
+    <span className="whitespace-nowrap" title={time(at)}>
       {c.running ? "started" : "stopped"} {ago(at)}
     </span>
   );

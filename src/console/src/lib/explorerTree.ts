@@ -6,7 +6,7 @@
 import type { Project, Service, ServiceInstance, Environment, Server } from "../api/types";
 import { RUNNING_STATES, liveState, type LiveState } from "../components/InstanceState";
 import { copyNameOf } from "../components/service-editor/sections";
-import { podsOf, servingInstance, type Pod } from "./pods";
+import { busyStatus, podsOf, servingInstance, type Pod } from "./pods";
 
 /** Running state of a service or placement, kept apart from rollout state. */
 type RunHealth = "ok" | "warn" | "bad" | "stopped" | "unknown";
@@ -17,7 +17,7 @@ export type HealthMap = ReadonlyMap<string, ReadonlyMap<string, CheckStatus>>;
 /** Rollout state: whether a deploy is in flight or failed. Never merged into `RunHealth`. */
 type Rollout = "idle" | "deploying" | "failed";
 
-export interface TreePlacement {
+interface TreePlacement {
   key: string;
   serverId: string;
   nodeName: string;
@@ -85,7 +85,7 @@ function placementHealth(i: ServiceInstance, check?: CheckStatus, live: LiveStat
 
 function placementRollout(i: ServiceInstance): Rollout {
   if (i.status === "failed") return "failed";
-  if (i.status.endsWith("ing")) return "deploying";
+  if (busyStatus(i.status)) return "deploying";
   return "idle";
 }
 

@@ -52,7 +52,8 @@ describe("podsOf", () => {
   it("tells a stop on purpose from a crash", () => {
     expect(service([], [inst({ state: "exited", desired: "stopped" })]).pods[0]?.tone).toBe("off");
     expect(service([], [inst({ state: "exited" })]).pods[0]?.tone).toBe("bad");
-    expect(service([], [inst({ status: "pending", state: null })]).pods[0]?.pending).toBe(true);
+    const fresh = service([], [inst({ status: "pending", state: null })]);
+    expect([fresh.pods[0]?.pending, fresh.rollout]).toEqual([true, "idle"]);
   });
 
   it("names the pods of daemons and adopted containers", () => {

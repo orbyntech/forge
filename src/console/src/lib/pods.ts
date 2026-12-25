@@ -10,7 +10,7 @@ import type { LiveState } from "../components/InstanceState";
 import type { CheckStatus } from "./explorerTree";
 
 /** How a pod's circle looks: green, orange, red, a green ring, or grey. */
-export type PodTone = "ok" | "warn" | "bad" | "ready" | "off";
+type PodTone = "ok" | "warn" | "bad" | "ready" | "off";
 
 export interface Pod {
   key: string;
@@ -37,6 +37,9 @@ export interface Pod {
   /** Nothing runs yet, so there is nothing to open. */
   pending: boolean;
 }
+
+/** A job works on the instance: `deploying`, `stopping`… (`pending` only waits for its first deploy). */
+export const busyStatus = (status: string) => status.endsWith("ing") && status !== "pending";
 
 const STARTING = new Set(["starting", "started"]);
 

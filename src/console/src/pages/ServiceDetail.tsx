@@ -146,6 +146,7 @@ function ServicePage({ appId }: { appId: string }) {
   const openLogs = (serverId: string) => terminals.openLogs({ source: "service", appId: a.id, serverId, name: a.name, node: hostOf(serverId) });
   const status = row ? svcStatus(row.s) : "unknown";
   const rollout = deploys.data?.find((d) => d.source === "release" && feedDeployActive(d));
+  const containerOf = (server: string) => row?.s.pods.find((p) => p.serverId === server && p.serving)?.name ?? containerNameOf(a, env?.name);
   const openPod = (p: Pod, logs?: "logs") =>
     a.runtime === "container"
       ? void navigate({ to: "/nodes/$nodeId/containers/$containerId", params: { nodeId: p.serverId, containerId: p.name }, search: logs ? { tab: logs } : {} })
@@ -392,7 +393,7 @@ function ServicePage({ appId }: { appId: string }) {
                         <dt>Managed with</dt>
                         <dd className="muted">{a.runtime === "systemd" ? "systemctl via the agent" : swarm ? "docker service on a manager" : `docker run on each node, ${schedulerOf(cluster).toLowerCase()}`}</dd>
                       </dl>
-                      <ServiceSummary a={a} environmentName={env?.name} nodeName={hostOf} />
+                      <ServiceSummary a={a} environmentName={env?.name} containerOf={containerOf} nodeName={hostOf} />
                     </Card>
                     <Card title="Recent deploys" aside={<button type="button" className="linkbtn" onClick={() => setTab("deployments")}>All</button>}>
                       {deploys.isError ? (
@@ -424,7 +425,7 @@ function ServicePage({ appId }: { appId: string }) {
                     a={a}
                     nodes={nodes}
                     health={health.data ? health.data.instances : undefined}
-                    containerOf={a.runtime === "container" ? (server) => row?.s.pods.find((p) => p.serverId === server && p.serving)?.name ?? containerNameOf(a, env?.name) : undefined}
+                    containerOf={a.runtime === "container" ? containerOf : undefined}
                     onLogs={openLogs}
                     onAction={run}
                     onRole={(server, role) => setPlacement(server, role, () => toast(`${hostOf(server)} is now a ${role === "standby" ? "standby" : "replica"}. Apply the endpoint again to update the ingress.`))}

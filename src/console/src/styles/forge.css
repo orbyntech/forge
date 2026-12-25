@@ -1425,15 +1425,16 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .pod-ok { --p: var(--color-ok); } .pod-warn { --p: var(--color-warn); } .pod-bad { --p: var(--color-bad); }
 .pod-ready { --p: var(--color-ok); background: transparent; box-shadow: inset 0 0 0 2.5px var(--p); }
 .pod-off { background: transparent; box-shadow: inset 0 0 0 2px var(--p); }
-.pod-warn.busy { background: radial-gradient(circle, var(--p) 0 2.5px, transparent 3px); box-shadow: none; }
+.pod-warn.busy { background: transparent; box-shadow: none; } .pod-warn.busy::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--p); }
 .pod-warn.busy::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--p) 25%, transparent); border-top-color: var(--p); animation: podspin .9s linear infinite; }
 .pod-ready.busy, .pod-off.busy { animation: fpulse 1.6s infinite; }
 @keyframes podspin { to { transform: rotate(360deg); } }
-.t-ok { color: var(--color-ok); } .t-mute { color: var(--color-muted); }
+.t-mute { color: var(--color-muted); }
 .pod-card { display: grid; gap: 6px; min-width: 210px; } .pod-card .row { gap: 8px; } .pod-card p { margin: 0; }
 .pod-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; } .pod-card dt { color: var(--color-muted); } .pod-card dd { margin: 0; }
-.nodebox .pod-row { gap: 8px; padding: 4px 4px 4px 10px; flex-wrap: wrap; border: 1px solid transparent; } .nodebox .pod-row:hover { border-color: var(--color-line-strong); }
-.nodebox .pod-row > .mono.grow { min-width: min(100%, 20ch); color: inherit; } .nodebox .pod-row > a:hover { color: var(--color-accent); }
+.nodebox .pod-row { gap: 10px; padding: 6px 4px 6px 10px; border: 1px solid transparent; } .nodebox .pod-row:hover { border-color: var(--color-line-strong); }
+.pod-row > .grow { min-width: 0; } .pod-name { display: block; color: inherit; overflow-wrap: anywhere; } a.pod-name:hover { color: var(--color-accent); }
+.pod-meta { display: flex; flex-wrap: wrap; font-size: 11.5px; color: var(--color-faint); } .pod-meta > span + span::before { content: "·"; margin: 0 5px; }
 .pod-split { display: flex; gap: 2px; height: 5px; margin-top: 8px; border-radius: 4px; overflow: hidden; background: var(--color-panel-2); }
 .pod-split i { flex: 0 1 0; background: var(--color-ok); transition: flex-grow .5s; } .pod-split i.new { background: var(--color-accent); }
 .pod-rollout { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-accent) 30%, var(--color-line)); border-radius: 12px; background: color-mix(in srgb, var(--color-accent-soft) 45%, transparent); font-size: 12.5px; }

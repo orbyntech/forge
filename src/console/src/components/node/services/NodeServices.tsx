@@ -19,6 +19,7 @@ import { DataTable, type Column } from "../../ui/datatable";
 import { FEmpty, StatusBadge, type FTone } from "../../ui/forge";
 import { KindBadge, ModeBadge, ProjectTile } from "../../workloads/bits";
 import { replicasOf } from "../../workloads/status";
+import { busyStatus } from "../../../lib/pods";
 import { Runtime, useContainerNames } from "./ContainerRuntime";
 import { useSeen } from "./hooks/useSeen";
 import { Busy, HealthCell, runStatus } from "./ServiceStatus";
@@ -99,7 +100,7 @@ export function NodeServices({ node }: { node: Server }) {
 
   const offline = node.status !== "online";
   const actionsFor = ({ app: a, inst: i }: Row): RowAction[] => {
-    const jobBusy = i.status.endsWith("ing");
+    const jobBusy = busyStatus(i.status);
     const why = !canDeploy
       ? "Needs the deploy permission on this environment"
       : isStackService(a)

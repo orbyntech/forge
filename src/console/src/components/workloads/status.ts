@@ -5,6 +5,7 @@ import type { TreeService } from "../../lib/explorerTree";
 export function svcStatus(s: TreeService): string {
   if (s.rollout === "deploying") return "deploying";
   if (s.rollout === "failed") return "failed";
+  if (s.pods.length && s.pods.every((p) => p.pending)) return "not deployed";
   switch (s.health) {
     case "ok":
       return "running";

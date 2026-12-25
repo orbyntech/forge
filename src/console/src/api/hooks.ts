@@ -59,7 +59,7 @@ import type {
   TunnelTarget,
 } from "./types";
 import { errorText } from "../lib/errors";
-import { rolling } from "../lib/pods";
+import { busyStatus, rolling } from "../lib/pods";
 import { keys } from "./keys";
 import { normSlots } from "./slots";
 
@@ -829,7 +829,12 @@ export const useContainerInspect = (server: string, id: string, opts: { reveal?:
     retry: false,
     staleTime: opts.reveal ? 0 : 10_000,
     gcTime: opts.reveal ? 0 : undefined,
-    refetchInterval: opts.reveal ? false : 15_000,
+    // Each look asks the node. One that failed (no such container, node
+    // away) is repeated more slowly, so an open page does not hammer it.
+    refetchInterval: (q) => {
+      if (opts.reveal) return false;
+      return q.state.status === "error" || q.state.data?.status === "failed" ? 60_000 : 15_000;
+    },
   });
 
 /** Live CPU and memory of one container; `undefined` fields when the agent cannot tell. Never throws. */
@@ -937,7 +942,7 @@ function normService(x: Service): Service {
 const isService = (x: unknown): x is Service => !!x && typeof x === "object" && typeof (x as Service).id === "string" && typeof (x as Service).name === "string";
 
 /** A job works on one of its nodes, or a rollout runs two copies: worth looking again soon. */
-const changing = (a: Service) => a.instances.some((i) => i.status.endsWith("ing")) || rolling(a.slots);
+const changing = (a: Service) => a.instances.some((i) => busyStatus(i.status)) || rolling(a.slots);
 
 /** Services, optionally only one environment's or one cluster's (prefer a filter: lists can be large). */
 export const useServices = (environment?: string, cluster?: string | null, enabled = true) =>
