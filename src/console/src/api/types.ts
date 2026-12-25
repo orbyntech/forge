@@ -1,4 +1,5 @@
 // Types mirroring the /api/v1 JSON shapes (see forge-core::model).
+import type { ReleaseSlot } from "./slots";
 import type { SwarmSettings } from "./swarm";
 
 export type AgentStatus = "pending" | "online" | "offline" | "revoked";
@@ -604,6 +605,8 @@ export interface Service {
   created_at: number;
   updated_at: number;
   instances: ServiceInstance[];
+  /** The copies release rollouts put on its nodes; empty when it was only deployed in place (or on older servers). */
+  slots: ReleaseSlot[];
   /** Optimistic-lock version; sent back on update. Absent on older servers. */
   version?: number;
   /** The caller may deploy, start, stop and restart it (a hint; the server still authorizes). Absent on older servers. */

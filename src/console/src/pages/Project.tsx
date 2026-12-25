@@ -14,7 +14,8 @@ import { PinToggle } from "../components/Pins";
 import { DeleteProjectConfirm, ProjectDrawer } from "../components/ProjectDialogs";
 import { ErrorNote, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, Kpi, PageHead, TabBar } from "../components/ui/forge";
-import { DeployTimeline, EnvCard, MiniBars, ProjectTile, SegBar, ServicesTable, replicasOf, svcStatus } from "../components/workloads/bits";
+import { DeployTimeline, EnvCard, MiniBars, ProjectTile, SegBar, ServicesTable } from "../components/workloads/bits";
+import { replicasOf, svcStatus } from "../components/workloads/status";
 import { errorText } from "../app/toast";
 
 type Tab = (typeof PROJECT_TABS)[number];

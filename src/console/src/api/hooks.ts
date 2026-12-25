@@ -59,7 +59,9 @@ import type {
   TunnelTarget,
 } from "./types";
 import { errorText } from "../lib/errors";
+import { rolling } from "../lib/pods";
 import { keys } from "./keys";
+import { normSlots } from "./slots";
 
 const enc = encodeURIComponent;
 
@@ -929,9 +931,13 @@ function normService(x: Service): Service {
     env: Array.isArray(x.env) ? x.env : [],
     adopted_from: typeof x.adopted_from === "string" && x.adopted_from ? x.adopted_from : null,
     instances: Array.isArray(x.instances) ? x.instances.filter((i) => i && typeof i.server_id === "string").map((i) => ({ ...i, status: typeof i.status === "string" ? i.status : "" })) : [],
+    slots: normSlots(x.slots),
   };
 }
 const isService = (x: unknown): x is Service => !!x && typeof x === "object" && typeof (x as Service).id === "string" && typeof (x as Service).name === "string";
+
+/** A job works on one of its nodes, or a rollout runs two copies: worth looking again soon. */
+const changing = (a: Service) => a.instances.some((i) => i.status.endsWith("ing")) || rolling(a.slots);
 
 /** Services, optionally only one environment's or one cluster's (prefer a filter: lists can be large). */
 export const useServices = (environment?: string, cluster?: string | null, enabled = true) =>
@@ -942,7 +948,7 @@ export const useServices = (environment?: string, cluster?: string | null, enabl
       get<unknown>(`/api/v1/services${environment ? `?environment_id=${enc(environment)}` : cluster ? `?cluster_id=${enc(cluster)}` : ""}`).then((r) =>
         (Array.isArray(r) ? r : []).filter(isService).map(normService),
       ),
-    refetchInterval: (q) => ((q.state.data ?? []).some((a) => a.instances.some((i) => i.status.endsWith("ing"))) ? 3000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some(changing) ? 3000 : false),
   });
 
 export const useService = (id?: string) =>
@@ -950,7 +956,7 @@ export const useService = (id?: string) =>
     queryKey: fleetKeys.service(id),
     queryFn: () => get<Service>(`/api/v1/services/${enc(id ?? "")}`).then(normService),
     enabled: !!id,
-    refetchInterval: (q) => (q.state.data?.instances.some((i) => i.status.endsWith("ing")) ? 2500 : false),
+    refetchInterval: (q) => (q.state.data && changing(q.state.data) ? 2500 : false),
   });
 
 /**

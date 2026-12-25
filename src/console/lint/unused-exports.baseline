@@ -71,7 +71,6 @@ src/api/deployments.ts DeploymentEvent
 src/api/deployments.ts DeploymentState
 src/api/deployments.ts Release
 src/api/deployments.ts ReleaseArtifact
-src/api/deployments.ts ReleaseSlot
 src/api/deployments.ts RolloutPolicy
 src/api/deployments.ts RolloutStep
 src/api/deployments.ts SlotsView
@@ -315,6 +314,7 @@ src/components/service-editor/ServiceEditor.tsx ServiceEditorProps
 src/components/service-editor/sections.ts SECTIONS
 src/components/service-editor/sections.ts fileName
 src/components/service-editor/sections.ts plural
+src/components/service/ServicePods.tsx PodActions
 src/components/stacks/diff.ts DiffLine
 src/components/swarm/SwarmNetworks.tsx SHARED_NETWORK
 src/components/terminal/TerminalPane.tsx ConnState
@@ -324,6 +324,8 @@ src/components/tunnels/parts.tsx tunnelCommand
 src/components/updates/AgentUpdates.tsx RolloutProgress
 src/components/vault/Credentials.tsx VaultItem
 src/components/vault/Credentials.tsx generatePassword
+src/lib/explorerTree.ts TreePlacement
+src/lib/pods.ts PodTone
 src/lib/pow.ts ChallengeAnswer
 src/lib/pow.worker.ts PowRequest
 src/lib/webauthn.ts PasskeySupport

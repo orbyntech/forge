@@ -76,6 +76,7 @@ mod process_actions;
 mod profile_reach;
 mod reconcile;
 mod resume;
+mod rollout_slots;
 mod scale;
 mod server_settings;
 mod servers;

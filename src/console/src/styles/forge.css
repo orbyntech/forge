@@ -1415,4 +1415,30 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .rgrid-value pre { margin: 0; min-width: 0; flex: 1; max-height: 140px; overflow: auto; font: 11.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 @media (max-width: 760px) { .rgrid-value { flex-direction: column; gap: 4px; } .rgrid-value b { max-width: 100%; } }
 
+/* Pods: one circle per copy of a service */
+.pods-cell { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.pods { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; } .pods > em { font-style: normal; font-size: 11.5px; color: var(--color-faint); }
+.pod-wrap { display: inline-flex; align-items: center; } .pod-to { width: 11px; height: 11px; color: var(--color-faint); }
+.pod { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; }
+.pod:hover, .pod:focus-visible { background: var(--color-panel-2); box-shadow: inset 0 0 0 1px var(--color-line); }
+.pod-c { --p: var(--color-faint); position: relative; flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--p); box-shadow: 0 0 0 2px color-mix(in srgb, var(--p) 20%, transparent); transition: background .3s, box-shadow .3s; }
+.pod-ok { --p: var(--color-ok); } .pod-warn { --p: var(--color-warn); } .pod-bad { --p: var(--color-bad); }
+.pod-ready { --p: var(--color-ok); background: transparent; box-shadow: inset 0 0 0 2.5px var(--p); }
+.pod-off { background: transparent; box-shadow: inset 0 0 0 2px var(--p); }
+.pod-warn.busy { background: radial-gradient(circle, var(--p) 0 2.5px, transparent 3px); box-shadow: none; }
+.pod-warn.busy::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--p) 25%, transparent); border-top-color: var(--p); animation: podspin .9s linear infinite; }
+.pod-ready.busy, .pod-off.busy { animation: fpulse 1.6s infinite; }
+@keyframes podspin { to { transform: rotate(360deg); } }
+.t-ok { color: var(--color-ok); } .t-mute { color: var(--color-muted); }
+.pod-card { display: grid; gap: 6px; min-width: 210px; } .pod-card .row { gap: 8px; } .pod-card p { margin: 0; }
+.pod-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; } .pod-card dt { color: var(--color-muted); } .pod-card dd { margin: 0; }
+.nodebox .pod-row { gap: 8px; padding: 4px 4px 4px 10px; flex-wrap: wrap; border: 1px solid transparent; } .nodebox .pod-row:hover { border-color: var(--color-line-strong); }
+.nodebox .pod-row > .mono.grow { min-width: min(100%, 20ch); color: inherit; } .nodebox .pod-row > a:hover { color: var(--color-accent); }
+.pod-split { display: flex; gap: 2px; height: 5px; margin-top: 8px; border-radius: 4px; overflow: hidden; background: var(--color-panel-2); }
+.pod-split i { flex: 0 1 0; background: var(--color-ok); transition: flex-grow .5s; } .pod-split i.new { background: var(--color-accent); }
+.pod-rollout { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-accent) 30%, var(--color-line)); border-radius: 12px; background: color-mix(in srgb, var(--color-accent-soft) 45%, transparent); font-size: 12.5px; }
+.pod-rollout .row { gap: 8px; }
+.pod-steps { display: flex; gap: 3px; } .pod-steps i { flex: 1; height: 4px; border-radius: 3px; background: var(--color-line-strong); } .pod-steps .done { background: var(--color-accent); } .pod-steps .now { background: var(--color-accent); animation: fpulse 1.4s infinite; }
+@media (prefers-reduced-motion: reduce) { .pod-c, .pod-c::after, .pod-steps i { animation: none !important; } }
+
 }

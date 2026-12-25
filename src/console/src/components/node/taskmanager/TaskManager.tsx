@@ -21,7 +21,6 @@ import { readPref, writePref } from "../../../app/prefs";
 import { bytes, bytesRate, uptime } from "../../../lib/format";
 import { MiniArea, type MiniPoint } from "../../charts/Mini";
 import { fmtPct } from "../../charts/TimeSeries";
-import { containerNameOf } from "../../service-editor/sections";
 import { isStackService } from "../../stacks/StackBadge";
 import { Select } from "../../ui";
 import { FEmpty, Hint, Pill, TabBar, type TabDef } from "../../ui/forge";
@@ -72,7 +71,7 @@ function useOwnerIndex(node: Server): OwnerIndex {
       else if (isStackService(r.s.service)) {
         const project = spec?.stack ? `forge-${nsSlug(r.env.name)}-${spec.stack}` : undefined;
         for (const c of list) if (project && c.labels?.["com.docker.compose.project"] === project && c.labels?.["com.docker.compose.service"] === spec?.service) byContainer.set(c.name, svc);
-      } else byContainer.set(containerNameOf(r.s.service, r.env.name), svc);
+      } else for (const p of r.s.pods) if (p.serverId === node.id) byContainer.set(p.name, svc);
     }
     return { containers: list.map((c) => ({ id: c.id, name: c.name })), byContainer, byUser };
   }, [w.rows, containers, node.id]);

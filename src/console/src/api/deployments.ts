@@ -5,6 +5,7 @@ import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
 import { principalRef } from "./principals";
+import { normSlots, type ReleaseSlot } from "./slots";
 
 const enc = encodeURIComponent;
 
@@ -87,17 +88,6 @@ export interface DeploymentDetail extends Deployment {
   events: DeploymentEvent[];
   can_control: boolean;
   can_approve: boolean;
-}
-
-export interface ReleaseSlot {
-  service_id: string;
-  server_id: string;
-  slot: string;
-  release_number: number;
-  weight: number;
-  state: string;
-  ports: Record<string, number>;
-  updated_at: number;
 }
 
 export interface SlotsView {
@@ -232,16 +222,7 @@ export const useSlots = (appId: string) =>
       get<SlotsView>(`/api/v1/services/${enc(appId)}/slots`).then(
         (v): SlotsView => ({
           current_release: num(v?.current_release),
-          slots: arr<Partial<ReleaseSlot>>(v?.slots).map((s) => ({
-            service_id: str(s?.service_id),
-            server_id: str(s?.server_id),
-            slot: str(s?.slot),
-            release_number: num(s?.release_number),
-            weight: num(s?.weight),
-            state: str(s?.state) || "unknown",
-            ports: s?.ports && typeof s.ports === "object" ? s.ports : {},
-            updated_at: num(s?.updated_at),
-          })),
+          slots: normSlots(v?.slots),
         }),
       ),
     retry: noRetry4xx,

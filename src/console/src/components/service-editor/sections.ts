@@ -442,3 +442,14 @@ export function serviceFacts(environment: string, service: string, adoptedFrom?:
 /** Docker name of a container service on its nodes. `environment` is the environment's name, for a spec that does not carry it. */
 export const containerNameOf = (a: Pick<Service, "name" | "spec" | "adopted_from">, environment?: string): string =>
   serviceFacts(a.spec?.environment || environment || "", a.name, a.adopted_from).container;
+
+/**
+ * What one copy of a service is called on its node: the container, or the
+ * unit of a Linux daemon. `slot` is `a` or `b` for a copy a side-by-side
+ * rollout started, else "".
+ */
+export function copyNameOf(a: Pick<Service, "name" | "spec" | "adopted_from" | "runtime">, slot: string, environment?: string): string {
+  const facts = serviceFacts(a.spec?.environment || environment || "", a.name, slot ? null : a.adopted_from);
+  if (a.runtime !== "systemd") return slot ? `${facts.container}--${slot}` : facts.container;
+  return slot ? `${facts.container}--${slot}.service` : facts.unit;
+}

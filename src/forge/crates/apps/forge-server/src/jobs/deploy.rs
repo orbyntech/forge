@@ -36,6 +36,7 @@ use crate::deploy::{DeployService, RolloutEffects, Starter, release_app};
 use crate::jobs::AppJob;
 
 mod gates;
+mod serving;
 
 use gates::{Verdict, failing_checks, judge};
 
@@ -352,11 +353,7 @@ impl DeployJob {
 
                 row.state = SlotState::Failed;
                 self.deploys.put_slot(&row).await?;
-                self.set_instance(r.app.id, server, |i| {
-                    i.status = forge_core::model::InstanceStatus::Failed;
-                    i.last_error = Some(msg.clone());
-                })
-                .await?;
+                self.record_start_failure(r.app.id, &row, &msg).await?;
 
                 return Err(e.into());
             }
@@ -380,12 +377,19 @@ impl DeployJob {
         row.state = SlotState::Started;
         row.updated_at = self.clock.now();
         self.deploys.put_slot(&row).await?;
-        let state = out.get("state").and_then(Value::as_str).map(str::to_owned);
+
+        // Next to a copy that serves, the instance keeps that copy's state.
+        let beside = self.serves_beside(r.app.id, &row).await?;
+        let state = out.get("state").and_then(Value::as_str).map(str::to_owned).filter(|_| !beside);
         self.set_instance(r.app.id, server, |i| {
             i.status = forge_core::model::InstanceStatus::Deployed;
 
             if state.is_some() {
                 i.state = state;
+            }
+
+            if row.weight > 0 {
+                i.deployed_release = Some(r.release.number.to_string());
             }
         })
         .await?;
@@ -468,18 +472,7 @@ impl DeployJob {
             let name = Slot::name(w.slot);
             let mut row = match before.iter().find(|s| s.server_id == server && s.slot == name) {
                 Some(s) => s.clone(),
-                // The single instance a service had before its first
-                // rollout: it serves on the service's own ports.
-                None if w.slot.is_none() => SlotRecord {
-                    service_id: r.app.id,
-                    server_id: server,
-                    slot: String::new(),
-                    release_number: d.from_release,
-                    weight: 100,
-                    state: SlotState::Ready,
-                    ports: json!({}),
-                    updated_at: self.clock.now(),
-                },
+                None if w.slot.is_none() => self.unslotted_row(d, r.app.id, server),
                 None => continue,
             };
 
@@ -499,6 +492,8 @@ impl DeployJob {
             if was != now {
                 self.effects()?.push_health(r.app.id, n).await;
             }
+
+            self.record_serving(r.app.id, n, &after).await?;
         }
 
         let names: BTreeMap<String, String> = r.payload.names.clone();
@@ -691,9 +686,10 @@ impl DeployJob {
             .await;
         }
 
-        let mut outcome = Ok(());
+        let mut outcome = self.record_replaced(&d, &r, &plan).await;
+        let first = if outcome.is_ok() { usize::try_from(d.step).unwrap_or(0) } else { plan.steps.len() };
 
-        for (i, step) in plan.steps.iter().enumerate().skip(usize::try_from(d.step).unwrap_or(0)) {
+        for (i, step) in plan.steps.iter().enumerate().skip(first) {
             if let Err(e) = self.checkpoint(&mut d).await {
                 outcome = Err(e);
                 break;

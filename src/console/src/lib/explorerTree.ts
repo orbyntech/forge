@@ -5,6 +5,8 @@
  */
 import type { Project, Service, ServiceInstance, Environment, Server } from "../api/types";
 import { RUNNING_STATES, liveState, type LiveState } from "../components/InstanceState";
+import { copyNameOf } from "../components/service-editor/sections";
+import { podsOf, servingInstance, type Pod } from "./pods";
 
 /** Running state of a service or placement, kept apart from rollout state. */
 type RunHealth = "ok" | "warn" | "bad" | "stopped" | "unknown";
@@ -34,6 +36,8 @@ export interface TreeService {
   runtime: string;
   service: Service;
   placements: TreePlacement[];
+  /** Every copy its nodes run, two on a node while a rollout replaces one. Empty in a Docker Swarm cluster. */
+  pods: Pod[];
   health: RunHealth;
   rollout: Rollout;
   /** Runs in a Docker Swarm cluster: the swarm places its tasks, so it has no placements. */
@@ -106,6 +110,7 @@ export function buildTree(projects: Project[], environments: Environment[], serv
   const swarmEnvs = new Set(environments.filter((e) => e.cluster_id && swarmClusters.has(e.cluster_id)).map((e) => e.id));
   const nodeName = new Map(servers.map((s) => [s.id, s.display_name || s.hostname]));
   const nodeById = new Map(servers.map((s) => [s.id, s]));
+  const envName = new Map(environments.map((e) => [e.id, e.name]));
   const servicesByEnv = new Map<string, Service[]>();
   for (const a of services) servicesByEnv.set(a.environment_id, [...(servicesByEnv.get(a.environment_id) ?? []), a]);
 
@@ -113,11 +118,16 @@ export function buildTree(projects: Project[], environments: Environment[], serv
     // A service appears once; each instance is a placement on that one row.
     const placements = a.instances
       .map((i): TreePlacement => {
-        const live = liveState(i, nodeById.get(i.server_id));
+        const own = servingInstance(i, a.slots);
+        const live = liveState(own, nodeById.get(i.server_id));
         const check = health.get(a.id)?.get(i.server_id);
-        return { key: `placement:${a.id}:${i.server_id}`, serverId: i.server_id, nodeName: nodeName.get(i.server_id) ?? i.server_id.slice(0, 8), instance: i, live, check, health: placementHealth(i, check, live) };
+        return { key: `placement:${a.id}:${i.server_id}`, serverId: i.server_id, nodeName: nodeName.get(i.server_id) ?? i.server_id.slice(0, 8), instance: i, live, check, health: placementHealth(own, check, live) };
       })
       .sort((x, y) => (x.instance.role === y.instance.role ? x.nodeName.localeCompare(y.nodeName) : x.instance.role === "active" ? -1 : 1));
+    const name = (slot: string) => copyNameOf(a, slot, envName.get(a.environment_id));
+    const pods = placements.flatMap((p) => podsOf(p.instance, p, a.slots, name));
+    // A new copy next to one that serves is a rollout; the copy that serves still decides the health.
+    const starting = pods.some((p) => !p.serving && p.busy && p.tone === "warn");
     return {
       kind: "service",
       key: `service:${a.id}`,
@@ -126,8 +136,9 @@ export function buildTree(projects: Project[], environments: Environment[], serv
       runtime: a.runtime,
       service: a,
       placements,
+      pods,
       health: rollupHealth(placements.filter((p) => p.instance.role === "active").map((p) => p.health)),
-      rollout: rollupRollout(a.instances.map(placementRollout)),
+      rollout: starting ? "deploying" : rollupRollout(a.instances.map((i) => placementRollout(servingInstance(i, a.slots)))),
       swarm: swarmEnvs.has(a.environment_id),
     };
   };
