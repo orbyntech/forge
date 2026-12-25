@@ -9,7 +9,7 @@ use crate::helper::ContainerOp;
 
 use super::{
     LOG_LIMIT, call, cpu_percent, demux, docker_error, env_values, inspect_view, json_call, network_ips, short,
-    summarize,
+    stop_grace, summarize,
 };
 
 /// Stats calls in flight at once for a `runtime` operation: each waits about
@@ -125,7 +125,15 @@ pub async fn run(op: &ContainerOp) -> AgentResult<Value> {
                 _ => "restart",
             };
 
-            json_call("POST", &format!("/containers/{id}/{verb}"), Duration::from_secs(90)).await?;
+            // A missing container is reported by the change itself.
+            let grace = match json_call("GET", &format!("/containers/{id}/json"), QUICK).await {
+                Ok(inspect) => stop_grace(&inspect),
+                Err(_) => Duration::ZERO,
+            };
+
+            let limit = Duration::from_secs(90) + grace;
+
+            json_call("POST", &format!("/containers/{id}/{verb}"), limit).await?;
             Ok(json!({ "id": id, "done": verb }))
         }
         ContainerOp::Remove { id } => {

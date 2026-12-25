@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::super::error::AppsError;
 use super::*;
+use crate::docker;
 
 const T: Duration = Duration::from_secs(5);
 
@@ -83,7 +84,16 @@ async fn the_services_own_container_is_removed_by_id() {
     let (socket, seen) = fake_docker(dir.path(), "200 OK", OF_AB_C);
 
     make_way(&socket, &spec("a-b", "c"), T).await.unwrap();
-    assert_eq!(requests(&seen), ["GET /containers/forge-app-a-b-c/json", "DELETE /containers/1111aaaa?force=1"]);
+    assert_eq!(
+        requests(&seen),
+        [
+            "GET /containers/forge-app-a-b-c/json",
+            "GET /containers/1111aaaa/json",
+            "POST /containers/1111aaaa/stop",
+            "DELETE /containers/1111aaaa?force=1"
+        ],
+        "stopped before it is removed, so the app can finish its work"
+    );
 }
 
 /// A copy in another slot is not the one a step means.
@@ -121,5 +131,36 @@ async fn an_adopted_container_is_used_by_name() {
 
     assert_eq!(current_container(&socket, &s, T).await.unwrap().as_deref(), Some("legacy-api"));
     remove_current(&socket, &s, T).await.unwrap();
-    assert_eq!(requests(&seen), ["DELETE /containers/legacy-api?force=1"]);
+    assert_eq!(
+        requests(&seen),
+        [
+            "GET /containers/legacy-api/json",
+            "POST /containers/legacy-api/stop",
+            "DELETE /containers/legacy-api?force=1"
+        ]
+    );
+}
+
+/// A container Docker cannot stop does not block a deploy: the removal is
+/// forced, and its error is the one that counts.
+#[tokio::test]
+async fn a_failed_stop_does_not_keep_the_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(dir.path(), "500 Internal Server Error", r#"{"message":"stuck"}"#);
+    let mut s = spec("a-b", "c");
+    s.adopted_container = "legacy-api".into();
+
+    assert!(remove_current(&socket, &s, T).await.is_err());
+    assert_eq!(requests(&seen).last().unwrap(), "DELETE /containers/legacy-api?force=1");
+}
+
+/// Docker gets the container's own stop timeout, not the settings' now.
+#[test]
+fn the_stop_timeout_comes_from_the_container() {
+    let secs = |v: Value| docker::stop_grace(&v).as_secs();
+
+    assert_eq!(secs(json!({ "Config": { "StopTimeout": 300 } })), 300);
+    assert_eq!(secs(json!({ "Config": {} })), 0);
+    assert_eq!(secs(json!({ "Config": { "StopTimeout": -1 } })), 0, "\"wait for ever\" is not honoured");
+    assert_eq!(secs(json!({ "Config": { "StopTimeout": 999_999 } })), 3600);
 }

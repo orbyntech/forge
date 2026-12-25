@@ -832,6 +832,13 @@ impl AppJob {
 
         let wait =
             if matches!(p.action.as_str(), "deploy") { Duration::from_secs(35 * 60) } else { Duration::from_secs(90) };
+        let app = self.apps.get_service(p.service_id).await.map_err(retry)?;
+
+        let wait = match &app {
+            Some(app) => self.wait_with_stop(app, p.server_id, &p.action, wait).await?,
+            None => wait,
+        };
+
         let result = self.hub.wait(&op, wait).await.ok_or_else(|| retry("the node did not report a result in time"))?;
         if !result.ok {
             let message = result.error.clone();

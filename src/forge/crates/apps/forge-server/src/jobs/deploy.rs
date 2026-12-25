@@ -350,7 +350,9 @@ impl DeployJob {
         .await?;
         self.event(d.id, "info", Some(server), format!("starting release {} on {}", r.release.number, r.copy(t))).await;
 
-        let out = match self.runner.send(&r.principal, r.app.workspace_id, server, "deploy", &spec, DEPLOY_WAIT).await {
+        let wait = self.runner.wait_with_stop(&r.app, server, "deploy", DEPLOY_WAIT).await?;
+
+        let out = match self.runner.send(&r.principal, r.app.workspace_id, server, "deploy", &spec, wait).await {
             Ok(o) => o,
             Err(e) => {
                 let msg = match &e {
@@ -609,7 +611,8 @@ impl DeployJob {
     async fn stop_one(&self, d: &Deployment, r: &Run<'_>, t: &Target) -> Done {
         let server = server_of(&t.server_id)?;
         let (spec, _) = self.copy_spec(r, t).await?;
-        self.runner.send(&r.principal, r.app.workspace_id, server, "retire", &spec, RETIRE_WAIT).await?;
+        let wait = self.runner.wait_with_stop(&r.app, server, "retire", RETIRE_WAIT).await?;
+        self.runner.send(&r.principal, r.app.workspace_id, server, "retire", &spec, wait).await?;
         self.deploys.delete_slot(r.app.id, server, Slot::name(t.slot)).await?;
         self.event(d.id, "info", Some(server), format!("stopped {}", r.copy(t))).await;
 

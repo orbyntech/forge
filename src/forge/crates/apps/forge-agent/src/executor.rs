@@ -331,6 +331,10 @@ fn timeout(req: &HelperRequest) -> Duration {
         HelperRequest::Files { .. } | HelperRequest::Stack { stack: StackOp::Ps { .. } | StackOp::Logs { .. } } => {
             FILES_TIMEOUT
         }
+        // An app may need its whole stop timeout before its container goes.
+        HelperRequest::App { .. } => {
+            PACKAGE_TIMEOUT + Duration::from_secs(u64::from(forge_catalog::apps::MAX_STOP_TIMEOUT_SECS))
+        }
         _ => PACKAGE_TIMEOUT,
     }
 }
