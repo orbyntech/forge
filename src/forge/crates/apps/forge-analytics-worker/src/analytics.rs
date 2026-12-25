@@ -7,7 +7,7 @@
 //! (oldest dropped first, counted) and history reads report it unavailable.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -66,6 +66,8 @@ pub struct Analytics {
     ready: AtomicBool,
     last_error: Mutex<Option<String>>,
     buffers: Mutex<Buffers>,
+    /// See [`StoreStatus::skipped_rows`].
+    skipped: AtomicU64,
 }
 
 impl std::fmt::Debug for Analytics {
@@ -96,6 +98,7 @@ impl Analytics {
             ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             buffers: Mutex::new(Buffers::default()),
+            skipped: AtomicU64::new(0),
         }
     }
 
@@ -130,6 +133,11 @@ impl Analytics {
         *self.last_error.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
+    /// Counts rows an import left out.
+    pub fn note_skipped(&self, rows: u64) {
+        self.skipped.fetch_add(rows, Ordering::Relaxed);
+    }
+
     #[must_use]
     pub fn status(&self) -> StoreStatus {
         let (pending_rows, dropped_rows) =
@@ -139,6 +147,7 @@ impl Analytics {
             last_error: self.last_error.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             pending_rows,
             dropped_rows,
+            skipped_rows: self.skipped.load(Ordering::Relaxed),
             retention: self.retention(),
         }
     }

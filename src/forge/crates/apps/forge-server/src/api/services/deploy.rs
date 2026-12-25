@@ -13,6 +13,7 @@ use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
+use crate::privileged_approval::ApprovalRules;
 use forge_deploy_log::DeployRequest;
 
 use super::*;
@@ -93,6 +94,15 @@ pub(crate) async fn deploy_service(
     Ok((StatusCode::ACCEPTED, Json(jobs)))
 }
 
+/// Which earlier approvals a webhook may reuse now.
+pub(super) fn approval_rules(state: &WorkloadsState, caller: &Caller) -> ApprovalRules {
+    ApprovalRules {
+        mfa_required: caller.mfa_required(),
+        max_age: state.config.security.approval_max_age(),
+        now: state.clock.now(),
+    }
+}
+
 /// Submits the jobs of [`deploy_service`]; returns them and the service's
 /// workspace.
 async fn submit_deploy(
@@ -144,7 +154,7 @@ async fn submit_deploy(
                     &app,
                     i.server_id,
                     &m,
-                    caller.mfa_required(),
+                    &approval_rules(&state, &caller),
                 )
                 .await?
             }
@@ -204,7 +214,9 @@ async fn submit_deploy(
                         job.id,
                         crate::privileged_approval::Approver {
                             principal: caller.principal(),
-                            verified: caller.proved_mfa(),
+                            verified: caller.mfa_proof().is_some(),
+                            proof: caller.mfa_proof(),
+                            at: state.clock.now(),
                         },
                         state.clock.now(),
                     )

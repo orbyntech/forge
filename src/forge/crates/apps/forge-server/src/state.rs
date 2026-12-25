@@ -226,6 +226,8 @@ impl Services {
         let public_address =
             crate::public_address::load(&store, config.public_url.as_deref().unwrap_or_default()).await?;
         let allowed_hosts = crate::allowed_hosts::load(&store).await?;
+        let mfa_methods =
+            forge_identity::mfa_methods::MfaMethods::load(Arc::new(store.clone()), Arc::new(store.clone())).await?;
         let mfa_policy = forge_identity::mfa_policy::MfaPolicy::load(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -817,6 +819,7 @@ impl Services {
             password_recovery,
             remote_sessions: remote_sessions.clone(),
             mfa_policy,
+            mfa_methods,
         });
         let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
             platform: platform.clone(),
@@ -1009,6 +1012,7 @@ impl Services {
                 identity: identity.clone(),
                 throttle: sign_in.login_throttle.clone(),
                 mfa_policy: sign_in.mfa_policy.clone(),
+                mfa_methods: sign_in.mfa_methods.clone(),
                 clock: platform.clock.clone(),
             }),
             hostnames: Arc::new(forge_nodes::hostname::Hostnames {
@@ -1190,6 +1194,7 @@ impl Services {
                 files: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
                 mfa_policy: sign_in.mfa_policy.clone(),
+                approval_max_age: platform.config.security.approval_max_age(),
                 jobs: platform.jobs.clone(),
                 registries: registries.clone(),
                 swarm: swarm.clone(),

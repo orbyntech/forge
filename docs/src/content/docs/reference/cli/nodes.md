@@ -1238,6 +1238,7 @@ forge -o json nodes analytics | jq '.result.dropped_rows'
     "last_error": null,
     "pending_rows": 0,
     "dropped_rows": 0,
+    "skipped_rows": 0,
     "retention": { "node_metrics_days": 7, "top_processes_days": 7, "node_rollup_days": 365, "app_logs_days": 30 }
   }
 }

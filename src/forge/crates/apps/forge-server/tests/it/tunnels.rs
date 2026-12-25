@@ -329,11 +329,16 @@ async fn access_comes_from_a_environment_role_or_a_grant() {
     let raw = json!({ "target": { "kind": "raw", "ref": node, "ports": [port] } });
     let (s, e) = operator.post("/api/v1/tunnels", raw.clone()).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
-    let (s, t) = admin.post("/api/v1/tunnels", raw).await;
+    let (s, e) = admin.post("/api/v1/tunnels", raw.clone()).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::BAD_REQUEST, Some("reason_required")), "{e}");
+    let mut why = raw;
+    why["reason"] = json!("check the vendor's status page");
+    let (s, t) = admin.post("/api/v1/tunnels", why).await;
     assert_eq!(s, StatusCode::CREATED, "{t}");
     assert_eq!(t["target"]["kind"], "raw");
     let (_, audit) = admin.get("/api/v1/audit?limit=5").await;
     assert!(audit.to_string().contains("\"raw\":true"), "{audit}");
+    assert!(audit.to_string().contains("check the vendor's status page"), "{audit}");
 
     // A grant for the auditor, 30 minutes: the tunnel's lifetime is capped
     // by it (min of the 8 h default and the grant).

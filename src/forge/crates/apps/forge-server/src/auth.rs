@@ -13,6 +13,7 @@ use forge_identity::{AuthenticatedSession, IdentityService};
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult};
+use crate::privileged_approval::ApprovalProof;
 use crate::state::AppState;
 
 pub const SESSION_COOKIE: &str = "forge_session";
@@ -117,12 +118,14 @@ impl Caller {
         self.factor_verified
     }
 
-    /// Whether an approval by this caller still counts once the server
-    /// requires MFA: they verified a factor, or use an elevated token that
-    /// the policy honours.
+    /// Why an approval by this caller still counts once the server requires
+    /// MFA: they verified a factor, or use an elevated token that the policy
+    /// honours. `None`: it does not.
     #[must_use]
-    pub fn proved_mfa(&self) -> bool {
-        self.factor_verified || self.elevated_token
+    pub fn mfa_proof(&self) -> Option<ApprovalProof> {
+        let token = self.elevated_token.then_some(ApprovalProof::ElevatedToken);
+
+        if self.factor_verified { Some(ApprovalProof::Factor) } else { token }
     }
 
     /// Whether the server requires MFA for guarded actions now.

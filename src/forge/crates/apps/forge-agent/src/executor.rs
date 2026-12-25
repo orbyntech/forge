@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::error::AgentError;
 use crate::helper::{HelperRequest, HelperResponse};
+use crate::policy::CommandLists;
 use crate::service::ServiceManager;
 
 /// Package recipes can take a while (downloads, database initialisation).
@@ -97,12 +98,21 @@ pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
 pub struct LocalExecutor {
     services: Box<dyn ServiceManager>,
     started: Instant,
+    /// The command kinds `agent.toml` allows, and those of this release that
+    /// it does not: reported with the facts (D-306).
+    commands: CommandLists,
 }
 
 impl LocalExecutor {
     #[must_use]
     pub fn new(services: Box<dyn ServiceManager>) -> Self {
-        Self { services, started: Instant::now() }
+        Self { services, started: Instant::now(), commands: CommandLists::default() }
+    }
+
+    /// Reports `commands` with the node's facts.
+    #[must_use]
+    pub fn reporting(self, commands: CommandLists) -> Self {
+        Self { commands, ..self }
     }
 }
 
@@ -162,6 +172,9 @@ impl LocalExecutor {
                 "arch": std::env::consts::ARCH,
                 "cpus": std::thread::available_parallelism().map(std::num::NonZero::get).unwrap_or(1),
                 "agent_version": crate::VERSION,
+                // What this node's own allowlist lets Forge do.
+                "allowed_commands": self.commands.allowed,
+                "refused_commands": self.commands.refused,
                 // Public host keys (world-readable), so the console can pin
                 // this node's SSH key for the browser terminal without
                 // trusting whatever answers on the network first.

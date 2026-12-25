@@ -31,6 +31,7 @@ use serde_json::json;
 use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_identity::mfa_methods::Methods;
 use forge_identity::mfa_policy::{AUDIT_UPDATE as AUDIT_MFA_UPDATE, MfaPolicyError, MfaPolicyView};
 use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
@@ -113,6 +114,8 @@ pub struct ServerSettings {
     /// Whether MFA-guarded actions need a verified second factor, and where
     /// that comes from.
     pub mfa: MfaPolicyView,
+    /// Which second factors people may set up (D-306).
+    pub mfa_methods: Methods,
     /// The time zone emails show times in.
     pub timezone: TimezoneView,
     pub config: ConfigView,
@@ -166,6 +169,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
             None
         },
         mfa: state.sign_in.mfa_policy.view(),
+        mfa_methods: state.sign_in.mfa_methods.get(),
         timezone: state.timezone.view(state.clock.now()),
         config: ConfigView {
             public_url: c.public_url.clone(),
@@ -202,6 +206,11 @@ async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -
     Ok(platform)
 }
 
+/// The audit details of a changed setting: its value before and after.
+pub(super) fn changed<T: Serialize, U: Serialize>(from: &T, to: &U) -> serde_json::Value {
+    json!({ "from": from, "to": to })
+}
+
 /// What every write of a server setting needs.
 pub(super) async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
     let platform = EntityRef::platform();
@@ -226,7 +235,7 @@ pub async fn put_public_address(
     let from = state.public_address.get();
     crate::public_address::save(&state.store, &state.public_address, Some(&req.value), state.clock.now()).await?;
     let view = address_view(&state);
-    caller.audit(AUDIT_PUBLIC_ADDRESS_UPDATE, &platform, None, json!({ "from": from, "to": view.effective })).await;
+    caller.audit(AUDIT_PUBLIC_ADDRESS_UPDATE, &platform, None, changed(&from, &view.effective)).await;
 
     Ok(Json(view))
 }
@@ -239,7 +248,7 @@ pub async fn delete_public_address(
     let from = state.public_address.get();
     crate::public_address::save(&state.store, &state.public_address, None, state.clock.now()).await?;
     let view = address_view(&state);
-    caller.audit(AUDIT_PUBLIC_ADDRESS_CLEAR, &platform, None, json!({ "from": from, "to": view.effective })).await;
+    caller.audit(AUDIT_PUBLIC_ADDRESS_CLEAR, &platform, None, changed(&from, &view.effective)).await;
 
     Ok(Json(view))
 }
@@ -266,7 +275,7 @@ pub async fn put_allowed_hosts(
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, Some(&req.hosts), state.clock.now()).await?;
     let view = hosts_view(&state);
-    caller.audit(AUDIT_ALLOWED_HOSTS_UPDATE, &platform, None, json!({ "from": from, "to": view.hosts })).await;
+    caller.audit(AUDIT_ALLOWED_HOSTS_UPDATE, &platform, None, changed(&from, &view.hosts)).await;
 
     Ok(Json(view))
 }
@@ -279,7 +288,7 @@ pub async fn delete_allowed_hosts(
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, None, state.clock.now()).await?;
     let view = hosts_view(&state);
-    caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, json!({ "from": from, "to": view.hosts })).await;
+    caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, changed(&from, &view.hosts)).await;
 
     Ok(Json(view))
 }

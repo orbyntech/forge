@@ -32,6 +32,9 @@ pub enum CheckpointProblem {
         "an audit checkpoint file has lines that this server's audit key did not sign: the key or the file was replaced"
     )]
     Foreign,
+    /// The main file, in the data directory, could not be read or written.
+    #[error("the audit checkpoint could not be written to the server's data directory: {reason}")]
+    Write { reason: String },
     /// The second folder could not be read or written.
     #[error("the audit checkpoint could not be copied to its second folder: {reason}")]
     Copy { reason: String },
@@ -45,6 +48,12 @@ impl CheckpointProblem {
                 "If you did not restore a backup, treat this as tampering: keep the server's data directory and the \
                  checkpoint files as they are and find out who had access. After a restore, run \
                  `forge-server audit accept` on the server.",
+            ),
+            Self::Write { .. } => (
+                "Forge cannot write its audit checkpoints",
+                "Check that the disk of the server's data directory is not full and that Forge may write to its \
+                 `audit` folder. Deleted audit entries are not noticed for entries newer than the last checkpoint. \
+                 Forge tries again every hour.",
             ),
             Self::Copy { .. } => (
                 "Forge cannot copy its audit checkpoints",
@@ -99,10 +108,15 @@ impl Checkpointer {
                 AuditOutcome::Failure,
             )
             .with_details(serde_json::to_value(p).map_err(forge_core::DomainError::internal)?);
-            self.audit.append(event).await?;
+            let entry = self.audit.append(event).await;
 
+            // The mail goes out also when the entry cannot be written: a full
+            // disk can stop both.
             let (subject, body) = p.mail();
             self.admins.notify_admins(subject, &body).await;
+            *known = problem;
+
+            return entry.map(drop);
         }
 
         *known = problem;

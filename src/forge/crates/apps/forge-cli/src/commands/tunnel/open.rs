@@ -82,12 +82,38 @@ pub(super) struct Held {
 }
 
 /// How `open` listens and connects.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct How {
     pub(super) local_port: Option<u16>,
     pub(super) bind: IpAddr,
     pub(super) allow_remote_bind: bool,
     pub(super) direct: bool,
+    /// Why, for the audit log; needed for a raw port.
+    pub(super) reason: Option<String>,
+}
+
+/// The reason to send: the given one, or for a raw port the one typed now.
+fn reason_for(kind: &str, given: Option<String>, non_interactive: bool) -> Result<Option<String>> {
+    use std::io::{BufRead, IsTerminal, Write};
+
+    let given = given.map(|r| r.trim().to_owned()).filter(|r| !r.is_empty());
+
+    if given.is_some() || kind != "raw" {
+        return Ok(given);
+    }
+
+    let missing = || CliError::usage("a raw port needs --reason \"<why>\"; it goes into the audit log");
+
+    if non_interactive || !std::io::stdin().is_terminal() {
+        return Err(missing());
+    }
+
+    crate::errp!("Why do you need this port? (for the audit log): ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+
+    Some(line.trim().to_owned()).filter(|l| !l.is_empty()).map(Some).ok_or_else(missing)
 }
 
 pub(super) async fn open(
@@ -99,7 +125,7 @@ pub(super) async fn open(
     how: How,
     lifetime: &str,
 ) -> Result<()> {
-    let How { local_port, bind, allow_remote_bind, direct } = how;
+    let How { local_port, bind, allow_remote_bind, direct, reason } = how;
     if !bind.is_loopback() {
         if !allow_remote_bind {
             return Err(CliError::usage(format!(
@@ -120,7 +146,9 @@ pub(super) async fn open(
         return Err(CliError::new(Exit::General, "the catalogue named no node for this service"));
     };
 
+    let reason = reason_for(&r.kind, reason, g.non_interactive)?;
     let human = !g.output.is_machine();
+
     if human {
         let ports: Vec<String> = r.ports.iter().map(|p| p.port.to_string()).collect();
 
@@ -160,6 +188,12 @@ pub(super) async fn open(
         let local = listener.local_addr().map_err(|e| CliError::new(Exit::General, e.to_string()))?;
         let mut body = json!({ "target": target_body(&r, &[port]), "bind": local.to_string(), "direct": direct });
         lifetime_body(&mut body, lifetime)?;
+
+        // Only when there is one: older servers refuse unknown fields.
+        if let Some(why) = &reason {
+            body["reason"] = why.as_str().into();
+        }
+
         let tunnel = api.post("/api/v1/tunnels", &body).await?;
         let id = s(&tunnel, "id").to_owned();
         if id.is_empty() {

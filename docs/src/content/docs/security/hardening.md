@@ -237,7 +237,12 @@ enrolled still need their second factor to sign in.
 - **Terminal certificates are bound to one node.** Each certificate names
   the node it is for, and a Linux node refuses certificates for other nodes.
 - **Operator restrictions survive updates.** Command names removed from an
-  agent's `allowed_commands` stay removed when the installer runs again.
+  agent's `allowed_commands` stay removed when the installer runs again, and
+  the node's **Settings** tab shows what the node refuses.
+- **Raw port tunnels need a reason.** The audit log keeps it with the tunnel.
+- **Approvals can expire.** `[security] privileged_approval_days` limits how
+  long webhooks and watched tags reuse the approval of a service's privileged
+  settings. It is off by default.
 - **SSH endpoints cannot point elsewhere.** Changing a node's SSH endpoint or
   host key needs `server.command` (MFA), and Forge refuses an endpoint or host
   key that belongs to another node.
