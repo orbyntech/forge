@@ -1543,7 +1543,7 @@ many of them read:
 
 ## D-166 Faster release builds: native Alpine builds and a prebuilt DuckDB
 
-**Status.** In force. Amended by D-210, D-211 and D-318.
+**Status.** In force. Amended by D-210, D-211, D-318 and D-319.
 **Decision.** Both Linux release targets build natively in one pinned Alpine image set in `scripts/ci/alpine.sh`: `x86_64-unknown-linux-musl` on `ubuntu-latest` and `aarch64-unknown-linux-musl` on `ubuntu-24.04-arm`. `release.yml` no longer uses `cross`; `Cross.toml` stays for local builds. `.github/workflows/duckdb-prebuilt.yml` compiles the release dependencies in the same image and publishes them as `ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>`; the release build restores that artifact first. `[profile.release]` keeps `lto = "fat"` and `codegen-units = 1`. The `forge` CLI keeps its own cargo invocation so its keyring dependencies do not reach the server and agent.
 **Why.** Compiling DuckDB's bundled C++ took 20 to 23 of about 33 minutes per Linux target, and tag builds cannot reuse GitHub caches.
 **Notes.** A missing or mismatched artifact only makes the release slower. To revert, delete the restore step in `release.yml` or point the Linux matrix back at `cross`.
@@ -2219,7 +2219,14 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 
 ## D-318 Prebuilt release dependencies are named by their content
 
-**Status.** In force. Amends D-166 and D-210.
+**Status.** In force. Amends D-166 and D-210. Amended by D-319.
 **Decision.** The prebuilt artifact's name ends in a hash of the external packages, manifests, Cargo configuration and image. `duckdb-prebuilt.yml` also runs on `develop`, does nothing when the hash is published, and otherwise adds to the newest artifact; it does not compile the `forge-*` crates. Releases link `forge-server` apart from the other binaries, with the same package selection. CI runs lint and tests in parallel, and only pushes save caches.
 **Why.** Every version bump rebuilt DuckDB for up to an hour. The old name ignored features, so v0.0.9, which added `parquet`, compiled DuckDB during the release and took 44 minutes.
 **Notes.** Seven releases, v0.0.6 to v0.1.1, had three different hashes. Fat LTO and one codegen unit stay (D-212): 16 units for the server and agent cut the x86_64 server build from 17 to 11 minutes but made binaries 20 to 40 % larger.
+
+## D-319 Releases are built on the release branch, before the tag
+
+**Status.** In force. Amends D-166 and D-318.
+**Decision.** A push to `chore/release-<version>` runs `release.yml` without signing or publishing. A tag or dry run takes those binaries when the run was a push to that branch in this repository, succeeded, and its commit has the same Git tree; it waits for a matching run that is still going, and builds in every other case. Release builds no longer use a Rust cache on Windows.
+**Why.** After tagging, a release took about 20 minutes to build what its pull request had already fixed.
+**Notes.** The trigger is `push`, not `pull_request`: a push run uses the workflow file of its own commit, so an equal tree also proves how the binaries were built. Nothing is signed on the release branch. The server's build id is the release branch's commit.

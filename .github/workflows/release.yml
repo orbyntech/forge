@@ -6,8 +6,15 @@ name: Release
 #   vX.Y.Z-rc-NN   GitHub pre-release (not "latest"); tag it on master too
 # The usual flow: master green -> tag master.
 #
-# Manual runs (Actions -> Release -> Run workflow) rebuild an existing tag.
-# They are dry runs unless "publish" is ticked: everything is built, packaged,
+# A push to a release branch, chore/release-X.Y.Z[-rc-NN], builds and packages
+# that version while its pull request is checked. Nothing is signed or
+# published. The tag then takes those binaries when its source is the same,
+# file by file, and only packages, signs and publishes; otherwise it builds
+# (scripts/ci/find-build.sh, D-319).
+#
+# Manual runs (Actions -> Release -> Run workflow) release an existing tag
+# again; "rebuild" ignores the binaries of the release branch. They are
+# dry runs unless "publish" is ticked: everything is built, packaged,
 # signed and verified, and the result is kept as the `release-assets`
 # artifact for review, but nothing is published.
 #
@@ -26,6 +33,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: ["chore/release-*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -35,15 +43,20 @@ on:
         description: "Publish to this repository's releases (unticked: dry run, assets kept as an artifact)"
         type: boolean
         default: false
+      rebuild:
+        description: "Build again, even if the release branch built this source already"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # One run per tag. A tagged release is never cancelled; a newer dry run of
-# the same tag replaces an older one (latest wins).
+# the same tag, or a newer push to the release branch, replaces an older one
+# (latest wins).
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish || github.event_name == 'push' && github.ref_type == 'branch' }}
 
 env:
   # GitHub-hosted Linux runners have 4 vCPUs and 16 GiB. The Alpine build
@@ -65,12 +78,14 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       publish: ${{ steps.v.outputs.publish }}
+      sign: ${{ steps.v.outputs.sign }}
       ref: ${{ steps.v.outputs.ref }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # A dry run builds the branch it runs on; publishing builds the tag.
-          ref: ${{ (github.event_name == 'workflow_dispatch' && !inputs.publish) && github.sha || (inputs.tag || github.ref) }}
+          # Publishing by hand builds the tag; every other run the commit it
+          # was started for.
+          ref: ${{ inputs.publish && inputs.tag || github.sha }}
           fetch-depth: 0   # the master check needs history
       - id: v
         name: Tag and version
@@ -78,19 +93,28 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
           EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           PUBLISH_INPUT: ${{ inputs.publish }}
         run: |
+          # Only a tag push, or a manual run that asks for it, publishes. A
+          # release branch names the version it prepares and signs nothing.
+          publish=false; sign=true
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = branch ]; then
+            TAG="v${TAG#chore/release-}"; sign=false
+          elif [ "$EVENT" = push ] || [ "$PUBLISH_INPUT" = true ]; then
+            publish=true
+          fi
           version="${TAG#v}"
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             prerelease=false
           elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc-[0-9]+$ ]]; then
             prerelease=true
           else
-            echo "::error::tag $TAG is neither vX.Y.Z nor vX.Y.Z-rc-NN; delete it (git push origin :refs/tags/$TAG) and tag again"; exit 1
+            echo "::error::tag $TAG is neither vX.Y.Z nor vX.Y.Z-rc-NN; delete it (git push origin :refs/tags/$TAG) and tag again. A release branch is called chore/release-X.Y.Z or chore/release-X.Y.Z-rc-NN"; exit 1
           fi
           git fetch -q origin master
-          if ! git merge-base --is-ancestor HEAD origin/master; then
-            if [ "$prerelease" = false ] && [ "$EVENT$PUBLISH_INPUT" != workflow_dispatchfalse ]; then
+          if [ "$sign" = true ] && ! git merge-base --is-ancestor HEAD origin/master; then
+            if [ "$prerelease" = false ] && [ "$publish" = true ]; then
               echo "::error::stable tag $TAG must point at a commit on master: merge to master first, then tag the master commit"; exit 1
             fi
             echo "::warning::$TAG is not on master. Releases are normally tagged on master."
@@ -100,13 +124,14 @@ jobs:
           if [ "$base" != "$cargo_version" ]; then
             echo "::error::tag $TAG does not match the workspace version $cargo_version: set [workspace.package] version = \"$base\" in src/forge/Cargo.toml, merge, and tag again"; exit 1
           fi
-          publish=false
-          if [ "$EVENT" = push ] || [ "$PUBLISH_INPUT" = true ]; then publish=true; fi
           # The console shows these highlights to operators before they update.
           notes="scripts/packaging/release-notes/$TAG.md"
           if ! grep -qs '[^[:space:]]' "$notes"; then
             if [ "$prerelease" = false ] && [ "$publish" = true ]; then
               echo "::error::stable release $TAG has no highlights: write what it is about in $notes, merge to master, delete the tag (git push origin :refs/tags/$TAG) and tag the master commit that has the file"; exit 1
+            fi
+            if [ "$prerelease" = false ] && [ "$sign" = false ]; then
+              echo "::error::write what $TAG is about in $notes and push again: a stable release cannot be published without it"; exit 1
             fi
             echo "::warning::$TAG has no highlights in $notes. A stable release cannot be published without them."
           fi
@@ -120,9 +145,10 @@ jobs:
             echo "tag=$TAG"
             echo "prerelease=$prerelease"
             echo "publish=$publish"
+            echo "sign=$sign"
             echo "ref=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
-          echo "Release $version (pre-release: $prerelease, publish: $publish)"
+          echo "Release $version (pre-release: $prerelease, sign: $sign, publish: $publish)"
       # Fail in seconds, not after the builds: the secret must hold the key
       # whose public half is compiled into Forge. ring's PKCS#8 v2 document
       # ends with the 32-byte public key; the package job checks again by
@@ -146,9 +172,35 @@ jobs:
           done
           echo "Signing key matches $want"
 
+  reuse:
+    name: Find a finished build
+    needs: version
+    runs-on: ubuntu-latest
+    # Longer than find-build.sh waits for a build that is still running.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+      # A release branch makes the build that others look for.
+      - id: find
+        name: Same source on the release branch
+        if: needs.version.outputs.sign == 'true' && !inputs.rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/ci/find-build.sh "$VERSION" "$REPO"
+
   ui:
     name: Web console
-    needs: version
+    needs: [version, reuse]
+    if: needs.reuse.outputs.run_id == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -202,11 +254,6 @@ jobs:
         if: matrix.os == 'windows'
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        if: matrix.os == 'windows'
-        with:
-          workspaces: src/forge
-          key: release-${{ matrix.target }}
       - name: Restore the prebuilt DuckDB
         if: matrix.os != 'windows'
         env:
@@ -287,7 +334,8 @@ jobs:
         with:
           name: bin-${{ matrix.target }}-${{ matrix.group }}
           path: out/*
-          retention-days: 7
+          # The tag may follow days after the release branch was built.
+          retention-days: 14
       # Shows how long each crate and each link took.
       - uses: actions/upload-artifact@v4
         if: matrix.os != 'windows'
@@ -297,9 +345,14 @@ jobs:
           retention-days: 7
 
   package:
-    name: Package and sign
-    needs: [version, build]
+    name: ${{ needs.version.outputs.sign == 'false' && 'Package' || 'Package and sign' }}
+    needs: [version, reuse, build]
+    if: ${{ !cancelled() && needs.reuse.result == 'success' && (needs.build.result == 'success' || needs.reuse.outputs.run_id != '') }}
     runs-on: ubuntu-latest
+    # actions: read downloads the binaries of the release branch's run.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -309,6 +362,17 @@ jobs:
           pattern: bin-*
           path: bin
           merge-multiple: true
+          run-id: ${{ needs.reuse.outputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The server reports this version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          server=bin/forge-server-x86_64-unknown-linux-musl
+          chmod +x "$server"
+          got=$("$server" --version)
+          echo "$got"
+          case "$got" in *" $VERSION") ;; *) echo "::error::forge-server reports '$got', expected version $VERSION"; exit 1 ;; esac
       - name: Packages
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -328,13 +392,13 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: bash scripts/packaging/check-release.sh assets "$VERSION"
       - name: Checksums and signature
+        if: needs.version.outputs.sign == 'true'
         env:
           FORGE_RELEASE_KEY: ${{ secrets.FORGE_RELEASE_KEY }}
         run: |
           cd assets
           sha256sum * > SHA256SUMS
           server=../bin/forge-server-x86_64-unknown-linux-musl
-          chmod +x "$server"
           "$server" release sign SHA256SUMS > SHA256SUMS.sig
           want=$(sed -n 's/^pub const RELEASE_PUBLIC_KEY: &str = "\(.*\)";/\1/p' ../src/forge/crates/protocol/forge-sdk/src/release.rs)
           got=$("$server" release pubkey)
@@ -342,6 +406,7 @@ jobs:
           cat SHA256SUMS
       # Verify the way a user does (get-forge.sh): OpenSSL and the pinned key.
       - name: Verify the signature independently
+        if: needs.version.outputs.sign == 'true'
         run: |
           command -v openssl >/dev/null || { echo "::error::openssl is needed to verify the signature; install it on the runner"; exit 1; }
           sh scripts/packaging/get-forge.sh --verify-only assets
@@ -353,6 +418,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: bash scripts/packaging/release-notes.sh "$TAG" "$PRERELEASE" "$REPO" assets > release-notes.md && cat release-notes.md
       - uses: actions/upload-artifact@v4
+        if: needs.version.outputs.sign == 'true'
         with:
           name: release-assets
           path: |
