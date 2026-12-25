@@ -179,11 +179,12 @@ jobs:
         # server, agent and their services ship for
         # Linux only (x86_64, aarch64); Windows builds the `forge` CLI only
         # (`cli_only`). No macOS builds.
-        # Each Linux target builds in two parallel jobs (refactor plan B2):
-        # `server` (server, agent and services, one cargo command) and `cli`
-        # (the CLI's own cargo command). The binaries built together before
-        # are still built together, so features unify as they did.
-        include: ${{ fromJSON('[{"target":"x86_64-unknown-linux-musl","group":"server","os":"linux","exe":"","file":"x86-64","cli_only":false},{"target":"x86_64-unknown-linux-musl","group":"cli","os":"linux","exe":"","file":"x86-64","cli_only":true},{"target":"aarch64-unknown-linux-musl","group":"server","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":false},{"target":"aarch64-unknown-linux-musl","group":"cli","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":true},{"target":"x86_64-pc-windows-msvc","group":"cli","os":"windows","exe":".exe","file":"","cli_only":true}]') }}
+        # Each Linux target builds in three parallel jobs, because linking with
+        # fat LTO keeps about one core busy per binary: `server` (forge-server),
+        # `services` (agent, helper, plugin runner, analytics worker, DNS) and
+        # `cli`. The first two select the same packages and only differ in what
+        # they link, so features unify as in one build (D-318).
+        include: ${{ fromJSON('[{"target":"x86_64-unknown-linux-musl","group":"server","os":"linux","exe":"","file":"x86-64","cli_only":false},{"target":"x86_64-unknown-linux-musl","group":"cli","os":"linux","exe":"","file":"x86-64","cli_only":true},{"target":"x86_64-unknown-linux-musl","group":"services","os":"linux","exe":"","file":"x86-64","cli_only":false},{"target":"aarch64-unknown-linux-musl","group":"services","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":false},{"target":"aarch64-unknown-linux-musl","group":"server","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":false},{"target":"aarch64-unknown-linux-musl","group":"cli","os":"linux-arm","exe":"","file":"ARM aarch64","cli_only":true},{"target":"x86_64-pc-windows-msvc","group":"cli","os":"windows","exe":".exe","file":"","cli_only":true}]') }}
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || (matrix.os == 'linux-arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}
     # packages: read pulls the prebuilt DuckDB from this repository's GHCR.
     permissions:
@@ -225,12 +226,7 @@ jobs:
           RUSTC_WRAPPER: ""
         run: |
           if [ "${{ matrix.os }}" != windows ]; then
-            # Server, agent and services, or the CLI, in the container.
-            if [ "${{ matrix.cli_only }}" = true ]; then
-              bash scripts/ci/alpine.sh build ${{ matrix.target }} --cli-only
-            else
-              bash scripts/ci/alpine.sh build ${{ matrix.target }} --no-cli
-            fi
+            bash scripts/ci/alpine.sh build ${{ matrix.target }} ${{ matrix.group }}
             echo "CARGO_TARGET_DIR=$PWD/src/forge/target/alpine" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -250,8 +246,9 @@ jobs:
           # (the updater hands every forge-agent-* asset to nodes).
           if [ "${{ matrix.cli_only }}" = true ]; then
             cp "$src/forge$x" "out/forge-cli-$t$x"
-          else
+          elif [ "${{ matrix.group }}" = server ]; then
             cp "$src/forge-server$x" "out/forge-server-$t$x"
+          else
             cp "$src/forge-plugin-runner$x" "out/forge-plugin-runner-$t$x"
             cp "$src/forge-analytics-worker$x" "out/forge-analytics-worker-$t$x"
             case "$t" in
@@ -278,10 +275,11 @@ jobs:
           # Cargo version).
           if [ "${{ matrix.cli_only }}" = true ]; then
             "out/forge-cli-$t$x" --version
-          elif [ "$t" = x86_64-unknown-linux-musl ]; then
+          elif [ "${{ matrix.group }}" = server ]; then
             got=$("out/forge-server-$t$x" --version)
             echo "$got"
             case "$got" in *" $VERSION") ;; *) echo "::error::forge-server reports '$got', expected version $VERSION (is FORGE_BUILD_VERSION passed into the build container?)"; exit 1 ;; esac
+          else
             "out/forge-analytics-worker-$t$x" --version
           fi
           ls -la out
@@ -289,6 +287,13 @@ jobs:
         with:
           name: bin-${{ matrix.target }}-${{ matrix.group }}
           path: out/*
+          retention-days: 7
+      # Shows how long each crate and each link took.
+      - uses: actions/upload-artifact@v4
+        if: matrix.os != 'windows'
+        with:
+          name: timings-${{ matrix.target }}-${{ matrix.group }}
+          path: src/forge/target/alpine/cargo-timings/cargo-timing.html
           retention-days: 7
 
   package:

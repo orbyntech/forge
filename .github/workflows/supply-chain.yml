@@ -36,11 +36,11 @@ jobs:
         with:
           manifest-path: src/forge/Cargo.toml
           command: check
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-audit
       - name: cargo audit
-        run: |
-          command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
-          cargo audit
+        run: cargo audit
 
   npm:
     name: npm audit

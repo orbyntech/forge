@@ -1,31 +1,45 @@
 name: Prebuilt DuckDB
 
-# Compiles DuckDB's bundled C++ (libduckdb-sys, about 20 minutes per target)
-# once and publishes the compiled dependencies to GHCR as
-#   ghcr.io/<owner>/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>
-# release.yml restores it before building, so a release does not compile
-# DuckDB again. Missing or mismatched artifacts only make the release slower
-# (D-166). See docs: development/releases ("Prebuilt DuckDB").
+# Compiles DuckDB's bundled C++ and the other release dependencies, and
+# publishes them to GHCR, so a release compiles only the forge-* crates:
+#   ghcr.io/<owner>/forge-duckdb:<libduckdb-sys>-<rustc>-<target>-<hash>
+#   ghcr.io/<owner>/forge-duckdb:<libduckdb-sys>-<rustc>-<target>          (newest)
+# <hash> covers what decides how the dependencies are built (`deps_hash` in
+# scripts/ci/alpine.sh), so a version bump builds nothing here. When it did
+# change, the build starts from the newest artifact and compiles only what is
+# new. DuckDB itself compiles again only for another DuckDB version or
+# feature, or another Rust version (D-318).
+# See docs: development/releases ("Prebuilt DuckDB").
 #
-# Runs when Cargo.lock, the toolchain or the build script changes on master,
-# or by hand (Actions -> Prebuilt DuckDB -> Run workflow).
+# Runs when a dependency may have changed on develop, so the artifact is ready
+# before the release is tagged; on master as a safety net; or by hand
+# (Actions -> Prebuilt DuckDB -> Run workflow).
 
 on:
   push:
-    branches: [master]
+    branches: [develop, master]
     paths:
       - src/forge/Cargo.lock
-      - src/forge/rust-toolchain.toml
+      - src/forge/**/Cargo.toml
+      - src/forge/.cargo/config.toml
       - scripts/ci/alpine.sh
+      - scripts/ci/deps-only-rustc.sh
       - .github/workflows/duckdb-prebuilt.yml
   workflow_dispatch:
+    inputs:
+      clean:
+        description: "Compile everything again instead of starting from the newest artifact"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# One at a time per branch. A running build is finished, not cancelled: the
+# next one starts from its result.
 concurrency:
   group: duckdb-prebuilt-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   FORGE_CI_BUILD_JOBS: 4
@@ -50,38 +64,64 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Is it published already?
+        id: ref
+        env:
+          CLEAN: ${{ inputs.clean }}
+        run: |
+          exact=$(bash scripts/ci/alpine.sh ref ${{ matrix.target }})
+          newest=$(bash scripts/ci/alpine.sh latest ${{ matrix.target }})
+          build=true
+          if [ "$CLEAN" != true ] && docker manifest inspect "$exact" >/dev/null 2>&1; then
+            build=false
+            echo "::notice::$exact is published already, nothing to build"
+          fi
+          { echo "exact=$exact"; echo "newest=$newest"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
+      - name: Start from the newest artifact
+        if: steps.ref.outputs.build == 'true' && !inputs.clean
+        run: |
+          bash scripts/ci/alpine.sh restore ${{ matrix.target }}
+          # Outputs of dropped versions stay in the artifact. Start over before
+          # they fill the runner's disk.
+          size=$(du -sm src/forge/target/alpine 2>/dev/null | cut -f1)
+          if [ "${size:-0}" -gt 5000 ]; then
+            echo "::notice::the newest artifact has grown to ${size} MB, compiling everything again"
+            rm -rf src/forge/target/alpine
+          fi
       - name: Free disk space
+        if: steps.ref.outputs.build == 'true'
         shell: bash
         run: |
           df -h / "$RUNNER_TEMP"
           free=$(df -k --output=avail "$GITHUB_WORKSPACE" | tail -1)
           [ "$free" -gt $((12 * 1024 * 1024)) ] || { echo "::error::less than 12 GiB free for the build; free space on the runner"; exit 1; }
-      # The same cargo commands as the release, so the fingerprints match: the
-      # server, agent and services, then the CLI. Packing keeps only the
-      # dependencies, so the release's CLI build compiles workspace crates
-      # only (refactor plan B1, D-210).
+      # The same package selection as the release, so the fingerprints match.
+      # The forge-* crates are neither compiled nor linked.
       - name: Build the release dependencies
-        run: bash scripts/ci/alpine.sh build ${{ matrix.target }}
+        if: steps.ref.outputs.build == 'true'
+        run: bash scripts/ci/alpine.sh deps ${{ matrix.target }}
       - name: Pack
-        id: pack
+        if: steps.ref.outputs.build == 'true'
         run: |
-          echo "ref=$(bash scripts/ci/alpine.sh ref ${{ matrix.target }})" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/image"
           bash scripts/ci/alpine.sh pack ${{ matrix.target }} "$RUNNER_TEMP/image/prebuilt.tar.zst"
-          # Free the build tree before docker copies the tarball.
-          rm -rf src/forge/target/alpine/${{ matrix.target }}/release/forge* src/forge/target/alpine/${{ matrix.target }}/release/build/forge-*
       - name: Publish to GHCR
+        if: steps.ref.outputs.build == 'true'
         env:
-          REF: ${{ steps.pack.outputs.ref }}
-          GH_TOKEN: ${{ github.token }}
+          EXACT: ${{ steps.ref.outputs.exact }}
+          NEWEST: ${{ steps.ref.outputs.newest }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           printf 'FROM scratch\nCOPY prebuilt.tar.zst /prebuilt.tar.zst\n' > "$RUNNER_TEMP/image/Dockerfile"
-          docker build -q -t "$REF" \
+          docker build -q -t "$EXACT" -t "$NEWEST" \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.description=Prebuilt DuckDB for Orbyn Forge release builds" \
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
             "$RUNNER_TEMP/image"
-          docker push -q "$REF"
-          echo "::notice::published $REF ($(du -h "$RUNNER_TEMP/image/prebuilt.tar.zst" | cut -f1))"
+          docker push -q "$EXACT"
+          docker push -q "$NEWEST"
+          echo "::notice::published $EXACT ($(du -h "$RUNNER_TEMP/image/prebuilt.tar.zst" | cut -f1))"
