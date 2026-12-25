@@ -107,6 +107,8 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, onSu
   cb.current = { onChange, onBlur, onSubmit };
   /** Texts reported to `onChange` that have not come back as `value` yet. */
   const sent = useRef<string[]>([]);
+  /** Set while `value` replaces the text: that is not an edit to report. */
+  const outside = useRef(false);
   const numbers = gutter ?? minLines >= 6;
 
   useEffect(() => {
@@ -147,6 +149,7 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, onSu
     const subs = [
       e.onDidContentSizeChange(fit),
       e.onDidChangeModelContent(() => {
+        if (outside.current) return;
         const text = e.getValue();
         sent.current.push(text);
         cb.current.onChange(text);
@@ -178,7 +181,10 @@ export function CodeField({ value, onChange, lang, id, placeholder, onBlur, onSu
     }
     sent.current = [];
     const e = ed.current;
-    if (e && e.getValue() !== value) e.setValue(value);
+    if (!e || e.getValue() === value) return;
+    outside.current = true;
+    e.setValue(value);
+    outside.current = false;
   }, [value]);
   useEffect(() => {
     const m = ed.current?.getModel();

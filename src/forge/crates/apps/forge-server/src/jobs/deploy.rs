@@ -411,20 +411,26 @@ impl DeployJob {
     async fn gate_one(&self, d: &Deployment, r: &Run<'_>, t: &Target) -> Done {
         let server = server_of(&t.server_id)?;
         let (spec, _) = self.copy_spec(r, t).await?;
+
+        // The copies of a step start together: this one may have run a while
+        // before the slowest was up.
+        let row = self.slot_row(r.app.id, server, t.slot).await?;
+        let ran = row.filter(|s| s.state == SlotState::Started).map_or(0, |s| self.clock.now().0 - s.updated_at.0);
+        let ran = Duration::from_millis(u64::try_from(ran).unwrap_or(0));
         let start = tokio::time::Instant::now();
         let deadline = start + Duration::from_secs(r.policy.startup_timeout_secs);
         let stable_for = Duration::from_secs(r.policy.stabilization_secs);
         let mut ready_since: Option<tokio::time::Instant> = None;
         let mut why = String::from("no answer yet");
 
-        loop {
+        let healthy_after = loop {
             self.aborted(d.id).await?;
 
             match self.runner.send(&r.principal, r.app.workspace_id, server, "probe", &spec, PROBE_WAIT).await {
                 Ok(out) if out["ready"] == true => {
                     let since = *ready_since.get_or_insert_with(tokio::time::Instant::now);
                     if since.elapsed() >= stable_for {
-                        break;
+                        break ran + (since - start);
                     }
                 }
                 Ok(out) => {
@@ -459,7 +465,7 @@ impl DeployJob {
             }
 
             tokio::time::sleep(self.tick.min(PROBE_EVERY)).await;
-        }
+        };
 
         if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
             row.state = SlotState::Ready;
@@ -467,7 +473,13 @@ impl DeployJob {
             self.deploys.put_slot(&row).await?;
         }
 
-        self.event(d.id, "info", Some(server), format!("{} is ready", r.copy(t))).await;
+        self.event(
+            d.id,
+            "info",
+            Some(server),
+            format!("{} is ready: healthy after {:.1}s", r.copy(t), healthy_after.as_secs_f64()),
+        )
+        .await;
 
         Ok(())
     }
@@ -705,12 +717,19 @@ impl DeployJob {
                 break;
             }
 
+            d.step_started(i, self.clock.now());
+
+            if let Err(e) = self.save(&mut d).await {
+                outcome = Err(e);
+                break;
+            }
+
             if let Err(e) = self.step(&mut d, &r, &plan, step).await {
                 outcome = Err(e);
                 break;
             }
 
-            d.step = i64::try_from(i + 1).unwrap_or(i64::MAX);
+            d.step_done(i, self.clock.now());
 
             if let Err(e) = self.save(&mut d).await {
                 outcome = Err(e);

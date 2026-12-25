@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { deploymentActive, useControlDeployment, useDeployment, type DeploymentControl } from "../../api/deployments";
 import { errorText, useToast } from "../../app/toast";
-import { Button, Confirm, CopyButton, Drawer, ErrorNote, Skeleton, Status, ago, time } from "../ui";
+import { Button, Confirm, CopyButton, Drawer, ErrorNote, Skeleton, Status, ago, duration, time } from "../ui";
 
 const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-2xs tabular-nums">{children}</span>;
 
@@ -98,12 +98,18 @@ export function DeploymentDrawer({ id, hostOf, onClose }: { id: string; hostOf: 
                 {d.data.steps.map((s, i) => {
                   const done = i < d.data.step;
                   const now = i === d.data.step && active;
+                  const ran = d.data.step_times[i];
                   return (
                     <li key={i} className={`flex items-start gap-2 ${done ? "text-muted" : now ? "text-fg" : "text-faint"}`}>
                       <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">
                         {done ? <Check className="size-3.5 text-ok" /> : now ? <Loader2 className="size-3.5 animate-spin text-accent" /> : <span className="font-mono text-[10px]">{i + 1}</span>}
                       </span>
-                      <span className="min-w-0">{s}</span>
+                      <span className="min-w-0 flex-1">{s}</span>
+                      {ran && (
+                        <span className="shrink-0 text-2xs text-faint tabular-nums" title={`Started ${time(ran.started_at)}`}>
+                          {ran.finished_at ? duration(ran.finished_at - ran.started_at) : `since ${new Date(ran.started_at).toLocaleTimeString()}`}
+                        </span>
+                      )}
                     </li>
                   );
                 })}

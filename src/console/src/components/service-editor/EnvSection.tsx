@@ -48,7 +48,10 @@ const REVEAL_MS = 30_000;
 
 export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; mode: "grid" | "text"; onMode: (m: "grid" | "text") => void; packages: CatalogPackage[]; serviceId?: string }) {
   const rows = value.env;
-  const [text, setText] = useState(() => toText(rows));
+  // Only while the text is edited: otherwise it shows the form, also after Discard.
+  const [draft, setText] = useState<string>();
+  const saved = toText(rows);
+  const text = draft ?? saved;
   const [shown, setShown] = useState<Set<number>>(new Set());
   const [paste, setPaste] = useState<string | null>(null);
   const setRows = (env: EnvRow[]) => set({ env });
@@ -65,10 +68,14 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
     }
     setRows(env);
   };
+  // Leaving the text unedited must not rewrite the variables.
+  const applyText = () => {
+    if (text !== saved) setRows(fromText(text, rows));
+    setText(undefined);
+  };
   const switchTo = (m: "grid" | "text") => {
     if (m === mode) return;
-    if (m === "text") setText(toText(rows));
-    else setRows(fromText(text, rows));
+    applyText();
     onMode(m);
   };
   const toast = useToast();
@@ -123,7 +130,7 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
             minLines={8}
             value={text}
             onChange={setText}
-            onBlur={() => setRows(fromText(text, rows))}
+            onBlur={applyText}
             placeholder={"DATABASE_URL=postgres://…\nDEBUG=false"}
           />
           <p className="text-xs text-faint">

@@ -274,7 +274,8 @@ fn row(e: &Entry) -> Value {
     })
 }
 
-fn duration(ms: u64) -> String {
+/// `850 ms`, `12.4 s`, `3 min 5 s`.
+pub(crate) fn duration(ms: u64) -> String {
     match ms {
         0..1_000 => format!("{ms} ms"),
         1_000..60_000 => format!("{:.1} s", ms as f64 / 1000.0),

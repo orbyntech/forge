@@ -6,7 +6,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_catalog::docker_ops::DockerOp;
+use forge_catalog::docker_ops::{DockerOp, EventFilter};
 use forge_core::model::NewJob;
 use forge_core::{Action, EntityRef, ServerId};
 use serde::Deserialize;
@@ -59,6 +59,10 @@ pub async fn disk_usage(
 pub struct EventsQuery {
     #[serde(default = "five_minutes")]
     pub since_secs: u32,
+    /// Only these actions, comma-separated: `start,die,health_status`.
+    pub event: Option<String>,
+    /// Only this container: its name, or the start of its id.
+    pub container: Option<String>,
 }
 
 const fn five_minutes() -> u32 {
@@ -71,7 +75,14 @@ pub async fn events(
     Path(id): Path<ServerId>,
     Query(q): Query<EventsQuery>,
 ) -> ApiResult<Json<Value>> {
-    read(&state, &caller, id, DockerOp::Events { since_secs: q.since_secs.min(86_400) }).await
+    let filter = EventFilter::new(q.event.as_deref(), q.container.as_deref());
+    let Json(mut events) = read(&state, &caller, id, DockerOp::Events { since_secs: q.since_secs.min(86_400) }).await?;
+
+    if let Some(list) = events.as_array_mut() {
+        list.retain(|e| filter.keeps(e));
+    }
+
+    Ok(Json(events))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

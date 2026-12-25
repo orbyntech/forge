@@ -68,10 +68,17 @@ export function AdvancedSection({ value, set, onReplace, yaml, facts }: { value:
 
 /** Labels as `key=value` lines; applied when the field loses focus. */
 function LabelsField({ value, onChange }: { value: [string, string][]; onChange: (v: [string, string][]) => void }) {
-  const [text, setText] = useState(() => labelsText(value));
+  // Only while it is edited: otherwise the field shows the form, also after Discard.
+  const [text, setText] = useState<string>();
+  const saved = labelsText(value);
+  // Leaving the field unedited must not rewrite the labels: spaces and line breaks in a value would change.
+  const apply = () => {
+    if (text !== undefined && text !== saved) onChange(parseLabels(text));
+    setText(undefined);
+  };
   return (
     <FormField label="Labels" hint="key=value per line. forge.* is reserved.">
-      {(id) => <CodeField id={id} lang="properties" maxLines={10} value={text} onChange={setText} onBlur={() => onChange(parseLabels(text))} placeholder="team=payments" />}
+      {(id) => <CodeField id={id} lang="properties" maxLines={10} value={text ?? saved} onChange={setText} onBlur={apply} placeholder="team=payments" />}
     </FormField>
   );
 }

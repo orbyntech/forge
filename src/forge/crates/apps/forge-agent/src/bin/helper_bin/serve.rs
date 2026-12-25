@@ -59,6 +59,11 @@ pub(crate) async fn serve(agent_dir: &str) -> std::io::Result<()> {
     // Container shells of this run, counted for the per-node limit (D-114).
     let shells = forge_agent::container_exec::ShellCount::default();
 
+    // Docker forgets its events quickly: keep the ones people look for.
+    let docker_events = forge_agent::apps::docker_ops::EventLog::default();
+    let recorder = docker_events.clone();
+    tokio::spawn(async move { recorder.record(std::path::Path::new(forge_agent::docker::SOCKET)).await });
+
     // Logs and samples of every container; cursors in the root-only folder.
     let ctx = Ctx {
         health,
@@ -66,6 +71,7 @@ pub(crate) async fn serve(agent_dir: &str) -> std::io::Result<()> {
             std::path::Path::new(forge_agent::docker::SOCKET),
             &helper_trust::state_dir(),
         )),
+        docker_events,
     };
     let _ = std::fs::remove_file(SOCKET);
     let listener = tokio::net::UnixListener::bind(SOCKET)?;

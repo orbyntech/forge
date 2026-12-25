@@ -113,12 +113,19 @@ impl DeployJob {
                 break;
             }
 
+            d.step_started(i, self.clock.now());
+
+            if let Err(e) = self.save(d).await {
+                outcome = Err(e);
+                break;
+            }
+
             if let Err(e) = self.swarm_step(ctx, d, &ro, i, step).await {
                 outcome = Err(e);
                 break;
             }
 
-            d.step = i64::try_from(i + 1).unwrap_or(i64::MAX);
+            d.step_done(i, self.clock.now());
 
             if let Err(e) = self.save(d).await {
                 outcome = Err(e);

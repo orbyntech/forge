@@ -480,11 +480,23 @@ forge docker events [OPTIONS] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `--since-secs` | integer | `300` | no | How far back (seconds, at most one day) | - |
+| `--event` | list | - | no | Only these actions. Repeat the flag or separate them with commas. `health_status` matches every health result | `--event start,die,health_status` |
+| `--container` | string | - | no | Only this container: its full name, or at least the first 4 characters of its id | `--container forge-app-prod-shop` |
 
 ```sh
 # Docker events from the last ten minutes
 forge docker events <node-name> --since-secs 600
+
+# When a container started, died or changed health in the last hour
+forge docker events <node-name> --since-secs 3600 \
+  --event start,die,health_status --container <container-name>
 ```
+
+Prints up to 1000 events, newest first. The table shows the time as a date;
+`-o json` keeps Docker's Unix seconds. Commands run in a container
+(`exec_create`, `exec_start`, `exec_die`) are left out: command health checks
+make three of them each time. See
+[how far back events go](/docs/guides/docker-resources/#8-read-events-and-disk-use).
 
 ### forge docker image inspect
 

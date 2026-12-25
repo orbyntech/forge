@@ -26,6 +26,13 @@ pub enum DockerResCmd {
         /// How far back (seconds, at most one day).
         #[arg(long, default_value_t = 300)]
         since_secs: u32,
+        /// Only these actions, e.g. `start,die,health_status` (repeat or
+        /// separate with commas).
+        #[arg(long, value_delimiter = ',')]
+        event: Vec<String>,
+        /// Only this container: its name, or the start of its id.
+        #[arg(long)]
+        container: Option<String>,
     },
     /// Inspect, pull, push, tag, remove or prune images.
     #[command(subcommand)]

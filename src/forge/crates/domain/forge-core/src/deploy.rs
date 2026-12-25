@@ -218,11 +218,42 @@ pub struct Deployment {
     pub plan: serde_json::Value,
     /// Steps of the plan done so far.
     pub step: i64,
+    /// When each step reached so far started and ended, in the plan's order.
+    /// Empty for deployments older than this record.
+    #[serde(default)]
+    pub step_times: Vec<StepTime>,
     pub error: Option<String>,
     pub created_by: Principal,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub finished_at: Option<Timestamp>,
+}
+
+/// When a step of a rollout ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepTime {
+    pub started_at: Timestamp,
+    /// `None` while it runs, and for the step a rollout failed on.
+    pub finished_at: Option<Timestamp>,
+}
+
+impl Deployment {
+    /// Records that step `index` starts at `now`. A step repeated after a
+    /// crash keeps its first start.
+    pub fn step_started(&mut self, index: usize, now: Timestamp) {
+        if self.step_times.len() == index {
+            self.step_times.push(StepTime { started_at: now, finished_at: None });
+        }
+    }
+
+    /// Records that step `index` is done at `now`.
+    pub fn step_done(&mut self, index: usize, now: Timestamp) {
+        self.step = i64::try_from(index + 1).unwrap_or(i64::MAX);
+
+        if let Some(t) = self.step_times.get_mut(index) {
+            t.finished_at = Some(now);
+        }
+    }
 }
 
 /// Something that happened during a deployment.
