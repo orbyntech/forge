@@ -131,7 +131,7 @@ up when it acts.
 | `vault` | boolean | a `platform_admin` role binding | **Secrets & registries** (**Vault** and **Node logins** tabs) |
 | `forge_updates` | boolean | `system.update` on the platform | **Updates** |
 | `analytics_configure` | boolean | `analytics.configure` on the platform | (changes on **Settings → Analytics**) |
-| `analytics_query` | boolean | `analytics.query` on the workspace | **Settings → Analytics** (**Storage** and **Query**) |
+| `analytics_query` | boolean | `analytics.query` on the workspace | **Settings → Analytics** (**Storage** and **Query Analytics**) |
 | `plugins` | boolean | `view` on the platform | **Plugins** |
 | `platform_settings` | boolean | `view` on the platform | **Settings**, **Secrets & registries** (**Registries** tab) |
 
@@ -1552,7 +1552,8 @@ The job's state:
 ### Automatic updates
 
 `GET` and `PUT /agents/auto-update` read and change automatic updates. They
-are off by default. `PUT` takes `enabled`, `days`, `start`, `end` and
+are off by default. Until someone saves them, `GET` returns the defaults
+below. `PUT` takes `enabled`, `days`, `start`, `end` and
 `batch`; unknown fields are refused (`400`).
 
 | Field | Type | Default | Notes |

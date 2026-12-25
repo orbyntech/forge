@@ -1,44 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, CircleArrowUp, ExternalLink, Loader2, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { CheckCircle2, CircleArrowUp, RefreshCw } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { useMyCapabilities } from "../api/access";
-import { get } from "../api/client";
-import {
-  FORGE_BUSY_STATES,
-  type ForgeRelease,
-  type ForgeUpdateState,
-  type ForgeUpdateStatus,
-  useApplyForgeUpdate,
-  useCheckForgeUpdate,
-  useForgeReleases,
-  useForgeUpdate,
-  useMe,
-} from "../api/hooks";
-import { useStepUp } from "../app/stepUp";
-import { errorText, useToast } from "../app/toast";
-import { useAgentVersions } from "../api/agentUpdates";
-import { AgentUpdates } from "../components/updates/AgentUpdates";
-import { Badge, Button, Field, Input, Modal, Select, Skeleton, Status, Switch, ago, time } from "../components/ui";
+import { FORGE_BUSY_STATES, type ForgeRelease, type ForgeUpdateStatus, useCheckForgeUpdate, useForgeReleases, useForgeUpdate, useMe } from "../api/hooks";
 import { useCrumbs } from "../app/crumbs";
+import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
-import { Card, PageHead } from "../components/ui/forge";
-
-/** Release notes are Markdown; show them as plain text (no HTML from the feed). */
-const plainNotes = (md: string) =>
-  md
-    .replace(/\r\n/g, "\n")
-    .replace(/^#{1,6}\s*/gm, "")
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, "$1")
-    .trim();
-
-const webUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : null);
-const published = (r: ForgeRelease) => {
-  const t = r.published_at ? Date.parse(r.published_at) : NaN;
-  return Number.isNaN(t) ? null : t;
-};
+import { Button, Skeleton, ago, time } from "../components/ui";
+import { Card, Hint, PageHead, Pill, StatusBadge } from "../components/ui/forge";
+import { AgentUpdates } from "../components/updates/AgentUpdates";
+import { ReleaseNotes } from "../components/updates/ReleaseNotes";
+import { ApplyDialog } from "../components/updates/ApplyDialog";
+import { UpgradeCard, type UpdatePlan } from "../components/updates/UpgradeCard";
 
 interface Reason {
   tone: "warn" | "bad";
@@ -78,13 +52,6 @@ function reasons(s: ForgeUpdateStatus | undefined, mfa: { verified: boolean; enr
   return out;
 }
 
-const STAGES: { state: ForgeUpdateState; label: string }[] = [
-  { state: "downloading", label: "Download" },
-  { state: "verifying", label: "Verify signature and checksums" },
-  { state: "installing", label: "Back up and install" },
-  { state: "restarting", label: "Restart" },
-];
-
 export function ForgeUpdates() {
   useCrumbs([{ label: "Settings", to: "/settings" }, { label: "Updates" }]);
   const q = useForgeUpdate();
@@ -94,7 +61,6 @@ export function ForgeUpdates() {
   const rel = useForgeReleases(allowedToTry);
   const check = useCheckForgeUpdate();
   const toast = useToast();
-  const agents = useAgentVersions();
 
   // Newer releases from the list; an older server without the list offers its "latest".
   const releases = useMemo<ForgeRelease[]>(() => {
@@ -107,21 +73,16 @@ export function ForgeUpdates() {
   const isInstalled = (r: ForgeRelease) => r.current === true || r.version === current;
   const newer = releases.filter((r) => !isInstalled(r));
   const [picked, setPicked] = useState("");
-  const selected = newer.find((r) => r.version === picked) ?? newer[0];
-  const [follow, setFollow] = useState(true);
-  const [batchText, setBatchText] = useState("1");
-  const batch = Math.min(100, Math.max(1, Math.round(Number(batchText)) || 1));
-  const [confirming, setConfirming] = useState(false);
-
-  const nodes = agents.data?.nodes ?? [];
-  const linux = nodes.filter((n) => n.updatable);
-  const linuxOnline = linux.filter((n) => n.status === "online");
-  const windows = nodes.filter((n) => !n.updatable);
+  const [plan, setPlan] = useState<UpdatePlan | null>(null);
+  const target = newer.find((r) => r.version === picked) ?? newer[0];
 
   const canPackages = useMyCapabilities().data?.software_updates === true;
   const busy = !!s && FORGE_BUSY_STATES.includes(s.state);
   const why = reasons(s, { verified: !!me?.mfa, enrolled: !!me?.mfa_enrolled, bearer: me?.session_kind === "bearer" }, rel.data?.error ?? null);
   const blocking = !s || !s.can_update || s.error_status !== null || busy;
+
+  // An update brings everything between the two versions, so show all of it.
+  const shown = target ? newer.slice(newer.indexOf(target)) : releases.filter(isInstalled);
 
   const runCheck = () =>
     check.mutate(undefined, {
@@ -151,360 +112,108 @@ export function ForgeUpdates() {
       <SettingsTabs />
 
       <div className="mb-4 space-y-4">
-        <Card flush title="Status">
+        <Card flush>
           {q.isLoading ? (
             <Skeleton rows={3} />
           ) : (
             <>
-              <dl className="grid grid-cols-1 gap-x-6 px-4 py-2 text-sm-dense sm:grid-cols-2">
-                <Line k="Running">
-                  <span className="font-mono text-2xs tabular-nums">{current || "—"}</span>
-                  {s?.target && (
-                    <span
-                      className="ml-1.5 font-mono text-2xs text-faint select-all"
-                      title={s.asset_target && s.asset_target !== s.target ? `Built for ${s.target}; updates install the ${s.asset_target} release build` : `Built for ${s.target}`}
-                    >
-                      {s.target}
-                    </span>
-                  )}
-                </Line>
-                <Line k="Latest">
-                  {s?.latest ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="font-mono text-2xs tabular-nums">{s.latest.version}</span>
-                      {s.available ? <Badge tone="accent">newer</Badge> : <Badge tone="ok">installed</Badge>}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </Line>
-                <Line k="Feed">
-                  {s?.feed_url ? (
-                    <span className="block truncate font-mono text-2xs select-all" title={s.feed_url}>
-                      {s.feed_url}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </Line>
-                <Line k="Last checked">
+              <Headline status={s} current={current} />
+              <dl className="upd-facts">
+                <Fact k="Running">
+                  <span className="mono">{current || "—"}</span>
+                </Fact>
+                <Fact k="Latest">
+                  <span className="mono">{s?.latest?.version ?? "—"}</span>
+                </Fact>
+                <Fact k="Platform">
+                  <span
+                    className="mono select-all"
+                    title={s?.asset_target && s.asset_target !== s.target ? `Built for ${s.target}; updates install the ${s.asset_target} release build` : undefined}
+                  >
+                    {s?.target || "—"}
+                  </span>
+                </Fact>
+                <Fact k="Last checked">
                   <span title={s?.checked_at ? time(s.checked_at) : undefined}>{s?.checked_at ? ago(s.checked_at) : "—"}</span>
-                </Line>
-                <Line k="State">{s && s.error_status === null ? <Status value={s.state} /> : "—"}</Line>
+                </Fact>
+                <Fact k="Update feed" wide>
+                  <span className="mono select-all" title={s?.feed_url ?? undefined}>
+                    {s?.feed_url ?? "—"}
+                  </span>
+                </Fact>
               </dl>
-              {s?.state === "failed" && (
-                <Note tone="bad">
-                  Last update failed{s.message ? `: ${s.message}` : ""}. The previous version kept running.
-                </Note>
-              )}
-              {why.map((r, i) => (
-                <Note key={i} tone={r.tone}>
-                  {r.text}
-                </Note>
-              ))}
-              {!why.length && s && !s.available && s.state !== "failed" && (
-                <p className="flex items-center gap-1.5 border-t border-line px-4 py-2 text-xs text-ok">
-                  <CheckCircle2 className="size-3.5" /> Forge is up to date.
-                </p>
+              {(why.length > 0 || s?.state === "failed") && (
+                <div className="space-y-2 border-t border-line p-4">
+                  {s?.state === "failed" && <Hint tone="bad">Last update failed{s.message ? `: ${s.message}` : ""}. The previous version kept running.</Hint>}
+                  {why.map((r, i) => (
+                    <Hint key={i} tone={r.tone}>
+                      {r.text}
+                    </Hint>
+                  ))}
+                </div>
               )}
             </>
           )}
         </Card>
 
-        <Card flush title="Upgrade" sub="Pick a release. The newest is preselected; installed versions are shown for reference.">
-          {rel.isLoading && allowedToTry ? (
-            <Skeleton rows={3} />
-          ) : !releases.length ? (
-            <p className="px-4 py-3 text-sm-dense text-muted">{allowedToTry ? "No newer release is available. Check now to ask the feed again." : "—"}</p>
-          ) : (
-            <div className="space-y-3 p-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="w-64 max-w-full">
-                  <Field label="Version">
-                    <Select value={selected?.version ?? ""} onChange={(e) => setPicked(e.target.value)} disabled={!newer.length}>
-                      {releases.map((r, i) => (
-                        <option key={r.version} value={r.version} disabled={isInstalled(r)}>
-                          {r.version}
-                          {isInstalled(r) ? " (installed)" : i === 0 ? " (latest)" : ""}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                </div>
-                {selected && (
-                  <div className="flex min-w-0 items-center gap-2 pb-1.5 text-xs text-muted">
-                    <span className="font-mono text-2xs tabular-nums">{current || "—"}</span>
-                    <ArrowRight className="size-3.5 shrink-0" />
-                    <span className="font-mono text-2xs text-fg tabular-nums">{selected.version}</span>
-                    {selected === newer[0] && <Badge tone="accent">latest</Badge>}
-                    {published(selected) && <span title={time(published(selected))}>published {ago(published(selected))}</span>}
-                    {webUrl(selected.url) && (
-                      <a href={webUrl(selected.url)!} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-accent hover:underline">
-                        Release page <ExternalLink className="size-3" />
-                      </a>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {selected && (
-                <>
-                  {selected.notes ? (
-                    <pre className="max-h-56 overflow-auto rounded-md border border-line bg-panel-2/40 p-3 font-sans text-[12.5px] whitespace-pre-wrap select-text">{plainNotes(selected.notes)}</pre>
-                  ) : (
-                    <p className="text-xs text-muted">No release notes.</p>
-                  )}
-
-                  <div className="rounded-md border border-line px-3 py-2 text-xs">
-                    <div className="mb-1 font-medium text-fg">What will be updated</div>
-                    <ol className="list-decimal space-y-0.5 pl-4 text-muted">
-                      <li>
-                        <span className="font-mono text-2xs">forge-server</span> and <span className="font-mono text-2xs">forge-plugin-runner</span> on this host
-                        {s?.asset_target ? ` (the ${s.asset_target} build)` : ""}; a few seconds offline.
-                      </li>
-                      <li>Agent binaries served to nodes you add or update afterwards.</li>
-                      {follow ? (
-                        <li>
-                          Then agents on <strong className="text-fg">{linuxOnline.length}</strong> online Linux node{linuxOnline.length === 1 ? "" : "s"}, in canary batches of {batch}
-                          {linux.length > linuxOnline.length ? ` (${linux.length - linuxOnline.length} offline, skipped)` : ""}.
-                        </li>
-                      ) : (
-                        <li>Agents stay on their version until you update them below.</li>
-                      )}
-                      {windows.length > 0 && (
-                        <li className="text-warn">
-                          {windows.length} Windows node{windows.length === 1 ? "" : "s"} need a reinstall of the agent; they don't self-update.
-                        </li>
-                      )}
-                    </ol>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <Switch checked={follow} onChange={setFollow} label="Update agents after the server" />
-                    {follow && (
-                      <label className="inline-flex items-center gap-2 text-xs text-muted">
-                        Batch size
-                        <Input type="number" min={1} max={100} value={batchText} onChange={(e) => setBatchText(e.target.value)} className="w-20" aria-label="Agents per batch" />
-                      </label>
-                    )}
-                    <span className="ml-auto">
-                      <Button
-                        variant="primary"
-                        disabled={blocking || !selected}
-                        title={blocking ? (why[0] && typeof why[0].text === "string" ? why[0].text : "Updating is not possible right now") : undefined}
-                        onClick={() => setConfirming(true)}
-                      >
-                        {busy ? <Loader2 className="size-4 animate-spin" /> : <CircleArrowUp className="size-4" />} Update to {selected.version}
-                      </Button>
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </Card>
+        {allowedToTry && (
+          <div className={target ? "split" : undefined}>
+            <ReleaseNotes releases={shown} loading={rel.isLoading} installed={!target} />
+            {target && (
+              <UpgradeCard
+                current={current}
+                newer={newer}
+                target={target}
+                onPick={setPicked}
+                blocked={blocking ? (why.find((r) => typeof r.text === "string")?.text as string | undefined) ?? "Updating is not possible right now" : null}
+                busy={busy}
+                onApply={setPlan}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       <AgentUpdates />
 
-      {selected && (
-        <ApplyDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          status={s}
-          release={selected}
-          current={current}
-          follow={follow}
-          batch={batch}
-          linuxCount={linuxOnline.length}
-        />
-      )}
+      {/* Here, not in the card: the card goes away while the server restarts. */}
+      {plan && <ApplyDialog open onOpenChange={(o) => !o && setPlan(null)} status={s} current={current} {...plan} />}
     </>
   );
 }
 
-function Line({ k, children }: { k: string; children: ReactNode }) {
+/** The one-line answer to "do I need to do anything?". */
+function Headline({ status: s, current }: { status: ForgeUpdateStatus | undefined; current: string }) {
+  const known = !!s && s.error_status === null;
+  const newer = known && s.available && !!s.latest;
+  const title = newer ? `Forge ${s.latest!.version} is available` : known && s.latest ? "Forge is up to date" : `Forge ${current}`;
+  const sub = newer
+    ? `This server runs ${current || "an unknown version"}.`
+    : known && s.latest
+      ? `This server runs ${current}, the newest release.`
+      : known
+        ? "The update feed has not named a release yet."
+        : "Update status is unavailable.";
+
   return (
-    <div className="flex min-w-0 items-center justify-between gap-4 border-b border-line py-1.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
-      <dt className="shrink-0 text-muted">{k}</dt>
-      <dd className="min-w-0 truncate text-right">{children}</dd>
+    <div className="flex flex-wrap items-center gap-3 p-4">
+      <span className="tile" style={newer ? undefined : { ["--c" as string]: known && s.latest ? "var(--color-ok)" : "var(--color-muted)" }}>
+        {newer || !known ? <CircleArrowUp className="i" /> : <CheckCircle2 className="i" />}
+      </span>
+      <div className="min-w-0 grow">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <div className="sm muted">{sub}</div>
+      </div>
+      {known && (s.state === "idle" ? <Pill title="No update is running">No update running</Pill> : <StatusBadge status={s.state} tone={s.state === "failed" ? "bad" : "acc"} />)}
     </div>
   );
 }
 
-function Note({ tone, children }: { tone: "warn" | "bad"; children: ReactNode }) {
+function Fact({ k, wide, children }: { k: string; wide?: boolean; children: ReactNode }) {
   return (
-    <p role={tone === "bad" ? "alert" : undefined} className={`flex items-start gap-1.5 border-t border-line px-4 py-2 text-xs ${tone === "bad" ? "text-bad" : "text-warn"}`}>
-      <TriangleAlert className="mt-px size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{children}</span>
-    </p>
-  );
-}
-
-function ApplyDialog({
-  open,
-  onOpenChange,
-  status,
-  release,
-  current,
-  follow,
-  batch,
-  linuxCount,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  status: ForgeUpdateStatus | undefined;
-  release: ForgeRelease;
-  current: string;
-  follow: boolean;
-  batch: number;
-  linuxCount: number;
-}) {
-  const toast = useToast();
-  const { ensureMfa } = useStepUp();
-  const apply = useApplyForgeUpdate();
-  const [typed, setTyped] = useState("");
-  const [waiting, setWaiting] = useState<string>();
-  const [reconnected, setReconnected] = useState(false);
-  const [preparing, setPreparing] = useState(false);
-  const state = status?.state ?? "idle";
-  const running = !!waiting;
-
-  // After the request, wait for the new version to answer, then reload onto its UI.
-  useEffect(() => {
-    if (!waiting) return;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      try {
-        const v = await get<{ version?: string }>("/api/version");
-        if (v?.version === waiting) {
-          setReconnected(true);
-          toast(`Forge updated to ${waiting}${follow ? "; agents follow in batches" : ""}`);
-          timer = setTimeout(() => window.location.reload(), 1500);
-          return;
-        }
-      } catch {
-        /* restarting: the server is briefly unavailable */
-      }
-      if (!stop) timer = setTimeout(() => void tick(), 2000);
-    };
-    void tick();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [waiting, follow, toast]);
-
-  useEffect(() => {
-    if (waiting && state === "failed") setWaiting(undefined);
-  }, [waiting, state]);
-
-  const start = async () => {
-    setPreparing(true);
-    try {
-      const ok = await ensureMfa("Updating Forge needs an MFA-verified sign-in.");
-      if (!ok) return;
-      await apply.mutateAsync({ version: release.version, agents: follow ? "rollout" : "none", ...(follow ? { batch } : {}) });
-      setWaiting(release.version);
-    } catch (e) {
-      toast(errorText(e), "error");
-    } finally {
-      setPreparing(false);
-    }
-  };
-
-  const close = (o: boolean) => {
-    if (!o && (preparing || (running && !reconnected && state !== "failed"))) return;
-    onOpenChange(o);
-    if (!o) {
-      setTyped("");
-      apply.reset();
-    }
-  };
-
-  const stageIdx = STAGES.findIndex((x) => x.state === state);
-
-  return (
-    <Modal open={open} onOpenChange={close} title={`Update Forge to ${release.version}?`} description={`You run ${current || "—"}. Upgrades only; you can't go back from the console.`} wide>
-      {running || state === "failed" ? (
-        <div className="space-y-3 text-sm-dense">
-          <ol className="space-y-1">
-            {STAGES.map((st, i) => {
-              const done = reconnected || (stageIdx >= 0 && i < stageIdx);
-              const now = !reconnected && i === stageIdx && state !== "failed";
-              return (
-                <li key={st.state} className={`flex items-center gap-2 ${done ? "text-ok" : now ? "text-accent" : "text-faint"}`}>
-                  {done ? <CheckCircle2 className="size-3.5" /> : now ? <Loader2 className="size-3.5 animate-spin" /> : <span className="inline-block size-3.5 rounded-full border border-line" />}
-                  {st.label}
-                </li>
-              );
-            })}
-            <li className={`flex items-center gap-2 ${reconnected ? "text-ok" : state === "restarting" ? "text-accent" : "text-faint"}`}>
-              {reconnected ? <CheckCircle2 className="size-3.5" /> : state === "restarting" ? <Loader2 className="size-3.5 animate-spin" /> : <span className="inline-block size-3.5 rounded-full border border-line" />}
-              Reconnect to {release.version}
-            </li>
-            {follow && (
-              <li className="flex items-center gap-2 text-faint">
-                <span className="inline-block size-3.5 rounded-full border border-line" />
-                Roll agents out to {linuxCount} Linux node{linuxCount === 1 ? "" : "s"} (progress shows under Agents after the reload)
-              </li>
-            )}
-          </ol>
-          {state === "failed" ? (
-            <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">
-              Update failed{status?.message ? `: ${status.message}` : ""}. The previous version is still running.
-            </p>
-          ) : (
-            <p className="text-xs text-muted">{reconnected ? "Reloading onto the new version…" : (status?.message ?? "Working… the page reloads when the new version answers.")}</p>
-          )}
-          <div className="flex justify-end">
-            <Button onClick={() => close(false)} disabled={!reconnected && state !== "failed"}>
-              Close
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <form
-          className="space-y-3 text-sm-dense"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (typed.trim() === release.version) void start();
-          }}
-        >
-          <div className="rounded-md border border-line px-3 py-2 text-xs text-muted">
-            <div className="mb-1 flex items-center gap-1.5 font-medium text-fg">
-              <ShieldCheck className="size-3.5 text-ok" /> What happens
-            </div>
-            <ol className="list-decimal space-y-0.5 pl-4">
-              <li>Download {release.version} and check it against the release's signed checksums.</li>
-              <li>Try the new version against your configuration and database migrations.</li>
-              <li>Back up the database to the data directory's backups folder.</li>
-              <li>Install, keep the current version as a fallback, and restart. The console is offline for a few seconds; nodes keep running.</li>
-              <li>If the new version fails to start three times, the previous one is restored automatically.</li>
-              {follow ? (
-                <li>
-                  Then update agents on {linuxCount} Linux node{linuxCount === 1 ? "" : "s"} in batches of {batch}, canary first. A node that doesn't reconnect rolls back and stops the
-                  rollout.
-                </li>
-              ) : (
-                <li>Agents are not touched.</li>
-              )}
-            </ol>
-          </div>
-          <Field label={`Type ${release.version} to confirm`}>
-            <Input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={release.version} spellCheck={false} autoComplete="off" className="font-mono" />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => close(false)} disabled={preparing}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" disabled={typed.trim() !== release.version || preparing || FORGE_BUSY_STATES.includes(state)}>
-              {preparing ? <Loader2 className="size-4 animate-spin" /> : <CircleArrowUp className="size-4" />} Update now
-            </Button>
-          </div>
-        </form>
-      )}
-    </Modal>
+    <div className={wide ? "wide" : undefined}>
+      <dt>{k}</dt>
+      <dd>{children}</dd>
+    </div>
   );
 }
