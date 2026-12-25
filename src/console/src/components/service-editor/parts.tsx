@@ -26,7 +26,8 @@ export function SectionCard({
   const Icon = meta.icon;
   const id = domId;
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="card ssec">
+    // Focusable from the section list only, not with Tab.
+    <section id={id} tabIndex={-1} aria-labelledby={`${id}-title`} className="card ssec">
       <header className="hd">
         <span className="ssec-ic">
           <Icon className="i" aria-hidden />
