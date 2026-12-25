@@ -29,7 +29,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_core::deploy::DeploymentRepository;
 use forge_core::deploy_feed::DeployTarget;
 use forge_core::files::FileRepository;
 use forge_core::model::{AuditEvent, AuditOutcome, JobStatus, Service};
@@ -48,7 +47,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::watch;
 
+use crate::deploy::DeployService;
 use crate::registries::RegistryService;
+
+mod rollout;
 
 pub use forge_core::registries::pin_image;
 
@@ -62,8 +64,9 @@ pub struct TagWatchPorts {
     pub stacks: Arc<dyn StackRepository>,
     /// The deploy jobs a watch follows.
     pub job_records: Arc<dyn JobRepository>,
-    /// Running rollouts, which a watch waits for.
-    pub deploys: Arc<dyn DeploymentRepository>,
+    /// Rolls out the services that follow their strategy; a watch waits for
+    /// a running rollout.
+    pub deploy: Arc<DeployService>,
     /// Approved bind roots, for a service's privileged mounts.
     pub files: Arc<dyn FileRepository>,
     pub audit: Arc<dyn AuditRecorder>,
@@ -595,7 +598,7 @@ async fn check_one(
     let Some(app) = state.services.get_service(id).await? else { return remove(state.settings.as_ref(), id).await };
 
     // Still due, so the next pass looks again.
-    if state.deploys.active_deployment(id).await?.is_some() {
+    if state.deploy.deploys.active_deployment(id).await?.is_some() {
         return Ok(());
     }
 
@@ -676,13 +679,15 @@ async fn check_one(
 
     if step == Step::Deploy {
         match redeploy(state, &app, &w.by, &digest, w.deploy_failures).await {
-            Ok(Redeployed { jobs, approved_by }) => {
+            Ok(Redeployed { jobs, approved_by, rollout }) => {
                 w.triggered = Some(digest.clone());
                 w.triggered_jobs.clone_from(&jobs);
-                state
-                    .deploy_log
-                    .note(crate::stack_tag_watch::feed_entry(app.workspace_id, DeployTarget::Service(id), &w))
-                    .await;
+
+                if !rollout {
+                    let entry = crate::stack_tag_watch::feed_entry(app.workspace_id, DeployTarget::Service(id), &w);
+                    state.deploy_log.note(entry).await;
+                }
+
                 let details = json!({
                     "image": image, "digest": digest, "jobs": jobs, "approved_by_jobs": approved_by,
                 });
@@ -814,6 +819,8 @@ enum RedeployError {
 struct Redeployed {
     jobs: Vec<JobId>,
     approved_by: Vec<ApprovedBy>,
+    /// A release rollout, which the deployments feed lists by itself.
+    rollout: bool,
 }
 
 /// Whose earlier approval covers the privileged settings on a node, as the
@@ -836,6 +843,10 @@ async fn redeploy(
     digest: &str,
     attempt: u32,
 ) -> Result<Redeployed, RedeployError> {
+    if state.deploy.follows_strategy(app).await? {
+        return rollout::roll_out(state, app, by, digest).await;
+    }
+
     let instances = state.services.list_instances(app.id).await?;
     let spec = crate::jobs::app::build_spec(app, None).map_err(RedeployError::Spec)?;
     let mut planned = Vec::new();
@@ -891,7 +902,7 @@ async fn redeploy(
         jobs.push(job.id);
     }
 
-    Ok(Redeployed { jobs, approved_by })
+    Ok(Redeployed { jobs, approved_by, rollout: false })
 }
 
 async fn record(state: &TagWatchPorts, app: &Service, action: &str, outcome: AuditOutcome, details: serde_json::Value) {

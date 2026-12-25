@@ -118,6 +118,8 @@ export interface DeployStarted {
 export interface DeployYaml {
   yaml: string;
   environment?: string;
+  /** Go on although other services use the container name that goes away. */
+  allow_name_change?: boolean;
 }
 
 // ------------------------------------------------------------------ normalizers

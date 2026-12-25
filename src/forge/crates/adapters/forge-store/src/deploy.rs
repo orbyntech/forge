@@ -484,12 +484,19 @@ impl DeploymentRepository for Store {
     async fn slot_ports(&self, app: ServiceId, slot: &str, count: u32, range: (u16, u16)) -> DomainResult<Vec<u16>> {
         let mut ports = self.ports_of_slot(app, slot).await?;
 
-        // Lowest free port first; a port taken concurrently fails on UNIQUE
-        // and the next one is tried.
+        // Lowest free port first. Nodes that start at the same time ask for
+        // the same slot: a lost race reads what the others took.
         let mut candidate = i64::from(range.0);
 
         while (ports.len() as u32) < count {
             if candidate > i64::from(range.1) {
+                // Every port is taken, perhaps the last ones for this slot.
+                ports = self.ports_of_slot(app, slot).await?;
+
+                if ports.len() as u32 >= count {
+                    break;
+                }
+
                 return Err(DomainError::Conflict("no free slot ports left".into()));
             }
 
@@ -500,28 +507,29 @@ impl DeploymentRepository for Store {
                 .map_err(db_err)?
                 .is_some();
 
-            if !taken {
-                let r = sqlx::query("INSERT INTO deploy_ports (service_id, slot, idx, port) VALUES ($1, $2, $3, $4)")
-                    .bind(app.to_string())
-                    .bind(slot)
-                    .bind(ports.len() as i64)
-                    .bind(candidate)
-                    .execute(self.pool())
-                    .await;
-
-                match r {
-                    Ok(_) => ports.push(u16::try_from(candidate).unwrap_or(0)),
-                    Err(e) => match db_err(e) {
-                        // The port went to another slot, or a node starting
-                        // at the same time took this slot's next number:
-                        // then its port is this slot's port here too.
-                        DomainError::Conflict(_) => ports = self.ports_of_slot(app, slot).await?,
-                        other => return Err(other),
-                    },
-                }
+            if taken {
+                candidate += 1;
+                continue;
             }
 
-            candidate += 1;
+            let r = sqlx::query("INSERT INTO deploy_ports (service_id, slot, idx, port) VALUES ($1, $2, $3, $4)")
+                .bind(app.to_string())
+                .bind(slot)
+                .bind(ports.len() as i64)
+                .bind(candidate)
+                .execute(self.pool())
+                .await;
+
+            match r {
+                Ok(_) => ports.push(u16::try_from(candidate).unwrap_or(0)),
+                Err(e) => match db_err(e) {
+                    // The port went to another slot, or another node took
+                    // this slot's next number. The port may still be
+                    // free, so it is looked at again.
+                    DomainError::Conflict(_) => ports = self.ports_of_slot(app, slot).await?,
+                    other => return Err(other),
+                },
+            }
         }
 
         ports.truncate(count as usize);

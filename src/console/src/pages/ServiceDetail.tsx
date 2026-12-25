@@ -36,6 +36,7 @@ import { ServiceConfig, type SaveProblem } from "../components/service/ServiceCo
 import { ServiceNodes } from "../components/service/ServiceNodes";
 import { ServiceOpen } from "../components/service/ServiceOpen";
 import { ServiceStatusStrip } from "../components/service/ServiceStatusStrip";
+import { ServiceStrategy } from "../components/service/ServiceStrategy";
 import { ServiceSummary } from "../components/service/ServiceSummary";
 import { ServiceSwarm } from "../components/service/ServiceSwarm";
 import { StackServiceDetail } from "../components/service/StackServiceDetail";
@@ -164,10 +165,11 @@ function ServicePage({ appId }: { appId: string }) {
   };
   const replicas = instances.filter((i) => i.role !== "standby").length;
   const deployedSomewhere = instances.some((i) => i.status !== "pending");
+  const deployNote = (jobs: number) => (a.deploy_strategy?.active ? `Started a ${a.deploy_strategy.strategy} release` : `Deploying to ${jobs} node${jobs === 1 ? "" : "s"}`);
   const deployNow = () =>
     swarm
       ? swarmAct.mutate({ kind: "deploy" }, { onSuccess: () => toast("Deploying to the swarm"), onError: (e) => toast(errorText(e), "error") })
-      : deploy.mutate(a.id, { onSuccess: (jobs) => toast(`Deploying to ${jobs.length} node${jobs.length === 1 ? "" : "s"}`), onError: (e) => toast(errorText(e), "error") });
+      : deploy.mutate(a.id, { onSuccess: (jobs) => toast(deployNote(jobs.length)), onError: (e) => toast(errorText(e), "error") });
   const deployBusy = deploy.isPending || swarmAct.isPending;
   const deployWhy = dirty ? "Save changes first" : a.can_deploy === false ? "Needs the deploy permission on this environment" : !swarm && instances.length === 0 ? "Choose nodes on the Placement tab first" : undefined;
   const clusterId = env?.cluster_id ?? undefined;
@@ -262,7 +264,7 @@ function ServicePage({ appId }: { appId: string }) {
               Restart
             </button>
           )}
-          <span title={deployWhy ?? (swarm ? "Create or update the Docker service in the swarm" : "Deploy to every node")} className="inline-flex">
+          <span title={deployWhy ?? (swarm ? "Create or update the Docker service in the swarm" : a.deploy_strategy?.active ? `Start a ${a.deploy_strategy.strategy} release` : "Deploy to every node")} className="inline-flex">
             <button type="button" className="btn pri" disabled={deployBusy || !!deployWhy} onClick={deployNow}>
               {deployBusy ? <Loader2 className="i animate-spin" /> : <Rocket className="i" />}
               Deploy
@@ -469,6 +471,7 @@ function ServicePage({ appId }: { appId: string }) {
                   basics={<EditBasics service={a} environment={env} project={project} cluster={cluster} nodeNameOf={hostOf} />}
                   facts={facts}
                   extras={[
+                    ...(a.deploy_strategy && !swarm ? [{ id: "strategy", label: "Release strategy", icon: Rocket, hint: "How a deploy replaces the running copy.", node: <ServiceStrategy a={a} /> }] : []),
                     { id: "triggers", label: "Deploy triggers", icon: WebhookIcon, hint: "Deploy from CI.", node: <WebhooksTab target={{ kind: "service", id: a.id }} targetName={a.name} inset /> },
                     { id: "logging", label: "Logging", icon: ScrollText, hint: "Structured log ingest.", node: <LogIngestKeys appId={a.id} appName={a.name} inset /> },
                     { id: "tags", label: "Tags", icon: Tag, hint: "Labels for search and filters.", node: <TagEditor kind="service" id={a.id} /> },
@@ -518,7 +521,7 @@ function ServicePage({ appId }: { appId: string }) {
                         toast("Saved; deploying to the swarm");
                       } else if (andDeploy) {
                         const jobs = await deploy.mutateAsync(a.id);
-                        toast(`Saved; deploying to ${jobs.length} node${jobs.length === 1 ? "" : "s"}`);
+                        toast(`Saved. ${deployNote(jobs.length)}`);
                       } else toast("Saved. Deploy applies it to the nodes.");
                     } catch (e) {
                       // Conflicts and validation errors stay next to the form with the user's input kept.

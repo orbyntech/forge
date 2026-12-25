@@ -242,7 +242,8 @@ see the YAML it was made from.
 
 - **No endpoint for a side-by-side strategy.** The new copy starts on a
   slot port only an endpoint routes to; the plan refuses it. Add an endpoint,
-  or use stop-first.
+  or use stop-first. For a private API, add
+  [an endpoint only your network reaches](/docs/guides/ingress/#serve-an-endpoint-only-inside-your-network).
 - **No readiness check.** Forge cannot tell a broken release from a good
   one and moves traffic anyway. Add `health.checks.readiness`.
 - **Secrets in the document.** The document is stored with the release and
@@ -264,7 +265,9 @@ see the YAML it was made from.
 | `… did not become ready and stable within 300s: …` | The new copy fails its readiness checks | Read the failing check in the message, fix the release, or raise `health.startupTimeout` |
 | `… cannot probe copies: update its agent` | The node's agent is too old | [Update the agent](/docs/guides/update-agents/) |
 | `someone other than its author approves a deployment` | You started the deployment | Ask another person with `deploy.approve` |
-| A side-by-side copy is ready but gets no traffic | The edge cannot reach port 20000–29999 on the node | Open those ports from the edge nodes to the service's nodes |
+| `edge … cannot connect to the new copy on node … at …` | The edge cannot reach the new copy's port. No traffic was moved to it, and the old copy still serves | Open TCP 20000–29999 from the edge to the node, then deploy again |
+| `could not check that edge … reaches the new copy`, as a warning | The edge's agent is too old for the check, or did not answer. The rollout goes on | [Update the agent](/docs/guides/update-agents/) on the edge |
+| `… is too old to split a path rule's traffic between two releases` | A canary behind a path rule, on an edge with an older agent. Nothing was started | Update the agent on that edge, or use `type: blue-green` |
 | The deployment ends `rolled_back` | It failed after the new release took traffic | Read the error with `forge deploy status <id>`; the automatic rollback is listed in the history |
 | Exit `8`, `the deployment is still …; follow it with …` | `--timeout` passed | Follow it with `forge deploy status <id> --follow` |
 

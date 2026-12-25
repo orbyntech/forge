@@ -15,6 +15,7 @@ use forge_core::swarm::SwarmRepository;
 
 use crate::node_addresses::NodeAddresses;
 
+pub(crate) use resolver::host_port;
 pub use resolver::{Resolved, Resolver, Upstream, pick_address};
 pub use table::table;
 

@@ -21,16 +21,20 @@ use forge_core::deploy::{
     Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, serving,
 };
 use forge_core::model::{AgentStatus, EnvVar, NewJob, Service, ServiceInstance};
-use forge_core::ports::{ServerRepository, ServiceRepository, SiteRepository, TenancyRepository};
+use forge_core::ports::{ServerRepository, ServiceRepository, SettingsRepository, SiteRepository, TenancyRepository};
 use forge_core::tags::{TagKind, TagRepository};
 use forge_core::{
     AuthzContext, Clock, DeploymentId, DomainError, DomainResult, EntityKind, EntityRef, Principal, ReleaseId,
     ServerId, Timestamp, WorkspaceId,
 };
+use forge_ingress::sites::{EdgeCheck, EdgeFinding};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+pub mod approvals;
 pub(crate) mod copies;
+pub mod names_used;
+pub mod strategy;
 
 /// The rollout job's kind.
 pub const ROLLOUT_KIND: &str = "deploy.rollout";
@@ -54,6 +58,8 @@ pub trait RolloutEffects: Send + Sync + std::fmt::Debug {
     /// each last (each edge tests the configuration before reloading).
     /// Returns the endpoints' names.
     async fn reapply_endpoints(&self, app: forge_core::ServiceId) -> DomainResult<Vec<String>>;
+    /// What the edges in front of `app` cannot do before traffic moves.
+    async fn check_edges(&self, app: forge_core::ServiceId, check: EdgeCheck<'_>) -> DomainResult<Vec<EdgeFinding>>;
     /// Sends `app`'s health policy for the copy that serves on `server` now.
     async fn push_health(&self, app: forge_core::ServiceId, server: ServerId);
     /// Edge traffic (last minute, reports newer than `since`) to these
@@ -183,6 +189,9 @@ pub struct Starter {
 
 #[derive(Debug)]
 pub struct DeployService {
+    /// Earlier jobs that approved privileged settings.
+    pub job_records: Arc<dyn forge_core::ports::JobRepository>,
+    pub files: Arc<dyn forge_core::files::FileRepository>,
     pub apps: Arc<dyn ServiceRepository>,
     pub tenancy: Arc<dyn TenancyRepository>,
     pub servers: Arc<dyn ServerRepository>,
@@ -190,6 +199,8 @@ pub struct DeployService {
     pub sites: Arc<dyn SiteRepository>,
     pub releases: Arc<dyn ReleaseRepository>,
     pub deploys: Arc<dyn DeploymentRepository>,
+    /// Which services' ordinary deploys follow their strategy.
+    pub settings: Arc<dyn SettingsRepository>,
     /// Swarm clusters plan their rollouts differently (D-156).
     pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub clock: Arc<dyn Clock>,
@@ -371,6 +382,13 @@ impl DeployService {
             .release_by_number(app.id, number)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("release {number}")))?;
+
+        self.prepare_here(app, release).await
+    }
+
+    /// Prepares `release` on the nodes `app` runs on now.
+    async fn prepare_here(&self, app: &Service, release: Release) -> DomainResult<Prepared> {
+        crate::jobs::app::build_spec(&release_app(app, &release), None).map_err(DomainError::Invalid)?;
         let policy: RolloutPolicy = serde_json::from_value(release.policy.clone()).map_err(DomainError::internal)?;
         if let Some(prepared) = self.swarm_prepared(app, false, &release, &policy).await? {
             return Ok(prepared);
@@ -400,7 +418,13 @@ impl DeployService {
     /// The release a rollback goes to: `to`, or the one that served before
     /// the current one.
     pub async fn rollback_target(&self, app: &Service, to: Option<i64>) -> DomainResult<i64> {
-        let current = self.deploys.current_release(app.id).await?;
+        // 0 after an in-place deploy of another definition: then the last
+        // release is one to go back to.
+        let slots = self.deploys.list_slots(app.id).await?;
+        let current = match slots.iter().max_by_key(|s| s.weight) {
+            Some(s) => s.release_number,
+            None => self.deploys.current_release(app.id).await?,
+        };
 
         if let Some(n) = to {
             if n == current {
@@ -547,6 +571,7 @@ impl DeployService {
             let mut a = release_app(app, &prepared.release);
             a.updated_at = now;
             self.apps.put_service(&a).await?;
+            strategy::mark_new(self.settings.as_ref(), a.id, now).await?;
         }
 
         let swarm = prepared.swarm.clone();
@@ -618,6 +643,9 @@ impl DeployService {
                 idempotency_key: None,
                 payload: json!({
                     "deployment_id": d.id,
+                    // What an approval of these settings covers.
+                    "service_id": app.id,
+                    "server_ids": prepared.nodes,
                     "privileged_mounts": who.privileged_mounts,
                     "remove": prepared.removed,
                     "names": prepared.names,

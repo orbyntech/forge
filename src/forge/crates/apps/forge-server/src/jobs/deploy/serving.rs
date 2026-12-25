@@ -1,10 +1,10 @@
 //! What a side-by-side rollout leaves on record about the copy that serves:
 //! its slot row, and the instance's status and release (D-308).
 
-use forge_catalog::deploy::{Plan, Slot, Step};
-use forge_core::deploy::{Deployment, SlotRecord, serving};
+use forge_catalog::deploy::{ArtifactRef, Plan, Slot, Step};
+use forge_core::deploy::{Deployment, Release, SlotRecord, serving};
 use forge_core::model::{InstanceDesired, InstanceStatus, ServiceInstance, SlotState};
-use forge_core::{JobId, ServerId, ServiceId};
+use forge_core::{DomainResult, JobId, ServerId, ServiceId};
 use serde_json::json;
 
 use super::{DeployJob, Done, Run, server_of};
@@ -85,6 +85,22 @@ impl DeployJob {
             }
         })
         .await
+    }
+
+    /// Tells the service's watched tag which image a release that is live
+    /// runs, so it does not deploy the same one again.
+    pub(super) async fn record_digest(&self, release: &Release) -> DomainResult<()> {
+        // The first node to pull it pinned the digest.
+        let now = self.releases.get_release(release.id).await?;
+        let artifact = now.as_ref().unwrap_or(release).artifact.clone();
+
+        match serde_json::from_value(artifact) {
+            Ok(ArtifactRef::Image { digest: Some(d), .. }) => {
+                let settings = self.runner.settings.as_ref();
+                crate::tag_watch::deployed(settings, release.service_id, &d, self.clock.now()).await
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Records a copy that could not be started. Next to a copy that still

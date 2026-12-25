@@ -10,6 +10,7 @@ pub mod agent_update_policy;
 pub mod agent_updates;
 pub mod clusters;
 pub mod commands;
+pub mod container_reads;
 pub mod enrolment;
 pub mod environments;
 pub mod error;

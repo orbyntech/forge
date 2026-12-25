@@ -9,6 +9,9 @@ pub const AGENT_UPDATE_REQUIRED: &str = "agent_update_required";
 pub const BAD_NODE_RESPONSE: &str = "bad_node_response";
 /// `bad_request`.
 pub const BAD_REQUEST: &str = "bad_request";
+/// `container_name_in_use`: a first side-by-side release takes away a
+/// container name other services use.
+pub const CONTAINER_NAME_IN_USE: &str = "container_name_in_use";
 /// `busy`.
 pub const BUSY: &str = "busy";
 /// `challenge_failed`.

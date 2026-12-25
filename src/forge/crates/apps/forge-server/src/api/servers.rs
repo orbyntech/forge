@@ -291,7 +291,8 @@ pub async fn command(
         })
         .await?;
 
-    Ok((StatusCode::ACCEPTED, Json(job)))
+    // A repeated idempotency key returns the first job, state included.
+    Ok((StatusCode::ACCEPTED, Json(super::jobs::redact_job(job))))
 }
 
 /// `PUT /api/v1/servers/{id}/name`: renames a node in the console. The

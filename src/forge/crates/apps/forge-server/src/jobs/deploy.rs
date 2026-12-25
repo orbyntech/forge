@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use crate::deploy::{DeployService, RolloutEffects, Starter, release_app};
 use crate::jobs::AppJob;
 
+mod edges;
 mod gates;
 mod removed;
 mod serving;
@@ -469,6 +470,7 @@ impl DeployJob {
 
     async fn route(&self, d: &Deployment, r: &Run<'_>, weights: &[Weight]) -> Done {
         let before = self.deploys.list_slots(r.app.id).await?;
+        self.check_new_copies(d, r, &before, weights).await?;
 
         for w in weights {
             let server = server_of(&w.server_id)?;
@@ -689,7 +691,7 @@ impl DeployJob {
             .await;
         }
 
-        let mut outcome = self.record_replaced(&d, &r, &plan).await;
+        let mut outcome = self.before_rollout(&d, &r, &plan).await;
         let first = if outcome.is_ok() { usize::try_from(d.step).unwrap_or(0) } else { plan.steps.len() };
 
         for (i, step) in plan.steps.iter().enumerate().skip(first) {
@@ -734,7 +736,9 @@ impl DeployJob {
     /// and the policy allows, starts a rollback to the previous release.
     async fn fail(&self, d: &mut Deployment, r: &Run<'_>, plan: &Plan, why: &str, aborted: bool, ctx: &StepContext) {
         self.event(d.id, "error", None, why.to_owned()).await;
-        let slots = self.deploys.list_slots(r.app.id).await.unwrap_or_default();
+        let slots = self.deploys.list_slots(r.app.id).await;
+        let known = slots.is_ok();
+        let slots = slots.unwrap_or_default();
         let started: Vec<&Target> =
             plan.steps.iter().take(usize::try_from(d.step + 1).unwrap_or(0)).flat_map(Step::started).collect();
         let mut switched = false;
@@ -743,6 +747,12 @@ impl DeployJob {
             let Ok(server) = server_of(&t.server_id) else { continue };
             let name = Slot::name(t.slot);
             let row = slots.iter().find(|s| s.server_id == server && s.slot == name);
+
+            // Refused before it started: nothing to remove.
+            if known && row.is_none() && plan.slotted && t.slot.is_some() {
+                continue;
+            }
+
             let took_traffic = row.is_some_and(|s| s.weight > 0) || t.slot.is_none() || !plan.slotted;
             if took_traffic {
                 switched |= row.is_none_or(|s| s.release_number == d.release_number);
@@ -857,6 +867,8 @@ impl DeployJob {
         d.state = DeploymentState::Succeeded;
         d.finished_at = Some(self.clock.now());
         self.save(&mut d).await.map_err(stop_error)?;
+
+        self.record_digest(&release).await.map_err(retry)?;
 
         // Every copy now runs the vault values as they were when it started (D-179).
         self.apps.clear_secrets_changed(app.id, ctx.job.created_at).await.map_err(retry)?;

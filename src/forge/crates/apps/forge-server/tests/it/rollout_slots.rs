@@ -15,12 +15,12 @@ use serde_json::{Value, json};
 use crate::common::*;
 
 /// Answers a node's commands and keeps the `(action, slot)` it was sent.
-struct Node {
+pub(crate) struct Node {
     /// Probes say ready.
-    ready: Arc<AtomicBool>,
+    pub(crate) ready: Arc<AtomicBool>,
     /// Deploys fail, as for an image that cannot be pulled.
-    broken: Arc<AtomicBool>,
-    seen: Arc<Mutex<Vec<(String, String)>>>,
+    pub(crate) broken: Arc<AtomicBool>,
+    pub(crate) seen: Arc<Mutex<Vec<(String, String)>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -31,7 +31,7 @@ impl Drop for Node {
 }
 
 impl Node {
-    fn play(h: &Harness, server: forge_core::ServerId) -> Self {
+    pub(crate) fn play(h: &Harness, server: forge_core::ServerId) -> Self {
         let hub = h.app.state.hub.clone();
         let (ready, broken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -79,7 +79,7 @@ impl Node {
     }
 }
 
-fn blue_green(image: &str) -> Value {
+pub(crate) fn blue_green(image: &str) -> Value {
     document(blue_green_spec(image))
 }
 
@@ -100,7 +100,7 @@ fn document(spec: Value) -> Value {
 }
 
 /// The service as the list shows it, once `done` says so.
-async fn listed(c: &Client, id: &str, what: &str, done: impl Fn(&Value) -> bool) -> Value {
+pub(crate) async fn listed(c: &Client, id: &str, what: &str, done: impl Fn(&Value) -> bool) -> Value {
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
 
     loop {
@@ -116,7 +116,7 @@ async fn listed(c: &Client, id: &str, what: &str, done: impl Fn(&Value) -> bool)
 }
 
 /// `(slot, release, weight, state)` of each copy.
-fn copies(app: &Value) -> Vec<(&str, i64, i64, &str)> {
+pub(crate) fn copies(app: &Value) -> Vec<(&str, i64, i64, &str)> {
     app["slots"]
         .as_array()
         .into_iter()
@@ -128,7 +128,7 @@ fn copies(app: &Value) -> Vec<(&str, i64, i64, &str)> {
         .collect()
 }
 
-async fn finished(c: &Client, started: &Value) -> Value {
+pub(crate) async fn finished(c: &Client, started: &Value) -> Value {
     let id = started["deployment"]["id"].as_str().unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
 

@@ -16,6 +16,7 @@ mod console_fields;
 mod deploy;
 mod deploy_feed;
 mod files;
+mod job_resolution;
 mod jobs;
 mod log_signals;
 mod migrations;

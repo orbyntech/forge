@@ -46,6 +46,8 @@ export function ServiceSummary({ a, environmentName, containerOf, nodeName }: { 
   const container = a.runtime === "container";
   const deps = Array.isArray(spec.dependencies) ? spec.dependencies : [];
   const ports = Array.isArray(spec.ports) ? spec.ports.map(String) : [];
+  // A rolled out copy listens on its slot's own ports.
+  const moved = [...new Set(a.slots.filter((s) => s.weight > 0).flatMap((s) => Object.entries(s.ports).map(([from, to]) => `${from} → ${to} (slot ${s.slot})`)))];
   const env = Array.isArray(a.env) ? a.env : [];
   const deployed = (Array.isArray(a.instances) ? a.instances : []).filter((i) => i.status !== "pending");
   const nodeIds = [...new Set((Array.isArray(a.instances) ? a.instances : []).map((i) => i.server_id))];
@@ -72,6 +74,7 @@ export function ServiceSummary({ a, environmentName, containerOf, nodeName }: { 
         </Meta>
       )}
       {container && ports.length > 0 && <Meta label="Ports" value={ports.join(", ")} mono wrap />}
+      {moved.length > 0 && <Meta label="Ports now" value={moved.join(", ")} mono wrap />}
       {!container && spec.listen_port ? <Meta label="Listen port" value={`:${spec.listen_port}`} mono /> : null}
       <Meta label="Limits" value={limits || "none"} />
       {container && <Meta label="Health check" value={spec.healthcheck?.command || "image default"} mono={!!spec.healthcheck} wrap />}

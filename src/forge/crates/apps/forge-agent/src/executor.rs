@@ -209,6 +209,10 @@ impl LocalExecutor {
                 "adopted_units": cfg!(target_os = "linux"),
                 // Tails the files a service lists in `log_files`.
                 "log_files": cfg!(unix),
+                // Reads weights on an endpoint's path rules.
+                "rule_weights": true,
+                // Checks a TCP port alone (`NetProbe.tcp_only`).
+                "tcp_probe": true,
                 // Pushes native service container states for the service
                 // reconciler (D-177).
                 "app_states": cfg!(unix),
@@ -225,7 +229,7 @@ impl LocalExecutor {
                 let state = self.services.status(&s.name).await?;
                 Ok(json!({ "name": s.name, "state": state }))
             }
-            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count).await?),
+            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count, p.tcp_only).await?),
             // Handled by the agent loop, which owns the running operations.
             Command::CancelAction(_) => Err("cancel is handled by the agent, not the executor".into()),
             Command::ProcessList(p) => {

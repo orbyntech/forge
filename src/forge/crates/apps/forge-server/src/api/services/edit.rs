@@ -83,6 +83,7 @@ pub async fn create(
     }
 
     state.store.put_service(&app).await?;
+    state.deploy.follow_when_routed(app.id).await?;
 
     // Nodes learn which services' logs they collect from the maps.
     state.analytics_maps.nudge();

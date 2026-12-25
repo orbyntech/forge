@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use forge_core::model::{Job, JobFilter, JobStatus, JobStepRecord, JobStepStatus, NewJob};
 use forge_core::ports::JobRepository;
@@ -35,6 +37,9 @@ fn job_row(r: &AnyRow) -> DomainResult<Job> {
     })
 }
 
+/// What each job acts on, as the text its row holds.
+pub(crate) type StoredResources = HashMap<JobId, String>;
+
 /// One bound value of the jobs list query.
 enum JobBind {
     S(String),
@@ -57,6 +62,29 @@ impl Store {
                 .await
                 .map_err(db_err)?;
         if res.rows_affected() == 1 { Ok(()) } else { Err(lease_lost(id)) }
+    }
+
+    /// The resource each of `ids` acts on, as stored; a job that does not
+    /// exist is left out.
+    pub(crate) async fn job_resources(&self, ids: &[JobId]) -> DomainResult<StoredResources> {
+        let mut out = HashMap::with_capacity(ids.len());
+
+        // One statement per 200 ids keeps the placeholder count small.
+        for chunk in ids.chunks(200) {
+            let marks: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
+            let sql = format!("SELECT id, resource FROM jobs WHERE id IN ({})", marks.join(", "));
+            let mut q = sqlx::query(&sql);
+
+            for id in chunk {
+                q = q.bind(id.to_string());
+            }
+
+            for r in &q.fetch_all(self.pool()).await.map_err(db_err)? {
+                out.insert(parsed(r, "id")?, text(r, "resource")?);
+            }
+        }
+
+        Ok(out)
     }
 }
 

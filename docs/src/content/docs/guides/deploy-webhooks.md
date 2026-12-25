@@ -122,6 +122,21 @@ poll it until `status` is `succeeded` or `failed`:
 curl -fsS "https://<forge-host>/hooks/<token>/jobs/<job-id>"
 ```
 
+Poll every few seconds. Forge accepts 60 webhook requests a minute from one
+address, deliveries and status checks together, and answers `429` above that.
+
+When the service [uses its release
+strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy), a
+delivery changes only the image tag and keeps the rest of the definition. The
+`status_url` then follows the whole rollout: it stays `running` until the new
+version has all the traffic, and reports `failed` when the rollout fails or
+is rolled back. The delivery is refused, and nothing changes, when:
+
+| Status | Reason |
+| --- | --- |
+| `409` | A rollout of the service is still running, or [other services use the container name](/docs/concepts/deployments/#the-container-name-changes-once) that the first release takes away |
+| `422` | The strategy cannot run, for example because no endpoint routes to the service |
+
 ## Deploy a tag to a stack
 
 A stack has no single image, so a stack webhook writes the delivery's tag

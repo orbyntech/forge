@@ -71,7 +71,8 @@ pub struct AccessSpec {
     /// Addresses or CIDRs refused first.
     #[serde(default)]
     pub deny: Vec<String>,
-    /// When not empty, only these addresses or CIDRs are served.
+    /// When not empty, only these addresses or CIDRs are served. On input,
+    /// `private` stands for [`PRIVATE_RANGES`].
     #[serde(default)]
     pub allow: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,7 +81,29 @@ pub struct AccessSpec {
     pub hotlink: Option<Hotlink>,
 }
 
+/// The word an allow list may hold for [`PRIVATE_RANGES`].
+pub const ALLOW_PRIVATE: &str = "private";
+
+/// The addresses `private` stands for in an allow list, none of them routed
+/// on the internet: loopback, the private and shared (100.64/10) IPv4 ranges,
+/// which every cluster network is inside of, and IPv6 unique local addresses.
+pub const PRIVATE_RANGES: [&str; 7] =
+    ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1", "fc00::/7"];
+
 impl AccessSpec {
+    /// Replaces the word `private` in the allow list with
+    /// [`PRIVATE_RANGES`]. The control plane does this when an endpoint is
+    /// saved, so what is stored, shown and sent to the edges is addresses
+    /// only and agents of any version enforce it.
+    pub fn expand_private(&mut self) {
+        if !self.allow.iter().any(|a| a == ALLOW_PRIVATE) {
+            return;
+        }
+
+        self.allow.retain(|a| a != ALLOW_PRIVATE && !PRIVATE_RANGES.contains(&a.as_str()));
+        self.allow.extend(PRIVATE_RANGES.map(str::to_owned));
+    }
+
     /// Whether every option has its default value.
     #[must_use]
     pub fn is_default(&self) -> bool {

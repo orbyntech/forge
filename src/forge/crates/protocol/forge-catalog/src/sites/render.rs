@@ -156,20 +156,14 @@ impl SiteSpec {
 
         // Rules with the same targets share the first one's block.
         for (i, r) in self.rules.iter().enumerate().filter(|(i, r)| r.kind.proxies() && self.rule_owns_upstream(*i)) {
-            o.push_str(&upstream_block(
-                &format!("{up}_r{}", i + 1),
-                &r.upstreams,
-                &r.standby,
-                &std::collections::BTreeMap::new(),
-                r.balance,
-            ));
+            o.push_str(&upstream_block(&format!("{up}_r{}", i + 1), &r.upstreams, &r.standby, &r.weights, r.balance));
         }
 
         o
     }
 
     /// The upstream block rule `i` proxies to: the first proxying rule with
-    /// the same targets, standby and balance, so identical rules share one.
+    /// the same targets, standby, weights and balance, so identical rules share one.
     pub(crate) fn rule_upstream(&self, i: usize) -> String {
         let up = self.upstream_name();
         let Some(r) = self.rules.get(i) else { return format!("{up}_r{}", i + 1) };
@@ -177,7 +171,11 @@ impl SiteSpec {
             .rules
             .iter()
             .position(|o| {
-                o.kind.proxies() && o.upstreams == r.upstreams && o.standby == r.standby && o.balance == r.balance
+                o.kind.proxies()
+                    && o.upstreams == r.upstreams
+                    && o.standby == r.standby
+                    && o.weights == r.weights
+                    && o.balance == r.balance
             })
             .filter(|&j| j < i)
             .unwrap_or(i);

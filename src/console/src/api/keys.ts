@@ -7,6 +7,7 @@
 /** Shared query keys. A function builds a key for one item; a constant is the prefix of all of them. */
 export const keys = {
   jobs: ["jobs"] as const,
+  jobsActive: ["jobs", "active"] as const,
   jobAll: ["job"] as const,
   job: (id: string | undefined) => ["job", id] as const,
   stepsAll: ["steps"] as const,

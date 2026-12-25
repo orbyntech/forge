@@ -11,6 +11,28 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Deploys can follow the release strategy
+
+- **Services you already have deploy as before.** Turn on [Use the release
+  strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy) per
+  service when you want **Deploy**, webhooks and watched tags to start the new
+  copy beside the old one.
+- **New services turn it on by themselves** once an endpoint routes to them,
+  unless they mount a writable volume. Scripts that create a service and then
+  deploy it get one `deploy.rollout` job instead of one job per node.
+- **A first side-by-side release can be refused** with `container_name_in_use`
+  when another service still uses the container's name. Pipelines confirm it
+  with `--allow-name-change`.
+- **Update the agents on your edge nodes** before you run a canary behind a
+  path rule. An older agent cannot split that traffic, so the release is
+  refused before it starts.
+
+## Reading containers creates no job
+
+- `POST /servers/{id}/containers` answers reads (`list`, `inspect`, `logs`,
+  `stats` and the like) directly: `job_id` is `null`. Scripts that followed
+  that job must use `result` in the answer. Changes still return a job.
+
 ## Raw port tunnels need a reason
 
 - **`forge tunnel open --node <node> --port <port>` needs `--reason`.** On a

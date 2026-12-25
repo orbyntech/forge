@@ -670,11 +670,27 @@ cluster shows its replica count here and its tasks on its **Swarm** tab.
 is controlled by its rollout: use **Open the rollout** to pause or abort it.
 
 :::note
-The **Deploy** button replaces the copy in place, so requests fail for a
-moment. Two copies side by side need a release with a strategy such as
-`blue-green` and an endpoint in front of the service. See
-[Deploy a service from YAML](/docs/guides/deploy-with-yaml/).
+Two copies side by side need an endpoint in front of the service. Without one,
+**Deploy** replaces the copy in place and requests fail for a moment.
 :::
+
+### Release without an interruption
+
+**Settings → Release strategy → Use the release strategy** makes **Deploy**,
+webhooks and watched tags start the new copy beside the old one and move the
+traffic when it is ready. New services turn it on by themselves once an
+endpoint routes to them. For a service you already had:
+
+1. Create an endpoint for the service, if it has none.
+2. Turn on **Use the release strategy**. Forge checks that the strategy can
+   run, and refuses with the reason if it cannot.
+3. If other services use the container's name, Forge lists them. Change them
+   to the endpoint's name first, or select **Turn on anyway**.
+
+The strategy is the one of the service's last release. To choose another, such
+as `blue-green`, [deploy a document](/docs/guides/deploy-with-yaml/) once.
+Read [Both versions use the same data](/docs/concepts/deployments/#both-versions-use-the-same-data)
+before you turn it on for a service with a database.
 
 ## The service page
 

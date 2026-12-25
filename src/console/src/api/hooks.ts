@@ -57,6 +57,7 @@ import type {
   Tunnel,
   TunnelGrant,
   TunnelTarget,
+  DeployStrategy,
 } from "./types";
 import { errorText } from "../lib/errors";
 import { busyStatus, rolling } from "../lib/pods";
@@ -260,6 +261,24 @@ export const useJobs = (enabled = true) =>
     },
     // Live events invalidate on every change; this only backs them up.
     refetchInterval: (q) => ((q.state.data ?? []).some(jobActive) ? 5_000 : false),
+  });
+
+/**
+ * The jobs that run or wait, for counters: two short lists instead of the
+ * newest 100 jobs, and older jobs that still run are counted too.
+ */
+export const useActiveJobs = (enabled = true) =>
+  useQuery({
+    queryKey: keys.jobsActive,
+    enabled,
+    queryFn: async () => {
+      const lists = await Promise.all(["running", "queued"].map((status) => get<Job[]>(`/api/v1/jobs?status=${status}`)));
+      const jobs = lists.flatMap((l) => (Array.isArray(l) ? l.filter((j) => j && typeof j.id === "string") : []));
+      // A job that starts between the two requests is in both.
+      return [...new Map(jobs.map((j) => [j.id, j])).values()];
+    },
+    // Live events invalidate on every change; this only backs them up.
+    refetchInterval: (q) => (q.state.data?.length ? 5_000 : 30_000),
   });
 
 export const useJob = (id?: string) =>
@@ -672,7 +691,8 @@ export const useUpdatePolicy = () =>
 // ------------------------------------------------------------------ containers
 
 export interface ContainerResult<T> {
-  job_id: string;
+  /** `null` for a read: it is answered in the call, without a job. */
+  job_id: string | null;
   status: "succeeded" | "failed" | "running";
   result?: T;
   error?: string;
@@ -1004,12 +1024,19 @@ export const useServiceExport = (id?: string) =>
     enabled: !!id,
   });
 export const useDeployService = () => useAction((id: string) => post<Job[]>(`/api/v1/services/${enc(id)}/deploy`), serviceKeys);
+/** Whether ordinary deploys use the release strategy; `allowNameChange` confirms the container name warning. */
+export const useSetDeployStrategy = () =>
+  useAction(
+    ({ id, follow, allowNameChange }: { id: string; follow: boolean; allowNameChange?: boolean }) =>
+      api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, { follow, allow_name_change: allowNameChange === true }),
+    serviceKeys,
+  );
 /** One action on one placement. `run` no longer exists. */
 export type ServiceAction = "prepare" | "deploy" | "start" | "stop" | "restart" | "status" | "logs" | "follow" | "remove";
 export const useServiceAction = () =>
   useAction(
     ({ id, server, action, tail }: { id: string; server: string; action: ServiceAction; tail?: number }) =>
-      post<ContainerResult<{ state?: string; logs?: string | null }>>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
+      post<ContainerResult<{ state?: string; logs?: string | null }> & { job_id: string }>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
     serviceKeys,
   );
 

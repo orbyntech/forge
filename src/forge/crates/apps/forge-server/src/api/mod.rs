@@ -381,6 +381,7 @@ pub fn router(state: AppState) -> Router {
         .route("/services/{id}/deployments", get(deployments::deployments).post(deployments::deploy_release))
         .route("/services/{id}/rollback", post(deployments::rollback))
         .route("/services/{id}/slots", get(deployments::slots))
+        .route("/services/{id}/deploy-strategy", put(services::set_strategy))
         .route("/services/{id}/instances/{server_id}/actions", post(services::action))
         .route("/settings", get(settings::get))
         .route("/server/settings", get(server_settings::get))
