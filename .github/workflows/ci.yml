@@ -153,7 +153,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       CC: sccache cc
       CXX: sccache c++
-      # For the whole job: a step with other variables compiles the tests again.
+      # Tests that need these binaries fail instead of skipping without them.
       FORGE_REQUIRE_AGENT_BIN: "1"
       FORGE_REQUIRE_WORKER_BIN: "1"
     steps:
@@ -172,10 +172,12 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-nextest
-      # The forge-agent binary for the startup smoke test (it::agent_binary_smoke)
-      # and the analytics worker for the supervisor tests (it::analytics_worker).
-      - name: Build agent and analytics worker binaries
-        run: cargo build -p forge-agent -p forge-analytics-worker --bin forge-agent --bin forge-analytics-worker
+      # Without the folder Cargo rebuilds forge-server on every command.
+      - name: Stand-in for the console build
+        run: mkdir -p ../console/dist
+      # Also builds forge-agent and forge-analytics-worker, which the start-up
+      # test (it::agent_binary_smoke) and the supervisor tests
+      # (it::analytics_worker) run.
       - name: Build the tests
         run: cargo nextest run --workspace --no-run
       # One process per test: faster than `cargo test` here (D-307).
