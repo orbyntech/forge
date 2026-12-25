@@ -1,10 +1,10 @@
-import { Loader2, Play, Save, Trash2 } from "lucide-react";
+import { Loader2, Play, Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
 import { type AnalyticsStorage, type SavedQuery, useDeleteQuery, useRunSql, useSavedQueries, useSaveQuery } from "../../api/analyticsQueries";
 import { errorText, useToast } from "../../app/toast";
 import { CodeField } from "../CodeField";
-import { Button, Confirm, Field, Input, Modal, Select } from "../ui";
+import { Button, Confirm, Field, IconButton, Input, Modal, Select } from "../ui";
 import { Card } from "../ui/forge";
 import { examplesFor } from "./examples";
 import { SqlResult } from "./SqlResult";
@@ -74,7 +74,7 @@ export function QueryPanel({ draft, storage, onDraft, onOpen, onDeleted }: { dra
   return (
     <Card
       flush
-      title="Query"
+      title="Query Analytics"
       sub="Run SELECT or DELETE on the analytics store. A DELETE shows how many rows it matches and asks before it deletes them."
       aside={
         <Select aria-label="Open a query" className="w-64" value={current ? `q:${current.id}` : ""} onChange={(e) => pick(e.target.value)}>
@@ -136,11 +136,14 @@ export function QueryPanel({ draft, storage, onDraft, onOpen, onDeleted }: { dra
         )}
       </div>
       {run.isError ? (
-        <p role="alert" className="border-t border-line bg-bad-soft px-4 py-2 font-mono text-xs break-words whitespace-pre-wrap text-bad select-text">
-          {errorText(run.error)}
-        </p>
+        <div role="alert" className="flex items-start gap-2 border-t border-line bg-bad-soft px-4 py-2 text-bad">
+          <p className="min-w-0 grow py-1 font-mono text-xs break-words whitespace-pre-wrap select-text">{errorText(run.error)}</p>
+          <IconButton label="Clear the error" onClick={() => run.reset()}>
+            <X className="size-4" />
+          </IconButton>
+        </div>
       ) : (
-        run.data && <SqlResult outcome={run.data.outcome} ms={run.data.ms} />
+        run.data && <SqlResult key={run.submittedAt} outcome={run.data.outcome} ms={run.data.ms} onClear={() => run.reset()} />
       )}
 
       {dialog?.kind === "save" && (

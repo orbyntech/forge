@@ -292,12 +292,8 @@ forge agents auto-update [--enable | --disable] [--days <DAYS>] [--start <START>
 Flags you leave out keep their current value; the CLI reads the setting
 first and sends it back with your changes.
 
-:::note
-On a server where the setting was never saved, it reads back with an empty
-`start` and `end` and `batch` `0`. When you change it, the CLI then uses
-`02:00`, `05:00` and `1` for the flags you leave out, and every day for
-`--days`.
-:::
+On a server where the setting was never saved, it reads back as off, every
+day, `02:00` to `05:00`, with `batch` `1`.
 
 How automatic updates run:
 
@@ -336,13 +332,15 @@ forge agents auto-update --disable --yes
 
 **Output**
 
-Showing, captured on a server where the setting was never saved. The
-default output leaves out empty fields:
+Showing, on a server where the setting was never saved. The default output
+leaves out empty fields:
 
 ```text
 $ forge agents auto-update
-batch     0
+batch     1
 enabled   no
+end       05:00
+start     02:00
 timezone  UTC
 ```
 
@@ -350,17 +348,17 @@ timezone  UTC
 $ forge -o json agents auto-update
 {
   "result": {
-    "batch": 0,
+    "batch": 1,
     "days": [],
     "enabled": false,
     "enabled_at": null,
     "enabled_by": null,
-    "end": "",
+    "end": "05:00",
     "expires_at": null,
     "last_error": null,
     "last_job": null,
     "last_target": null,
-    "start": "",
+    "start": "02:00",
     "timezone": "UTC"
   },
   "schema": "forge.cli/v1"

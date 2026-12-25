@@ -1270,7 +1270,12 @@ export const useForgeUpdate = (enabled = true) =>
     queryKey: FORGE_UPDATE_KEY,
     enabled,
     queryFn: () => get<unknown>("/api/v1/system/update").then((r) => normForgeUpdate(r), (e: unknown) => normForgeUpdate(null, e)),
-    refetchInterval: (q) => (FORGE_BUSY_STATES.includes(q.state.data?.state ?? "idle") ? 1500 : 10 * 60_000),
+    refetchInterval: (q) => {
+      const s = q.state.data;
+      // Unreachable or a gateway error: most likely restarting, so look again soon.
+      if (s && s.error_status !== null && (s.error_status === 0 || s.error_status >= 500)) return 3000;
+      return FORGE_BUSY_STATES.includes(s?.state ?? "idle") ? 1500 : 10 * 60_000;
+    },
     staleTime: 30_000,
     retry: false,
   });
@@ -1328,7 +1333,11 @@ export const useApplyForgeUpdate = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (b: ApplyForgeUpdate) => post<unknown>("/api/v1/system/update/apply", b.agents === "rollout" ? b : { version: b.version, agents: "none" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: FORGE_UPDATE_KEY }),
+    onSuccess: () => {
+      // The state of an earlier, failed update must not show for this one.
+      qc.setQueryData<ForgeUpdateStatus>(FORGE_UPDATE_KEY, (s) => s && { ...s, state: "downloading", message: null });
+      void qc.invalidateQueries({ queryKey: FORGE_UPDATE_KEY });
+    },
   });
 };
 

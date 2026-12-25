@@ -19,7 +19,7 @@ the free-disk floor while Forge runs, in the console or with the `forge` CLI. Fo
   `[security] allow_elevated_tokens` on); see
   [MFA](/docs/guides/mfa/#which-actions-need-mfa). Reading the settings
   needs only `view` on the platform.
-- The **Storage**, **Logs by service** and **Query** panels need the
+- The **Storage**, **Logs by service** and **Query Analytics** panels need the
   **Admin** or **Platform admin** role (`analytics.query` on the workspace).
   An Admin sees only these panels. Anyone else sees **Only platform administrators can see
   analytics settings.**
@@ -170,7 +170,7 @@ Cleared logs cannot be recovered.
 
 ### Run a query
 
-The **Query** panel runs SQL on those tables:
+The **Query Analytics** panel runs SQL on those tables:
 
 1. Pick a saved query or an example from the list, select a table name in
    **Storage**, or write your own. **Tables and columns** lists what you
@@ -180,6 +180,42 @@ The **Query** panel runs SQL on those tables:
 3. To keep the query, select **Save as…** and give it a name. Open it later
    from the list; **Save** stores your changes to it. Every Admin and
    Platform admin sees the same saved queries.
+
+**Clear** closes the result; the query stays in the editor.
+
+### Select, copy and export the result
+
+The result works like a spreadsheet. The bar below it shows the full value
+of the active cell.
+
+| To | Do this |
+| --- | --- |
+| Select cells | Click a cell; drag, or hold Shift, for a block |
+| Select rows or columns | Click a row number or a column name; drag, or hold Shift, for more |
+| Select everything | Click the top left corner, or press Ctrl+A |
+| Move | Arrow keys, Home, End, Page Up and Page Down; add Shift to extend the selection |
+| Copy the selection | Press Ctrl+C: tab-separated, without column names |
+| Clear the selection | Press Esc |
+| Resize a column | Drag the right edge of its name |
+
+To pick a format, open **Copy all** or **Export all** (**Copy selection** or
+**Export selection** when cells are selected), or right-click the result.
+Turn **With column names** off to leave the names out of CSV and Text.
+
+| Format | Contents |
+| --- | --- |
+| **CSV** | `NULL` is an empty field and empty text is `""`. Text that a spreadsheet could run as a formula, such as text that starts with `=`, `+`, `-` or `@`, gets a leading `'`; numbers do not |
+| **Text** | Tab-separated, with the same leading `'` as CSV. A value with a tab or line break, or that starts with `"`, is quoted. `NULL` and empty text are both empty |
+| **JSON** | One object per row, always with column names. Values are strings or `null`, not changed |
+
+CSV and Text add the `'` because log text can come from anyone. Use JSON when
+you need the exact values.
+
+:::note
+Copy and export cover only the rows the query returned. When the result says
+**there are more**, the rest is not included: add a condition to narrow the
+query. A value over 8 KiB is cut and ends in `…`.
+:::
 
 ### Delete rows
 

@@ -102,6 +102,19 @@ jobs:
           fi
           publish=false
           if [ "$EVENT" = push ] || [ "$PUBLISH_INPUT" = true ]; then publish=true; fi
+          # The console shows these highlights to operators before they update.
+          notes="scripts/packaging/release-notes/$TAG.md"
+          if ! grep -qs '[^[:space:]]' "$notes"; then
+            if [ "$prerelease" = false ] && [ "$publish" = true ]; then
+              echo "::error::stable release $TAG has no highlights: write what it is about in $notes, merge to master, delete the tag (git push origin :refs/tags/$TAG) and tag the master commit that has the file"; exit 1
+            fi
+            echo "::warning::$TAG has no highlights in $notes. A stable release cannot be published without them."
+          fi
+          # Catches a reserved heading in the highlights now, not after the builds.
+          if ! problem=$(bash scripts/packaging/release-notes.sh "$TAG" "$prerelease" "$GITHUB_REPOSITORY" . 2>&1 >/dev/null); then
+            echo "$problem"
+            echo "::error::release-notes.sh cannot write the notes for $TAG (reason above): fix it, merge to master, delete the tag if it exists (git push origin :refs/tags/$TAG) and tag again"; exit 1
+          fi
           {
             echo "version=$version"
             echo "tag=$TAG"

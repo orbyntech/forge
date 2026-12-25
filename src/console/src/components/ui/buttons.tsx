@@ -41,7 +41,7 @@ export function IconButton({ label, className = "", ...props }: ButtonHTMLAttrib
 }
 
 /** Copies `text` and flashes a check; a blocked copy shows an error toast. */
-function useCopy(text: string) {
+export function useCopy(text: string) {
   const [done, setDone] = useState(false);
   const toast = useToast();
   const copy = () => {

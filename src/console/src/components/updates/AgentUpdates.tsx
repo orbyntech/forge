@@ -7,28 +7,21 @@
  * `step_up_required`) is handled by the API client, which retries once.
  */
 import { Link } from "@tanstack/react-router";
-import { CheckCircle2, CircleArrowUp, Clock, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { CircleArrowUp, Loader2, RefreshCw } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { ApiError } from "../../api/client";
-import {
-  DAYS,
-  ISSUE_TEXT,
-  useAgentVersions,
-  useAutoUpdate,
-  useSaveAutoUpdate,
-  useStartAgentRollout,
-  useUpdateAgents,
-  type AgentVersionRow,
-  type AutoUpdate,
-  type UpdateIssue,
-} from "../../api/agentUpdates";
-import { useJob, useJobs, useMe } from "../../api/hooks";
+import { ISSUE_TEXT, useAgentVersions, useStartAgentRollout, useUpdateAgents, type AgentVersionRow } from "../../api/agentUpdates";
+import { useClusters, useJob, useJobs, useServers } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 import { JobDetail } from "../JobsDrawer";
 import { isActive } from "../jobMeta";
-import { Pager, usePaged } from "../Pager";
-import { Badge, Button, Field, Input, Modal, Panel, SearchInput, Status, Switch, Table, Td, UnsavedBar, ago, short, time, Meter } from "../ui";
+import { Badge, Button, Field, Input, Meter, Modal, Status, ago, short, time } from "../ui";
+import { Card } from "../ui/forge";
+import { AgentsTable } from "./AgentsTable";
+import { AutoUpdateCard } from "./AutoUpdateCard";
+import { Problem } from "./Problem";
+import { eligible, issueList, nodeLabel } from "./agentRow";
+import { clampBatch } from "./batch";
 
 // ------------------------------------------------------------------ data
 
@@ -38,26 +31,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const optStr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-const DAY_LABEL: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-
-const clampBatch = (n: number) => (Number.isFinite(n) ? Math.min(100, Math.max(1, Math.round(n))) : 1);
-const nodeLabel = (n: Pick<AgentVersionRow, "display_name" | "hostname">) => n.display_name || n.hostname;
-/** A rollout over "every outdated node" includes these. */
-const eligible = (n: AgentVersionRow) => n.verdict === "will_update" || n.verdict === "unknown";
-const issueList = (list: UpdateIssue[]) => list.map((i) => ISSUE_TEXT[i]).join("; ");
 const REINSTALL_GUIDE = "https://orbyntech.com/docs/forge/guides/add-nodes/";
-
-/** An error for display: the server's detail, and whether it is a "nothing to do" conflict. */
-function Problem({ error, warn }: { error: unknown; warn?: boolean }) {
-  if (!error) return null;
-  const soft = warn || (error instanceof ApiError && (error.status === 409 || error.code === "step_up_required"));
-  return (
-    <p role="alert" className={`flex items-start gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${soft ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>
-      <TriangleAlert className="mt-px size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{error instanceof ApiError && error.code === "step_up_required" ? `Not verified: ${error.message}` : errorText(error)}</span>
-    </p>
-  );
-}
 
 // ------------------------------------------------------------------ panel
 
@@ -65,10 +39,11 @@ export function AgentUpdates() {
   const toast = useToast();
   const q = useAgentVersions();
   const jobs = useJobs().data;
+  const servers = useServers().data;
+  const clusterList = useClusters().data;
   const [rolloutOpen, setRolloutOpen] = useState(false);
   const [startedJob, setStartedJob] = useState<string>();
   const [detail, setDetail] = useState<string>();
-  const [search, setSearch] = useState("");
 
   const update = useUpdateAgents({
     onSuccess: (r) => {
@@ -82,26 +57,36 @@ export function AgentUpdates() {
   const v = q.data;
   const nodes = useMemo(() => v?.nodes ?? [], [v]);
   const names = useMemo(() => new Map(nodes.map((n) => [n.id, nodeLabel(n)])), [nodes]);
+  const clusters = useMemo(() => {
+    const byId = new Map((clusterList ?? []).map((c) => [c.id, c]));
+    return new Map(
+      (Array.isArray(servers) ? servers : []).flatMap((n) => {
+        const c = n.cluster_id ? byId.get(n.cluster_id) : undefined;
+        return c ? [[n.id, c] as const] : [];
+      }),
+    );
+  }, [servers, clusterList]);
   const ready = nodes.filter(eligible);
   const outdated = nodes.filter((n) => n.outdated);
-  // Search narrows the table only; "Update agents" always covers every ready node.
-  const needle = search.trim().toLowerCase();
-  const shown = needle
-    ? nodes.filter((n) => `${nodeLabel(n)} ${n.hostname} ${n.status} ${n.os} ${n.arch} ${n.os}/${n.arch} ${n.agent_version} ${n.outdated ? "outdated" : "current"} ${n.verdict.replace("_", " ")}`.toLowerCase().includes(needle))
-    : nodes;
-  const paged = usePaged(shown, { reset: needle });
   // The rollout to follow: one started here, else any rollout still running.
   const running = (Array.isArray(jobs) ? jobs : []).find((j) => j.kind === "agent.rollout" && isActive(j));
   const followId = startedJob ?? running?.id;
 
   return (
     <div className="mb-4 space-y-4">
-      <Panel
-        title="Agents"
-        description={v ? `Agents on offer ${v.target || "—"}${v.server && v.server !== v.target ? ` (server ${v.server})` : ""}. Updates are verified and roll back on their own if a node does not reconnect.` : q.isError ? "Agent versions are unavailable." : "Loading…"}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {nodes.length > 0 && <SearchInput value={search} onChange={setSearch} placeholder="Search node, platform, version, status" />}
+      {followId && (
+        <Card flush>
+          <RolloutProgress jobId={followId} names={names} onDetails={setDetail} onDismiss={startedJob ? () => setStartedJob(undefined) : undefined} />
+        </Card>
+      )}
+      {q.isError && v && <Problem error={q.error} />}
+      <AgentsTable
+        rows={nodes}
+        clusters={clusters}
+        target={v?.target ?? ""}
+        sub={v ? `Version on offer: ${v.target || "—"}${v.server && v.server !== v.target ? ` (server ${v.server})` : ""}. An agent that does not reconnect goes back to its old version.` : "Each node's agent and whether it can update."}
+        aside={
+          <>
             <Button onClick={() => void q.refetch()} disabled={q.isFetching} title="Refresh" aria-label="Refresh">
               <RefreshCw className={`size-4 ${q.isFetching ? "animate-spin" : ""}`} />
             </Button>
@@ -111,89 +96,17 @@ export function AgentUpdates() {
               title={ready.length ? "Roll the new agent out in batches, canary first" : outdated.length ? "No outdated node can update itself now; open to see why" : "Every agent is current"}
               onClick={() => setRolloutOpen(true)}
             >
-              <CircleArrowUp className="size-4" /> Update agents ({ready.length})
+              <CircleArrowUp className="size-4" /> {ready.length ? `Update ${ready.length} agent${ready.length === 1 ? "" : "s"}` : "Update agents"}
             </Button>
-          </div>
+          </>
         }
-      >
-        {followId && <RolloutProgress jobId={followId} names={names} onDetails={setDetail} onDismiss={startedJob ? () => setStartedJob(undefined) : undefined} />}
-        {q.isError && <div className="p-3"><Problem error={q.error} /></div>}
-        <Table head={["Node", "Status", "Platform", "Agent", ""]}>
-          {paged.rows.map((n) => (
-            <tr key={n.id}>
-              <Td className="max-w-56 font-medium">
-                <Link to="/nodes/$nodeId" params={{ nodeId: n.id }} className="block truncate hover:text-accent" title={nodeLabel(n)}>
-                  {nodeLabel(n)}
-                </Link>
-              </Td>
-              <Td>
-                <Status value={n.status} />
-              </Td>
-              <Td className="text-xs text-muted">{n.os || n.arch ? `${n.os || "—"}/${n.arch || "—"}` : "—"}</Td>
-              <Td className="font-mono text-2xs tabular-nums">
-                {n.outdated ? (
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    {n.agent_version || "unknown"} <Badge tone="warn">outdated</Badge>
-                    {n.verdict === "needs_reinstall" && (
-                      <span title={issueList(n.reasons)}>
-                        <Badge tone="bad">needs reinstall</Badge>
-                      </span>
-                    )}
-                    {n.warnings.includes("ephemeral_container") && (
-                      <span title={ISSUE_TEXT.ephemeral_container}>
-                        <Badge>container</Badge>
-                      </span>
-                    )}
-                  </span>
-                ) : n.ahead ? (
-                  <span className="inline-flex items-center gap-1.5" title={`Newer than ${v?.target ?? "the version on offer"}; updates leave it alone`}>
-                    {n.agent_version} <Badge tone="accent">ahead</Badge>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-ok">
-                    <CheckCircle2 className="size-3.5" /> {n.agent_version || "—"}
-                  </span>
-                )}
-              </Td>
-              <Td className="text-right">
-                {n.outdated && (
-                  <Button
-                    disabled={!eligible(n) || update.isPending}
-                    title={
-                      n.verdict === "needs_reinstall"
-                        ? issueList(n.reasons)
-                        : n.status !== "online"
-                          ? "The node is offline"
-                          : `Update to ${v?.target ?? "the version on offer"}`
-                    }
-                    onClick={() => update.mutate([n.id])}
-                  >
-                    {update.isPending && update.variables?.[0] === n.id && <Loader2 className="size-4 animate-spin" />}
-                    Update
-                  </Button>
-                )}
-              </Td>
-            </tr>
-          ))}
-          {!nodes.length && (
-            <tr>
-              <Td colSpan={5} className="py-4 text-center text-muted">
-                {q.isLoading ? "Loading…" : q.isError ? "—" : "No nodes. Add a node to see its agent version here."}
-              </Td>
-            </tr>
-          )}
-          {nodes.length > 0 && !shown.length && (
-            <tr>
-              <Td colSpan={5} className="py-4 text-center text-muted">
-                No node matches “{search}”.
-              </Td>
-            </tr>
-          )}
-        </Table>
-        <Pager paged={paged} />
-      </Panel>
+        loading={q.isLoading}
+        error={q.isError && !v ? q.error : null}
+        updating={update.isPending ? (update.variables?.[0] ?? "") : null}
+        onUpdate={(id) => update.mutate([id])}
+      />
 
-      <AutoUpdatePanel onJob={setDetail} />
+      <AutoUpdateCard onJob={setDetail} />
 
       {rolloutOpen && (
       <RolloutDialog
@@ -513,147 +426,5 @@ export function RolloutProgress({ jobId, names, onDetails, onDismiss }: { jobId:
         </ul>
       )}
     </div>
-  );
-}
-
-// ------------------------------------------------------------------ auto-update
-
-// Automatic updates are fleet-wide: `system.update` on the platform (platform admins).
-const MANAGERS = ["platform_admin"];
-
-function AutoUpdatePanel({ onJob }: { onJob: (id: string) => void }) {
-  const toast = useToast();
-  const q = useAutoUpdate();
-  const bindings = useMe().data?.bindings;
-  const canEdit = (Array.isArray(bindings) ? bindings : []).some((b) => MANAGERS.includes(b?.role));
-  const [draft, setDraft] = useState<AutoUpdate>();
-  const [batchText, setBatchText] = useState<string>();
-  const server = q.data ?? undefined;
-  const form = draft ?? server;
-
-  const save = useSaveAutoUpdate({
-    onSuccess: (a) => {
-      setDraft(undefined);
-      setBatchText(undefined);
-      toast(a.enabled ? "Automatic agent updates are on" : "Automatic agent updates are off");
-    },
-  });
-
-  if (q.data === null) return null; // Older server: no automatic updates.
-
-  const set = (p: Partial<AutoUpdate>) => form && setDraft({ ...form, ...p });
-  const toggleDay = (d: string) => form && set({ days: form.days.includes(d) ? form.days.filter((x) => x !== d) : DAYS.filter((x) => x === d || form.days.includes(x)) });
-  const dirty = !!draft && !!server && JSON.stringify({ ...draft, batch: clampBatch(draft.batch) }) !== JSON.stringify(server);
-  const timeOk = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-  const invalid = form ? (!timeOk(form.start) || !timeOk(form.end) ? "Start and end: HH:MM" : form.start === form.end ? "Start and end must differ" : null) : null;
-  const ro = !canEdit || save.isPending;
-
-  return (
-    <Panel
-      title="Automatic updates"
-      description="Runs once per new version, inside this window, as the person who turned it on; it needs an MFA-verified session to change."
-      actions={
-        server?.enabled ? <Badge tone="ok">on</Badge> : server ? <Badge>off</Badge> : undefined
-      }
-    >
-      {q.isLoading ? (
-        <div className="space-y-2 p-4" aria-busy>
-          <div className="h-6 animate-pulse rounded bg-panel-2" />
-          <div className="h-6 animate-pulse rounded bg-panel-2" />
-        </div>
-      ) : q.isError || !form ? (
-        <div className="p-3">
-          <Problem error={q.error ?? new Error("Automatic update settings are unavailable.")} />
-        </div>
-      ) : (
-        <div className="space-y-3 px-4 py-3">
-          <Switch checked={form.enabled} onChange={(v) => set({ enabled: v })} label="Update agents automatically" disabled={ro} title={canEdit ? undefined : "Only platform admins change this"} />
-
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-            <div>
-              <div className="mb-1 text-xs font-medium text-muted">Days</div>
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Days">
-                {DAYS.map((d) => {
-                  const on = form.days.includes(d);
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      aria-pressed={on}
-                      disabled={ro}
-                      onClick={() => toggleDay(d)}
-                      className={`rounded border px-2 py-0.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:border-accent/60"}`}
-                    >
-                      {DAY_LABEL[d]}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-0.5 text-2xs text-faint">{form.days.length ? `${form.days.length} day${form.days.length === 1 ? "" : "s"} a week` : "None picked: every day"}</div>
-            </div>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-muted">Start <span className="text-faint">UTC</span></span>
-              <Input type="time" className="w-28 font-mono text-xs tabular-nums" value={form.start} disabled={ro} onChange={(e) => set({ start: e.target.value })} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-muted">End <span className="text-faint">UTC</span></span>
-              <Input type="time" className="w-28 font-mono text-xs tabular-nums" value={form.end} disabled={ro} onChange={(e) => set({ end: e.target.value })} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-muted">Batch size</span>
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                className="w-20 font-mono text-xs tabular-nums"
-                value={batchText ?? String(form.batch)}
-                disabled={ro}
-                onChange={(e) => {
-                  setBatchText(e.target.value);
-                  set({ batch: clampBatch(Number(e.target.value)) });
-                }}
-                onBlur={() => setBatchText(undefined)}
-              />
-            </label>
-          </div>
-          {form.start > form.end && timeOk(form.start) && timeOk(form.end) && <p className="text-2xs text-faint">The window runs past midnight and belongs to the day it starts.</p>}
-          {canEdit && (
-            <UnsavedBar
-              dirty={dirty}
-              summary={invalid ?? undefined}
-              saveDisabled={!!invalid}
-              saving={save.isPending}
-              onSave={() => draft && save.mutate({ ...draft, batch: clampBatch(draft.batch) })}
-              onDiscard={() => {
-                setDraft(undefined);
-                setBatchText(undefined);
-                save.reset();
-              }}
-            />
-          )}
-          {!canEdit && <p className="text-2xs text-faint">Only platform admins change automatic updates.</p>}
-          <Problem error={save.error} />
-
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-2 text-xs text-muted">
-            <span className="min-w-0 truncate">
-              Turned on by{" "}
-              <span className="font-mono text-2xs text-fg" title={server?.enabled_by ?? undefined}>
-                {server?.enabled_by ?? "—"}
-              </span>
-            </span>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Clock className="size-3.5 shrink-0" /> Last run
-              <span className="font-mono text-2xs text-fg tabular-nums">{server?.last_target ?? "—"}</span>
-              {server?.last_job && (
-                <button type="button" className="font-mono text-2xs text-accent hover:underline" onClick={() => onJob(server.last_job!)} title="Open the rollout job">
-                  job {short(server.last_job)}
-                </button>
-              )}
-            </span>
-          </div>
-          {server?.last_error && <Problem warn error={new Error(`Last automatic rollout: ${server.last_error}`)} />}
-        </div>
-      )}
-    </Panel>
   );
 }
