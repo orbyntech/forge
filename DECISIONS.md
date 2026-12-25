@@ -2148,3 +2148,57 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `AppState` wraps `Arc<dyn AsRef<Services> + Send + Sync>` instead of being `Arc<Services>`, and is used the same way through `Deref`. Development builds optimise `cedar-policy`, `cedar-policy-core`, `libsqlite3-sys`, `ring` and `forge-secrets`, as they already did for password hashing.
 **Why.** To prove that a handler is `Send`, the compiler walked every type in the server, about 12 ms for each of 20,000 checks: more than half the build time of `forge-server`. Each test server spent 4 of its 6 seconds validating access policies with unoptimised code.
 **Notes.** No validation was removed. `cargo nextest run` is faster than `cargo test` here, because tests in one process share limits such as password hashing.
+
+## D-308 A rollout records the copy that serves, and the console shows every pod
+
+**Status.** In force. Extends D-177.
+**Decision.** Before a side-by-side rollout starts a new copy, the unslotted instance it replaces gets its own slot row with all the traffic. When traffic moves, the instance's `deployed_release` follows. A new copy that cannot start leaves the instance `deployed` while another copy serves. `GET /services` returns the `slots`, and the console shows one circle per copy instead of separate status and replica columns.
+**Why.** An endpoint applied during a service's first rollout lost its working upstream. A failed new copy marked a healthy service as failed, and the reconciler stopped looking after it.
+**Notes.** The deployment still carries the error of a failed rollout.
+
+## D-309 A rollout has its service to itself, and Forge looks after what it leaves
+
+**Status.** In force. Extends D-177 and D-308.
+**Decision.** While a rollout runs, an in-place deploy or a removal of the same service answers `409`; a watched tag waits. When a copy takes the traffic, the instance records the rollout's job and is meant to run, as after an in-place deploy. A node that a release leaves out drops to 0% and out of the endpoints, and is drained, before the service is removed there.
+**Why.** On a lab, a deploy during a rollout replaced the serving copy. A service released only by rollouts was not restarted after a crash, because no job said as whom. Edges kept removed nodes as upstreams.
+
+## D-310 Container reads are answered without a job
+
+**Status.** In force. Amends D-019 and D-206.
+**Decision.** Read-only container operations (`info`, `list`, `images`, `inspect`, `logs`, `stats`, `runtime`) are answered in the API call with one signed command to the node, without a job. The handler authorizes first and denials are audited; successful reads are not. The output is only in the answer of that call. Changes, and `inspect` with `reveal_env` (D-101), stay `agent.command` jobs.
+**Why.** Open pages created several jobs a minute, and a live log one every two seconds, in a table that is never pruned. A read that is answered in the same request needs no retry or resume.
+**Notes.** `GET /jobs` resolves a page of jobs together: 85 queries instead of 2,095 for 500 rows.
+
+## D-311 Path rules carry the weights of a canary
+
+**Status.** In force. Extends D-177.
+**Decision.** A path rule has the same upstream weights as the default rule; the field is left out when empty. When one weight is not 100, every active server gets an explicit weight. Agents report the `rule_weights` fact, and a canary behind a path rule on an edge without it is refused before any copy starts. IP hash with standby targets is refused on save.
+**Why.** Canaries behind a path rule split traffic equally, and Nginx counts a missing weight as 1, not 100. Older agents refuse unknown fields, so the rollout would have stopped halfway.
+**Notes.** Strategies that move all traffic at once need no weights and work with every agent. Docker Swarm rollouts are not checked beforehand.
+
+## D-312 Edges prove that they reach a new copy before it gets traffic
+
+**Status.** In force. Extends D-177.
+**Decision.** Before a slot copy takes its first traffic, every edge of every applied endpoint opens a TCP connection to it, at the address and port the endpoint will use, up to three times. A failed connection stops the rollout and the old copy keeps serving. An older agent, an edge that does not answer, or an edge that is the node itself only gives a warning. The probe command has a TCP-only mode, announced by the `tcp_probe` fact.
+**Why.** The readiness gate runs on the service's own node, so a firewall that closes 20000-29999 showed only as failed requests after the switch. A ping does not prove that a port is open.
+
+## D-313 A switch per service makes ordinary deploys follow the release strategy
+
+**Status.** In force. Amends D-177.
+**Decision.** `service.deploy_strategy.<id>` is `off`, `on` or `auto`. With it, **Deploy**, webhooks and watched tags change only the image, create a release and roll it out. Existing services are off; new ones are `auto`: on once an endpoint routes to them and they mount no writable volume. A strategy that cannot run is refused, never replaced by an in-place deploy. A webhook's `status_url` follows the rollout job to its end. An in-place deploy corrects the serving copy's ports and release (`0`: no release describes it).
+**Why.** Webhooks replaced the running copy, about a second of failed requests, although the service had a strategy.
+**Notes.** Privileged approvals carry over between both ways, tag aside.
+
+## D-314 The first side-by-side release is refused while others use the container name
+
+**Status.** In force. Extends D-177.
+**Decision.** Slots rename the container once. Before a service's first slotted release, Forge searches the plain variables, commands and entrypoints of the workspace's other services for the old name. A match answers `409` `container_name_in_use` until `allow_name_change` is sent. The caller sees only the names of services they may view. An endpoint is the stable name.
+**Why.** Pipelines never read the notes of a plan, and the services that used the name broke only after the old copy had gone.
+**Notes.** Sealed values, mounted files and stacks are not searched. A stable name on the node can come later.
+
+## D-315 `private` in an endpoint's allow list keeps it inside the network
+
+**Status.** In force.
+**Decision.** `private` in `access.allow` is replaced on save by loopback, the private IPv4 ranges, 100.64.0.0/10 and the IPv6 unique local addresses. There is no separate kind of internal endpoint and no listen address.
+**Why.** Nginx listens on every address, so a private name or node does not keep others out. The allow list does, on agents of every version, and the stored addresses show exactly who is admitted.
+**Notes.** It does not close the service's own ports or identify callers; the ingress guide says so.

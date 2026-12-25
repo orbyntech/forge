@@ -57,9 +57,12 @@ import type {
   Tunnel,
   TunnelGrant,
   TunnelTarget,
+  DeployStrategy,
 } from "./types";
 import { errorText } from "../lib/errors";
+import { busyStatus, rolling } from "../lib/pods";
 import { keys } from "./keys";
+import { normSlots } from "./slots";
 
 const enc = encodeURIComponent;
 
@@ -258,6 +261,24 @@ export const useJobs = (enabled = true) =>
     },
     // Live events invalidate on every change; this only backs them up.
     refetchInterval: (q) => ((q.state.data ?? []).some(jobActive) ? 5_000 : false),
+  });
+
+/**
+ * The jobs that run or wait, for counters: two short lists instead of the
+ * newest 100 jobs, and older jobs that still run are counted too.
+ */
+export const useActiveJobs = (enabled = true) =>
+  useQuery({
+    queryKey: keys.jobsActive,
+    enabled,
+    queryFn: async () => {
+      const lists = await Promise.all(["running", "queued"].map((status) => get<Job[]>(`/api/v1/jobs?status=${status}`)));
+      const jobs = lists.flatMap((l) => (Array.isArray(l) ? l.filter((j) => j && typeof j.id === "string") : []));
+      // A job that starts between the two requests is in both.
+      return [...new Map(jobs.map((j) => [j.id, j])).values()];
+    },
+    // Live events invalidate on every change; this only backs them up.
+    refetchInterval: (q) => (q.state.data?.length ? 5_000 : 30_000),
   });
 
 export const useJob = (id?: string) =>
@@ -670,7 +691,8 @@ export const useUpdatePolicy = () =>
 // ------------------------------------------------------------------ containers
 
 export interface ContainerResult<T> {
-  job_id: string;
+  /** `null` for a read: it is answered in the call, without a job. */
+  job_id: string | null;
   status: "succeeded" | "failed" | "running";
   result?: T;
   error?: string;
@@ -827,7 +849,12 @@ export const useContainerInspect = (server: string, id: string, opts: { reveal?:
     retry: false,
     staleTime: opts.reveal ? 0 : 10_000,
     gcTime: opts.reveal ? 0 : undefined,
-    refetchInterval: opts.reveal ? false : 15_000,
+    // Each look asks the node. One that failed (no such container, node
+    // away) is repeated more slowly, so an open page does not hammer it.
+    refetchInterval: (q) => {
+      if (opts.reveal) return false;
+      return q.state.status === "error" || q.state.data?.status === "failed" ? 60_000 : 15_000;
+    },
   });
 
 /** Live CPU and memory of one container; `undefined` fields when the agent cannot tell. Never throws. */
@@ -929,9 +956,13 @@ function normService(x: Service): Service {
     env: Array.isArray(x.env) ? x.env : [],
     adopted_from: typeof x.adopted_from === "string" && x.adopted_from ? x.adopted_from : null,
     instances: Array.isArray(x.instances) ? x.instances.filter((i) => i && typeof i.server_id === "string").map((i) => ({ ...i, status: typeof i.status === "string" ? i.status : "" })) : [],
+    slots: normSlots(x.slots),
   };
 }
 const isService = (x: unknown): x is Service => !!x && typeof x === "object" && typeof (x as Service).id === "string" && typeof (x as Service).name === "string";
+
+/** A job works on one of its nodes, or a rollout runs two copies: worth looking again soon. */
+const changing = (a: Service) => a.instances.some((i) => busyStatus(i.status)) || rolling(a.slots);
 
 /** Services, optionally only one environment's or one cluster's (prefer a filter: lists can be large). */
 export const useServices = (environment?: string, cluster?: string | null, enabled = true) =>
@@ -942,7 +973,7 @@ export const useServices = (environment?: string, cluster?: string | null, enabl
       get<unknown>(`/api/v1/services${environment ? `?environment_id=${enc(environment)}` : cluster ? `?cluster_id=${enc(cluster)}` : ""}`).then((r) =>
         (Array.isArray(r) ? r : []).filter(isService).map(normService),
       ),
-    refetchInterval: (q) => ((q.state.data ?? []).some((a) => a.instances.some((i) => i.status.endsWith("ing"))) ? 3000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some(changing) ? 3000 : false),
   });
 
 export const useService = (id?: string) =>
@@ -950,7 +981,7 @@ export const useService = (id?: string) =>
     queryKey: fleetKeys.service(id),
     queryFn: () => get<Service>(`/api/v1/services/${enc(id ?? "")}`).then(normService),
     enabled: !!id,
-    refetchInterval: (q) => (q.state.data?.instances.some((i) => i.status.endsWith("ing")) ? 2500 : false),
+    refetchInterval: (q) => (q.state.data && changing(q.state.data) ? 2500 : false),
   });
 
 /**
@@ -993,12 +1024,19 @@ export const useServiceExport = (id?: string) =>
     enabled: !!id,
   });
 export const useDeployService = () => useAction((id: string) => post<Job[]>(`/api/v1/services/${enc(id)}/deploy`), serviceKeys);
+/** Whether ordinary deploys use the release strategy; `allowNameChange` confirms the container name warning. */
+export const useSetDeployStrategy = () =>
+  useAction(
+    ({ id, follow, allowNameChange }: { id: string; follow: boolean; allowNameChange?: boolean }) =>
+      api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, { follow, allow_name_change: allowNameChange === true }),
+    serviceKeys,
+  );
 /** One action on one placement. `run` no longer exists. */
 export type ServiceAction = "prepare" | "deploy" | "start" | "stop" | "restart" | "status" | "logs" | "follow" | "remove";
 export const useServiceAction = () =>
   useAction(
     ({ id, server, action, tail }: { id: string; server: string; action: ServiceAction; tail?: number }) =>
-      post<ContainerResult<{ state?: string; logs?: string | null }>>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
+      post<ContainerResult<{ state?: string; logs?: string | null }> & { job_id: string }>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
     serviceKeys,
   );
 

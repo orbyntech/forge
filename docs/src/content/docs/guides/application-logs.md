@@ -1024,8 +1024,9 @@ for every format's answer.
    next to a property to add it to the search.
 7. Scroll down to load older events, or select **Load more**.
 8. Select **Live**, next to **Run**, to show new events as they arrive.
-   The page asks for new events every 2 seconds. Select **Live** again, or
-   **Run**, to stop.
+   The page asks for new events every 2 seconds. While nothing new arrives
+   it asks less often, down to every 10 seconds, and it is back at 2 seconds
+   with the next event. Select **Live** again, or **Run**, to stop.
 
 ![The Logs page filtered to one service, with the level histogram, the filters and one expanded event showing its properties](../../../assets/screenshots/application-logs-logs-page.webp)
 

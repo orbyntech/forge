@@ -355,10 +355,13 @@ forge -o json docker inspect <node-name> web-test --reveal-env
 The answer `{job_id, status, result}` as a key/value list; `-o json` prints
 it in the `result` envelope. `result` is the container's inspect data, with
 `env` added when you pass `--reveal-env`. When the node cannot read the
-container (no such container, Docker stopped), `status` is `failed` and
-`error` says why; the exit code is still `0`. When the node does not answer
-within 25 seconds, `status` is `running`: follow `job_id` with
-[`forge jobs get`](/docs/reference/cli/jobs/).
+container (no such container, Docker stopped, node not connected, no answer
+within 25 seconds), `status` is `failed` and `error` says why; the exit code
+is still `0`. `job_id` is `null`, because reading a container creates no job.
+
+With `--reveal-env` the command runs as an `agent.command` job and `job_id`
+names it. When the node does not answer within 25 seconds, `status` is
+`running`: follow the job with [`forge jobs get`](/docs/reference/cli/jobs/).
 
 Exit codes: `0` answered (check `status`); `2` an invalid container id; `3`
 not signed in; `4` no `server.manage`, or no `container.inspect_env` with

@@ -114,6 +114,25 @@ pub(super) fn cmd_line(p: &sysinfo::Process) -> String {
     c
 }
 
+/// Linux: processes and threads on the node, from `/proc/loadavg`, which
+/// costs one small read. `None` elsewhere, or when it cannot be read.
+pub(super) fn task_count() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        parse_task_count(&std::fs::read_to_string("/proc/loadavg").ok()?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// The total in the fourth field of `/proc/loadavg` (`running/total`).
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn parse_task_count(loadavg: &str) -> Option<usize> {
+    loadavg.split_whitespace().nth(3)?.split_once('/')?.1.parse().ok()
+}
+
 /// Linux: the nice value from `/proc/<pid>/stat` (field 19).
 #[cfg(target_os = "linux")]
 fn nice_of(pid: u32) -> Option<i64> {

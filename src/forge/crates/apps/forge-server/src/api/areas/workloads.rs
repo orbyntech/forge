@@ -41,6 +41,8 @@ pub struct WorkloadsArea {
     pub service_adopt: Arc<crate::service_adopt::AdoptService>,
     /// Docker images, volumes and networks on nodes (D-157).
     pub docker_resources: Arc<crate::docker_resources::DockerResources>,
+    /// Read-only container operations on a node, answered without a job.
+    pub container_reads: forge_nodes::container_reads::ContainerReads,
     /// Deploy webhooks (D-159).
     pub webhooks: Arc<crate::webhooks::WebhookService>,
     /// The service accounts deploy webhooks run as (`forge-identity`).

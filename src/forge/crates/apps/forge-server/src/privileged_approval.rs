@@ -265,12 +265,19 @@ fn covers(job: &Job, service: ServiceId, server: ServerId, needed: &[String]) ->
     let approved: Vec<&str> =
         p["privileged_mounts"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
 
-    job.kind == APP_ACTION_KIND
+    let here = server.to_string();
+
+    let deployed_here = match job.kind.as_str() {
+        APP_ACTION_KIND => p["action"] == "deploy" && p["server_id"] == here,
+        // A rollout deploys to all its nodes.
+        crate::deploy::ROLLOUT_KIND => p["server_ids"].as_array().is_some_and(|nodes| nodes.iter().any(|n| *n == here)),
+        _ => false,
+    };
+
+    deployed_here
         && job.status == JobStatus::Succeeded
         && job.context.mfa
-        && p["action"] == "deploy"
         && p["service_id"] == service.to_string()
-        && p["server_id"] == server.to_string()
         && needed.iter().all(|n| approved.contains(&n.as_str()))
 }
 

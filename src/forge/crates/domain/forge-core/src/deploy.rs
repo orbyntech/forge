@@ -300,6 +300,13 @@ pub fn port_map(s: &SlotRecord) -> std::collections::BTreeMap<u16, u16> {
         .collect()
 }
 
+/// Where a service's published port `port` listens on `server`: the serving
+/// copy's own port, or `port` itself for a service deployed only in place.
+#[must_use]
+pub fn port_on(slots: &[SlotRecord], server: ServerId, port: u16) -> u16 {
+    serving(slots, server).and_then(|s| port_map(s).get(&port).copied()).unwrap_or(port)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

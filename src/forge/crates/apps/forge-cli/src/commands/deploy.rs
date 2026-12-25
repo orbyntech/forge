@@ -5,22 +5,28 @@
 //!   for stdin);
 //! * `status`, `pause`, `resume`, `abort`, `approve`, `reject` act on one
 //!   deployment;
-//! * `history`, `releases`, `release`, `slots`, `redeploy`, `rollback` act on
-//!   a service.
+//! * `history`, `releases`, `release`, `slots`, `strategy`, `redeploy`,
+//!   `rollback` act on a service.
 //!
 //! In CI: a service account token restricted to `deploy` on the service, then
 //! `forge deploy apply -f forge.deploy.yaml --wait`. The exit status is 0 when
 //! the release is live and 10 when the rollout failed, was aborted or was
 //! rolled back.
 
+mod follow;
+mod strategy;
+#[cfg(test)]
+mod tests;
+
 use std::io::Read;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::{Args, Subcommand};
+use follow::{follow, started};
 use forge_api_types::deployment::{DocInput, ReleaseInput};
 use serde_json::{Value, json};
 
-use crate::error::{CliError, Exit, Result};
+use crate::error::{CliError, Result};
 use crate::out::{self, Col, Format};
 use crate::support::lookup::enc;
 use crate::{Global, connect, target};
@@ -34,6 +40,18 @@ pub struct DocArgs {
     /// `overrides` entry is merged in.
     #[arg(long, value_name = "SLUG")]
     pub environment: Option<String>,
+    /// Release this image instead of the document's, for example the tag a
+    /// pipeline just pushed.
+    #[arg(long, value_name = "IMAGE")]
+    pub image: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct NameArgs {
+    /// Go on although other services still use the container name that the
+    /// first side-by-side release takes away.
+    #[arg(long)]
+    pub allow_name_change: bool,
 }
 
 #[derive(Args, Debug)]
@@ -65,6 +83,8 @@ pub enum DeployCmd {
     Apply {
         #[command(flatten)]
         doc: DocArgs,
+        #[command(flatten)]
+        name: NameArgs,
         #[command(flatten)]
         wait: WaitArgs,
     },
@@ -104,12 +124,24 @@ pub enum DeployCmd {
         #[command(flatten)]
         svc: ServiceArg,
     },
+    /// Show or set whether Deploy, webhooks and watched tags use the release strategy.
+    Strategy {
+        #[command(flatten)]
+        svc: ServiceArg,
+        /// `on` or `off`; leave it out to show the setting.
+        #[arg(value_enum)]
+        set: Option<strategy::Follow>,
+        #[command(flatten)]
+        name: NameArgs,
+    },
     /// Roll out an earlier release again (with its own strategy).
     Redeploy {
         #[command(flatten)]
         svc: ServiceArg,
         /// Release number.
         number: i64,
+        #[command(flatten)]
+        name: NameArgs,
         #[command(flatten)]
         wait: WaitArgs,
     },
@@ -120,6 +152,8 @@ pub enum DeployCmd {
         /// Release number to go back to.
         #[arg(long)]
         to: Option<i64>,
+        #[command(flatten)]
+        name: NameArgs,
         #[command(flatten)]
         wait: WaitArgs,
     },
@@ -187,18 +221,23 @@ fn read_doc(file: &str) -> Result<String> {
     Ok(text)
 }
 
-fn body(doc: &DocArgs) -> Result<Value> {
-    doc_body(read_doc(&doc.file)?, doc.environment.clone())
+fn body(doc: &DocArgs, allow_name_change: bool) -> Result<Value> {
+    doc_body(DocInput {
+        yaml: read_doc(&doc.file)?,
+        environment: doc.environment.clone(),
+        image: doc.image.clone(),
+        allow_name_change,
+    })
 }
 
 /// The body of `POST /api/v1/deployments/validate`, `/plan` and `/deployments`.
-fn doc_body(yaml: String, environment: Option<String>) -> Result<Value> {
-    Ok(serde_json::to_value(DocInput { yaml, environment })?)
+fn doc_body(doc: DocInput) -> Result<Value> {
+    Ok(serde_json::to_value(doc)?)
 }
 
 /// The body of `POST /api/v1/services/{id}/deployments` and `/rollback`.
-fn release_body(release: Option<i64>) -> Result<Value> {
-    Ok(serde_json::to_value(ReleaseInput { release })?)
+fn release_body(release: Option<i64>, name: &NameArgs) -> Result<Value> {
+    Ok(serde_json::to_value(ReleaseInput { release, allow_name_change: name.allow_name_change })?)
 }
 
 async fn service_id(api: &mut crate::api::Api, svc: &ServiceArg) -> Result<String> {
@@ -250,104 +289,23 @@ fn print_plan(fmt: Format, plan: &Value) {
     }
 }
 
-fn terminal(state: &str) -> bool {
-    matches!(state, "succeeded" | "failed" | "aborted" | "rolled_back")
-}
-
-/// Follows a deployment, printing its events, until it ends. Ok when the
-/// release went live.
-async fn follow(g: &Global, api: &mut crate::api::Api, id: &str, timeout: Duration) -> Result<()> {
-    let deadline = Instant::now() + timeout;
-    let mut after = 0i64;
-    let mut last_state = String::new();
-
-    loop {
-        let events = api.get(&format!("/api/v1/deployments/{}/events?after={after}", enc(id))).await?;
-
-        for e in events.as_array().into_iter().flatten() {
-            after = after.max(e["seq"].as_i64().unwrap_or(after));
-
-            if g.output == Format::Table {
-                let level = e["level"].as_str().unwrap_or("info");
-                let mark = match level {
-                    "error" => "✗",
-                    "warn" => "!",
-                    _ => "·",
-                };
-
-                crate::errln!("{mark} {}", e["message"].as_str().unwrap_or_default());
-            }
-        }
-
-        let d = api.get(&format!("/api/v1/deployments/{}", enc(id))).await?;
-        let state = d["state"].as_str().unwrap_or_default().to_owned();
-        if state != last_state && state == "awaiting_approval" && g.output == Format::Table {
-            crate::errln!("! waiting for approval: forge deploy approve {id}");
-        }
-
-        last_state.clone_from(&state);
-
-        if terminal(&state) {
-            let summary = json!({
-                "id": d["id"], "service": d["service"], "release_number": d["release_number"],
-                "state": d["state"], "error": d["error"],
-            });
-            out::result(g.output, &summary, Some(DEPLOYMENT_COLS));
-
-            if state == "succeeded" {
-                return Ok(());
-            }
-
-            let why = d["error"].as_str().unwrap_or(&state).to_owned();
-
-            return Err(CliError::new(Exit::JobFailed, format!("the deployment ended {state}: {why}")));
-        }
-
-        if Instant::now() >= deadline {
-            return Err(CliError::new(
-                Exit::Timeout,
-                format!("the deployment is still {state}; follow it with `forge deploy status {id} --follow`"),
-            ));
-        }
-
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
-}
-
-/// After a start: the plan, then either the deployment or the rollout.
-async fn started(g: &Global, api: &mut crate::api::Api, v: &Value, wait: &WaitArgs) -> Result<()> {
-    let id = v.pointer("/deployment/id").and_then(Value::as_str).unwrap_or_default().to_owned();
-
-    if !wait.wait {
-        out::result(g.output, &v["deployment"], Some(DEPLOYMENT_COLS));
-        return Ok(());
-    }
-
-    if g.output == Format::Table {
-        print_plan(g.output, &v["plan"]);
-        crate::errln!("\nDeployment {id}");
-    }
-
-    follow(g, api, &id, Duration::from_secs(wait.timeout.max(1) * 60)).await
-}
-
 pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
 
     match cmd {
         DeployCmd::Validate(doc) => {
-            let v = api.post("/api/v1/deployments/validate", &body(&doc)?).await?;
+            let v = api.post("/api/v1/deployments/validate", &body(&doc, false)?).await?;
             out::result(g.output, &v, None);
             Ok(())
         }
         DeployCmd::Plan(doc) => {
-            let v = api.post("/api/v1/deployments/plan", &body(&doc)?).await?;
+            let v = api.post("/api/v1/deployments/plan", &body(&doc, false)?).await?;
             print_plan(g.output, &v);
             Ok(())
         }
-        DeployCmd::Apply { doc, wait } => {
-            let v = api.post("/api/v1/deployments", &body(&doc)?).await?;
+        DeployCmd::Apply { doc, name, wait } => {
+            let v = api.post("/api/v1/deployments", &body(&doc, name.allow_name_change)?).await?;
             started(g, &mut api, &v, &wait).await
         }
         DeployCmd::Status { deployment, follow: f } => {
@@ -431,15 +389,17 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
             out::result(g.output, &v, None);
             Ok(())
         }
-        DeployCmd::Redeploy { svc, number, wait } => {
+        DeployCmd::Strategy { svc, set, name } => strategy::run(g, &mut api, &svc, set, name.allow_name_change).await,
+        DeployCmd::Redeploy { svc, number, name, wait } => {
             let id = service_id(&mut api, &svc).await?;
-            let v =
-                api.post(&format!("/api/v1/services/{}/deployments", enc(&id)), &release_body(Some(number))?).await?;
+            let v = api
+                .post(&format!("/api/v1/services/{}/deployments", enc(&id)), &release_body(Some(number), &name)?)
+                .await?;
             started(g, &mut api, &v, &wait).await
         }
-        DeployCmd::Rollback { svc, to, wait } => {
+        DeployCmd::Rollback { svc, to, name, wait } => {
             let id = service_id(&mut api, &svc).await?;
-            let v = api.post(&format!("/api/v1/services/{}/rollback", enc(&id)), &release_body(to)?).await?;
+            let v = api.post(&format!("/api/v1/services/{}/rollback", enc(&id)), &release_body(to, &name)?).await?;
             started(g, &mut api, &v, &wait).await
         }
         DeployCmd::Pause { deployment } => request(g, &mut api, &deployment, "pause").await,
@@ -468,39 +428,5 @@ fn artifact_label(a: &Value) -> String {
         "git" => format!("{}#{}", s("repo"), &s("commit")[..s("commit").len().min(12)]),
         "archive" => s("url").to_owned(),
         _ => String::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn document_bodies_keep_their_wire_form() {
-        assert_eq!(
-            doc_body("kind: Deployment\n".into(), Some("prod".into())).ok(),
-            Some(json!({ "yaml": "kind: Deployment\n", "environment": "prod" }))
-        );
-        assert_eq!(doc_body(String::new(), None).ok(), Some(json!({ "yaml": "", "environment": null })));
-    }
-
-    #[test]
-    fn release_bodies_keep_their_wire_form() {
-        assert_eq!(release_body(Some(7)).ok(), Some(json!({ "release": 7 })));
-        assert_eq!(release_body(None).ok(), Some(json!({ "release": null })));
-    }
-
-    #[test]
-    fn artifacts_read_in_one_line() {
-        let d = format!("sha256:{}", "a".repeat(64));
-        assert_eq!(
-            artifact_label(&json!({ "kind": "image", "image": "ghcr.io/x/web:1", "digest": d })),
-            "ghcr.io/x/web:1@sha256:aaaaaaaaaaaa"
-        );
-        assert_eq!(
-            artifact_label(&json!({ "kind": "git", "repo": "https://g/x.git", "commit": "b".repeat(40) })),
-            "https://g/x.git#bbbbbbbbbbbb"
-        );
-        assert!(terminal("rolled_back") && !terminal("awaiting_approval"));
     }
 }

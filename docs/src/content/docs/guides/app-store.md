@@ -183,7 +183,8 @@ on the node can load the file as an `EnvironmentFile`; see
      When the vendor has a newer build than your node's repositories, the
      row says **released upstream · not on this node yet**.
 3. Select **Check now** to ask the nodes straight away. Forge also asks every
-   node every six hours.
+   node every six hours, each at its own moment within 15 minutes, so the
+   nodes do not all refresh their package lists at once.
 4. Select **Update**. The dialog lists the services on that node that use the
    package, because the service restarts and there is a short outage.
 5. Optional: set the row's update policy to **Notify me** (the default) or

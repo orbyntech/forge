@@ -46,6 +46,7 @@ use crate::service_jobs::{AppActionRequest, app_action_job};
 use crate::service_spec::apply_input;
 
 mod compare;
+mod rollout;
 
 use compare::{as_a_file_stores, changed_fields, input_from};
 
@@ -187,6 +188,8 @@ pub struct ServiceFiles {
     pub envelope: Envelope,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
+    /// Rolls out changed services that follow their release strategy.
+    pub deploy: Arc<crate::deploy::DeployService>,
 }
 
 /// The environment and its nodes, as a plan sees them.
@@ -450,6 +453,7 @@ impl ServiceFiles {
 
     async fn upsert(&self, u: &Upsert, who: &Applier, jobs: &mut Vec<Job>) -> DomainResult<()> {
         let app = &u.app;
+        let rollout = self.rolls_out(u).await?;
 
         if u.is_new {
             if self.services.list_services(Some(app.environment_id)).await?.iter().any(|s| s.name == app.name) {
@@ -460,6 +464,7 @@ impl ServiceFiles {
             }
 
             self.services.put_service(app).await?;
+            self.deploy.follow_when_routed(app.id).await?;
         } else if u.save && !self.services.update_service_if(app, u.version).await? {
             return Err(DomainError::Conflict(format!("`{}` changed since the plan was made; plan again", app.name)));
         }
@@ -468,6 +473,10 @@ impl ServiceFiles {
 
         for server in &u.added {
             self.services.put_instance(&pending_instance(app.id, *server, now)).await?;
+        }
+
+        if rollout {
+            return self.roll_out(u, who, jobs).await;
         }
 
         // Jobs are keyed by the service's state and node, so a retried

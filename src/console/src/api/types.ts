@@ -1,4 +1,5 @@
 // Types mirroring the /api/v1 JSON shapes (see forge-core::model).
+import type { ReleaseSlot } from "./slots";
 import type { SwarmSettings } from "./swarm";
 
 export type AgentStatus = "pending" | "online" | "offline" | "revoked";
@@ -592,6 +593,14 @@ export interface ServiceInstance {
   exit_code?: number | null;
 }
 
+export interface DeployStrategy {
+  /** `auto`: on once an endpoint routes to the service. */
+  mode: "off" | "on" | "auto";
+  /** Deploy, webhooks and watched tags roll out with `strategy` now. */
+  active: boolean;
+  strategy: string;
+}
+
 export interface Service {
   id: string;
   workspace_id: string;
@@ -604,12 +613,16 @@ export interface Service {
   created_at: number;
   updated_at: number;
   instances: ServiceInstance[];
+  /** The copies release rollouts put on its nodes; empty when it was only deployed in place (or on older servers). */
+  slots: ReleaseSlot[];
   /** Optimistic-lock version; sent back on update. Absent on older servers. */
   version?: number;
   /** The caller may deploy, start, stop and restart it (a hint; the server still authorizes). Absent on older servers. */
   can_deploy?: boolean;
   /** A vault item it mounts as a file changed after its last deploy (epoch ms): deploy it again. */
   secrets_changed_at?: number | null;
+  /** `GET /services/{id}` only: whether ordinary deploys use the release strategy. Absent on older servers. */
+  deploy_strategy?: DeployStrategy | null;
   /** `GET /services/{id}` only: the **Open console** URLs; absent without a console link. */
   console_urls?: ConsoleUrl[];
   /** `GET /services/{id}` only: where **Open shell** goes, per node the caller may open one on. */

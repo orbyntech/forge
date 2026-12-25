@@ -7,6 +7,8 @@ import { useJob } from "../../api/hooks";
 import { useLogIngestKeys } from "../../api/logs";
 import { usePrincipals } from "../../api/principals";
 import type { InstanceHealth, Server, Service } from "../../api/types";
+import { feedDeployActive, type FeedDeployment } from "../../api/workloads";
+import { servingInstance } from "../../lib/pods";
 import { IngressLink } from "../ingress/ServiceRoutes";
 import { sitesForApp, useSites } from "../ingress/sites";
 import { liveState } from "../InstanceState";
@@ -32,13 +34,13 @@ const Dot = ({ tone }: { tone: Tone }) => <span aria-hidden className={`size-1.5
  * (result, when, who, release), the endpoint and the log ingest keys. Every
  * cell shows `—` when its data is missing or the caller may not read it.
  */
-export function ServiceStatusStrip({ a, nodes, health, onLogKeys }: { a: Service; nodes: Server[]; health?: InstanceHealth[]; onLogKeys: () => void }) {
+export function ServiceStatusStrip({ a, nodes, health, latest, onLogKeys }: { a: Service; nodes: Server[]; health?: InstanceHealth[]; /** The newest deploy in the feed. */ latest?: FeedDeployment; onLogKeys: () => void }) {
   const instances = Array.isArray(a.instances) ? a.instances : [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   // Replicas: placements that serve traffic, how many run, how many are healthy.
   const active = instances.filter((i) => i.role !== "standby");
-  const running = active.filter((i) => liveState(i, byId.get(i.server_id)).kind === "running").length;
+  const running = active.filter((i) => liveState(servingInstance(i, a.slots), byId.get(i.server_id)).kind === "running").length;
   const healthy = health ? active.filter((i) => health.find((h) => h.server_id === i.server_id)?.status === "healthy").length : undefined;
   const standbys = instances.length - active.length;
   const runTone: Tone = active.length === 0 ? "muted" : running === active.length && (healthy === undefined || healthy === active.length) ? "ok" : running === 0 ? "bad" : "warn";
@@ -48,12 +50,16 @@ export function ServiceStatusStrip({ a, nodes, health, onLogKeys }: { a: Service
   const last = [...deployed].sort((x, y) => (y.updated_at ?? 0) - (x.updated_at ?? 0))[0];
   const failed = deployed.filter((i) => i.status === "failed").length;
   const busy = deployed.some((i) => i.status.endsWith("ing"));
-  const deployTone: Tone = !last ? "muted" : failed ? "bad" : busy ? "warn" : "ok";
-  const deployLabel = !last ? "never deployed" : failed ? `failed on ${failed} of ${deployed.length}` : busy ? "in progress" : "succeeded";
-  const job = useJob(last?.last_job_id ?? undefined).data;
-  const principal = usePrincipals()(job?.principal);
+  const job = useJob(latest ? undefined : (last?.last_job_id ?? undefined)).data;
+  const principal = usePrincipals()(latest ? latest.principal : job?.principal);
   const by = principal.kind === "none" ? "" : principal.name;
-  const release = useSlots(a.id).data?.current_release ?? 0;
+  const current = useSlots(a.id).data?.current_release ?? 0;
+  // The feed knows how the newest deploy ended, also one that never replaced the copy that serves.
+  const deploy: { tone: Tone; label: string; at?: number; release?: string } = latest
+    ? { tone: feedDeployActive(latest) ? "warn" : latest.status === "succeeded" ? "ok" : latest.status === "rolled_back" ? "warn" : "bad", label: feedDeployActive(latest) ? "in progress" : latest.status.replace(/_/g, " "), at: latest.created_at, release: latest.release ?? undefined }
+    : !last
+      ? { tone: "muted", label: "never deployed" }
+      : { tone: failed ? "bad" : busy ? "warn" : "ok", label: failed ? `failed on ${failed} of ${deployed.length}` : busy ? "in progress" : "succeeded", at: last.updated_at, release: current > 0 ? String(current) : undefined };
 
   // Endpoint: the first route, with how many more.
   const sites = useSites();
@@ -79,14 +85,14 @@ export function ServiceStatusStrip({ a, nodes, health, onLogKeys }: { a: Service
           {standbys > 0 && ` · +${standbys} standby`}
         </span>
       </Cell>
-      <Cell label="Last deploy" title={last ? `${deployLabel} · ${time(last.updated_at)}${by ? ` by ${by}` : ""}${release ? ` · release #${release}` : ""}` : "Not deployed to any node yet"}>
-        <Dot tone={deployTone} />
-        <span className={`shrink-0 ${TEXT[deployTone]}`}>{deployLabel}</span>
-        {last && (
+      <Cell label="Last deploy" title={deploy.at ? `${deploy.label} · ${time(deploy.at)}${by ? ` by ${by}` : ""}${deploy.release ? ` · release #${deploy.release}` : ""}` : "Not deployed to any node yet"}>
+        <Dot tone={deploy.tone} />
+        <span className={`shrink-0 ${TEXT[deploy.tone]}`}>{deploy.label}</span>
+        {deploy.at && (
           <span className="min-w-0 truncate text-xs text-muted">
-            {ago(last.updated_at)}
+            {ago(deploy.at)}
             {by && ` · ${by}`}
-            {release > 0 && <span className="font-mono text-2xs"> · #{release}</span>}
+            {deploy.release && <span className="font-mono text-2xs"> · #{deploy.release}</span>}
           </span>
         )}
       </Cell>

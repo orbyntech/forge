@@ -41,6 +41,12 @@ fn edge_entry(status: &str, r: &Value, now: i64) -> Value {
     entry
 }
 
+/// Who applied `site` last; `None` for one that was never applied (or whose
+/// record cannot be read: nobody to act as).
+pub(super) fn applied_by(site: &Site) -> Option<AppliedBy> {
+    site.edge_status.get("_applied_by").cloned().and_then(|v| serde_json::from_value(v).ok())
+}
+
 impl Sites {
     /// Runs `action` for `site` on each of `edges` as `actor`, records each
     /// edge's status on the site and saves it. The caller has authorized
@@ -90,11 +96,7 @@ impl Sites {
         let mut done = Vec::new();
 
         for mut site in sites.into_iter().filter(|s| forge_catalog::ingress::site_targets(&s.config, app)) {
-            let Some(by) =
-                site.edge_status.get("_applied_by").cloned().and_then(|v| serde_json::from_value::<AppliedBy>(v).ok())
-            else {
-                continue;
-            };
+            let Some(by) = applied_by(&site) else { continue };
 
             let name = site.name.clone();
             let named = |e| DomainError::Invalid(format!("endpoint {name}: {}", message(e)));

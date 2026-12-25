@@ -77,8 +77,8 @@ then the rest grouped by time (just now, earlier today, yesterday, older).
 Each row shows what the job does and on which node, coloured by kind and
 status, and running rows have a cancel action. The status filters show counts.
 
-Read-only checks the console runs on its own, such as ingress status polls,
-fact collection and container lists, are hidden by default. Select **Show
+Read-only checks the console runs on its own, such as ingress status polls
+and fact collection, are hidden by default. Select **Show
 background checks** to see them; runs of the same check are folded into one
 row (`×12`). A failed check always shows, marked **check failed** in amber
 rather than as a failed action.
@@ -112,6 +112,12 @@ submission (including MFA). A revoked role makes the next step fail with
 | --- | --- | --- |
 | `agent.command` | `dispatch`, `await_result` | `server.manage` (read-only) / `server.command` (mutating) |
 | `diagnostics.sleep` | `first`, `second`, `third` | `job.create` |
+
+Reading containers (`info`, `list`, `images`, `inspect`, `logs`, `stats` and
+`runtime` of `POST /servers/{id}/containers`) does not create a job. The API
+authorizes the call, sends one signed command to the node and returns the
+answer. A denied read is written to the audit log; a successful one is not.
+Changing a container, and revealing its environment values, are jobs.
 
 `diagnostics.sleep` exists to demonstrate and test crash recovery: kill the
 server during step two and it continues after restart.

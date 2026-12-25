@@ -92,8 +92,11 @@ pub(crate) struct StoredConfig<'a> {
 }
 
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
-/// the edges from the cluster profile and resolves typed targets.
+/// the edges from the cluster profile, resolves typed targets and writes out
+/// `private` in the allow list.
 pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
+    input.spec.access.expand_private();
+
     match input.placement.clone() {
         Some(Placement::Cluster { cluster_id }) => input.cluster_id = Some(cluster_id),
         Some(Placement::Nodes { server_ids }) => {
@@ -136,20 +139,7 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
     }
 
     let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
-
-    if !input.targets.is_empty() || !input.standby_targets.is_empty() {
-        let (active, standby) = r.upstreams(&state.routing, &input.targets, &input.standby_targets).await?;
-        input.spec.upstreams = active;
-        input.spec.standby = standby;
-    }
-
-    for rule in &mut input.spec.rules {
-        if !rule.targets.is_empty() || !rule.standby_targets.is_empty() {
-            let (active, standby) = r.upstreams(&state.routing, &rule.targets, &rule.standby_targets).await?;
-            rule.upstreams = active;
-            rule.standby = standby;
-        }
-    }
+    r.resolve_spec(&state.routing, &mut input.spec, &input.targets, &input.standby_targets).await?;
 
     Ok(())
 }

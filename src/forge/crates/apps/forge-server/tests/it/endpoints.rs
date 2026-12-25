@@ -144,6 +144,28 @@ async fn preview_renders_each_type_and_reports_custom_errors_by_line() {
     assert_eq!(admin.post("/api/v1/sites/preview", bad).await.0, StatusCode::BAD_REQUEST);
 }
 
+/// `private` is written out as addresses on save, so an edge of any version
+/// enforces it.
+#[tokio::test]
+async fn a_private_allow_list_is_stored_as_addresses() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let edge = add_node(&h, "edge-1").await;
+    let body = on_node("billing", &edge, json!({ "access": { "allow": ["private", "198.51.100.7"] } }));
+
+    let (s, p) = admin.post("/api/v1/sites/preview", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let config = p["config"].as_str().unwrap();
+    assert!(config.contains("    allow 10.0.0.0/8;\n") && config.contains("    deny all;\n"), "{config}");
+
+    let (s, b) = admin.post("/api/v1/sites", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let allow: Vec<&str> =
+        b["config"]["spec"]["access"]["allow"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+    assert!(allow.contains(&"192.168.0.0/16") && allow.contains(&"198.51.100.7"), "{allow:?}");
+    assert!(!allow.contains(&"private"), "{allow:?}");
+}
+
 #[tokio::test]
 async fn static_directories_must_be_inside_an_approved_root_on_every_edge() {
     use forge_core::files::{ApprovedRoot, FilePath, FileRepository, RootKind, RootSpec};

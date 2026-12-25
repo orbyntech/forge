@@ -119,6 +119,7 @@ async fn with_mfa_off_a_stolen_session_still_cannot_replace_a_factor() {
 
     // A code works once (#40): enroll with the previous code, still inside
     // the allowed drift, so the current one is free for the step-up.
+    clear_of_step_boundary().await;
     let first = json!({"password": PASSWORD, "secret": t["secret"], "code": code(&secret, now() - 30)});
     assert_eq!(admin.post("/api/v1/auth/totp/confirm", first).await.0, StatusCode::NO_CONTENT);
     let (_, me) = admin.get("/api/v1/me").await;

@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
+use crate::deploy::strategy::ImageChange;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
 use crate::privileged_approval::ApprovalRules;
@@ -71,8 +72,9 @@ pub async fn deploy(
     deploy_service(&state, &caller, id, Approvals::Caller, DeploySource::Manual).await
 }
 
-/// Deploys service `id` on its nodes as `caller` and records the deploy in
-/// the deployments feed as started by `source`; `approvals` says whether an
+/// Deploys service `id` on its nodes as `caller`, with its release strategy
+/// when it follows that, else in place; records the deploy in the
+/// deployments feed as started by `source`; `approvals` says whether an
 /// earlier approval of its privileged settings may stand in.
 pub(crate) async fn deploy_service(
     state: &WorkloadsState,
@@ -81,6 +83,14 @@ pub(crate) async fn deploy_service(
     approvals: Approvals,
     source: DeploySource,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    let app = load_own(state, id).await?;
+
+    // The feed lists a rollout as a release, so it is not noted here.
+    if state.deploy.follows_strategy(&app).await? {
+        let jobs = roll_out(state, caller, &app, &ImageChange::Keep, approvals, source).await?;
+        return Ok((StatusCode::ACCEPTED, Json(jobs)));
+    }
+
     let (workspace, jobs) = submit_deploy(state, caller, id, approvals).await?;
     let req = DeployRequest {
         workspace,
@@ -114,6 +124,8 @@ async fn submit_deploy(
     let (state, caller) = (state.clone(), caller.clone());
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
+
+    state.deploy.refuse_during_rollout(app.id).await?;
 
     if crate::jobs::app::adopted_unit(&app).is_some() {
         return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));

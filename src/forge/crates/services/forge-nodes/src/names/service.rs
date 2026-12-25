@@ -33,6 +33,7 @@ pub trait ComposeFiles: Send + std::marker::Sync + std::fmt::Debug {
 pub struct NamesPorts {
     pub servers: Arc<dyn ServerRepository>,
     pub services: Arc<dyn ServiceRepository>,
+    pub deploys: Arc<dyn forge_core::deploy::DeploymentRepository>,
     pub facts: Arc<dyn FactsRepository>,
     pub stacks: Arc<dyn StackRepository>,
     pub clusters: Arc<dyn ClusterRepository>,

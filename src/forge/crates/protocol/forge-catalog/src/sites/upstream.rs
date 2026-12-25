@@ -1,5 +1,7 @@
 //! Upstream addresses, routes and proxy options.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 pub(crate) fn valid_domain(d: &str) -> bool {
@@ -26,18 +28,82 @@ pub(crate) fn valid_upstream(u: &str) -> bool {
         && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
 }
 
-/// `upstream` block body lines for active and standby servers.
+/// The weight of an upstream that has none of its own.
+const DEFAULT_WEIGHT: u32 = 100;
+
+/// Why the upstreams of a rule cannot be balanced as asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BalanceError {
+    /// A weight for an address that is not an active upstream.
+    NotActive { upstream: String },
+    /// A weight outside 1–1000.
+    OutOfRange { upstream: String },
+    /// Nginx refuses `backup` servers with `ip_hash`.
+    IpHashStandby,
+}
+
+impl std::fmt::Display for BalanceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotActive { upstream } => write!(f, "weight for `{upstream}`, which is not an active upstream"),
+            Self::OutOfRange { upstream } => write!(f, "the weight of `{upstream}` must be 1–1000"),
+            Self::IpHashStandby => f.write_str(
+                "IP hash balancing cannot be used with standby targets (Nginx refuses it): choose round robin or \
+                 least connections, or remove the standby targets",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BalanceError {}
+
+/// The site checks report plain messages.
+impl From<BalanceError> for String {
+    fn from(e: BalanceError) -> Self {
+        e.to_string()
+    }
+}
+
+/// Checks that weights belong to active upstreams and are in range.
+pub(crate) fn check_weights(weights: &BTreeMap<String, u32>, upstreams: &[String]) -> Result<(), BalanceError> {
+    for (u, w) in weights {
+        if !upstreams.contains(u) {
+            return Err(BalanceError::NotActive { upstream: u.clone() });
+        }
+
+        if !(1..=1000).contains(w) {
+            return Err(BalanceError::OutOfRange { upstream: u.clone() });
+        }
+    }
+
+    Ok(())
+}
+
+/// Checks that Nginx can use `balance` with these standby upstreams.
+pub(crate) fn check_standby(balance: Balance, standby: &[String]) -> Result<(), BalanceError> {
+    if balance == Balance::IpHash && !standby.is_empty() {
+        return Err(BalanceError::IpHashStandby);
+    }
+
+    Ok(())
+}
+
+/// `upstream` block body lines for active and standby servers. Weights are
+/// written on every active server as soon as one is not the default: Nginx
+/// counts a server without a weight as 1, not as 100.
 pub(crate) fn upstream_block(
     name: &str,
     upstreams: &[String],
     standby: &[String],
-    weights: &std::collections::BTreeMap<String, u32>,
+    weights: &BTreeMap<String, u32>,
     balance: Balance,
 ) -> String {
     let mut servers = String::new();
+    let weight_of = |u: &String| weights.get(u).copied().unwrap_or(DEFAULT_WEIGHT);
+    let weighted = upstreams.iter().any(|u| weight_of(u) != DEFAULT_WEIGHT);
 
     for u in upstreams {
-        let weight = weights.get(u).filter(|w| **w != 100).map(|w| format!(" weight={w}")).unwrap_or_default();
+        let weight = if weighted { format!(" weight={}", weight_of(u)) } else { String::new() };
         servers.push_str(&format!("    server {u}{weight} max_fails=3 fail_timeout=10s;\n"));
     }
 

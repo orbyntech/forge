@@ -50,7 +50,9 @@ export function resolveOwner(
   if (n.startsWith("forge-app-")) {
     const hit = list.find((a) => {
       const ns = a.spec?.environment || nsNameById[a.environment_id] || "";
-      return ns && `forge-app-${ns}-${a.name}` === n;
+      const own = `forge-app-${ns}-${a.name}`;
+      // A side-by-side rollout adds its slot: `--a` or `--b`.
+      return ns && (n === own || n === `${own}--a` || n === `${own}--b`);
     });
     if (hit) return { kind: "app", id: hit.id, name: hit.name, app: hit };
   }

@@ -897,11 +897,12 @@ when you apply.
 | `kind` | enum: `proxy`, `balancer`, `redirect`, `static` | `proxy` | What the default `/` rule does |
 | `upstreams` | list of strings | `[]` | Active upstreams as `host:port`. Leave it out when `targets` fill it. A `proxy` or `balancer` site needs at least one upstream, from this list or resolved from `targets`; a `redirect` or `static` site has none |
 | `standby` | list of strings | `[]` | Standby upstreams (Nginx `backup`), used only when every active upstream is down |
-| `balance` | enum: `round_robin`, `least_conn`, `ip_hash` | `round_robin` | Load-balancing method |
+| `balance` | enum: `round_robin`, `least_conn`, `ip_hash` | `round_robin` | Load-balancing method. `ip_hash` cannot be used with standby targets |
+| `weights` | object, `host:port` → 1–1000 | `{}` | Share of the traffic per active upstream; one that is not listed counts as 100. Forge fills it from `targets` while a canary runs. Example: `{"192.0.2.11:8080": 90, "192.0.2.12:8080": 10}` |
 | `proxy` | object | see below | Proxy options of the default rule |
 | `redirect` | object | none | With `kind: "redirect"`: `{"to": "https://…", "code": 301, "keep_path": true}`. `code` is 301, 302, 307 or 308 |
 | `static_root` | object | none | With `kind: "static"`: `{"root": "/srv/…", "index": "index.html", "spa": false}`. `root` must be inside an approved file root on every edge |
-| `rules` | list of rules | `[]` | Up to 50 path rules, matched before `/` (see below). Rules with the same targets, standby and balance share one Nginx upstream block |
+| `rules` | list of rules | `[]` | Up to 50 path rules, matched before `/` (see below). Rules with the same targets, standby, balance and weights share one Nginx upstream block |
 | `tls` | enum: `off`, `acme`, `uploaded` | `off` | `acme`: Let's Encrypt over HTTP-01 (needs Certbot on the edges). `uploaded`: the certificate in `cert_id` |
 | `acme_email` | string | `""` | Contact email for Let's Encrypt. Required with `tls: "acme"` |
 | `cert_id` | id | `""` | Uploaded certificate id. Required with `tls: "uploaded"`; it must cover every domain and must not have expired |
@@ -913,7 +914,7 @@ when you apply.
 | `rate_burst` | integer, requests | `0` | Requests allowed above the rate, `0` to `100000`. `0` is twice the rate |
 | `cache` | object | none | Proxy cache: `{"key": "$scheme$request_method$host$request_uri", "extensions": [], "ttl_minutes": 60, "ignore_headers": false, "max_size_mb": 1024}` (TTL 1–525600, size 1–1048576) |
 | `gzip` | object | none | Compression: `{"level": 5, "types": ["text/css", …]}`, level 1–9, at most 50 MIME types |
-| `access` | object | none | `{"deny": [], "allow": [], "basic_auth": {"realm": "Restricted", "users": [{"user": "ops", "password": "…"}]}, "hotlink": {"referers": [], "extensions": ["jpg"]}}`. Addresses are IPs or CIDRs (500 in total). Send `{"user": "ops"}` without `password` to keep the stored password; Forge stores only a SHA-512 crypt hash and never returns it |
+| `access` | object | none | `{"deny": [], "allow": [], "basic_auth": {"realm": "Restricted", "users": [{"user": "ops", "password": "…"}]}, "hotlink": {"referers": [], "extensions": ["jpg"]}}`. Addresses are IPs or CIDRs (500 in total). `private` in `allow` is replaced on save by the [private address ranges](/docs/guides/ingress/#serve-an-endpoint-only-inside-your-network). Send `{"user": "ops"}` without `password` to keep the stored password; Forge stores only a SHA-512 crypt hash and never returns it |
 | `redirects` | list | `[]` | Up to 100 `{"from": "www.example.com" or "/old", "to": "https://…", "code": 301, "keep_path": true}`. A domain `from` must be one of the site's domains |
 | `access_log_query` | enum: `full`, `masked`, `off` | `full` | What the site's own access log keeps of each request's query string. `full`: the whole request line. `masked`: the values of the first three occurrences (a fourth and later ones stay) of each of `access_token`, `token`, `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `password`, `key` and `id_token` (and the keys in `access_log_mask_keys`), matched without regard to case, becomes `***`. `off`: method, path and protocol only. The `Referer` header is logged as sent either way. The Forge traffic log never holds the URI. Takes effect on the next apply. Example: `"masked"` |
 | `access_log_mask_keys` | list of strings | `[]` | With `masked`, up to 20 more query keys to mask: letters, digits, `_`, `-` and `.`, at most 64 characters each. Example: `["session", "api_key"]` |
@@ -939,7 +940,7 @@ A path rule:
 | `path` | string | — (required) | Path or regex. Not `/`, which is the default rule |
 | `match_kind` | enum: `prefix`, `exact`, `regex` | `prefix` | `regex` is a case-sensitive PCRE |
 | `kind` | enum: `proxy`, `balancer`, `redirect`, `static` | `proxy` | What the rule does |
-| `targets`, `standby_targets`, `upstreams`, `standby`, `balance` | as above | `[]` / `round_robin` | Where a `proxy` or `balancer` rule sends requests |
+| `targets`, `standby_targets`, `upstreams`, `standby`, `balance`, `weights` | as above | `[]` / `round_robin` | Where a `proxy` or `balancer` rule sends requests |
 | `websockets` | boolean | `true` | Pass WebSocket upgrades |
 | `proxy`, `redirect`, `static_root` | objects | as above | Per-rule options |
 

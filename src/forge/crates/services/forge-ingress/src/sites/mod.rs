@@ -4,9 +4,11 @@
 
 mod apply;
 mod edges;
+mod reach;
 mod renewal;
 mod service;
 
 pub use edges::{edges_of, spec_of};
+pub use reach::{EdgeCheck, EdgeFinding, NotChecked};
 pub use renewal::{RENEW_AT_DAYS, due};
 pub use service::Sites;

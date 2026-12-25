@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { busyStatus } from "../lib/pods";
 import { useAllEnvironments, useProjects, useServices, useClusters, useLocalNames, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { useMyCapabilities } from "../api/access";
@@ -53,7 +54,7 @@ const PER_GROUP = 8;
 function serviceDot(statuses: string[]): string {
   if (!statuses.length) return "bg-faint";
   if (statuses.some((s) => /fail|error/.test(s))) return "bg-bad";
-  if (statuses.some((s) => s.endsWith("ing"))) return "bg-warn";
+  if (statuses.some((s) => busyStatus(s))) return "bg-warn";
   if (statuses.some((s) => s === "deployed" || s === "running")) return "bg-ok";
   return "bg-faint";
 }

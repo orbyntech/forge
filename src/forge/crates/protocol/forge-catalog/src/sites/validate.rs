@@ -35,15 +35,8 @@ impl SiteSpec {
 
         self.proxy.validate_default()?;
 
-        for (u, w) in &self.weights {
-            if !self.upstreams.contains(u) {
-                return Err(format!("weight for `{u}`, which is not an active upstream"));
-            }
-
-            if *w == 0 || *w > 1000 {
-                return Err(format!("the weight of `{u}` must be 1–1000"));
-            }
-        }
+        check_weights(&self.weights, &self.upstreams)?;
+        check_standby(self.balance, &self.standby)?;
 
         if self.rules.len() > 50 {
             return Err("at most 50 path rules".into());
