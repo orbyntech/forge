@@ -2099,7 +2099,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-sim"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2153,7 +2153,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forge-agent"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2205,7 +2205,7 @@ dependencies = [
 
 [[package]]
 name = "forge-alerts"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-catalog",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "forge-analytics"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "forge-analytics-duckdb"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "duckdb",
@@ -2266,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "forge-analytics-proto"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "forge-core",
  "schemars 1.2.3",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "forge-analytics-worker"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "forge-api-types"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "forge-core",
  "schemars 1.2.3",
@@ -2324,7 +2324,7 @@ dependencies = [
 
 [[package]]
 name = "forge-audit"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -2344,7 +2344,7 @@ dependencies = [
 
 [[package]]
 name = "forge-authz"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "cedar-policy",
@@ -2357,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "forge-catalog"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "forge-core",
  "schemars 1.2.3",
@@ -2368,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "forge-cli"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anstyle-query",
  "base64 0.22.1",
@@ -2401,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "forge-core"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -2412,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "forge-deploy-log"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "forge-core",
  "forge-store",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "forge-dns"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2442,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "forge-docker"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "forge-core",
@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "forge-file-gateway"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "forge-core",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "forge-files"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "forge-health"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-catalog",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "forge-identity"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "forge-ingress"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "forge-catalog",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "forge-jobs"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-authz",
@@ -2577,7 +2577,7 @@ dependencies = [
 
 [[package]]
 name = "forge-nodes"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-analytics-proto",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "forge-pki"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "forge-core",
  "forge-secrets",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "forge-plugin-host"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "forge-plugin-runner"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-authz",
@@ -2652,7 +2652,7 @@ dependencies = [
 
 [[package]]
 name = "forge-proto"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "flate2",
  "forge-core",
@@ -2667,7 +2667,7 @@ dependencies = [
 
 [[package]]
 name = "forge-remote"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2691,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "forge-rules"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2699,7 +2699,7 @@ dependencies = [
 
 [[package]]
 name = "forge-sdk"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "forge-secrets",
@@ -2713,7 +2713,7 @@ dependencies = [
 
 [[package]]
 name = "forge-secrets"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -2725,7 +2725,7 @@ dependencies = [
 
 [[package]]
 name = "forge-server"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2799,7 +2799,7 @@ dependencies = [
 
 [[package]]
 name = "forge-ssh"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "forge-stacks"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2834,7 +2834,7 @@ dependencies = [
 
 [[package]]
 name = "forge-store"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "forge-core",
@@ -2849,7 +2849,7 @@ dependencies = [
 
 [[package]]
 name = "forge-telemetry"
-version = "0.0.10"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
