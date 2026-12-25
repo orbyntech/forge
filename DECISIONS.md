@@ -2230,3 +2230,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A push to `chore/release-<version>` runs `release.yml` without signing or publishing. A tag or dry run takes those binaries when the run was a push to that branch in this repository, succeeded, and its commit has the same Git tree; it waits for a matching run that is still going, and builds in every other case. Release builds no longer use a Rust cache on Windows.
 **Why.** After tagging, a release took about 20 minutes to build what its pull request had already fixed.
 **Notes.** The trigger is `push`, not `pull_request`: a push run uses the workflow file of its own commit, so an equal tree also proves how the binaries were built. Nothing is signed on the release branch. The server's build id is the release branch's commit.
+
+## D-320 A container is stopped before it is removed
+
+**Status.** In force.
+**Decision.** Before the agent replaces, retires or removes a service's container, it calls Docker's `stop`, which honours the container's own `StopTimeout`; the removal stays forced, so a failed stop never blocks a deploy. The agent's and the server's waits grow by the stop timeout. The server takes the longest of the settings and the releases on that node, because a running copy keeps the timeout it was created with.
+**Why.** The forced removal sent `SIGKILL` at once: apps lost work in progress and `stop_timeout_secs` had no effect on deploys. **Stop** and **Restart** gave up after 90 seconds, whatever the timeout.
+**Notes.** An app that ignores the signal adds its stop timeout to an in-place deploy. **Remove** on a node's Docker page still removes at once.

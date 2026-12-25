@@ -1927,7 +1927,7 @@ mismatch.
 | `labels` | list of `[key, value]` pairs | `[]` | none | Container only, at most 50. `forge.*` is reserved |
 | `extra_hosts` | list of `name:ipv4` or `name:host-gateway` | `[]` | `--add-host` | Container only: extra `/etc/hosts` entries. `host-gateway` is the node itself (Docker's bridge gateway). Every container also gets `forge-node:host-gateway` unless it sets `forge-node` itself |
 | `healthcheck` | `{command, interval_secs, timeout_secs, retries, start_period_secs, start_interval_secs}` or `null` | `null` | none | Container only: Docker `HEALTHCHECK`. Defaults: every 30 s, timeout 5 s, 3 retries, start period 0. `start_interval_secs`: time between checks until the first passes, 2 s when it is absent; a node with an older agent refuses it |
-| `stop_timeout_secs` | integer, seconds | `0` (not set) | none | Container only: the stop timeout |
+| `stop_timeout_secs` | integer, seconds | `0` (not set) | none | Container only: how long the app may take to stop before Docker kills it, at most 3600; not set means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) |
 | `read_only` | bool | `false` | none | Container only: read-only root filesystem |
 | `log_max_mb` | integer, MB | `0` (not set) | none | Container only: log rotation size |
 | `mesh` | bool | `true` | none | Container only: `false` keeps the container off the node's [cluster container network](/docs/guides/cluster-network/#container-network) |

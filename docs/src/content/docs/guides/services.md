@@ -674,6 +674,24 @@ is controlled by its rollout: use **Open the rollout** to pause or abort it.
 :::note
 Two copies side by side need an endpoint in front of the service. Without one,
 **Deploy** replaces the copy in place and requests fail for a moment.
+
+### Stop a container cleanly
+
+Before Forge replaces or removes a container, it stops it: Docker sends the
+image's stop signal (`SIGTERM` unless the image sets another) and ends the
+container with `SIGKILL` only after the **stop timeout**. This applies to every
+deploy, to the last step of a release that starts the new copy beside the old
+one, and to **Stop**, **Restart** and removing the service.
+
+Set the stop timeout under **Settings → Runtime** when the app needs longer
+than Docker's 10 seconds to finish its work, up to 3600 seconds. The running
+container keeps the timeout it was deployed with, so a change applies from the
+deploy after the next one.
+
+An app that ignores the signal uses the whole timeout. When a deploy replaces
+the copy in place, the app is down for that long: handle the signal, or turn on
+**Run an init process** when the app runs under a shell that does not pass it
+on.
 :::
 
 ### Release without an interruption
