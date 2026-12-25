@@ -153,6 +153,9 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       CC: sccache cc
       CXX: sccache c++
+      # For the whole job: a step with other variables compiles the tests again.
+      FORGE_REQUIRE_AGENT_BIN: "1"
+      FORGE_REQUIRE_WORKER_BIN: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -178,9 +181,6 @@ jobs:
       # One process per test: faster than `cargo test` here (D-307).
       - name: Test
         run: cargo nextest run --workspace --no-fail-fast
-        env:
-          FORGE_REQUIRE_AGENT_BIN: "1"
-          FORGE_REQUIRE_WORKER_BIN: "1"
       # nextest does not run documentation tests.
       - name: Documentation tests
         run: cargo test --workspace --doc
