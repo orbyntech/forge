@@ -62,7 +62,9 @@ function useCurrentSection(ids: string[]) {
     jumping.current = true;
     setCurrent(id);
     el.scrollIntoView({ behavior: "smooth", block: "start" });
-    el.querySelector<HTMLElement>("input,select,textarea,button")?.focus({ preventScroll: true });
+    // The section, not its first control: the next key would edit a text field
+    // unnoticed, or press a button. Tab goes on to the first control.
+    el.focus({ preventScroll: true });
   };
   return { current, jump };
 }
