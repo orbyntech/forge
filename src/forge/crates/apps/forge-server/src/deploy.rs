@@ -707,7 +707,8 @@ fn runtime_name(r: forge_catalog::Runtime) -> &'static str {
 
 /// The service spec a release carries: the template's fields, the runtime,
 /// the environment's slug, the artifact's image and the health checks (the
-/// document's, else the service's own).
+/// document's, else the service's own). What happens when a node is lost
+/// stays the service's choice unless the document names one.
 fn release_spec(
     doc: &DeploymentDoc,
     ns_slug: &str,
@@ -724,6 +725,12 @@ fn release_spec(
 
     if let Some(image) = artifact.image_ref() {
         m.insert("image".into(), json!(image));
+    }
+
+    let on_node_failure = crate::service_spec::ON_NODE_FAILURE;
+
+    if let Some(v) = existing.and_then(|a| a.spec.get(on_node_failure)).filter(|v| !v.is_null()) {
+        m.entry(on_node_failure).or_insert_with(|| v.clone());
     }
 
     let health = match &doc.spec.health.checks {
@@ -772,6 +779,45 @@ fn release_env(doc: &DeploymentDoc, existing: Option<&Service>) -> DomainResult<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_keeps_the_node_failure_policy_it_does_not_name() {
+        let doc = |template: Value| -> DeploymentDoc {
+            serde_json::from_value(json!({
+                "apiVersion": "forge/v1", "kind": "Deployment",
+                "metadata": { "name": "web", "environment": "prod" },
+                "spec": { "runtime": "container", "artifact": { "image": "nginx:1.27" }, "template": template },
+            }))
+            .unwrap()
+        };
+        let mut stored = Service {
+            id: forge_core::ServiceId::new(),
+            workspace_id: WorkspaceId::new(),
+            environment_id: forge_core::EnvironmentId::new(),
+            name: "web".into(),
+            runtime: forge_core::model::ServiceRuntime::from_name("container"),
+            spec: json!({ "on_node_failure": "alert" }),
+            env: Vec::new(),
+            created_by: Principal::User(forge_core::UserId::new()),
+            created_at: forge_core::Timestamp(0),
+            updated_at: forge_core::Timestamp(0),
+            version: 0,
+            source: String::new(),
+            secrets_changed_at: None,
+            adopted_from: None,
+            adopted_id: None,
+        };
+        let policy = |d: &DeploymentDoc, s: &Service| {
+            let artifact = d.spec.artifact.resolve(d.spec.runtime).unwrap();
+            release_spec(d, "prod", &artifact, Some(s)).unwrap()["on_node_failure"].clone()
+        };
+
+        assert_eq!(policy(&doc(json!({})), &stored), "alert");
+        assert_eq!(policy(&doc(json!({ "onNodeFailure": "move" })), &stored), "move");
+
+        stored.spec = json!({});
+        assert_eq!(policy(&doc(json!({})), &stored), Value::Null);
+    }
 
     #[test]
     fn yaml_documents_are_bounded() {

@@ -1,11 +1,11 @@
 import type { ServiceInput } from "../../api/types";
 import { Input, Mono } from "../ui";
 import { Grid, ListEditor, NumberInput, PrivilegedHint, RowsEditor, SubBlock } from "./parts";
-import { VOL_RE, pathOk } from "./sections";
+import { VOL_RE, outsideHome, pathOk } from "./sections";
 
 /** Container: bind mounts and tmpfs mounts. */
 export function VolumesSection({ value, set, home }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; home: string }) {
-  const outside = value.volumes.some((v) => v && VOL_RE.test(v) && !(v.split(":")[0] ?? "").startsWith(`${home}/`) && v.split(":")[0] !== home);
+  const outside = value.volumes.some((v) => outsideHome(v, home));
   return (
     <Grid>
       <SubBlock
@@ -13,7 +13,7 @@ export function VolumesSection({ value, set, home }: { value: ServiceInput; set:
         badge={outside ? <PrivilegedHint /> : undefined}
         hint={
           <>
-            <Mono>/host/path:/container/path[:ro]</Mono>. Paths under <Mono>{home}</Mono> need nothing extra; other host paths need stack.privileged unless an administrator approved the root.
+            <Mono>/host/path:/container/path[:ro]</Mono>, or <Mono>name:/container/path[:ro]</Mono> for a Docker volume. Named volumes and paths under <Mono>{home}</Mono> need nothing extra; other host paths need stack.privileged unless an administrator approved the root.
           </>
         }
       >

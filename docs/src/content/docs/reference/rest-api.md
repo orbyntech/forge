@@ -2810,12 +2810,12 @@ all of them. `project` and `environment` narrow the count as on the feed.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| PUT | `/services/{id}/deploy-strategy` | `deploy` on the service — `{follow, allow_name_change?}` → `{mode, active, strategy}`. `follow: true` makes `POST /services/{id}/deploy`, webhooks and watched tags [roll out with the release strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy). `422` with the reason when it cannot run. Audited as `service.deploy_strategy` |
+| PUT | `/services/{id}/deploy-strategy` | `deploy` on the service — `{follow?, strategy?, startup_timeout_secs?, stabilization_secs?, drain_secs?, allow_name_change?}` → `{mode, active, strategy, chosen, startup_timeout_secs, stabilization_secs, drain_secs}`. What you leave out stays as it is. `strategy` is `rolling`, `blue-green`, `canary`, `manual` or `recreate`. `follow: true` makes `POST /services/{id}/deploy`, webhooks and watched tags [roll out with the release strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy). `422` with the reason when it cannot run. Audited as `service.deploy_strategy` |
 
 `GET /services/{id}` returns the same object as `deploy_strategy`: `mode` is
 `off`, `on` or `auto` (on once an endpoint routes to the service), `active`
-says whether a deploy uses the strategy now, and `strategy` names it. While it
-is active, `POST /services/{id}/deploy` returns the runtime installs and one
+says whether a deploy uses the strategy now, `strategy` names it and `chosen` says whether it was
+set here (otherwise it is the last release's, or `rolling`). While it is active, `POST /services/{id}/deploy` returns the runtime installs and one
 `deploy.rollout` job, which runs until the rollout ends.
 
 `image` in a document call replaces the image of the document.

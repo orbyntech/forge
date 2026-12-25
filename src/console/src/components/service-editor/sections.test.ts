@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Service } from "../../api/types";
-import { containerNameOf, looksSecret, parseDotenv, serviceUser } from "./sections";
+import { VOL_RE, containerNameOf, looksSecret, outsideHome, parseDotenv, serviceUser } from "./sections";
 
 describe("parseDotenv", () => {
   it("reads KEY=value lines, export prefixes and quotes", () => {
@@ -50,5 +50,19 @@ describe("containerNameOf", () => {
 
   it("falls back to the environment's name", () => {
     expect(containerNameOf({ name: "api", spec: {} } as unknown as Service, "prod")).toBe("forge-app-prod-api");
+  });
+});
+
+describe("volumes", () => {
+  const home = "/srv/forge/apps/staging/shop";
+
+  it("takes host folders and named volumes", () => {
+    for (const v of ["/srv/data:/data", "/srv/data:/data:ro", "shop-data:/data", "pg_data.1:/var/lib/postgresql/data:rw"]) expect(VOL_RE.test(v), v).toBe(true);
+    for (const v of ["", "/data", "./data:/data", "-x:/data", "data:data", "data:/data:z", "a b:/data", `${"v".repeat(65)}:/data`]) expect(VOL_RE.test(v), v).toBe(false);
+  });
+
+  it("only host folders outside the home folder need a privilege", () => {
+    expect(outsideHome("/opt/app:/data", home)).toBe(true);
+    for (const v of ["shop-data:/data", `${home}:/data`, `${home}/data:/data`, "/opt/app"]) expect(outsideHome(v, home), v).toBe(false);
   });
 });

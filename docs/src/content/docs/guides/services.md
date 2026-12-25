@@ -69,7 +69,7 @@ use **Settings → Project → Change…** to attach it. See
    nodes to run on; each chosen node runs a replica. On a Swarm cluster,
    Docker places the replicas; set them under **Configure → Swarm**.
 4. Under **Configure**, fill in the sections (see
-   [Configuration sections](#configuration-sections)). The rail on the left
+   [Configuration sections](#configuration-sections)). The list on the left
    marks each section as complete, needing input or in error; select one to
    scroll to it.
 5. Under **Review**, check what Forge will run. Leave **Deploy now** on to
@@ -82,7 +82,9 @@ use **Settings → Project → Change…** to attach it. See
    root on that folder. Nothing runs yet. You can upload the code into the
    folder first, in the node's **Files** tab with the root named after the
    service (see [Manage files](/docs/guides/manage-files/)).
-6. If you did not deploy in step 5, select **Deploy** on the service page.
+6. If you did not deploy in step 5, select **Deploy** on the service page and
+   confirm. The dialog says which image goes to which nodes, and whether the
+   service is interrupted.
 
 Each node gets its own durable job. **Start**, **Stop**, **Restart** and
 **Logs** are per node: **Logs** is in the node's row, the others are in its
@@ -685,10 +687,14 @@ endpoint routes to them. For a service you already had:
 2. Turn on **Use the release strategy**. Forge checks that the strategy can
    run, and refuses with the reason if it cannot.
 3. If other services use the container's name, Forge lists them. Change them
-   to the endpoint's name first, or select **Turn on anyway**.
+   to the endpoint's name first, or select **Continue anyway**.
 
-The strategy is the one of the service's last release. To choose another, such
-as `blue-green`, [deploy a document](/docs/guides/deploy-with-yaml/) once.
+Under **Strategy**, pick **Rolling**, **Blue-green**, **Canary**, **Manual** or
+**Recreate** ([what each does](/docs/concepts/deployments/)). Until you pick
+one, a deploy uses the strategy of the service's last release, or rolling.
+**Timings** sets the startup timeout, the stabilization period and the drain
+timeout; what you do not change follows the last release too. A
+[document](/docs/guides/deploy-with-yaml/) always uses the strategy it names.
 Read [Both versions use the same data](/docs/concepts/deployments/#both-versions-use-the-same-data)
 before you turn it on for a service with a database.
 
@@ -867,6 +873,10 @@ Each runtime's `/etc/forge/pkgs/<id>.env` (`FORGE_PKG_*` variables) is loaded to
 The editor shows the sections of the kind you picked. On edit, changing the
 kind asks first and clears the other kind's fields.
 
+On the **Settings** tab, the sections under **Definition** take effect with the
+next deploy, and the ones under **Service** (release strategy, deploy triggers,
+logging, tags and the danger zone) at once.
+
 | Systemd section | Contents |
 | --- | --- |
 | **Basics** | Project, environment, name, placement |
@@ -888,7 +898,7 @@ kind asks first and clears the other kind's fields.
 | **Limits** | CPU and memory limits, ulimits (soft / hard, `-1` = unlimited) |
 | **Security** | Read-only root filesystem, dropped and added capabilities, devices (`/dev/…`, permissions from `rwm`), sysctls |
 | **Environment variables** | **Grid** or **Bulk edit**, **Paste .env**, package variables |
-| **Health checks** | Docker `HEALTHCHECK`: command, interval, timeout, retries, start period |
+| **Health checks** | Docker `HEALTHCHECK`: command, interval, timeout, retries, start period, start interval |
 | **Advanced** | Log rotation size, labels; **Form / YAML** toggle |
 
 **Privileged settings.** Added capabilities, devices and sysctls, like host
@@ -905,7 +915,8 @@ someone else saved the service in the meantime, **Save** stops with a notice
 that keeps your edits on screen; **Reload** loads the latest version and
 discards them. Validation errors from the server show above the editor.
 
-**Volumes.** A container volume is `<host path>:<container path>[:ro]`.
+**Volumes.** A container volume is `<host path>:<container path>[:ro]`, or
+`<volume name>:<container path>[:ro]` for a named Docker volume.
 Which host paths you can mount depends on your rights:
 
 | Host path | Who can deploy it |

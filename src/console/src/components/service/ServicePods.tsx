@@ -26,19 +26,33 @@ interface PodActions {
   denied?: string;
 }
 
+/** An action the page sent and a node has not finished yet. */
+interface Acting {
+  serverId: string;
+  action: string;
+}
+
+const DOING: Record<string, string> = { start: "starting", stop: "stopping", restart: "restarting" };
+
+/** The pod while `acting` works on it: the node answers only once it is done, so its reported state would stay as it was. */
+function during(pod: Pod, acting: Acting | undefined): Pod {
+  const state = pod.serving && acting?.serverId === pod.serverId ? DOING[acting.action] : undefined;
+  return state ? { ...pod, tone: "warn", busy: true, state, why: `The node is ${state} it` } : pod;
+}
+
 /**
  * Where a service runs: one box per node and a row per pod in it, with its
  * menu. While a rollout replaces a pod, the old and the new one are listed
  * together with their share of the traffic.
  */
-export function ServicePods({ s, rollout, ...on }: { s: TreeService; rollout?: FeedDeployment } & PodActions) {
+export function ServicePods({ s, rollout, acting, ...on }: { s: TreeService; rollout?: FeedDeployment; acting?: Acting } & PodActions) {
   const rm = useRowMenu();
   return (
     <div className="col" style={{ gap: 12 }}>
       {rollout && <Rollout id={rollout.id} onOpen={on.onRollout} />}
       <div className="topo">
         {s.placements.map((p) => {
-          const pods = s.pods.filter((x) => x.serverId === p.serverId);
+          const pods = s.pods.filter((x) => x.serverId === p.serverId).map((x) => during(x, acting));
           return (
             <div key={p.key} className="nodebox">
               <div className="row">

@@ -203,6 +203,7 @@ export function Confirm({
   busy,
   disabled,
   cancelLabel = "Cancel",
+  confirmVariant = "danger",
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -215,13 +216,15 @@ export function Confirm({
   disabled?: boolean;
   /** Label of the dismiss button (e.g. "Keep running" when the action itself is a cancel). */
   cancelLabel?: string;
+  /** `primary` for an ordinary action that only wants a second look. */
+  confirmVariant?: "danger" | "primary";
 }) {
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={title}>
       <div className="text-muted">{body}</div>
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
-        <Button variant="danger" onClick={onConfirm} disabled={busy || disabled}>
+        <Button variant={confirmVariant} onClick={onConfirm} disabled={busy || disabled}>
           {busy && <Loader2 className="size-4 animate-spin" />}
           {confirmLabel}
         </Button>

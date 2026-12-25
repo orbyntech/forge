@@ -16,7 +16,7 @@ import { FeedDeploymentDrawer } from "../deploy/FeedDeploymentDrawer";
 import { PrincipalName } from "../PrincipalName";
 import { DataTable, type Column, type GroupLevel } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge, type FTone } from "../ui/forge";
-import { PodsCell } from "./Pods";
+import { PodDots, PodsCell } from "./Pods";
 import { replicasOf, svcStatus } from "./status";
 
 /** A project's letter tile in its colour. */
@@ -295,7 +295,8 @@ export function ServicesTable({
       error={error}
       empty={empty}
       storageKey={storageKey}
-      sort="status"
+      // Not by status: rows would move while a service deploys, under the pointer.
+      sort="name"
     />
   );
 }
@@ -303,30 +304,25 @@ export function ServicesTable({
 /** A service as a card (environment page): kind, nodes, replicas, last change. */
 export function ServiceCard({ row }: { row: WorkloadRow }) {
   const { s } = row;
-  const [run, want] = replicasOf(s);
-  const status = svcStatus(s);
+  // The name's link covers the card. The pods have links of their own above it,
+  // and so do the parts with a hover text; the keyboard skips those repeats.
+  const again = { to: "/services/$serviceId", params: { serviceId: s.id }, tabIndex: -1 } as const;
   return (
-    <Link to="/services/$serviceId" params={{ serviceId: s.id }} className="card click svc" style={{ textDecoration: "none" }}>
+    <div className="card click svc">
       <div className="top2">
         <ProjectTile project={row.project} letter={s.name[0]} />
         <div className="grow" style={{ minWidth: 0 }}>
-          <b className="trunc" style={{ display: "block" }} title={s.name}>
-            {s.name}
-          </b>
-          <div className="xs faint mono trunc" title={s.service.spec?.image ?? ""}>
+          <Link to="/services/$serviceId" params={{ serviceId: s.id }} className="svc-open trunc" title={s.name}>
+            <b>{s.name}</b>
+          </Link>
+          <Link {...again} className="svc-up xs faint mono trunc" title={s.service.spec?.image ?? ""}>
             {s.service.spec?.image || s.service.spec?.command || "—"}
-          </div>
+          </Link>
         </div>
-        <StatusBadge status={status} />
-      </div>
-      <div className="row wrap">
         <KindBadge runtime={s.runtime} />
       </div>
-      <div className="meta">
-        <span title="Running / wanted replicas">
-          <Layers />
-          {run}/{want}
-        </span>
+      <PodsCell s={s} />
+      <Link {...again} className="svc-up meta">
         <span className="trunc" style={{ maxWidth: 200 }} title={s.placements.map((p) => p.nodeName).join(", ")}>
           <ServerIcon />
           {s.swarm ? "Swarm" : s.placements.map((p) => p.nodeName).join(", ") || "no nodes"}
@@ -335,8 +331,8 @@ export function ServiceCard({ row }: { row: WorkloadRow }) {
           <Clock />
           {ago(s.service.updated_at)}
         </span>
-      </div>
-    </Link>
+      </Link>
+    </div>
   );
 }
 
@@ -418,6 +414,7 @@ export function EnvCard({ env, projectId, cluster }: { env: TreeEnv; projectId: 
                   <span className="grow trunc" title={x.name}>
                     {x.name}
                   </span>
+                  <PodDots s={x} />
                   <span className="faint xs mono">
                     {run}/{want}
                   </span>

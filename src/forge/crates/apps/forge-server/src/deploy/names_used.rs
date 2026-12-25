@@ -38,8 +38,8 @@ impl NameUses {
         }
 
         format!(
-            "the first side-by-side release takes the container name `{}` away, and other services still use it: {}. \
-             Point them at an endpoint name first, or confirm the change (`--allow-name-change` in the CLI)",
+            "{} is still in use by {}. The first side-by-side release renames this container, so the old name stops \
+             working. Point those services at an endpoint name first, or confirm the change",
             self.container,
             who.join(", ")
         )

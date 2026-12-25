@@ -574,6 +574,8 @@ export interface HealthCheck {
   timeout_secs: number;
   retries: number;
   start_period_secs: number;
+  /** Seconds between checks until the first passes; unset or 0: Forge picks 2. */
+  start_interval_secs?: number;
 }
 
 export interface ServiceInstance {
@@ -593,12 +595,26 @@ export interface ServiceInstance {
   exit_code?: number | null;
 }
 
+export type ReleaseStrategy = "rolling" | "blue-green" | "canary" | "manual" | "recreate";
+
 export interface DeployStrategy {
   /** `auto`: on once an endpoint routes to the service. */
   mode: "off" | "on" | "auto";
   /** Deploy, webhooks and watched tags roll out with `strategy` now. */
   active: boolean;
-  strategy: string;
+  strategy: ReleaseStrategy;
+  /** Someone picked `strategy`; otherwise it is the last release's. Absent before 0.1.1. */
+  chosen?: boolean;
+  /** Seconds; absent on older servers. */
+  startup_timeout_secs?: number;
+  stabilization_secs?: number;
+  drain_secs?: number;
+}
+
+/** `PUT /services/{id}/deploy-strategy`; what is left out stays. */
+export interface DeployStrategyInput extends Partial<Pick<DeployStrategy, "strategy" | "startup_timeout_secs" | "stabilization_secs" | "drain_secs">> {
+  follow?: boolean;
+  allow_name_change?: boolean;
 }
 
 export interface Service {

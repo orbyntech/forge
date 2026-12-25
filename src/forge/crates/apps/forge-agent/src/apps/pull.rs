@@ -49,6 +49,25 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
     Err(AppsError::PullRetries { from: from.to_owned(), tag: tag.to_owned(), last })
 }
 
+/// Makes `image` available. One named by digest that the node already has
+/// cannot have changed, so the registry is not asked: a redeploy or a
+/// rollback also works while the registry is away. A tag is always looked
+/// up; Docker then downloads only the layers the node lacks.
+pub(crate) async fn fetch(socket: &Path, image: &str, auth: Option<&RegistryAuth>) -> AppsResult<()> {
+    let (from, tag, reference) = pull_ref(image);
+
+    if tag.starts_with("sha256:") {
+        let path = format!("/images/{reference}/json");
+        let here = docker::call_at(socket, "GET", &path, None, Duration::from_secs(15)).await;
+
+        if here.is_ok_and(|(status, _)| status == 200) {
+            return Ok(());
+        }
+    }
+
+    pull(socket, &from, &tag, auth).await
+}
+
 /// A registry that refused the credentials, or wanted some.
 pub(crate) fn refused_pull_error(e: &str) -> bool {
     let e = e.to_ascii_lowercase();

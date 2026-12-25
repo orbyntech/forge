@@ -98,6 +98,36 @@ impl DeploymentState {
     }
 }
 
+/// How a release replaces the one that serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Strategy {
+    /// Stop every copy, then start the new release everywhere: downtime.
+    Recreate,
+    /// Node by node (or batch by batch).
+    #[default]
+    Rolling,
+    /// New release on every node next to the old, then all traffic at once.
+    BlueGreen,
+    /// New release next to the old, traffic shifted in weighted steps.
+    Canary,
+    /// Rolling, but each batch waits for an approval.
+    Manual,
+}
+
+impl Strategy {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Recreate => "recreate",
+            Self::Rolling => "rolling",
+            Self::BlueGreen => "blue-green",
+            Self::Canary => "canary",
+            Self::Manual => "manual",
+        }
+    }
+}
+
 /// Why a deployment was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

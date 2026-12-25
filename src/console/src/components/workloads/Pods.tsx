@@ -106,6 +106,20 @@ function PodCircles({ s }: { s: TreeService }) {
   );
 }
 
+/** The circles without links or cards, for a place that is a link itself. */
+export function PodDots({ s }: { s: TreeService }) {
+  return (
+    <span className="pods pod-dots">
+      {s.pods.slice(0, SHOWN).map((p) => (
+        <span key={p.key} title={`${p.nodeName}: ${p.state}`}>
+          <PodCircle pod={p} />
+        </span>
+      ))}
+      {s.pods.length > SHOWN && <em>+{s.pods.length - SHOWN}</em>}
+    </span>
+  );
+}
+
 /** Status and replicas in one cell: the pods, how many of the wanted ones run, and the service's status word. */
 export function PodsCell({ s }: { s: TreeService }) {
   const status = svcStatus(s);

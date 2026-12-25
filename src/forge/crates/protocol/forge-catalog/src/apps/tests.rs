@@ -327,6 +327,7 @@ fn dependencies_and_container_options_are_validated() {
         timeout_secs: 5,
         retries: 3,
         start_period_secs: 0,
+        start_interval_secs: 0,
     });
     assert!(s.validate().is_err(), "health check is for containers");
 

@@ -1,8 +1,9 @@
 //! `forge deploy strategy`: whether **Deploy**, webhooks and watched tags
 //! roll a service out with its release strategy (D-313).
 
-use clap::ValueEnum;
+use clap::{Args, ValueEnum};
 use forge_api_types::deployment::StrategyInput;
+use forge_core::deploy::Strategy;
 use serde_json::Value;
 
 use super::service_id;
@@ -21,34 +22,73 @@ pub enum Follow {
     Off,
 }
 
+/// How long a rollout waits, in seconds.
+#[derive(Debug, Clone, Copy, Args)]
+pub struct Timings {
+    /// Longest wait for a new copy to become ready.
+    #[arg(long, value_name = "SECONDS")]
+    pub startup_timeout: Option<u64>,
+    /// How long it must then stay ready before it gets traffic.
+    #[arg(long, value_name = "SECONDS")]
+    pub stabilization: Option<u64>,
+    /// How long the old copy keeps running to finish its requests.
+    #[arg(long, value_name = "SECONDS")]
+    pub drain: Option<u64>,
+}
+
+/// The release strategies, as `--type` takes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Kind {
+    /// Node by node.
+    Rolling,
+    /// Every new copy first, then all the traffic at once.
+    BlueGreen,
+    /// A growing share of the traffic: 10 %, 50 %, then all.
+    Canary,
+    /// Node by node, each after an approval.
+    Manual,
+    /// Stop the old copies first: an interruption.
+    Recreate,
+}
+
+impl From<Kind> for Strategy {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Rolling => Self::Rolling,
+            Kind::BlueGreen => Self::BlueGreen,
+            Kind::Canary => Self::Canary,
+            Kind::Manual => Self::Manual,
+            Kind::Recreate => Self::Recreate,
+        }
+    }
+}
+
 /// One sentence for people.
 fn describe(v: &Value) -> String {
     let strategy = v["strategy"].as_str().unwrap_or("rolling");
 
     match (v["mode"].as_str(), v["active"] == true) {
         (_, true) => format!("On: deploys roll out with the {strategy} strategy"),
-        (Some("auto"), false) => "Off until an endpoint routes to the service: deploys replace it in place".to_owned(),
+        (Some("auto"), false) => {
+            format!("Off until an endpoint routes to the service, then {strategy}: deploys replace it in place")
+        }
         _ => "Off: deploys replace the service in place".to_owned(),
     }
 }
 
-/// Shows the setting, after changing it to `set` when given.
-pub(super) async fn run(
-    g: &Global,
-    api: &mut Api,
-    svc: &super::ServiceArg,
-    set: Option<Follow>,
-    allow_name_change: bool,
-) -> Result<()> {
+/// Shows the setting, after making `change` when it asks for one.
+pub(super) async fn run(g: &Global, api: &mut Api, svc: &super::ServiceArg, change: &StrategyInput) -> Result<()> {
     let id = service_id(api, svc).await?;
 
-    let view = match set {
-        Some(f) => {
-            let body = serde_json::to_value(StrategyInput { follow: f == Follow::On, allow_name_change })?;
+    let nothing = StrategyInput { allow_name_change: change.allow_name_change, ..StrategyInput::default() };
+
+    let view = match change {
+        c if *c == nothing => api.get(&format!("/api/v1/services/{}", enc(&id))).await?["deploy_strategy"].clone(),
+        _ => {
+            let body = serde_json::to_value(change)?;
             api.call(reqwest::Method::PUT, &format!("/api/v1/services/{}/deploy-strategy", enc(&id)), Some(&body))
                 .await?
         }
-        None => api.get(&format!("/api/v1/services/{}", enc(&id))).await?["deploy_strategy"].clone(),
     };
 
     if g.output == Format::Table {

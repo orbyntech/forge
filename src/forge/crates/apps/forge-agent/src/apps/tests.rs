@@ -183,6 +183,35 @@ async fn a_pull_carries_the_registry_credential_only_when_given() {
     assert_eq!(header(&seen[1], "x-registry-auth"), None, "a public image sends no credential");
 }
 
+/// An image named by digest that the node has is not asked for again; a tag
+/// always is, because it can move.
+#[tokio::test]
+async fn an_image_the_node_has_by_digest_is_not_pulled_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(dir.path(), "200 OK", "{}");
+    let digest = format!("ghcr.io/acme/app@sha256:{}", "a".repeat(64));
+
+    fetch(&socket, &digest, None).await.unwrap();
+    let asked = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with(&format!("GET http://docker/v1.43/images/{digest}/json")), "{asked:?}");
+
+    fetch(&socket, "ghcr.io/acme/app:1", None).await.unwrap();
+    let asked = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("POST http://docker/v1.43/images/create?"), "{asked:?}");
+
+    // Not there: pulled by its digest.
+    let empty = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(empty.path(), "404 Not Found", "{\"message\":\"no such image\"}");
+    assert!(fetch(&socket, &digest, None).await.is_err());
+    let asked = seen.lock().unwrap().clone();
+    assert!(
+        asked[1].starts_with("POST http://docker/v1.43/images/create?fromImage=ghcr.io/acme/app&tag=sha256:"),
+        "{asked:?}"
+    );
+}
+
 /// `unauthorized` is not a network blip: the pull fails at once, and
 /// the message names the registry host but never the credential.
 #[tokio::test]
@@ -521,4 +550,25 @@ async fn a_deploy_on_a_reserved_host_port_is_refused_first() {
 
     let e = run("deploy", &spec, 0, None).await.unwrap_err().to_string();
     assert!(e.contains("host port 5341/tcp is reserved"), "{e}");
+}
+
+/// Docker drops a start interval sent with an API version older than 1.44,
+/// and refuses that version when the engine is older.
+#[tokio::test]
+async fn a_start_interval_is_sent_so_that_docker_keeps_it() {
+    let body = json!({ "Healthcheck": { "StartInterval": 1 } });
+    let plain = json!({ "Healthcheck": { "StartInterval": 0 } });
+    let t = std::time::Duration::from_secs(5);
+
+    for (engine, sent) in [(r#"{"ApiVersion":"1.51"}"#, "v1.44"), (r#"{"ApiVersion":"1.43"}"#, "v1.43")] {
+        let dir = tempfile::tempdir().unwrap();
+        let (socket, seen) = fake_docker(dir.path(), "200 OK", engine);
+
+        crate::docker::call_at(&socket, "POST", "/containers/create", Some(&body), t).await.unwrap();
+        crate::docker::call_at(&socket, "POST", "/containers/create", Some(&plain), t).await.unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen[1].starts_with(&format!("POST http://docker/{sent}/containers/create ")), "{seen:?}");
+        assert!(seen[2].starts_with("POST http://docker/v1.43/containers/create "), "{seen:?}");
+    }
 }

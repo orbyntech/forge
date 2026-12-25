@@ -45,6 +45,8 @@ use gates::{Verdict, failing_checks, judge};
 /// Longest a deploy on one node may take (image pulls, runtime installs).
 const DEPLOY_WAIT: Duration = Duration::from_secs(35 * 60);
 const PROBE_WAIT: Duration = Duration::from_secs(60);
+/// Longest pause between two probes of a new copy.
+const PROBE_EVERY: Duration = Duration::from_secs(1);
 const RETIRE_WAIT: Duration = Duration::from_secs(120);
 /// How often a canary's gates look at the traffic.
 const ANALYSIS_EVERY: Duration = Duration::from_secs(15);
@@ -454,7 +456,7 @@ impl DeployJob {
                 )));
             }
 
-            tokio::time::sleep(self.tick).await;
+            tokio::time::sleep(self.tick.min(PROBE_EVERY)).await;
         }
 
         if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {

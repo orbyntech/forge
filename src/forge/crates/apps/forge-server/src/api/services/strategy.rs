@@ -3,6 +3,8 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
+use forge_api_types::deployment::StrategyInput;
+use forge_catalog::deploy::RolloutChoice;
 use forge_core::deploy::DeploymentKind;
 use forge_core::deploy_feed::DeploySource;
 use forge_core::model::{Job, Service};
@@ -53,35 +55,60 @@ pub(crate) async fn names_refusal(state: &WorkloadsState, caller: &Caller, p: &P
 }
 
 /// `PUT /services/{id}/deploy-strategy`: whether ordinary deploys follow the
-/// release strategy (`deploy` on the service).
+/// release strategy, and which one (`deploy` on the service).
 pub async fn set_strategy(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<forge_api_types::deployment::StrategyInput>,
+    Json(input): Json<StrategyInput>,
 ) -> ApiResult<Json<StrategyView>> {
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
 
-    // Checked now, so the webhook that comes first does not find out.
-    if input.follow {
-        if state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
-            return Err(ApiError::conflict("Docker Swarm updates this service; it has its own update settings"));
-        }
+    let picked = RolloutChoice {
+        strategy: input.strategy,
+        startup_timeout_secs: input.startup_timeout_secs,
+        stabilization_secs: input.stabilization_secs,
+        drain_secs: input.drain_secs,
+    };
+    picked.check().map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-        let p = state.deploy.prepare_current(&app, &ImageChange::Keep, &caller.principal()).await?;
-        guard_names(&state, &caller, &p, input.allow_name_change).await?;
+    if input.follow.is_none() && picked == RolloutChoice::default() {
+        return Err(ApiError::bad_request("send `follow`, `strategy` or a timing"));
     }
 
-    let mode = if input.follow { Mode::On } else { Mode::Off };
-    let setting = Setting { mode, allow_name_change: input.follow && input.allow_name_change };
+    if input.follow != Some(false) && state.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
+        return Err(ApiError::conflict("Docker Swarm updates this service; it has its own update settings"));
+    }
+
+    let stored = state.deploy.strategy_setting(app.id).await?;
+
+    let mode = match input.follow {
+        Some(true) => Mode::On,
+        Some(false) => Mode::Off,
+        None => stored.mode,
+    };
+
+    // A confirmation counts until the switch is set again.
+    let confirmed = input.allow_name_change || (input.follow.is_none() && stored.allow_name_change);
+    let setting = Setting { mode, allow_name_change: mode != Mode::Off && confirmed, choice: picked.or(stored.choice) };
+
+    // Checked now, so the webhook that comes first does not find out.
+    if state.deploy.follows_in(&app, mode).await? {
+        let p = state.deploy.prepare_as(&app, &ImageChange::Keep, &setting.choice, &caller.principal()).await?;
+        guard_names(&state, &caller, &p, confirmed).await?;
+    }
+
     state.deploy.set_strategy(app.id, setting).await?;
     caller
         .audit(
             AUDIT_STRATEGY,
             &svc_ref(app.id),
             Some(app.workspace_id),
-            json!({ "service": app.name, "mode": mode, "allow_name_change": setting.allow_name_change }),
+            json!({
+                "service": app.name, "mode": mode, "picked": setting.choice,
+                "allow_name_change": setting.allow_name_change,
+            }),
         )
         .await;
 
