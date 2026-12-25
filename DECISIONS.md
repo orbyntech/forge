@@ -2134,3 +2134,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Every email uses the app name and logo from **Settings → Branding**, read through the `MailBranding` port for each message. The console stores a square PNG of the logo beside it, attached inline as Forge's own mark is. Without a picture that mail clients show, the email has the name only. Reset links, notices and test messages get an HTML part too.
 **Why.** People got mail from "Orbyn Forge" for a console with another name, which looks like phishing.
 **Notes.** The PNG is made in the browser, so the server needs no SVG renderer. Webhook and Slack messages and the CLI keep the Forge name.
+
+## D-307 The server state is a trait object, and tests run with an optimised Cedar and SQLite
+
+**Status.** In force.
+**Decision.** `AppState` wraps `Arc<dyn AsRef<Services> + Send + Sync>` instead of being `Arc<Services>`, and is used the same way through `Deref`. Development builds optimise `cedar-policy`, `cedar-policy-core`, `libsqlite3-sys`, `ring` and `forge-secrets`, as they already did for password hashing.
+**Why.** To prove that a handler is `Send`, the compiler walked every type in the server, about 12 ms for each of 20,000 checks: more than half the build time of `forge-server`. Each test server spent 4 of its 6 seconds validating access policies with unoptimised code.
+**Notes.** No validation was removed. `cargo nextest run` is faster than `cargo test` here, because tests in one process share limits such as password hashing.

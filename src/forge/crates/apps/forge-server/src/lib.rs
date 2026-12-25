@@ -17,6 +17,7 @@ pub mod agent_hub;
 pub mod allowed_hosts;
 pub mod api;
 pub mod app_roots;
+pub mod app_state;
 pub mod auth;
 pub mod bootstrap;
 mod client_addr;

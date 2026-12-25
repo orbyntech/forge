@@ -16,7 +16,7 @@
 //! * `POST /api/v1/deployments/{id}/{pause|resume|abort}` — `deploy`;
 //!   `…/{approve|reject}` — `deploy.approve`, never on one's own deployment.
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Json;
@@ -35,10 +35,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
+use crate::app_state::WeakAppState;
 use crate::auth::{Caller, Ws};
 use crate::deploy::{MAX_LISTED, PlanView, Prepared, RolloutEffects, Starter, TrafficSample};
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AppState, Services};
+use crate::state::AppState;
 
 fn svc_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
@@ -469,7 +470,7 @@ pub async fn request(
 /// endpoints (re-applied as whoever applied them last), health policies and
 /// the edges' traffic figures. Holds the services weakly (they hold the job).
 #[derive(Debug)]
-pub struct ApiEffects(pub Weak<Services>);
+pub struct ApiEffects(pub WeakAppState);
 
 impl ApiEffects {
     fn state(&self) -> DomainResult<AppState> {
@@ -538,5 +539,5 @@ impl RolloutEffects for ApiEffects {
 /// The effects for `state` (wired in `state.rs`).
 #[must_use]
 pub fn effects(state: &AppState) -> Arc<dyn RolloutEffects> {
-    Arc::new(ApiEffects(Arc::downgrade(state)))
+    Arc::new(ApiEffects(state.downgrade()))
 }
