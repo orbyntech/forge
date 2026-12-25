@@ -2222,4 +2222,4 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force. Amends D-166 and D-210.
 **Decision.** The prebuilt artifact's name ends in a hash of the external packages, manifests, Cargo configuration and image. `duckdb-prebuilt.yml` also runs on `develop`, does nothing when the hash is published, and otherwise adds to the newest artifact; it does not compile the `forge-*` crates. Releases link `forge-server` apart from the other binaries, with the same package selection. CI runs lint and tests in parallel, and only pushes save caches.
 **Why.** Every version bump rebuilt DuckDB for up to an hour. The old name ignored features, so v0.0.9, which added `parquet`, compiled DuckDB during the release and took 44 minutes.
-**Notes.** Seven releases, v0.0.6 to v0.1.1, had three different hashes.
+**Notes.** Seven releases, v0.0.6 to v0.1.1, had three different hashes. Fat LTO and one codegen unit stay (D-212): 16 units for the server and agent cut the x86_64 server build from 17 to 11 minutes but made binaries 20 to 40 % larger.
