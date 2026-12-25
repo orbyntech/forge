@@ -119,6 +119,7 @@ pub async fn update(
 
     let items = crate::service_spec::new_vault_items(Some(&app.spec), &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, app.workspace_id, &items, AUDIT_UPDATE).await?;
+    let input = input.keeping_unmentioned(&app);
     apply(&state, &mut app, &ns_slug, input)?;
     state.swarm.check_runtime(app.environment_id, app.runtime.as_str()).await?;
 

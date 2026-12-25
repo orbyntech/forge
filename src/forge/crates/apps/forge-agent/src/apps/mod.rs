@@ -23,6 +23,8 @@ mod common;
 #[cfg(unix)]
 mod container;
 #[cfg(unix)]
+mod first_check;
+#[cfg(unix)]
 mod launcher;
 #[cfg(unix)]
 mod logs;

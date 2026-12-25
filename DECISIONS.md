@@ -2202,3 +2202,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `private` in `access.allow` is replaced on save by loopback, the private IPv4 ranges, 100.64.0.0/10 and the IPv6 unique local addresses. There is no separate kind of internal endpoint and no listen address.
 **Why.** Nginx listens on every address, so a private name or node does not keep others out. The allow list does, on agents of every version, and the stored addresses show exactly who is admitted.
 **Notes.** It does not close the service's own ports or identify callers; the ingress guide says so.
+
+## D-316 Rollouts wait less, and an update keeps what it does not name
+
+**Status.** In force.
+**Decision.** Health gates ask every second, a copy must stay ready for 5 s and drains for 10 s unless a document says otherwise. The agent sets Docker's start period (at least 60 s) and start interval (2 s) on containers with a health check; requests that carry one use Engine API 1.44 where the engine has it, because older versions drop it. An image named by digest that the node has is not pulled. An update or document without `on_node_failure` keeps the stored one; a services file still resets it.
+**Why.** Most of a rollout was waiting: Docker runs the first check after a whole interval. A lost policy changed behaviour silently.
+**Notes.** Releases keep the timings stored with them.
+
+## D-317 The release strategy can be picked for a service
+
+**Status.** In force. Adds to D-313.
+**Decision.** The deploy setting holds an optional strategy, startup timeout, stabilization period and drain timeout. **Deploy**, webhooks and watched tags use what is set, and the last release's for the rest. A deployment document uses the one it names and does not change the setting. Another strategy keeps the last release's timings and approvals; a canary gets the steps 10, 50 and 100.
+**Why.** Choosing blue-green took a YAML document, and turning the switch on silently meant rolling.
+**Notes.** Forge does not go back to the last release's strategy by itself once one is picked.

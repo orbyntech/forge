@@ -400,6 +400,7 @@ impl AppSpec {
                 || !(1..=600).contains(&hc.timeout_secs)
                 || !(1..=20).contains(&hc.retries)
                 || hc.start_period_secs > 3600
+                || hc.start_interval_secs > 3600
             {
                 return Err("health check timings out of range".into());
             }

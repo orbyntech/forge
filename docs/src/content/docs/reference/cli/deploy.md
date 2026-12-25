@@ -39,7 +39,7 @@ placeholders.
 | [`forge deploy releases`](#forge-deploy-releases) | A service's releases, newest first |
 | [`forge deploy release`](#forge-deploy-release) | One release, with the document it was made from |
 | [`forge deploy slots`](#forge-deploy-slots) | The copies of a service on each node, their slot, release and weight |
-| [`forge deploy strategy`](#forge-deploy-strategy) | Shows or sets whether ordinary deploys use the release strategy |
+| [`forge deploy strategy`](#forge-deploy-strategy) | Shows or sets whether ordinary deploys use the release strategy, and which |
 | [`forge deploy redeploy`](#forge-deploy-redeploy) | Rolls out an earlier release again |
 | [`forge deploy rollback`](#forge-deploy-rollback) | Goes back to the release before the current one |
 | [`forge deploy pause`](#forge-deploy-pause) | Holds a running deployment before its next step |
@@ -141,7 +141,7 @@ Steps
    1. start the release on <node-1> (slot b)
    2. wait until <node-1> (slot b) is ready and stable
    3. route traffic: <node-1> slot b 100%, <node-1> slot a 0%
-   4. wait 30s (the old copies finish their requests)
+   4. wait 10s (the old copies finish their requests)
    5. stop <node-1> (slot a)
    6. start the release on <node-2> (slot b)
    ...
@@ -220,7 +220,7 @@ Steps
   ✓  1. start the release on <node-1> (slot b)
   ✓  2. wait until <node-1> (slot b) is ready and stable
   ✓  3. route traffic: <node-1> slot b 100%, <node-1> slot a 0%
-     4. wait 30s (the old copies finish their requests)
+     4. wait 10s (the old copies finish their requests)
      ...
 
 Events
@@ -322,25 +322,30 @@ NODE       SLOT  RELEASE  WEIGHT  STATE  PORTS
 ### forge deploy strategy
 
 Shows or sets whether **Deploy**, webhooks and watched tags roll the service
-out with its release strategy, or replace its copy in place. See [Which
+out with its release strategy, or replace its copy in place, and which
+strategy they use. What you leave out stays as it is. See [Which
 deploys use the strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy).
 Turning it on is refused with the reason when the strategy cannot run.
 Audited as `service.deploy_strategy`.
 
 ```sh
-forge deploy strategy <service> [on|off] [-n <environment>] [--allow-name-change]
+forge deploy strategy <service> [on|off] [--type <type>] [--startup-timeout <seconds>] [--stabilization <seconds>] [--drain <seconds>] [-n <environment>] [--allow-name-change]
 ```
 
 | Argument or flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `<service>` | name or id, required | — | The service | `web` |
-| `<set>` | `on` or `off` | — | The new setting. Leave it out to show the current one | `on` |
+| `<set>` | `on` or `off` | — | The new setting. Without it and `--type`, the command shows the current one | `on` |
+| `--type <TYPE>` | `rolling`, `blue-green`, `canary`, `manual` or `recreate` | the last release's, or `rolling` | The strategy from now on. `canary` moves 10 %, 50 %, then all of the traffic, a minute apart | `--type blue-green` |
+| `--startup-timeout <SECONDS>` | integer, 1–10800 | the last release's, or `300` | Longest wait for a new copy to become ready | `--startup-timeout 120` |
+| `--stabilization <SECONDS>` | integer, 0–3600 | the last release's, or `5` | How long it must then stay ready before it gets traffic | `--stabilization 10` |
+| `--drain <SECONDS>` | integer, 0–3600 | the last release's, or `10` | How long the old copy keeps running to finish its requests | `--drain 20` |
 | `-n`, `--environment <SLUG>` | environment slug | — | The environment when the name is not unique | `-n prod` |
 | `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 
 ```
-$ forge deploy strategy web on
-On: deploys roll out with the rolling strategy
+$ forge deploy strategy web on --type blue-green
+On: deploys roll out with the blue-green strategy
 ```
 
 ### forge deploy redeploy

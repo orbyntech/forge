@@ -14,10 +14,10 @@ import { NetworkSection } from "./NetworkSection";
 import { ResourcesSection } from "./ResourcesSection";
 import { RunSection } from "./RunSection";
 import { RuntimeSection } from "./RuntimeSection";
+import { type RailGroup, SectionRail } from "./SectionRail";
 import { SecuritySection } from "./SecuritySection";
 import { CLEARED_ON_SWITCH, KINDS, privilegedOf, type BasicsState, type SectionId, sectionDomId, sectionIssues, sectionsFor, switchKind } from "./sections";
 import { StartSection } from "./StartSection";
-import { StatusMark } from "./StatusMark";
 import { StorageSection } from "./StorageSection";
 import { SwarmSection } from "./SwarmSection";
 import { LogFilesField } from "./LogFilesField";
@@ -55,9 +55,8 @@ export interface ServiceEditorProps {
 }
 
 /**
- * The service editor: two kind cards on top, then a sticky rail of the kind's
- * sections (with complete / needs input / error markers) beside wide,
- * always-open section cards. Shared by **New service** and the service's
+ * The service editor: two kind cards on top, then the section rail beside
+ * wide, always-open section cards. Shared by **New service** and the service's
  * **Configuration** tab; the page owns the form object and the action bar.
  */
 export function ServiceEditor({ value, onChange, mode, basics, basicsState, facts, serviceId, swarm = false, environmentId, extras = [] }: ServiceEditorProps) {
@@ -74,11 +73,10 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
     if (mode === "edit") setUi((u) => ({ ...u, pendingKind: k }));
     else onChange(switchKind(value, k));
   };
-  const jump = (domId: string) => {
-    const el = document.getElementById(domId);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-    el?.querySelector<HTMLElement>("input,select,textarea,button")?.focus({ preventScroll: true });
-  };
+  const groups: RailGroup[] = [
+    { label: "Definition", note: "Applied by the next deploy", items: sections.map((x) => ({ domId: sectionDomId(x.id), label: x.label, icon: x.icon, status: issues[x.id].status })) },
+    ...(extras.length ? [{ label: "Service", note: "Applied at once", items: extras.map((x) => ({ domId: extraDomId(x.id), label: x.label, icon: x.icon })) }] : []),
+  ];
 
   const body = (id: SectionId): { node: ReactNode; actions?: ReactNode } => {
     switch (id) {
@@ -148,61 +146,38 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
               disabled={off}
               title={off ? "This environment's cluster runs Docker Swarm, which runs containers only" : undefined}
               onClick={() => pickKind(k.id)}
-              className={`press flex disabled:cursor-not-allowed disabled:opacity-50 min-w-0 items-start gap-3 rounded-lg border p-4 text-left focus-visible:outline-2 focus-visible:outline-accent ${on ? "border-accent bg-accent-soft/60" : "border-line bg-panel hover:border-line-strong"}`}
+              className={`press flex disabled:cursor-not-allowed disabled:opacity-50 min-w-0 items-start gap-3 rounded-lg border text-left ${mode === "edit" ? "px-3 py-2.5" : "p-4"} focus-visible:outline-2 focus-visible:outline-accent ${on ? "border-accent bg-accent-soft/60" : "border-line bg-panel hover:border-line-strong"}`}
             >
-              <span className={`grid size-10 shrink-0 place-items-center rounded-md ${on ? "bg-accent text-white" : "bg-panel-2 text-muted"}`}>
+              <span className={`grid ${mode === "edit" ? "size-8" : "size-10"} shrink-0 place-items-center rounded-md ${on ? "bg-accent text-white" : "bg-panel-2 text-muted"}`}>
                 <k.icon className="size-5" aria-hidden />
               </span>
               <span className="min-w-0">
                 <span className={`block text-sm font-semibold ${on ? "text-accent" : ""}`}>{k.label}</span>
                 <span className="block text-xs text-muted">{k.description}</span>
-                <span className="mt-1 block text-2xs text-faint">{off ? "Not available: the cluster runs Docker Swarm, which runs containers only." : k.needs}</span>
+                {(off || mode === "create") && <span className="mt-1 block text-2xs text-faint">{off ? "Not available: the cluster runs Docker Swarm, which runs containers only." : k.needs}</span>}
               </span>
             </button>
           );
         })}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="Sections" className="self-start lg:sticky lg:top-4">
-          <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
-            {sections.map((s) => (
-              <li key={s.id} className="shrink-0">
-                <button
-                  type="button"
-                  onClick={() => jump(sectionDomId(s.id))}
-                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm-dense text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <s.icon className="size-3.5 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{s.label}</span>
-                  <StatusMark status={issues[s.id].status} />
-                </button>
-              </li>
-            ))}
-            {extras.length > 0 && <li aria-hidden className="hidden lg:my-1 lg:block lg:border-t lg:border-line" />}
-            {extras.map((x) => (
-              <li key={x.id} className="shrink-0">
-                <button
-                  type="button"
-                  onClick={() => jump(extraDomId(x.id))}
-                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm-dense text-muted hover:bg-panel-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <x.icon className="size-3.5 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{x.label}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
+      <div className="sedit">
+        <SectionRail groups={groups} showDone={mode === "create"} />
         <div className="min-w-0 space-y-4">
           {sections.map((s) => {
             const b = body(s.id);
             return (
-              <SectionCard key={s.id} meta={s} domId={sectionDomId(s.id)} status={issues[s.id].status} messages={issues[s.id].messages} actions={b.actions}>
+              <SectionCard key={s.id} meta={s} domId={sectionDomId(s.id)} status={mode === "create" || issues[s.id].status !== "complete" ? issues[s.id].status : undefined} messages={issues[s.id].messages} actions={b.actions}>
                 {b.node}
               </SectionCard>
             );
           })}
+          {extras.length > 0 && (
+            <div className="sedit-part">
+              <b>Service</b>
+              <span>These take effect at once, without a deploy.</span>
+            </div>
+          )}
           {extras.map((x) => (
             <SectionCard key={x.id} meta={x} domId={extraDomId(x.id)}>
               {x.node}

@@ -302,3 +302,35 @@ fn recreate_replaces_everything_at_once() {
     let Step::Start { targets } = &p.steps[0] else { panic!() };
     assert_eq!(targets.len(), 2);
 }
+
+#[test]
+fn another_strategy_keeps_the_timings_and_gets_its_own_steps() {
+    let slow = RolloutPolicy { drain_secs: 77, approval: true, ..RolloutPolicy::default() };
+
+    let canary = slow.clone().with_strategy(Strategy::Canary);
+    assert_eq!((canary.drain_secs, canary.approval, canary.replacement), (77, true, Replacement::StartFirst));
+    assert_eq!(canary.steps.iter().map(|s| s.weight).collect::<Vec<_>>(), [10, 50, 100]);
+
+    // Picking what it already is changes nothing.
+    let own = RolloutPolicy { steps: canary.steps[1..].to_vec(), ..canary };
+    assert_eq!(own.clone().with_strategy(Strategy::Canary), own);
+    assert_eq!(slow.clone().with_strategy(Strategy::Rolling), slow);
+
+    assert!(own.with_strategy(Strategy::BlueGreen).steps.is_empty());
+}
+
+#[test]
+fn a_choice_sets_only_what_it_names() {
+    let policy = RolloutPolicy { startup_timeout_secs: 90, drain_secs: 30, ..RolloutPolicy::default() };
+    let earlier =
+        RolloutChoice { strategy: Some(Strategy::BlueGreen), drain_secs: Some(3), ..RolloutChoice::default() };
+    let choice = RolloutChoice { drain_secs: Some(0), ..RolloutChoice::default() }.or(earlier);
+
+    let p = policy.clone().with(&choice);
+    assert_eq!((p.strategy, p.startup_timeout_secs, p.drain_secs), (Strategy::BlueGreen, 90, 0));
+    assert_eq!(policy.clone().with(&RolloutChoice::default()), policy);
+
+    assert!(choice.check().is_ok());
+    assert!(RolloutChoice { startup_timeout_secs: Some(0), ..choice }.check().is_err());
+    assert!(RolloutChoice { stabilization_secs: Some(3_601), ..choice }.check().is_err());
+}

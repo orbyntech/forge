@@ -3,7 +3,7 @@
 //! (D-313). Off, they replace the copy in place.
 
 use forge_catalog::Runtime;
-use forge_catalog::deploy::{ArtifactRef, DeploymentDoc, Replacement, RolloutPolicy, Slot};
+use forge_catalog::deploy::{ArtifactRef, DeploymentDoc, Replacement, RolloutChoice, RolloutPolicy, Slot};
 use forge_catalog::ingress::site_targets;
 use forge_core::deploy::Release;
 use forge_core::model::Service;
@@ -45,6 +45,9 @@ pub struct Setting {
     /// (see [`super::names_used`]).
     #[serde(default)]
     pub allow_name_change: bool,
+    /// The strategy and timings someone picked.
+    #[serde(flatten)]
+    pub choice: RolloutChoice,
 }
 
 /// The setting as `GET /services/{id}` shows it.
@@ -53,9 +56,14 @@ pub struct StrategyView {
     pub mode: Mode,
     /// The next ordinary deploy follows the strategy.
     pub active: bool,
-    /// The strategy it uses: the current release's, else `rolling`
-    /// (start-first).
+    /// The strategy it uses: the one picked here, else the current
+    /// release's, else `rolling` (start-first).
     pub strategy: &'static str,
+    /// The strategy was picked here.
+    pub chosen: bool,
+    pub startup_timeout_secs: u64,
+    pub stabilization_secs: u64,
+    pub drain_secs: u64,
 }
 
 /// The image an ordinary deploy runs.
@@ -72,7 +80,7 @@ pub enum ImageChange {
 /// Lets a service that was just created follow the strategy once it has an
 /// endpoint.
 pub async fn mark_new(settings: &dyn SettingsRepository, id: ServiceId, now: Timestamp) -> DomainResult<()> {
-    put(settings, id, Setting { mode: Mode::Auto, allow_name_change: false }, now).await
+    put(settings, id, Setting { mode: Mode::Auto, ..Setting::default() }, now).await
 }
 
 pub async fn put(settings: &dyn SettingsRepository, id: ServiceId, s: Setting, now: Timestamp) -> DomainResult<()> {
@@ -154,8 +162,11 @@ impl DeployService {
     /// Whether the next ordinary deploy of `app` follows its strategy. In a
     /// Swarm cluster it never does: the swarm updates the service.
     pub async fn follows_strategy(&self, app: &Service) -> DomainResult<bool> {
-        let mode = self.strategy_setting(app.id).await?.mode;
+        self.follows_in(app, self.strategy_setting(app.id).await?.mode).await
+    }
 
+    /// [`Self::follows_strategy`] if the setting were `mode`.
+    pub async fn follows_in(&self, app: &Service, mode: Mode) -> DomainResult<bool> {
         if mode == Mode::Off || self.swarm.swarm_of_environment(app.environment_id).await?.is_some() {
             return Ok(false);
         }
@@ -176,12 +187,17 @@ impl DeployService {
     }
 
     pub async fn strategy_view(&self, app: &Service) -> DomainResult<StrategyView> {
-        let (policy, _) = self.current_policy(app.id).await?;
+        let setting = self.strategy_setting(app.id).await?;
+        let policy = self.current_policy(app.id).await?.0.with(&setting.choice);
 
         Ok(StrategyView {
-            mode: self.strategy_setting(app.id).await?.mode,
-            active: self.follows_strategy(app).await?,
+            mode: setting.mode,
+            active: self.follows_in(app, setting.mode).await?,
             strategy: policy.strategy.as_str(),
+            chosen: setting.choice.strategy.is_some(),
+            startup_timeout_secs: policy.startup_timeout_secs,
+            stabilization_secs: policy.stabilization_secs,
+            drain_secs: policy.drain_secs,
         })
     }
 
@@ -197,15 +213,29 @@ impl DeployService {
     }
 
     /// Prepares a release of the definition as it is stored, with `change`
-    /// to its image and the strategy of the current release, on the nodes
-    /// the service runs on. Writes nothing.
+    /// to its image and the service's strategy, on the nodes the service
+    /// runs on. Writes nothing.
     pub async fn prepare_current(
         &self,
         app: &Service,
         change: &ImageChange,
         principal: &Principal,
     ) -> DomainResult<Prepared> {
+        let choice = self.strategy_setting(app.id).await?.choice;
+
+        self.prepare_as(app, change, &choice, principal).await
+    }
+
+    /// [`Self::prepare_current`] if `choice` were the one picked.
+    pub async fn prepare_as(
+        &self,
+        app: &Service,
+        change: &ImageChange,
+        choice: &RolloutChoice,
+        principal: &Principal,
+    ) -> DomainResult<Prepared> {
         let (policy, last_artifact) = self.current_policy(app.id).await?;
+        let policy = policy.with(choice);
         let mut spec = app.spec.clone();
 
         let artifact = if app.runtime.known() == Some(Runtime::Container) {

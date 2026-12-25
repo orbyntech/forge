@@ -47,6 +47,8 @@ pub struct HealthDef {
     pub timeout_secs: u32,
     pub retries: u32,
     pub start_period_secs: u32,
+    #[serde(default, skip_serializing_if = "crate::apps::is_zero")]
+    pub start_interval_secs: u32,
 }
 
 /// Everything a node needs to create or update one Swarm service. A closed
@@ -201,6 +203,7 @@ pub fn service_def(
             timeout_secs: h.timeout_secs,
             retries: h.retries,
             start_period_secs: h.start_period_secs,
+            start_interval_secs: h.start_interval_secs,
         }),
         cpu_millis: app.cpu_millis,
         memory_mb: app.memory_mb,

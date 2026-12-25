@@ -140,6 +140,12 @@ fn unix_cases() -> Vec<(AppsError, &'static str, String)> {
                image (x)"),
         ),
         (
+            AppsError::ImageNotFound { image: s("ghcr.io/a/b:1") },
+            "Tool",
+            s("the registry has no image ghcr.io/a/b:1, and the node does not have it either; check the tag. The \
+               running copy was left alone"),
+        ),
+        (
             AppsError::PullRefused { host: s("ghcr.io"), from: s("ghcr.io/a/b"), tag: s("1"), docker: s("x") },
             "Denied",
             s("the registry ghcr.io refused to pull ghcr.io/a/b:1 without credentials (or the image does not \

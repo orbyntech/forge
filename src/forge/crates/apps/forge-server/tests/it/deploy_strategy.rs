@@ -123,7 +123,11 @@ async fn a_webhook_rolls_out_the_new_tag_and_its_status_follows_the_rollout() {
 
     // New services wait for an endpoint; until then a deploy is in place.
     let before = view(&admin, &app).await;
-    assert_eq!(before["deploy_strategy"], json!({ "mode": "auto", "active": false, "strategy": "rolling" }));
+    let defaults = json!({
+        "mode": "auto", "active": false, "strategy": "rolling", "chosen": false,
+        "startup_timeout_secs": 300, "stabilization_secs": 5, "drain_secs": 10,
+    });
+    assert_eq!(before["deploy_strategy"], defaults);
     endpoint(&admin, &app, server).await;
     assert_eq!(view(&admin, &app).await["deploy_strategy"]["active"], true);
 
@@ -360,4 +364,44 @@ async fn a_services_file_rolls_out_a_change() {
     let after = view(&admin, &app).await;
     assert_eq!(copies(&after), [("a", 1, 100, "ready")], "{after}");
     assert_eq!(after["spec"]["image"], "nginx:1.28");
+}
+
+#[tokio::test]
+async fn a_picked_strategy_is_used_and_kept() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let server = crate::app_deploy::node(&h, "lab-a").await;
+    let (app, _) = web(&admin, server).await;
+    let setting = format!("/api/v1/services/{app}/deploy-strategy");
+
+    // Without an endpoint nothing uses it yet, so it is only stored.
+    let (s, v) = admin.put(&setting, json!({ "strategy": "blue-green" })).await;
+    assert_eq!((s, &v["mode"], &v["active"]), (StatusCode::OK, &json!("auto"), &json!(false)), "{v}");
+    assert_eq!((&v["strategy"], &v["chosen"]), (&json!("blue-green"), &json!(true)), "{v}");
+
+    for bad in [json!({}), json!({ "strategy": "sideways" }), json!({ "drain_secs": 9_999 })] {
+        let (s, e) = admin.put(&setting, bad).await;
+        assert!(s.is_client_error(), "{e}");
+    }
+
+    // The switch alone keeps it, and a deploy uses it.
+    endpoint(&admin, &app, server).await;
+    let (s, v) = admin.put(&setting, json!({ "follow": true })).await;
+    assert_eq!((s, &v["active"], &v["strategy"]), (StatusCode::OK, &json!(true), &json!("blue-green")), "{v}");
+    let (s, jobs) = admin.post(&format!("/api/v1/services/{app}/deploy"), json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{jobs}");
+    let (_, made) = admin.get(&format!("/api/v1/services/{app}/deployments")).await;
+    assert_eq!(made[0]["strategy"], "blue-green", "{made}");
+
+    // A timing alone changes only that.
+    let (_, v) = admin.put(&setting, json!({ "drain_secs": 3 })).await;
+    assert_eq!(
+        (&v["drain_secs"], &v["stabilization_secs"], &v["strategy"]),
+        (&json!(3), &json!(5), &json!("blue-green"))
+    );
+
+    // The pick wins over the last release's, without touching the switch.
+    let (_, v) = admin.put(&setting, json!({ "strategy": "recreate" })).await;
+    assert_eq!((&v["mode"], &v["strategy"]), (&json!("on"), &json!("recreate")), "{v}");
 }

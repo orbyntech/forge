@@ -73,6 +73,7 @@ pub(crate) fn apply_container_options(body: &mut Value, spec: &AppSpec) {
             "Timeout": ns(hc.timeout_secs),
             "Retries": hc.retries,
             "StartPeriod": ns(hc.start_period_secs),
+            "StartInterval": ns(hc.start_interval_secs),
         });
     }
 }
@@ -231,6 +232,11 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
     }
 
     apply_container_options(&mut body, spec);
+
+    // Without an answer the image's own timings apply: slower, not wrong.
+    let image = docker::api("GET", &format!("/images/{image_ref}/json"), None, Duration::from_secs(15)).await;
+    super::first_check::check_early(&mut body, image.ok().flatten().as_ref());
+
     docker::api("POST", &format!("/containers/create?name={name}"), Some(&body), t).await?;
 
     // From here the container exists: a failure removes it again, so a
@@ -331,8 +337,7 @@ pub(crate) async fn container(
 
             let name = spec.unit();
             write(&spec.env_path(), &spec.env_file(), 0o600)?;
-            let (from, tag, _) = pull_ref(&spec.image);
-            pull(socket, &from, &tag, auth).await?;
+            fetch(socket, &spec.image, auth).await?;
 
             // An adopted container (D-180) holds the ports and volumes: it
             // stops first, goes once the new one runs, and starts again if
