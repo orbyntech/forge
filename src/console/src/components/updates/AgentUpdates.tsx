@@ -31,8 +31,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const optStr = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-
-const REINSTALL_GUIDE = "https://forge.orbyntech.com/docs/guides/add-nodes/";
+const REINSTALL_GUIDE = "https://orbyntech.com/docs/forge/guides/add-nodes/";
 
 // ------------------------------------------------------------------ panel
 

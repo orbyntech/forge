@@ -195,7 +195,13 @@ impl AuditLog {
     /// longer holds what an earlier checkpoint recorded.
     pub async fn checkpoint(&self) -> DomainResult<Option<CheckpointProblem>> {
         let Some(files) = self.checkpoints.clone() else { return Ok(None) };
-        let found = self.newest_checkpoints().await?;
+        let (reader, verifier) = (files.clone(), self.verifier());
+
+        // Without what the file says, a new checkpoint could cover up a gap.
+        let found = match blocking(move || Ok(reader.newest(&verifier))).await? {
+            Ok(f) => f,
+            Err(e) => return Ok(Some(CheckpointProblem::Write { reason: e.to_string() })),
+        };
 
         if let Some(c) = found.latest()
             && !self.contains(c).await?
@@ -208,9 +214,14 @@ impl AuditLog {
         }
 
         let Some(c) = self.newest_entry(false).await? else { return Ok(None) };
-        let copy_error = blocking(move || Ok(files.add(&c, &found)?.or(found.copy_error))).await?;
+        let (added, unread) = blocking(move || Ok((files.add(&c, &found), found.copy_error))).await?;
 
-        Ok(copy_error.map(|e| CheckpointProblem::Copy { reason: e.to_string() }))
+        // The main file first: without it, nothing on the server tells.
+        Ok(match (added.primary, added.copy.or(unread)) {
+            (Some(e), _) => Some(CheckpointProblem::Write { reason: e.to_string() }),
+            (None, Some(e)) => Some(CheckpointProblem::Copy { reason: e.to_string() }),
+            (None, None) => None,
+        })
     }
 
     /// Starts over from the newest entry: an operator accepts the log as it

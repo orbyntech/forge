@@ -145,6 +145,10 @@ impl ServerConfig {
             anyhow::bail!("[security] refresh_token_days must be 1 to 365");
         }
 
+        if self.security.privileged_approval_days > 3650 {
+            anyhow::bail!("[security] privileged_approval_days must be 0 (no limit) to 3650");
+        }
+
         if let Some(u) = &self.public_url {
             check_reachable_url(u).map_err(|e| anyhow::anyhow!("public_url: {e}"))?;
         }

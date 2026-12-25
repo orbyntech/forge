@@ -29,6 +29,7 @@ every endpoint and field, see [REST API](/docs/reference/rest-api/#passkeys).
 - You need a signed-in browser session. Passkeys are added in the console,
   not with an API key.
 - No role or Cedar action is needed to manage your own passkeys.
+- An administrator can [turn new passkeys off](/docs/guides/mfa/#choose-which-methods-people-can-set-up).
 
 :::caution
 A passkey belongs to the host name you register it on: the address in your

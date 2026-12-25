@@ -11,6 +11,22 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Raw port tunnels need a reason
+
+- **`forge tunnel open --node <node> --port <port>` needs `--reason`.** On a
+  terminal the CLI asks for it; scripts must pass it. Update
+  the server first, then the CLI:
+  - **Older CLI, updated server:** it cannot send a reason, so raw tunnels
+    are refused with `reason_required`.
+  - **Updated CLI, older server:** the server does not know the field, so raw
+    tunnels, and any tunnel opened with `--reason`, are refused with
+    ``unknown field `reason` ``.
+
+  Tunnels to services, databases and SSH without `--reason` work in both
+  cases.
+- **The node page shows the agent's allowlist** once the node's agent is
+  updated.
+
 ## Sign-in, approvals and the audit log
 
 - **An account with a passkey now needs it to sign in.** A password with an

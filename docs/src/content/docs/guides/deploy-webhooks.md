@@ -163,10 +163,16 @@ service (not Swarm, not a stack) it can reuse an earlier approval:
    variable or privileged setting), or a new node, voids the approval.
    Until an administrator deploys again with MFA, the delivery answers
    `403`, and the message lists the service's privileged settings.
+4. Where the operator set [`[security]
+   privileged_approval_days`](/docs/reference/configuration/), an approval
+   also stops counting for deliveries after that many days. Deploy the
+   service again to renew it. By default approvals do not expire.
 
 To see whether an approval still holds, open
 `GET /api/v1/services/{id}/privileged-approvals`: `current` is `true` per
-node while the definition matches.
+node while the approval counts. `proof` says what it rests on: `factor` (a
+person verified a second factor) or `elevated_token` (an elevated API key,
+without a person), and `expires_at` when it ends.
 
 ```sh
 forge api get /api/v1/services/<service-id>/privileged-approvals

@@ -8,6 +8,7 @@ pub mod api_keys;
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+mod auth_browser;
 pub mod auth_sessions;
 pub mod certificates;
 pub mod clusters;

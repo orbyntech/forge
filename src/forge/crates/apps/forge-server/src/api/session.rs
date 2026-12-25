@@ -443,6 +443,8 @@ pub async fn step_up(
         ));
     }
 
+    super::mfa_methods::may_use_code(&state, user.id).await?;
+
     let verify = async { state.identity.verify_step_up(user, req.code.trim()).await.is_ok() };
 
     match state.login_throttle.step_up_code(user.id, state.clock.now(), verify).await {
@@ -518,7 +520,9 @@ pub async fn step_up(
 }
 
 pub async fn totp_begin(State(state): State<SignInState>, caller: Caller) -> ApiResult<Json<serde_json::Value>> {
+    super::mfa_methods::may_add_app(&state)?;
     let (secret, uri) = state.identity.new_totp_secret(&caller.session.user);
+
     Ok(Json(json!({ "secret": secret, "otpauth_uri": uri })))
 }
 
@@ -541,6 +545,7 @@ pub async fn totp_confirm(
     caller: Caller,
     Json(req): Json<TotpConfirm>,
 ) -> ApiResult<StatusCode> {
+    super::mfa_methods::may_add_app(&state)?;
     super::reauth::for_factor_change(&state, &caller, req.password.as_deref(), "auth.totp.enroll").await?;
     let user = &caller.session.user;
     let me = EntityRef::new(EntityKind::User, user.id);
@@ -566,6 +571,10 @@ pub struct AuthorizeQuery {
     /// RFC 8707 resource indicator (connectors: the `/mcp` URL).
     #[serde(default)]
     pub resource: Option<String>,
+    /// `mfa`: the session must have verified a second factor (RFC 9470);
+    /// the browser asks for it first. For Forge's own apps.
+    #[serde(default)]
+    pub acr_values: Option<String>,
 }
 
 /// `GET /oauth/authorize`. Uses the browser's web session; first-party
@@ -606,6 +615,15 @@ pub async fn oauth_authorize(
         return Ok(Redirect::to(&login).into_response());
     };
 
+    // `forge auth step-up --browser`: verify here, then come back.
+    if q.acr_values.as_deref() == Some("mfa") && !session.session.mfa {
+        let next = format!("/oauth/authorize?{}", serde_urlencoded_query(&q));
+        let page =
+            format!("/step-up?next={}", url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>());
+
+        return Ok(Redirect::to(&page).into_response());
+    }
+
     let code = state
         .identity
         .authorize_code(&session, &q.client_id, &q.redirect_uri, &q.code_challenge, &q.code_challenge_method)
@@ -634,6 +652,10 @@ fn serde_urlencoded_query(q: &AuthorizeQuery) -> String {
 
     if let Some(r) = &q.resource {
         s.append_pair("resource", r);
+    }
+
+    if let Some(acr) = &q.acr_values {
+        s.append_pair("acr_values", acr);
     }
 
     s.finish()

@@ -16,7 +16,7 @@ TAG="$1"; PRE="$2"; REPO="$3"; A="$4"
 V="${TAG#v}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DL="https://github.com/$REPO/releases/download/$TAG"
-DOCS="https://forge.orbyntech.com/docs"
+DOCS="https://orbyntech.com/docs/forge"
 KEY=$(sed -n 's/^pub const RELEASE_PUBLIC_KEY: &str = "\(.*\)";/\1/p' "$HERE/../../src/forge/crates/protocol/forge-sdk/src/release.rs")
 [ -n "$KEY" ] || { echo "RELEASE_PUBLIC_KEY not found" >&2; exit 1; }
 

@@ -17,7 +17,7 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 | Command | What it does |
 | --- | --- |
 | [`forge auth login`](#forge-auth-login) | Sign in with your browser, from another device with `--device`, or with a password on standard input |
-| [`forge auth step-up`](#forge-auth-step-up) | Verify a one-time code so this session may run MFA-protected actions |
+| [`forge auth step-up`](#forge-auth-step-up) | Verify a one-time code, or a passkey in the browser, so this context may run MFA-protected actions |
 | [`forge auth logout`](#forge-auth-logout) | Revoke the session on the server and forget it locally |
 | [`forge auth status`](#forge-auth-status) | Show whether a login is stored |
 | [`forge auth whoami`](#forge-auth-whoami) | Show the signed-in user, roles and MFA state |
@@ -170,9 +170,9 @@ Exit codes:
 ### forge auth step-up
 
 Verifies a one-time code from your authenticator app (TOTP), so the session
-can run MFA-protected actions. It needs no permission, but it needs a stored
-login from `forge auth login`. The account must have an authenticator app
-set up.
+can run MFA-protected actions. With `--browser` it verifies you in your
+browser instead, with a passkey or a code. It needs no permission, but it
+needs a stored login from `forge auth login`.
 
 **Synopsis**
 
@@ -185,12 +185,17 @@ forge auth step-up [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--code` | string, 6 digits | prompt | no | The code from your authenticator app. Without it, the CLI asks on the terminal. With `--non-interactive` or no terminal, it fails with exit `5` (`step_up_required`) | `--code 123456` |
+| `--browser` | flag | off | no | Verify in a browser on this machine. The CLI opens it (or prints the address), you select **Verify and continue** and confirm with a passkey or a code. Not with `--code` or `--non-interactive` | `--browser` |
+| `--timeout-secs` | integer (seconds) | `600` | no | How long to wait for the browser. Only with `--browser` | `--timeout-secs 120` |
 
 **Examples**
 
 ```sh
 # Step up; the CLI asks for the code
 forge auth step-up
+
+# Step up with a passkey, in the browser
+forge auth step-up --browser
 
 # Step up in a script that has the code
 forge --non-interactive auth step-up --code "$FORGE_OTP"
@@ -208,7 +213,9 @@ Shape from the CLI source; not captured on a live system.
 
 A step-up replaces the session: the old access and refresh tokens stop
 working, and the CLI stores the new pair. The refresh lifetime still counts
-from the original sign-in.
+from the original sign-in. `--browser` is a new sign-in: its refresh
+lifetime starts over, and the CLI ends the old session. The browser must be
+signed in as the same person as the CLI, or nothing changes.
 
 :::note
 A `FORGE_TOKEN` (or `--token`) can never be stepped up. The server would
@@ -224,16 +231,16 @@ the request once. It never asks with `--non-interactive`, when stdin is not a
 terminal, or with `FORGE_TOKEN`: the command exits with `5`. Run
 `forge auth step-up` first in scripts that need MFA.
 
-Step-up in the CLI works with an authenticator app only. An account with only
-passkeys gets exit `2`; sign in with `forge auth login --device` and approve
-from a browser session that is MFA-verified. Ten wrong codes lock step-up for
+The automatic step-up asks for a code only. With a passkey, run
+`forge auth step-up --browser` on a machine with a browser: the browser
+returns to the CLI on that same machine. Ten wrong codes lock step-up for
 the account until 15 minutes after the first failure have passed.
 
 Exit codes:
 
 - `0`: the session is MFA-verified.
 - `1`: too many wrong codes (`throttled`).
-- `2`: `FORGE_TOKEN` or `--token` is set (`step_up_needs_context`), the account has no
+- `2`: `--browser` with `--non-interactive`, `FORGE_TOKEN` or `--token` is set (`step_up_needs_context`), the account has no
   authenticator app, or the prompted code does not have 6 digits.
 - `3`: the code is wrong (`invalid_mfa`), or you are not signed in.
 - `5`: no code and no terminal to ask on (`step_up_required`).

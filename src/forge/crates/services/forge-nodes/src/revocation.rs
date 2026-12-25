@@ -61,6 +61,8 @@ pub struct Revocation {
     pub throttle: Arc<LoginThrottle>,
     /// Whether the server requires MFA, read at each confirmation.
     pub mfa_policy: forge_identity::mfa_policy::MfaPolicy,
+    /// Whether a person's codes still count (D-306).
+    pub mfa_methods: forge_identity::mfa_methods::MfaMethods,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -80,7 +82,10 @@ impl Revocation {
             ));
         }
 
-        if user.mfa_enabled() && self.mfa_policy.required() {
+        let codes = user.mfa_enabled()
+            && self.mfa_methods.codes_count_for(user.id).await.map_err(|e| Refused::new(None, e.into()))?;
+
+        if codes && self.mfa_policy.required() {
             let code = c.totp_code.map(str::trim).unwrap_or_default();
 
             // Same throttle as step-up: an inline code is no side door for guessing.
@@ -120,16 +125,20 @@ impl Revocation {
             ));
         }
 
-        // A person with no authenticator has no code to give. Where MFA is
-        // required they are refused, as by the other MFA-guarded actions, unless
-        // the session already verified a factor (a passkey).
-        if self.mfa_policy.required() && !user.mfa_enabled() && !c.session_mfa {
+        // A person with no authenticator, or whose codes no longer count, has
+        // no code to give. Where MFA is required they are refused, as by the
+        // other MFA-guarded actions, unless the session already verified a
+        // factor (a passkey).
+        if self.mfa_policy.required() && !codes && !c.session_mfa {
+            let how = if user.mfa_enabled() {
+                "verify it's you with your passkey before revoking or removing a node"
+            } else {
+                "set up an authenticator app in Profile → Password & security (/profile/security) before revoking or removing a node"
+            };
+
             return Err(Refused::new(
                 Some("an authenticator is required"),
-                DomainError::StepUpRequired(
-                    "set up an authenticator app in Profile → Password & security (/profile/security) before revoking or removing a node".into(),
-                )
-                .into(),
+                DomainError::StepUpRequired(how.into()).into(),
             ));
         }
 

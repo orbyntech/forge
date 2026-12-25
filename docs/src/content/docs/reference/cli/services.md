@@ -171,8 +171,11 @@ The table output adds two blocks when they apply:
 
 - `privileged_approvals`: one line per node where a deploy with MFA approved
   the service's privileged settings, `<node>: approved by <principal> at
-  <time> (matches the definition)`, or `(void: the definition changed)` once
-  the definition changed in anything but the image tag. Only a matching
+  <time> (matches the definition)`, or `(void: …)` with the reason once
+  the definition changed in anything but the image tag, or the approval
+  expired. `with an elevated key` after the principal means that no person
+  verified a second factor. With `[security] privileged_approval_days` set,
+  the line says until when webhooks and tag watches may use it. Only a matching
   approval lets a [webhook](/docs/guides/deploy-webhooks/#privileged-settings)
   or [watched tag](#forge-services-watch) deploy without MFA. From
   `GET /api/v1/services/{id}/privileged-approvals`.

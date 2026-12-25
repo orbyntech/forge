@@ -236,3 +236,53 @@ async fn an_unapproved_edit_is_not_deployed_by_the_reconciler() {
     })
     .await;
 }
+
+/// D-302: a service with privileged settings leaves a lost node only as it
+/// was approved, and takes the approval along with its first date.
+#[tokio::test]
+async fn a_move_needs_the_approval_and_takes_it_along() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let old = node(&h, "lab-b").await;
+    let new = node(&h, "lab-c").await;
+    let app = container(&admin, "vpn", old).await;
+    let id: ServiceId = app.parse().unwrap();
+    let store = &h.app.state.store;
+    let _a = fake_node(&h, old, true);
+    let _b = fake_node(&h, new, true);
+
+    for n in [old, new] {
+        store.put_facts(n, &json!({ "container_options": true }), h.app.state.clock.now()).await.unwrap();
+    }
+
+    let mut svc = store.get_service(id).await.unwrap().unwrap();
+    svc.spec["cap_add"] = json!(["NET_ADMIN"]);
+    store.put_service(&svc).await.unwrap();
+    deploy(&admin, &app).await;
+    let approved = svc.clone();
+    svc.spec["cap_add"] = json!(["NET_ADMIN", "SYS_ADMIN"]);
+    store.put_service(&svc).await.unwrap();
+    lose(&h, old).await;
+    let (_, before) = refusals_and_jobs(&h, &admin, &app).await;
+
+    for _ in 0..3 {
+        h.app.state.reconciler.tick().await.unwrap();
+    }
+
+    let (audit, after) = refusals_and_jobs(&h, &admin, &app).await;
+    assert_eq!(before, after, "the edit did not reach another node");
+    assert_eq!(audit.matches("nobody approved").count(), 1, "{audit}");
+    assert_eq!(instances(&h, &app).await.len(), 1);
+
+    store.put_service(&approved).await.unwrap();
+    reconcile_until(&h, "a deployed instance on the other node", || async {
+        let deployed = forge_core::model::InstanceStatus::Deployed;
+        instances(&h, &app).await.iter().any(|i| i.server_id == new && i.status == deployed)
+    })
+    .await;
+
+    let (_, list) = admin.get(&format!("/api/v1/services/{app}/privileged-approvals")).await;
+    let on = |n: ServerId| list.as_array().unwrap().iter().find(|a| a["server_id"] == n.to_string()).unwrap().clone();
+    assert_eq!(on(new)["at"], on(old)["at"], "moving it is no new approval: {list}");
+    assert_eq!(on(new)["current"], true, "{list}");
+}

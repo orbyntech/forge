@@ -87,7 +87,7 @@ same local port next time, so bookmarks and client configs keep working.
 forge tunnel open (--app <NAME> | --stack <NAME> --service <NAME> | --service <NAME> | --db <NAME> | --node <NODE> --ssh | --node <NODE> --port <PORT>)
                   [--node <NODE>] [--port <PORT> | --all] [--environment <ENVIRONMENT>]
                   [--local-port <LOCAL_PORT>] [--bind <BIND>] [--allow-remote-bind] [--for <DURATION>]
-                  [--direct]
+                  [--direct] [--reason <TEXT>]
 ```
 
 **Arguments and flags**
@@ -108,6 +108,7 @@ forge tunnel open (--app <NAME> | --stack <NAME> --service <NAME> | --service <N
 | `--allow-remote-bind` | flag | off | no | Allow a `--bind` other machines can reach. Anyone who can reach it can use the tunnel; the CLI warns and the bind is audited | `--allow-remote-bind` |
 | `--for <DURATION>` | `<n>m`, `<n>h`, `<n>d` (combinable: `1h30m`) or `never` | `8h` | no | How long the tunnel may stay open; at most the server's `[tunnels] max_lifetime_hours` (7 days by default). `never` needs `[tunnels] allow_never_expiry = true` and an admin role | `--for 3d` |
 | `--direct` | flag | off | no | Connect straight to the node's SSH port instead of relaying through the Forge server. Each connection gets a one-minute certificate that may only forward to this target. Needs the node's SSH endpoint (pinned host key) reachable from your machine, and a node set up for the browser terminal with a current agent | `--direct` |
+| `--reason <TEXT>` | text, at most 200 characters kept | — | for a raw port | Why you need the tunnel, for the audit log. For a raw port the CLI asks on a terminal; with `--non-interactive` or no terminal it exits with `2` | `--reason "check the metrics port"` |
 
 :::caution
 `--for never` and raw ports bypass the limits that protect you from
@@ -136,7 +137,7 @@ psql -h 127.0.0.1 -p 15432 -U postgres
 forge tunnel open --node lab-b --ssh
 
 # A raw port (administrators)
-forge tunnel open --node lab-b --port 9000 --for 30m
+forge tunnel open --node lab-b --port 9000 --for 30m --reason "check the metrics port"
 
 # Straight to the node's SSH, not through the server
 forge tunnel open --app web-html --node lab-c -l 18081 --direct

@@ -31,7 +31,8 @@ import {
 } from "../../api/settings";
 import { errorText, useToast } from "../../app/toast";
 import { TokenAccess, type ScopeGrant } from "../access/TokenAccess";
-import { MfaPolicyControl } from "./MfaPolicyControl";
+import { MfaMethodsControl } from "./MfaMethodsControl";
+import { MfaPolicyControl, useManagesMfa } from "./MfaPolicyControl";
 import {
   Badge,
   Button,
@@ -138,6 +139,7 @@ export function InstancePanel() {
 
 export function SignInPanel() {
   const q = useSettings();
+  const canEdit = useManagesMfa();
   const s = q.data;
   if (!s?.auth) return <SettingsState title="Sign-in & MFA policy" q={q} />;
   const users = s.auth.users ?? 0;
@@ -171,6 +173,7 @@ export function SignInPanel() {
           }
         />
         <Row k="MFA on this server" v={<MfaPolicyControl required={req} />} />
+        <Row k="Methods people can set up" v={<MfaMethodsControl canEdit={canEdit} />} />
         <Row k="MFA adoption" v={`${withMfa} of ${users} users (${pct}%)`} />
         <Row
           k="Actions that need MFA"
