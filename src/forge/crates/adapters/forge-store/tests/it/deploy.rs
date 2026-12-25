@@ -139,6 +139,27 @@ async fn events_append_in_order() {
     assert_eq!(s.list_events(id, 2, 10).await.unwrap().len(), 1);
 }
 
+/// Nodes of one service start their copy at the same time and ask for the
+/// same slot's ports: all get the same ones, none runs out.
+#[tokio::test]
+async fn nodes_that_ask_at_once_get_the_same_slot_ports() {
+    let (s, _d) = store().await;
+    let a = ServiceId::new();
+
+    for slot in ["a", "b"] {
+        let mut asked = tokio::task::JoinSet::new();
+
+        for _ in 0..8 {
+            let s = s.clone();
+            asked.spawn(async move { s.slot_ports(a, slot, 3, (20_000, 20_005)).await.unwrap() });
+        }
+
+        let got = asked.join_all().await;
+
+        assert!(got.iter().all(|p| p.len() == 3 && *p == got[0]), "{got:?}");
+    }
+}
+
 #[tokio::test]
 async fn slot_ports_are_stable_and_unique_across_services() {
     let (s, _d) = store().await;

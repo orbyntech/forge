@@ -53,6 +53,7 @@ pub async fn capabilities(State(state): State<AdminState>) -> Json<Capabilities>
     };
 
     let mfa_required = state.sign_in.mfa_policy.required();
+    let methods = state.sign_in.mfa_methods.get();
 
     Json(Capabilities {
         capabilities: vec![
@@ -73,6 +74,9 @@ pub async fn capabilities(State(state): State<AdminState>) -> Json<Capabilities>
             ),
             c("auth.oidc", state.sign_in.oidc.is_some()),
             c("auth.passkeys", true),
+            // Whether people may set one up; the ones there are keep working.
+            c("auth.totp.setup", methods.totp),
+            c("auth.passkeys.setup", methods.passkey),
             c("auth.password_reset", password_reset),
             c("auth.oauth_pkce", true),
             c("tenancy", true),

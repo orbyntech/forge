@@ -28,7 +28,7 @@ use forge_nodes::jobs::agent_command::AgentCommandJob;
 use forge_nodes::jobs::diagnostics::DiagnosticsJob;
 use forge_nodes::jobs::node_bootstrap::NodeBootstrapJob;
 
-pub type AppState = Arc<Services>;
+pub use crate::app_state::AppState;
 
 /// All services, constructed once at start-up.
 #[derive(Debug)]
@@ -226,6 +226,8 @@ impl Services {
         let public_address =
             crate::public_address::load(&store, config.public_url.as_deref().unwrap_or_default()).await?;
         let allowed_hosts = crate::allowed_hosts::load(&store).await?;
+        let mfa_methods =
+            forge_identity::mfa_methods::MfaMethods::load(Arc::new(store.clone()), Arc::new(store.clone())).await?;
         let mfa_policy = forge_identity::mfa_policy::MfaPolicy::load(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -417,6 +419,7 @@ impl Services {
             envelope: envelope.clone(),
             clock: clock.clone(),
             deploys: Arc::new(store.clone()),
+            releases: Arc::new(store.clone()),
             fabrics: Arc::new(store.clone()),
             facts: Arc::new(store.clone()),
             registries: registries.clone(),
@@ -485,6 +488,8 @@ impl Services {
             clock: clock.clone(),
         };
         let deploy = Arc::new(crate::deploy::DeployService {
+            job_records: Arc::new(store.clone()),
+            files: Arc::new(store.clone()),
             apps: Arc::new(store.clone()),
             tenancy: Arc::new(store.clone()),
             servers: Arc::new(store.clone()),
@@ -492,6 +497,7 @@ impl Services {
             sites: Arc::new(store.clone()),
             releases: Arc::new(store.clone()),
             deploys: Arc::new(store.clone()),
+            settings: Arc::new(store.clone()),
             swarm: swarm.clone(),
             clock: clock.clone(),
         });
@@ -660,6 +666,7 @@ impl Services {
             envelope: envelope.clone(),
             clock: clock.clone(),
             jobs: jobs.clone(),
+            deploy: deploy.clone(),
         });
 
         let mut trust = TrustStore::new();
@@ -817,6 +824,7 @@ impl Services {
             password_recovery,
             remote_sessions: remote_sessions.clone(),
             mfa_policy,
+            mfa_methods,
         });
         let access = crate::api::areas::AccessState::new(crate::api::areas::AccessHandles {
             platform: platform.clone(),
@@ -936,6 +944,7 @@ impl Services {
             forge_nodes::names::NamesPorts {
                 servers: Arc::new(platform.store.clone()),
                 services: Arc::new(platform.store.clone()),
+                deploys: Arc::new(platform.store.clone()),
                 facts: Arc::new(platform.store.clone()),
                 stacks: Arc::new(platform.store.clone()),
                 clusters: Arc::new(platform.store.clone()),
@@ -1009,6 +1018,7 @@ impl Services {
                 identity: identity.clone(),
                 throttle: sign_in.login_throttle.clone(),
                 mfa_policy: sign_in.mfa_policy.clone(),
+                mfa_methods: sign_in.mfa_methods.clone(),
                 clock: platform.clock.clone(),
             }),
             hostnames: Arc::new(forge_nodes::hostname::Hostnames {
@@ -1170,13 +1180,14 @@ impl Services {
             platform: platform.clone(),
             audit: audit.clone(),
             envelope: envelope.clone(),
-            deploy,
+            deploy: deploy.clone(),
             deploy_feed: Arc::new(platform.store.clone()),
             deploy_log: deploy_log.clone(),
             environments: environments.clone(),
             service_files,
             service_adopt,
             docker_resources,
+            container_reads: forge_nodes::container_reads::ContainerReads { rpc: node_rpc.clone() },
             webhooks,
             webhook_run_as,
             registries: registries.clone(),
@@ -1187,9 +1198,11 @@ impl Services {
                 services: Arc::new(platform.store.clone()),
                 stacks: Arc::new(platform.store.clone()),
                 job_records: Arc::new(platform.store.clone()),
+                deploy: deploy.clone(),
                 files: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
                 mfa_policy: sign_in.mfa_policy.clone(),
+                approval_max_age: platform.config.security.approval_max_age(),
                 jobs: platform.jobs.clone(),
                 registries: registries.clone(),
                 swarm: swarm.clone(),
@@ -1314,7 +1327,7 @@ impl Services {
             )),
             exec_streams,
         });
-        let state = Arc::new(Self {
+        let state = AppState::new(Self {
             platform,
             policy,
             authz,

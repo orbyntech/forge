@@ -189,6 +189,36 @@ async fn a_failed_copy_is_told_once_and_made_up_for() {
     assert_eq!(std::fs::read_to_string(f.copy()).unwrap().matches("\"seq\":3").count(), 1);
 }
 
+/// The main file fails, as on a full disk: administrators are told once and
+/// the second folder still gets the checkpoint.
+#[tokio::test]
+async fn a_failed_main_file_is_told_once_and_the_copy_is_still_written() {
+    let f = fx().await;
+    let admins = Arc::new(Mailbox::default());
+    let c = Checkpointer { audit: f.log.clone(), admins: admins.clone() };
+    let mut known = None;
+    f.append(2).await;
+
+    // A file where the folder belongs: it cannot be made.
+    let folder = f.primary().parent().unwrap().to_owned();
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::fs::write(&folder, "").unwrap();
+
+    for _ in 0..2 {
+        c.pass(&mut known).await.unwrap();
+    }
+
+    assert!(matches!(known, Some(CheckpointProblem::Write { .. })), "{known:?}");
+    assert_eq!(*admins.0.lock().unwrap(), ["Forge cannot write its audit checkpoints"]);
+    let last = f.store.last_entry().await.unwrap().unwrap();
+    assert_eq!((last.seq, last.action.as_str()), (3, "audit.checkpoint"), "audited once");
+
+    std::fs::remove_file(&folder).unwrap();
+    c.pass(&mut known).await.unwrap();
+    assert_eq!(known, None);
+    assert!(f.primary().exists() && f.copy().exists());
+}
+
 #[test]
 fn a_missing_key_is_only_made_for_an_empty_log() {
     let dir = tempfile::tempdir().unwrap();

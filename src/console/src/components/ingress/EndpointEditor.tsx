@@ -687,7 +687,7 @@ function AccessSection({
       <section>
         <SectionHead
           title="IP access"
-          hint="IPs or CIDRs, one per line. Deny is checked first; with an allow list, everyone else is refused."
+          hint="IPs or CIDRs, one per line. Deny is checked first; with an allow list, everyone else is refused. Allow private for your own network only."
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Deny">

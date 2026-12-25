@@ -108,6 +108,7 @@ pub async fn register_begin(
     origin: RequestOrigin,
     body: Option<Json<RegisterBegin>>,
 ) -> ApiResult<Json<Value>> {
+    super::mfa_methods::may_add_passkey(&state)?;
     let password = body.and_then(|Json(b)| b.password);
     super::reauth::for_factor_change(&state, &caller, password.as_deref(), "auth.passkey.add").await?;
     let user = &caller.session.user;
@@ -130,6 +131,8 @@ pub async fn register_finish(
     if caller.via_api_key() {
         return Err(ApiError::forbidden("passkeys are added in the console"));
     }
+
+    super::mfa_methods::may_add_passkey(&state)?;
 
     match state.passkeys.register_finish(user, &req, &relying_party(&origin)?).await {
         Ok(p) => {

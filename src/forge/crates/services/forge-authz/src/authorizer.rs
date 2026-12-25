@@ -45,16 +45,17 @@ impl Authorizer for CedarAuthorizer {
             .windows(2)
             .all(|w| w[0].principal == w[1].principal && w[0].action == w[1].action && w[0].context == w[1].context);
 
-        if uniform
-            && let Some(first) = requests.first()
-            && resolved.iter().all(Result::is_ok)
-        {
-            let resources: Vec<ResourceRef> = resolved.into_iter().filter_map(Result::ok).collect();
-            if let Ok(d) = self.engine.evaluate_many(&first.principal, first.action, &resources, first.context) {
-                return d.into_iter().map(|d| d.allowed).collect();
-            }
+        if uniform && let Some(first) = requests.first() {
+            let found: Vec<ResourceRef> = resolved.iter().filter_map(|r| r.as_ref().ok()).cloned().collect();
 
-            return vec![false; requests.len()];
+            // When the shared evaluation fails, each row is decided on its
+            // own below, so one bad row cannot change the others' answers.
+            if let Ok(decisions) = self.engine.evaluate_many(&first.principal, first.action, &found, first.context) {
+                let mut decisions = decisions.into_iter();
+
+                // A row that did not resolve is denied, in its place.
+                return resolved.iter().map(|r| r.is_ok() && decisions.next().is_some_and(|d| d.allowed)).collect();
+            }
         }
 
         requests.iter().zip(resolved).map(|(r, res)| res.and_then(|res| self.decide(r, &res)).is_ok()).collect()

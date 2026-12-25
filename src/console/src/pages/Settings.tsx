@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { ApiError } from "../api/client";
 import { useBeginTotp, useCapabilities, useChangePassword, useConfirmTotp, useMe, useUpdateProfile, useVersion } from "../api/hooks";
+import { mfaMethodOn } from "../api/mfa";
 import type { User } from "../api/types";
 import { usePrefs } from "../app/prefs";
 import { errorText, useToast } from "../app/toast";
@@ -23,6 +24,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const keys = usePasskeys(me.data?.session_kind !== "bearer");
   const toast = useToast();
   const support = passkeySupport();
+  const allowed = mfaMethodOn(useCapabilities().data, "passkeys");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   // An account without MFA proves itself with its password (the server answers `password_required`).
@@ -81,7 +83,7 @@ function PasskeysPanel({ className = "" }: { className?: string }) {
   const items = data?.items ?? [];
   const unavailable = data ? !data.available : false;
   const bearer = me.data?.session_kind === "bearer";
-  const why = unavailable ? "This server does not support passkeys yet." : bearer ? "Passkeys are added in the console, not with an API key." : !support.ok ? support.reason : undefined;
+  const why = unavailable ? "This server does not support passkeys yet." : bearer ? "Passkeys are added in the console, not with an API key." : !allowed ? "New passkeys are turned off on this server. The ones you have keep working." : !support.ok ? support.reason : undefined;
   const openAdd = () => {
     setName("");
     setPassword("");
@@ -215,6 +217,7 @@ function MfaSetup() {
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [qr, setQr] = useState<string>();
+  const allowed = mfaMethodOn(useCapabilities().data, "totp");
   const secret = begin.data;
 
   useEffect(() => {
@@ -229,6 +232,8 @@ function MfaSetup() {
       </div>
     );
   }
+
+  if (!allowed) return <p className="p-4 text-muted">Authenticator apps are turned off on this server. Add a passkey below instead.</p>;
 
   return (
     <div className="space-y-4 p-4">

@@ -207,6 +207,7 @@ pub struct AppJob {
     pub clock: Arc<dyn Clock>,
     /// Which copy (slot) of a service serves on each node (#73).
     pub deploys: Arc<dyn forge_core::deploy::DeploymentRepository>,
+    pub releases: Arc<dyn forge_core::deploy::ReleaseRepository>,
     /// Cluster networks and node facts: whether a container joins the
     /// node's cluster container network (D-172).
     pub fabrics: Arc<dyn forge_core::ports::FabricRepository>,
@@ -726,7 +727,20 @@ impl AppJob {
             return Err(StepError::Fatal("server is revoked".into()));
         }
 
+        // Also for a tag watch or the reconciler, which do not ask first.
+        if p.action == "deploy" {
+            crate::deploy::copies::refuse_during_rollout(self.deploys.as_ref(), app.id)
+                .await
+                .map_err(|e| StepError::Fatal(e.to_string()))?;
+        }
+
         let mut spec = self.resolved_spec(&app, &ctx.job.principal.to_string()).await?;
+
+        if p.action == "deploy"
+            && let Some(r) = self.unchanged_release(&app, p.server_id).await.map_err(retry)?
+        {
+            spec.release = r.number.to_string();
+        }
 
         // A tag watch's deploy runs the digest it read, on every node.
         if let (true, Some(d)) = (p.action == "deploy", p.pinned_digest.as_deref()) {
@@ -859,6 +873,9 @@ impl AppJob {
 
             // The node replaced the adopted container (D-180).
             self.apps.clear_adopted(p.service_id).await.map_err(retry)?;
+
+            let digest = out.get("image_digest").and_then(Value::as_str);
+            self.record_in_place(p.service_id, p.server_id, digest).await?;
 
             // A watched tag compares the registry with what runs now (issue
             // #94). Best effort: the watch falls back to the last answer.

@@ -1055,6 +1055,11 @@ pub struct NetProbe {
     /// Echo requests per target (1–10).
     #[prost(uint32, tag = "2")]
     pub count: u32,
+    /// Only open a TCP connection to `host:port`, never ping: up to `count`
+    /// attempts, until one succeeds. Agents without the `tcp_probe` fact
+    /// ignore it.
+    #[prost(bool, tag = "3")]
+    pub tcp_only: bool,
 }
 
 /// Opens one port-tunnel connection (D-091, D-100): the agent dials

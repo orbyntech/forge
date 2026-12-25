@@ -11,7 +11,7 @@ use forge_core::{AuthzContext, DomainResult, Principal, ServerId};
 use serde_json::json;
 
 use super::{AUDIT_REFUSED, ServiceReconciler, poisoned};
-use crate::privileged_approval::{self, Approver};
+use crate::privileged_approval::{self, ApprovalRules, Approver, Record};
 
 const NO_JOB: &str = "no earlier job records who runs it";
 const DISABLED: &str = "the person who last ran or approved it is disabled";
@@ -24,15 +24,19 @@ pub(super) struct Acting {
     pub context: AuthzContext,
     /// The volumes and settings that need `stack.privileged`.
     pub mounts: Vec<String>,
-    /// For a deploy that needs them: whether a second factor was verified
-    /// for their approval.
-    pub verified: Option<bool>,
+    /// For a deploy that needs them: their approval.
+    pub approval: Option<Record>,
 }
 
 impl Acting {
     /// The approval to record for a node the service moves to.
     pub(super) fn approver(&self) -> Option<Approver> {
-        self.verified.map(|verified| Approver { principal: self.principal.clone(), verified })
+        self.approval.as_ref().map(|r| Approver {
+            principal: self.principal.clone(),
+            verified: r.verified,
+            proof: r.proof,
+            at: r.at,
+        })
     }
 }
 
@@ -53,7 +57,7 @@ impl ServiceReconciler {
         };
 
         let Some(job) = last else { return self.refuse(app, i, action, NO_JOB).await };
-        let acting = Acting { principal: job.principal, context: job.context, mounts: Vec::new(), verified: None };
+        let acting = Acting { principal: job.principal, context: job.context, mounts: Vec::new(), approval: None };
 
         self.if_active(app, i, action, acting).await
     }
@@ -73,18 +77,20 @@ impl ServiceReconciler {
             return self.acting_as(app, i, "deploy").await;
         }
 
+        // No age limit: this keeps running what was approved, unchanged.
+        let rules = ApprovalRules { mfa_required: self.mfa_policy.required(), max_age: None, now: self.clock.now() };
         let approval = privileged_approval::covering(
             self.settings.as_ref(),
             self.job_repo.as_ref(),
             app,
             i.server_id,
             &mounts,
-            self.mfa_policy.required(),
+            &rules,
         )
         .await?;
 
         let Some(a) = approval else { return self.refuse(app, i, "deploy", NOT_APPROVED).await };
-        let acting = Acting { principal: a.principal, context: a.context, mounts, verified: Some(a.verified) };
+        let acting = Acting { principal: a.principal, context: a.context, mounts, approval: Some(a.record) };
 
         self.if_active(app, i, "deploy", acting).await
     }

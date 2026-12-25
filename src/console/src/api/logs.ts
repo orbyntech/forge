@@ -187,26 +187,36 @@ export function useLogEvents(f: LogFilter) {
   });
 }
 
+const TAIL_MS = 2_000;
+const TAIL_MAX_MS = 10_000;
+/** Empty polls in a row before the tail slows down. */
+const TAIL_PATIENCE = 5;
+
+/** The wait before the next poll after `empty` polls in a row without a new event: 2 s, then 2 s more each time, up to 10 s. */
+export const tailDelay = (empty: number) => Math.min(TAIL_MAX_MS, TAIL_MS * (1 + Math.max(0, empty - TAIL_PATIENCE + 1)));
+
 /**
- * Live tail: while `on`, polls every 2 s for events newer than the newest one
- * shown and prepends them to the stream's cache (newest stays on top). The
- * polling stops on unmount or when `on` turns false.
+ * Live tail: while `on`, polls for events newer than the newest one shown
+ * and prepends them to the stream's cache (newest stays on top). It polls
+ * every 2 s, slows down while nothing new arrives (`tailDelay`) and is back
+ * at 2 s with the next event. The polling stops on unmount or when `on`
+ * turns false. `data` is the number of empty polls in a row.
  */
 export function useLogTail(f: LogFilter, on: boolean) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: logKeys.tail(f),
     enabled: on,
-    refetchInterval: on ? 2000 : false,
+    refetchInterval: (q) => (on ? tailDelay(q.state.data ?? 0) : false),
     refetchIntervalInBackground: false,
     gcTime: 0,
     retry,
-    queryFn: async () => {
+    queryFn: async (): Promise<number> => {
       const key = logKeys.events(f);
       const cur = qc.getQueryData<InfiniteData<LogPage, string | undefined>>(key);
       const newest = cur?.pages.find((p) => p.newest)?.newest ?? undefined;
       const page = await fetchPage(f, newest ? { after: newest } : {}, 500);
-      if (!page.events.length) return Date.now();
+      if (!page.events.length) return (qc.getQueryData<number>(logKeys.tail(f)) ?? 0) + 1;
       qc.setQueryData<InfiniteData<LogPage, string | undefined>>(key, (old) => {
         if (!old) return old;
         const seen = new Set(old.pages.flatMap((p) => p.events.map((e) => e.id)));
@@ -215,7 +225,7 @@ export function useLogTail(f: LogFilter, on: boolean) {
         // `next: null` keeps paging driven by the last (oldest) page.
         return { pages: [{ events, next: null, newest: page.newest, arrived: Date.now() }, ...old.pages], pageParams: [undefined, ...old.pageParams] };
       });
-      return Date.now();
+      return 0;
     },
   });
 }

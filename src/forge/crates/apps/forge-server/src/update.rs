@@ -695,6 +695,12 @@ pub fn detect_stale_restart(data_dir: &Path) -> Option<Applied> {
     Some(a)
 }
 
+/// Marks an accepted apply as running, so neither a second request nor the
+/// console's next poll sees the state from before it.
+pub fn begin(version: &str) {
+    set_state("downloading", Some(format!("Downloading {version}")));
+}
+
 /// Marks a failed apply in the status (binaries were not touched).
 pub fn fail(message: String) {
     set_state("failed", Some(message));

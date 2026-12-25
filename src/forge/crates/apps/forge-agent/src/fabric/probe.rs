@@ -11,6 +11,8 @@ use crate::error::AgentResult;
 pub const MAX_TARGETS: usize = 32;
 const TCP_DEFAULT_PORT: u16 = 22;
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// Pause between two attempts of a TCP-only check.
+const RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 /// Splits `host`, `host:port` or `[v6]:port` and validates the host.
 pub fn parse_target(t: &str) -> FabricResult<(String, Option<u16>)> {
@@ -111,7 +113,24 @@ async fn tcp(host: &str, port: u16, count: u32) -> PingStats {
     st
 }
 
-async fn one(target: String, count: u32) -> Value {
+/// Up to `count` attempts to open one TCP connection, until one succeeds: a
+/// port that has just been opened may need a moment.
+async fn tcp_until_open(host: &str, port: u16, count: u32) -> PingStats {
+    let mut st = PingStats::default();
+
+    while st.received == 0 && st.sent < count {
+        if st.sent > 0 {
+            tokio::time::sleep(RETRY_PAUSE).await;
+        }
+
+        let once = tcp(host, port, 1).await;
+        st = PingStats { sent: st.sent + 1, ..once };
+    }
+
+    st
+}
+
+async fn one(target: String, count: u32, tcp_only: bool) -> Value {
     let (host, port) = match parse_target(&target) {
         Ok(v) => v,
         Err(e) => return json!({ "target": target, "reachable": false, "error": e.to_string() }),
@@ -119,10 +138,16 @@ async fn one(target: String, count: u32) -> Value {
 
     let t0 = Instant::now();
 
-    let (method, st) = match icmp(&host, count).await {
-        // No ping binary, no permission, or ICMP filtered: try TCP.
-        Some(st) if st.received > 0 => ("icmp", st),
-        _ => ("tcp", tcp(&host, port.unwrap_or(TCP_DEFAULT_PORT), count).await),
+    let port = port.unwrap_or(TCP_DEFAULT_PORT);
+
+    let (method, st) = if tcp_only {
+        ("tcp", tcp_until_open(&host, port, count).await)
+    } else {
+        match icmp(&host, count).await {
+            // No ping binary, no permission, or ICMP filtered: try TCP.
+            Some(st) if st.received > 0 => ("icmp", st),
+            _ => ("tcp", tcp(&host, port, count).await),
+        }
     };
 
     let lost = st.sent - st.received.min(st.sent);
@@ -140,14 +165,15 @@ async fn one(target: String, count: u32) -> Value {
     })
 }
 
-/// Probes every target concurrently.
-pub async fn run(targets: &[String], count: u32) -> AgentResult<Value> {
+/// Probes every target concurrently: ping, else a TCP connection; with
+/// `tcp_only`, a TCP connection to each target's port and nothing else.
+pub async fn run(targets: &[String], count: u32, tcp_only: bool) -> AgentResult<Value> {
     if targets.is_empty() || targets.len() > MAX_TARGETS {
         return Err(FabricError::TargetCount.into());
     }
 
     let count = count.clamp(1, 10);
-    let tasks: Vec<_> = targets.iter().map(|t| tokio::spawn(one(t.clone(), count))).collect();
+    let tasks: Vec<_> = targets.iter().map(|t| tokio::spawn(one(t.clone(), count, tcp_only))).collect();
     let mut results = Vec::with_capacity(tasks.len());
 
     for t in tasks {
@@ -188,6 +214,23 @@ mod tests {
         assert_eq!((st.sent, st.received), (2, 2));
     }
 
+    /// A node that answers ping is not enough: only the port counts.
+    #[tokio::test]
+    async fn a_tcp_only_check_needs_the_port() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open = l.local_addr().unwrap().to_string();
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed = free.local_addr().unwrap().to_string();
+        drop(free);
+        tokio::spawn(async move { while l.accept().await.is_ok() {} });
+
+        let r = run(&[open, closed], 2, true).await.unwrap();
+        let (open, closed) = (&r["results"][0], &r["results"][1]);
+        assert_eq!((&open["reachable"], &open["method"], &open["sent"]), (&json!(true), &json!("tcp"), &json!(1)));
+        assert_eq!((&closed["reachable"], &closed["method"]), (&json!(false), &json!("tcp")));
+        assert_eq!(closed["sent"], 2, "it tries again: {closed}");
+    }
+
     /// The refusals of a probe target, as the control plane shows them.
     #[test]
     fn target_refusals_are_pinned() {
@@ -205,6 +248,6 @@ mod tests {
         assert_eq!(seen(parse_target("[::1").unwrap_err()), ("Invalid", "bad IPv6 target".to_owned()));
         assert_eq!(seen(parse_target("host:http").unwrap_err()), ("Invalid", "bad port in `host:http`".to_owned()));
         assert_eq!(seen(parse_target("-x").unwrap_err()), ("Invalid", "invalid target `-x`".to_owned()));
-        assert_eq!(seen(run(&[], 1).await.unwrap_err()), ("Invalid", "between 1 and 32 targets".to_owned()));
+        assert_eq!(seen(run(&[], 1, false).await.unwrap_err()), ("Invalid", "between 1 and 32 targets".to_owned()));
     }
 }

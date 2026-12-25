@@ -1,8 +1,10 @@
 //! Paths and the managed folders, and path rules: proxy, redirect and static.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use super::Balance;
+use super::{Balance, check_standby, check_weights};
 use crate::ingress::Target;
 
 use super::*;
@@ -195,6 +197,11 @@ pub struct RouteRule {
     pub upstreams: Vec<String>,
     #[serde(default)]
     pub standby: Vec<String>,
+    /// Relative weights of active upstreams, as on the endpoint's default
+    /// rule. Left out when there are none: only agents with the
+    /// `rule_weights` fact read it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub weights: BTreeMap<String, u32>,
     #[serde(default)]
     pub balance: Balance,
     #[serde(default = "yes")]
@@ -221,8 +228,16 @@ impl RouteRule {
 
         self.proxy.validate()?;
 
+        let named = |e: String| format!("rule `{}`: {e}", self.path);
         check_kind(self.kind, &self.upstreams, &self.standby, self.redirect.as_ref(), self.static_root.as_ref())
-            .map_err(|e| format!("rule `{}`: {e}", self.path))
+            .map_err(named)?;
+
+        if self.kind.proxies() {
+            check_weights(&self.weights, &self.upstreams).map_err(|e| named(e.into()))?;
+            check_standby(self.balance, &self.standby).map_err(|e| named(e.into()))?;
+        }
+
+        Ok(())
     }
 
     /// The `location` line opening this rule.

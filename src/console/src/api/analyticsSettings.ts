@@ -102,6 +102,10 @@ export interface AnalyticsSettings {
   settings: AnalyticsSetting[];
   usage: AnalyticsUsage;
   queue: AnalyticsQueue;
+  /** Rows lost since the worker started, because its buffer was full. */
+  dropped_rows: number;
+  /** Rows of nodes' files left out since then: unreadable, or with a key not valid on that node. */
+  skipped_rows: number;
   /** Why the CPU cap is not in effect; null when it is or none is set. */
   process_limits_unavailable: string | null;
   pending_restart: boolean;
@@ -223,6 +227,8 @@ function toSettings(x: unknown): AnalyticsSettings {
       free_disk_bytes: num(u.free_disk_bytes),
     },
     queue: { queued_bytes: num(q.queued_bytes) ?? 0, queued_requests: num(q.queued_requests) ?? 0, oldest_ms: num(q.oldest_ms) },
+    dropped_rows: num(o.dropped_rows) ?? 0,
+    skipped_rows: num(o.skipped_rows) ?? 0,
     process_limits_unavailable: str(o.process_limits_unavailable),
     pending_restart: o.pending_restart === true,
     restart_at: num(o.restart_at),

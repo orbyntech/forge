@@ -202,6 +202,8 @@ fn loose_values_parse_as_before() {
     assert_eq!(probe(json!({ "type": "probe", "targets": ["a", 1], "count": "3" })).count, 4);
     assert_eq!(probe(json!({ "type": "probe", "targets": ["a", 1], "count": 50 })).targets, ["a"]);
     assert_eq!(probe(json!({ "type": "probe", "targets": ["a"], "count": 50 })).count, 10);
+    assert!(!probe(json!({ "type": "probe", "targets": ["a"], "tcp_only": "true" })).tcp_only);
+    assert!(probe(json!({ "type": "probe", "targets": ["a:1"], "tcp_only": true })).tcp_only);
 }
 
 /// The answer wait: long for any `op: pull` or `action: apply`, whatever

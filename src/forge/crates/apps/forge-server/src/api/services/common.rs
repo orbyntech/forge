@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use forge_core::deploy::SlotRecord;
 use forge_core::model::{Service, ServiceInstance};
 use forge_core::ports::ServiceRepository;
 use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServiceId};
@@ -32,9 +33,18 @@ pub struct AppView {
     #[serde(flatten)]
     pub app: Service,
     pub instances: Vec<ServiceInstance>,
+    /// The copies a release rollout put on each node, two per node while the
+    /// new release starts next to the old one. Empty for a service that was
+    /// only deployed in place.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<SlotRecord>,
     /// The caller may deploy, start, stop and restart it (`deploy` on its
     /// environment). A hint for the console; every action is still authorized.
     pub can_deploy: bool,
+    /// Whether deploys follow the release strategy. Only `GET /services/{id}`
+    /// fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deploy_strategy: Option<crate::deploy::strategy::StrategyView>,
     /// Where **Open console** goes: the service's console link resolved to
     /// an ingress host name, else to each node's address. Only `GET
     /// /services/{id}` fills it; empty without a console link.
@@ -97,13 +107,27 @@ pub async fn list(
         by_app.entry(i.service_id).or_default().push(i);
     }
 
+    let visible: Vec<Service> =
+        apps.into_iter().filter(|a| allowed.contains(&a.environment_id) || app_allowed.contains(&a.id)).collect();
+    let ids: Vec<ServiceId> = visible.iter().map(|a| a.id).collect();
+    let mut slots_by_app = state.deploy.copies_of(&ids).await?;
+
     Ok(Json(
-        apps.into_iter()
-            .filter(|a| allowed.contains(&a.environment_id) || app_allowed.contains(&a.id))
+        visible
+            .into_iter()
             .map(|app| {
                 let instances = by_app.remove(&app.id).unwrap_or_default();
+                let slots = slots_by_app.remove(&app.id).into_iter().flatten().collect();
                 let can_deploy = deployable.contains(&app.environment_id) || app_deployable.contains(&app.id);
-                AppView { app, instances, can_deploy, console_urls: Vec::new(), shell_targets: Vec::new() }
+                AppView {
+                    app,
+                    instances,
+                    slots,
+                    can_deploy,
+                    deploy_strategy: None,
+                    console_urls: Vec::new(),
+                    shell_targets: Vec::new(),
+                }
             })
             .collect(),
     ))
@@ -146,8 +170,10 @@ pub async fn get(
     caller.authorize(Action::View, svc_ref(app.id)).await?;
     let instances = state.store.list_instances(id).await?;
     let can_deploy = caller.can(Action::Deploy, svc_ref(app.id)).await;
+    let slots = state.deploy.copies(id).await?;
+    let deploy_strategy = Some(state.deploy.strategy_view(&app).await?);
     let console_urls = crate::service_console::console_urls(&state, &app, &instances).await?;
     let shell_targets = crate::service_console::shell_targets(&state, &caller, &app, &instances).await?;
 
-    Ok(Json(AppView { app, instances, can_deploy, console_urls, shell_targets }))
+    Ok(Json(AppView { app, instances, slots, can_deploy, deploy_strategy, console_urls, shell_targets }))
 }

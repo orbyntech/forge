@@ -1,5 +1,8 @@
 //! Building one workspace's fleet from the store, once per pass.
 
+use forge_catalog::names::PublishedPort;
+use forge_core::deploy::{SlotRecord, port_on};
+
 use super::*;
 
 /// Rows every workspace's lists are built from, loaded once per pass
@@ -8,6 +11,8 @@ pub(super) struct Shared {
     pub(super) suffix: String,
     pub(super) instances: Vec<ServiceInstance>,
     pub(super) apps: HashMap<ServiceId, Service>,
+    /// The copies of rolled out services, which have ports of their own.
+    pub(super) slots: HashMap<ServiceId, Vec<SlotRecord>>,
     /// The address in the stored facts, for nodes with no live connection.
     pub(super) stored_address: HashMap<ServerId, String>,
     /// Deployed stacks with their container rows.
@@ -26,6 +31,12 @@ impl Names {
             .into_iter()
             .collect();
         let apps = self.ports.services.get_services(&ids).await?.into_iter().map(|a| (a.id, a)).collect();
+
+        let mut slots: HashMap<ServiceId, Vec<SlotRecord>> = HashMap::new();
+
+        for s in self.ports.deploys.list_slots_of(&ids).await? {
+            slots.entry(s.service_id).or_default().push(s);
+        }
 
         // Connected nodes have a live address; the facts table (wide JSON rows)
         // is read only when some node has none.
@@ -48,7 +59,7 @@ impl Names {
 
         let stacks = self.load_stacks().await?;
 
-        Ok(Shared { suffix, instances, apps, stored_address, stacks })
+        Ok(Shared { suffix, instances, apps, slots, stored_address, stacks })
     }
 
     /// Every deployed stack with the container ports of its compose services
@@ -189,6 +200,7 @@ impl Names {
             let Some(ns) = environments.get(&app.environment_id) else { continue };
             let (Some(a), Some(n)) = (label_from(&app.name), label_from(&ns.name)) else { continue };
             let Some(full) = name(&[&a, &n], ns.cluster_id) else { continue };
+            let slots = shared.slots.get(&app.id).map_or(&[][..], Vec::as_slice);
             let ports = app
                 .spec
                 .get("ports")
@@ -197,6 +209,7 @@ impl Names {
                 .flatten()
                 .filter_map(serde_json::Value::as_str)
                 .filter_map(published_port)
+                .map(|p| PublishedPort { port: port_on(slots, i.server_id, p.port), ..p })
                 .collect();
             rows.push(NameRow {
                 name: full,

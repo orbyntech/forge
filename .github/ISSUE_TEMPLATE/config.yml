@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/orbyntech/forge/security/advisories/new
     about: Report security problems privately, not as an issue.
   - name: Documentation
-    url: https://forge.orbyntech.com/docs/
+    url: https://orbyntech.com/docs/forge/getting-started/quickstart/
     about: Guides and reference.

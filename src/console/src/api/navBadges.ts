@@ -1,7 +1,7 @@
 import { useMyCapabilities } from "./access";
 import { useAlarms } from "./alerts";
 import { usePendingApprovalCount } from "./approvals";
-import { useForgeUpdate, useJobs, usePackageUpdates, useProjects, useServers } from "./hooks";
+import { useActiveJobs, useForgeUpdate, usePackageUpdates, useProjects, useServers } from "./hooks";
 
 /** The live counters the sidebar can show; nav items name one in `badge`. */
 export type NavBadgeKey = "nodes" | "alerts" | "updates" | "forge" | "approvals" | "jobs" | "projects";
@@ -35,7 +35,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function useNavBadges(): NavBadges {
   const caps = useMyCapabilities().data;
   const servers = useServers(caps?.nodes_view === true).data;
-  const jobs = useJobs(caps?.jobs_view === true).data;
+  const activeJobs = useActiveJobs(caps?.jobs_view === true).data?.length ?? 0;
   const projects = useProjects(caps?.projects_view === true).data;
   const alarms = useAlarms(true, caps?.alerts_view === true).data;
   const updates = usePackageUpdates(caps?.software_updates === true).data;
@@ -67,10 +67,7 @@ export function useNavBadges(): NavBadges {
   }
   if (forge?.available && forge.latest) out.forge = { n: 1, tone: "accent", title: `Forge ${forge.latest.version} is available` };
   if (approvals > 0) out.approvals = { n: approvals, tone: "accent", title: `${approvals} waiting for you` };
-  if (Array.isArray(jobs)) {
-    const running = jobs.filter((j) => j?.status === "running" || j?.status === "queued").length;
-    if (running) out.jobs = { n: running, tone: "accent", live: true, title: `${plural(running, "job")} running or queued` };
-  }
+  if (activeJobs) out.jobs = { n: activeJobs, tone: "accent", live: true, title: `${plural(activeJobs, "job")} running or queued` };
   if (Array.isArray(projects) && projects.length) out.projects = { n: projects.length, tone: "muted", title: plural(projects.length, "project") };
   return out;
 }

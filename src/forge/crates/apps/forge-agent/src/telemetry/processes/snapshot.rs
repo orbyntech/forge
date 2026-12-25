@@ -27,20 +27,23 @@ pub fn capabilities() -> Value {
     }
 }
 
+/// What a refresh reads of each process. Threads are left out: a busy node
+/// has many times more of them than processes, and no list shows them.
+fn refresh_kind() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_cpu()
+        .with_memory()
+        .with_user(UpdateKind::OnlyIfNotSet)
+        .with_cmd(UpdateKind::OnlyIfNotSet)
+}
+
 /// The `n` processes using the most CPU and the `n` using the most memory
-/// (their union), for the per-minute node history. Threads are skipped.
+/// (their union), for the per-minute node history. Kernel threads are skipped.
 #[must_use]
 pub fn top(n: usize) -> Vec<forge_proto::messages::TopProcess> {
     let Ok(mut s) = sampler().lock() else { return Vec::new() };
-    s.sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_cpu()
-            .with_memory()
-            .with_user(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
-    );
+    s.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
     #[cfg(unix)]
     let users = user_names(&mut s);
     #[cfg(not(unix))]
@@ -95,15 +98,7 @@ pub fn snapshot(sort: &str, limit: u32, filter: &str) -> Value {
     let Ok(mut s) = sampler().lock() else { return json!({ "error": "sampler unavailable" }) };
     s.sys.refresh_cpu_usage();
     s.sys.refresh_memory();
-    s.sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_cpu()
-            .with_memory()
-            .with_user(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
-    );
+    s.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
     let mem_total = s.sys.total_memory();
     let cpus: Vec<f32> = s.sys.cpus().iter().map(sysinfo::Cpu::cpu_usage).collect();
     let cpu_total = s.sys.global_cpu_usage();
@@ -128,7 +123,7 @@ pub fn snapshot(sort: &str, limit: u32, filter: &str) -> Value {
     let all = s.sys.processes();
 
     for (pid, p) in all {
-        // Threads appear as processes on Linux; htop hides them by default.
+        // Kernel threads appear as processes on Linux; htop hides them by default.
         if p.thread_kind().is_some() {
             continue;
         }
@@ -201,7 +196,7 @@ pub fn snapshot(sort: &str, limit: u32, filter: &str) -> Value {
             "mem_used": mem_used,
             "swap_total": swap_total,
             "swap_used": swap_used,
-            "tasks": all.len(),
+            "tasks": task_count().unwrap_or(all.len()),
             "running": running,
             "uptime": System::uptime(),
         },

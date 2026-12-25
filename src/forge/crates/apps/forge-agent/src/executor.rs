@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::error::AgentError;
 use crate::helper::{HelperRequest, HelperResponse};
+use crate::policy::CommandLists;
 use crate::service::ServiceManager;
 
 /// Package recipes can take a while (downloads, database initialisation).
@@ -97,12 +98,21 @@ pub trait CommandExecutor: Send + Sync + std::fmt::Debug {
 pub struct LocalExecutor {
     services: Box<dyn ServiceManager>,
     started: Instant,
+    /// The command kinds `agent.toml` allows, and those of this release that
+    /// it does not: reported with the facts (D-306).
+    commands: CommandLists,
 }
 
 impl LocalExecutor {
     #[must_use]
     pub fn new(services: Box<dyn ServiceManager>) -> Self {
-        Self { services, started: Instant::now() }
+        Self { services, started: Instant::now(), commands: CommandLists::default() }
+    }
+
+    /// Reports `commands` with the node's facts.
+    #[must_use]
+    pub fn reporting(self, commands: CommandLists) -> Self {
+        Self { commands, ..self }
     }
 }
 
@@ -162,6 +172,9 @@ impl LocalExecutor {
                 "arch": std::env::consts::ARCH,
                 "cpus": std::thread::available_parallelism().map(std::num::NonZero::get).unwrap_or(1),
                 "agent_version": crate::VERSION,
+                // What this node's own allowlist lets Forge do.
+                "allowed_commands": self.commands.allowed,
+                "refused_commands": self.commands.refused,
                 // Public host keys (world-readable), so the console can pin
                 // this node's SSH key for the browser terminal without
                 // trusting whatever answers on the network first.
@@ -196,6 +209,10 @@ impl LocalExecutor {
                 "adopted_units": cfg!(target_os = "linux"),
                 // Tails the files a service lists in `log_files`.
                 "log_files": cfg!(unix),
+                // Reads weights on an endpoint's path rules.
+                "rule_weights": true,
+                // Checks a TCP port alone (`NetProbe.tcp_only`).
+                "tcp_probe": true,
                 // Pushes native service container states for the service
                 // reconciler (D-177).
                 "app_states": cfg!(unix),
@@ -212,7 +229,7 @@ impl LocalExecutor {
                 let state = self.services.status(&s.name).await?;
                 Ok(json!({ "name": s.name, "state": state }))
             }
-            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count).await?),
+            Command::NetProbe(p) => Ok(crate::fabric::probe::run(&p.targets, p.count, p.tcp_only).await?),
             // Handled by the agent loop, which owns the running operations.
             Command::CancelAction(_) => Err("cancel is handled by the agent, not the executor".into()),
             Command::ProcessList(p) => {

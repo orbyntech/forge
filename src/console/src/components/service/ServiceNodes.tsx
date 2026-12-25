@@ -3,13 +3,14 @@ import { ArrowDownUp, Container, FileText, Play, Plus, RotateCw, ScrollText, Squ
 
 import type { ServiceAction } from "../../api/hooks";
 import { type InstanceHealth, type Server, type Service, type ServiceInstance, nodeName } from "../../api/types";
+import { busyStatus, servingInstance } from "../../lib/pods";
 import { InstanceHealthBadge } from "../health/InstanceHealth";
 import { InstanceStateChip, liveState } from "../InstanceState";
 import { Badge, RowMenu, type RowAction, ago, time, useRowMenu } from "../ui";
 
 /** The deploy result chip: what the last job did on the node. */
 function DeployChip({ i }: { i: ServiceInstance }) {
-  const busy = i.status.endsWith("ing");
+  const busy = busyStatus(i.status);
   const tone =
     i.status === "deployed" ? "ok" : i.status === "failed" || i.status === "stranded" ? "bad" : busy || i.status === "drifted" ? "warn" : "muted";
   const label = i.status === "pending" ? "not deployed" : i.status || "—";
@@ -32,7 +33,7 @@ export function ServiceNodes({
   a,
   nodes,
   health,
-  containerName,
+  containerOf,
   onLogs,
   onAction,
   onRole,
@@ -44,8 +45,8 @@ export function ServiceNodes({
   nodes: Server[];
   /** Per-node health; undefined hides the health chips (no endpoint or no access). */
   health?: InstanceHealth[];
-  /** Docker name of the container, for container services. */
-  containerName?: string;
+  /** Docker name of the container that serves on a node, for container services. */
+  containerOf?: (serverId: string) => string;
   onLogs: (serverId: string) => void;
   onAction: (serverId: string, action: ServiceAction) => void;
   onRole: (serverId: string, role: "active" | "standby") => void;
@@ -72,10 +73,11 @@ export function ServiceNodes({
         <ul className="divide-y divide-line/70">
           {instances.map((i) => {
             const node = nameOf(i.server_id);
-            const busy = i.status.endsWith("ing");
+            const busy = busyStatus(i.status);
             const pending = i.status === "pending";
             const why = busy ? `Wait: ${i.status}` : pending ? "Not deployed to this node yet" : undefined;
-            const live = liveState(i, byId.get(i.server_id));
+            const live = liveState(servingInstance(i, a.slots), byId.get(i.server_id));
+            const containerName = containerOf?.(i.server_id);
             const standby = i.role === "standby";
             const actions: RowAction[] = [
               { label: "Logs", icon: ScrollText, tone: "accent", disabled: pending, hint: pending ? "Not deployed to this node yet" : undefined, onSelect: () => onLogs(i.server_id) },

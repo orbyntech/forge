@@ -12,7 +12,7 @@ import { useDeleteService, useDeployService, usePlaceService, useService, useSer
 import { useClusterProfile } from "../api/ingress";
 import { useServiceSwarmAction } from "../api/swarm";
 import type { Server, Service, ServiceInput } from "../api/types";
-import { useDeploymentFeed } from "../api/workloads";
+import { feedDeployActive, useDeploymentFeed } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import type { AppTab } from "../app/router";
 import { useTerminals } from "../app/terminals";
@@ -31,11 +31,12 @@ import { WebhooksTab } from "../components/deploy/WebhooksTab";
 import { EditBasics } from "../components/service-editor/BasicsSection";
 import { ServicesFilePanel } from "../components/service-editor/ServicesFilePanel";
 import { cleanInput, containerNameOf, forSwarm, sectionDomId, serviceFacts, toInput } from "../components/service-editor/sections";
-import { ReplicaNodes } from "../components/service/ReplicaNodes";
+import { ServicePods } from "../components/service/ServicePods";
 import { ServiceConfig, type SaveProblem } from "../components/service/ServiceConfig";
 import { ServiceNodes } from "../components/service/ServiceNodes";
 import { ServiceOpen } from "../components/service/ServiceOpen";
 import { ServiceStatusStrip } from "../components/service/ServiceStatusStrip";
+import { ServiceStrategy } from "../components/service/ServiceStrategy";
 import { ServiceSummary } from "../components/service/ServiceSummary";
 import { ServiceSwarm } from "../components/service/ServiceSwarm";
 import { StackServiceDetail } from "../components/service/StackServiceDetail";
@@ -45,8 +46,10 @@ import { ServiceAddresses } from "../components/service/ServiceAddresses";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { Confirm, Drawer, ErrorNote, Skeleton, ago, time } from "../components/ui";
 import { replicaProblems } from "../lib/explorerTree";
+import type { Pod } from "../lib/pods";
 import { Card, FEmpty, Hint, StatusBadge, TabBar } from "../components/ui/forge";
-import { DeployTimeline, KindBadge, ModeBadge, ProjectTile, schedulerOf, svcStatus } from "../components/workloads/bits";
+import { DeployTimeline, KindBadge, ModeBadge, ProjectTile, schedulerOf } from "../components/workloads/bits";
+import { svcStatus } from "../components/workloads/status";
 
 /**
  * The port an ingress endpoint should forward to: `listen_port` for native
@@ -143,6 +146,18 @@ function ServicePage({ appId }: { appId: string }) {
   const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
   const openLogs = (serverId: string) => terminals.openLogs({ source: "service", appId: a.id, serverId, name: a.name, node: hostOf(serverId) });
   const status = row ? svcStatus(row.s) : "unknown";
+  const rollout = deploys.data?.find((d) => d.source === "release" && feedDeployActive(d));
+  const containerOf = (server: string) => row?.s.pods.find((p) => p.serverId === server && p.serving)?.name ?? containerNameOf(a, env?.name);
+  const openPod = (p: Pod, logs?: "logs") =>
+    a.runtime === "container"
+      ? void navigate({ to: "/nodes/$nodeId/containers/$containerId", params: { nodeId: p.serverId, containerId: p.name }, search: logs ? { tab: logs } : {} })
+      : void navigate({ to: "/nodes/$nodeId", params: { nodeId: p.serverId }, search: { tab: "services" } });
+  // The server lists the nodes the caller may open a shell on.
+  const shellOf = (p: Pod) => {
+    const node = nodes.find((n) => n.id === p.serverId);
+    if (!node || !a.shell_targets?.some((t) => t.server_id === p.serverId)) return undefined;
+    return () => (a.runtime === "container" ? void terminals.openContainer(node, { id: p.name, name: p.name }) : terminals.open(node));
+  };
   const setPlacement = (server: string, role: string | null, onDone?: () => void) => {
     const list = instances.filter((i) => i.server_id !== server).map((i) => ({ server_id: i.server_id, role: i.role as string }));
     if (role) list.push({ server_id: server, role });
@@ -150,10 +165,11 @@ function ServicePage({ appId }: { appId: string }) {
   };
   const replicas = instances.filter((i) => i.role !== "standby").length;
   const deployedSomewhere = instances.some((i) => i.status !== "pending");
+  const deployNote = (jobs: number) => (a.deploy_strategy?.active ? `Started a ${a.deploy_strategy.strategy} release` : `Deploying to ${jobs} node${jobs === 1 ? "" : "s"}`);
   const deployNow = () =>
     swarm
       ? swarmAct.mutate({ kind: "deploy" }, { onSuccess: () => toast("Deploying to the swarm"), onError: (e) => toast(errorText(e), "error") })
-      : deploy.mutate(a.id, { onSuccess: (jobs) => toast(`Deploying to ${jobs.length} node${jobs.length === 1 ? "" : "s"}`), onError: (e) => toast(errorText(e), "error") });
+      : deploy.mutate(a.id, { onSuccess: (jobs) => toast(deployNote(jobs.length)), onError: (e) => toast(errorText(e), "error") });
   const deployBusy = deploy.isPending || swarmAct.isPending;
   const deployWhy = dirty ? "Save changes first" : a.can_deploy === false ? "Needs the deploy permission on this environment" : !swarm && instances.length === 0 ? "Choose nodes on the Placement tab first" : undefined;
   const clusterId = env?.cluster_id ?? undefined;
@@ -248,7 +264,7 @@ function ServicePage({ appId }: { appId: string }) {
               Restart
             </button>
           )}
-          <span title={deployWhy ?? (swarm ? "Create or update the Docker service in the swarm" : "Deploy to every node")} className="inline-flex">
+          <span title={deployWhy ?? (swarm ? "Create or update the Docker service in the swarm" : a.deploy_strategy?.active ? `Start a ${a.deploy_strategy.strategy} release` : "Deploy to every node")} className="inline-flex">
             <button type="button" className="btn pri" disabled={deployBusy || !!deployWhy} onClick={deployNow}>
               {deployBusy ? <Loader2 className="i animate-spin" /> : <Rocket className="i" />}
               Deploy
@@ -335,12 +351,24 @@ function ServicePage({ appId }: { appId: string }) {
           <Boundary label={`the ${tab} tab`}>
             {tab === "health" ? null : tab === "overview" ? (
               <div className="col" style={{ gap: 14 }}>
-                <ServiceStatusStrip a={a} nodes={nodes} health={health.data?.instances} onLogKeys={() => setTab("settings")} />
+                <ServiceStatusStrip a={a} nodes={nodes} health={health.data?.instances} latest={deploys.data?.[0]} onLogKeys={() => setTab("settings")} />
                 <div className="split">
                   <div className="col" style={{ gap: 14 }}>
-                    <Card title={swarm ? "Swarm tasks" : `Replicas · ${instances.length}`} aside={<button type="button" className="btn sm" onClick={() => setTab("placement")}><Scale className="i" />{swarm ? "Swarm" : "Placement"}</button>}>
+                    <Card title={swarm ? "Swarm tasks" : `Pods · ${row?.s.pods.length ?? instances.length}`} aside={<button type="button" className="btn sm" onClick={() => setTab("placement")}><Scale className="i" />{swarm ? "Swarm" : "Placement"}</button>}>
                       {instances.length ? (
-                        <ReplicaNodes placements={row?.s.placements ?? []} container={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined} unit={facts.unit} />
+                        row && (
+                          <ServicePods
+                            s={row.s}
+                            rollout={rollout}
+                            onAction={run}
+                            onLogs={openLogs}
+                            shellOf={shellOf}
+                            onOutput={setDeployOut}
+                            onRollout={() => setTab("deployments")}
+                            onOpen={openPod}
+                            denied={a.can_deploy === false ? "Needs the deploy permission on this environment" : undefined}
+                          />
+                        )
                       ) : swarm ? (
                         <p className="sm muted" style={{ margin: 0 }}>Docker Swarm places the tasks; see the Swarm tab for where they run.</p>
                       ) : (
@@ -367,7 +395,7 @@ function ServicePage({ appId }: { appId: string }) {
                         <dt>Managed with</dt>
                         <dd className="muted">{a.runtime === "systemd" ? "systemctl via the agent" : swarm ? "docker service on a manager" : `docker run on each node, ${schedulerOf(cluster).toLowerCase()}`}</dd>
                       </dl>
-                      <ServiceSummary a={a} environmentName={env?.name} nodeName={hostOf} />
+                      <ServiceSummary a={a} environmentName={env?.name} containerOf={containerOf} nodeName={hostOf} />
                     </Card>
                     <Card title="Recent deploys" aside={<button type="button" className="linkbtn" onClick={() => setTab("deployments")}>All</button>}>
                       {deploys.isError ? (
@@ -399,7 +427,7 @@ function ServicePage({ appId }: { appId: string }) {
                     a={a}
                     nodes={nodes}
                     health={health.data ? health.data.instances : undefined}
-                    containerName={a.runtime === "container" ? containerNameOf(a, env?.name) : undefined}
+                    containerOf={a.runtime === "container" ? containerOf : undefined}
                     onLogs={openLogs}
                     onAction={run}
                     onRole={(server, role) => setPlacement(server, role, () => toast(`${hostOf(server)} is now a ${role === "standby" ? "standby" : "replica"}. Apply the endpoint again to update the ingress.`))}
@@ -443,6 +471,7 @@ function ServicePage({ appId }: { appId: string }) {
                   basics={<EditBasics service={a} environment={env} project={project} cluster={cluster} nodeNameOf={hostOf} />}
                   facts={facts}
                   extras={[
+                    ...(a.deploy_strategy && !swarm ? [{ id: "strategy", label: "Release strategy", icon: Rocket, hint: "How a deploy replaces the running copy.", node: <ServiceStrategy a={a} /> }] : []),
                     { id: "triggers", label: "Deploy triggers", icon: WebhookIcon, hint: "Deploy from CI.", node: <WebhooksTab target={{ kind: "service", id: a.id }} targetName={a.name} inset /> },
                     { id: "logging", label: "Logging", icon: ScrollText, hint: "Structured log ingest.", node: <LogIngestKeys appId={a.id} appName={a.name} inset /> },
                     { id: "tags", label: "Tags", icon: Tag, hint: "Labels for search and filters.", node: <TagEditor kind="service" id={a.id} /> },
@@ -492,7 +521,7 @@ function ServicePage({ appId }: { appId: string }) {
                         toast("Saved; deploying to the swarm");
                       } else if (andDeploy) {
                         const jobs = await deploy.mutateAsync(a.id);
-                        toast(`Saved; deploying to ${jobs.length} node${jobs.length === 1 ? "" : "s"}`);
+                        toast(`Saved. ${deployNote(jobs.length)}`);
                       } else toast("Saved. Deploy applies it to the nodes.");
                     } catch (e) {
                       // Conflicts and validation errors stay next to the form with the user's input kept.

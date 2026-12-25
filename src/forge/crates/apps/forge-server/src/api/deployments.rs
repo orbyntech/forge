@@ -16,29 +16,29 @@
 //! * `POST /api/v1/deployments/{id}/{pause|resume|abort}` — `deploy`;
 //!   `…/{approve|reject}` — `deploy.approve`, never on one's own deployment.
 
-use std::sync::{Arc, Weak};
-
-use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_api_types::deployment::DocInput;
+use forge_api_types::deployment::{DocInput, ReleaseInput};
 use forge_catalog::deploy as cat;
 use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, Release, ReleaseRepository,
     SlotRecord,
 };
 use forge_core::model::{Job, Service};
-use forge_core::ports::{ServerRepository, ServiceRepository};
-use forge_core::{Action, DeploymentId, DomainResult, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_core::ports::ServerRepository;
+use forge_core::{Action, DeploymentId, DomainResult, EntityKind, EntityRef, ServerId, ServiceId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
 use crate::auth::{Caller, Ws};
-use crate::deploy::{MAX_LISTED, PlanView, Prepared, RolloutEffects, Starter, TrafficSample};
+use crate::deploy::{MAX_LISTED, PlanView, Prepared, Starter};
 use crate::error::{ApiError, ApiResult};
-use crate::state::{AppState, Services};
+
+mod effects;
+
+pub use effects::effects;
 
 fn svc_ref(id: ServiceId) -> EntityRef {
     EntityRef::new(EntityKind::Service, id)
@@ -70,7 +70,8 @@ pub async fn validate(
     _caller: Caller,
     Json(input): Json<forge_api_types::deployment::DocInput>,
 ) -> ApiResult<Json<Validated>> {
-    let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
+    let mut doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
+    crate::deploy::strategy::set_image(&mut doc, input.image.as_deref());
     let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let policy = doc.policy().map_err(|e| ApiError::bad_request(e.to_string()))?;
 
@@ -137,7 +138,8 @@ async fn prepare(
     ws: forge_core::WorkspaceId,
     input: &DocInput,
 ) -> ApiResult<Prepared> {
-    let doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
+    let mut doc = crate::deploy::read_document(&input.yaml, input.environment.as_deref())?;
+    crate::deploy::strategy::set_image(&mut doc, input.image.as_deref());
     let p = state.deploy.prepare(ws, &doc, &input.yaml, &caller.principal()).await?;
     state.swarm.check_runtime(p.app.environment_id, p.app.runtime.as_str()).await?;
 
@@ -158,8 +160,11 @@ pub async fn plan(
     authorize(&state, &caller, &p).await?;
     let n = next_number(&state, p.app.id).await?;
     let env = p.release.spec["environment"].as_str().unwrap_or_default().to_owned();
+    let mut view = p.view(&env, n);
+    view.notes.extend(p.shared_volumes_note());
+    view.notes.extend(super::services::names_refusal(&state, &caller, &p).await?);
 
-    Ok(Json(p.view(&env, n)))
+    Ok(Json(view))
 }
 
 #[derive(Debug, Serialize)]
@@ -178,6 +183,7 @@ pub async fn apply(
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let p = prepare(&state, &caller, ws, &input).await?;
     let mounts = authorize(&state, &caller, &p).await?;
+    super::services::guard_names(&state, &caller, &p, input.allow_name_change).await?;
     let env = p.release.spec["environment"].as_str().unwrap_or_default().to_owned();
     let view = p.view(&env, next_number(&state, p.app.id).await?);
     let rel_app = crate::deploy::release_app(&p.app, &p.release);
@@ -273,12 +279,14 @@ async fn redeploy(
     state: &WorkloadsState,
     caller: &Caller,
     app: &Service,
-    number: i64,
+    input: &ReleaseInput,
     kind: DeploymentKind,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
+    let number = input.release.ok_or_else(|| ApiError::bad_request("release is required"))?;
     let p = state.deploy.prepare_release(app, number).await?;
     let mounts = authorize(state, caller, &p).await?;
+    super::services::guard_names(state, caller, &p, input.allow_name_change).await?;
     let env = p.release.spec["environment"].as_str().unwrap_or_default().to_owned();
     let view = p.view(&env, number);
     let who = Starter { principal: caller.principal(), context: caller.ctx(), privileged_mounts: mounts };
@@ -303,9 +311,8 @@ pub async fn deploy_release(
     Json(input): Json<forge_api_types::deployment::ReleaseInput>,
 ) -> ApiResult<(StatusCode, Json<Started>)> {
     let app = load_app(&state, id).await?;
-    let number = input.release.ok_or_else(|| ApiError::bad_request("release is required"))?;
 
-    redeploy(&state, &caller, &app, number, DeploymentKind::Apply).await
+    redeploy(&state, &caller, &app, &input, DeploymentKind::Apply).await
 }
 
 pub async fn rollback(
@@ -318,7 +325,9 @@ pub async fn rollback(
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
     let number = state.deploy.rollback_target(&app, input.release).await?;
 
-    redeploy(&state, &caller, &app, number, DeploymentKind::Rollback).await
+    let input = ReleaseInput { release: Some(number), ..input };
+
+    redeploy(&state, &caller, &app, &input, DeploymentKind::Rollback).await
 }
 
 #[derive(Debug, Serialize)]
@@ -463,80 +472,4 @@ pub async fn request(
     let d = state.store.get_deployment(d.id).await?.ok_or_else(|| ApiError::not_found("deployment not found"))?;
 
     Ok(Json(d))
-}
-
-/// What a rollout changes outside its job, through the flows the API owns:
-/// endpoints (re-applied as whoever applied them last), health policies and
-/// the edges' traffic figures. Holds the services weakly (they hold the job).
-#[derive(Debug)]
-pub struct ApiEffects(pub Weak<Services>);
-
-impl ApiEffects {
-    fn state(&self) -> DomainResult<AppState> {
-        self.0.upgrade().ok_or_else(|| forge_core::DomainError::Internal("the control plane is stopping".into()))
-    }
-}
-
-#[async_trait]
-impl RolloutEffects for ApiEffects {
-    async fn reapply_endpoints(&self, app: ServiceId) -> DomainResult<Vec<String>> {
-        self.state()?.ingress.sites.reapply_for_app(app).await
-    }
-
-    async fn push_health(&self, app: ServiceId, server: ServerId) {
-        let Ok(state) = self.state() else { return };
-        match state.store.get_service(app).await {
-            Ok(Some(a)) => state.health_area.ingest.push(&a, server, true),
-            Ok(None) => {}
-            Err(e) => tracing::warn!(%app, error = %e, "reading the service for its health policy failed"),
-        }
-    }
-
-    async fn traffic(&self, app: ServiceId, copies: &[cat::Target], since: Timestamp) -> DomainResult<TrafficSample> {
-        let state = self.state()?;
-        let resolver = forge_ingress::routing::Resolver::new(&state.ingress.routing)
-            .await
-            .map_err(|e| forge_core::DomainError::Internal(crate::error::ApiError::from(e).message))?;
-        let slots = state.store.list_slots(app).await?;
-        let mut wanted = std::collections::HashSet::new();
-
-        for c in copies {
-            let Ok(server) = c.server_id.parse::<ServerId>() else { continue };
-            let name = cat::Slot::name(c.slot);
-            let Some(row) = slots.iter().find(|s| s.server_id == server && s.slot == name) else { continue };
-
-            for port in forge_core::deploy::port_map(row).values() {
-                for host in resolver.addresses_of(&c.server_id) {
-                    wanted.insert(if host.contains(':') {
-                        format!("[{host}]:{port}")
-                    } else {
-                        format!("{host}:{port}")
-                    });
-                }
-            }
-        }
-
-        let mut out = TrafficSample::default();
-
-        for (_, sites) in state.telemetry.traffic(since.0) {
-            for site in sites {
-                for u in site.upstreams.iter().filter(|u| wanted.contains(&u.address)) {
-                    out.requests += u.requests;
-                    out.errors += u.errors;
-
-                    if u.p95_ms > 0 {
-                        out.p95_ms = Some(out.p95_ms.unwrap_or(0).max(u.p95_ms));
-                    }
-                }
-            }
-        }
-
-        Ok(out)
-    }
-}
-
-/// The effects for `state` (wired in `state.rs`).
-#[must_use]
-pub fn effects(state: &AppState) -> Arc<dyn RolloutEffects> {
-    Arc::new(ApiEffects(Arc::downgrade(state)))
 }

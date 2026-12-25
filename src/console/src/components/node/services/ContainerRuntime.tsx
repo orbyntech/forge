@@ -5,7 +5,7 @@ import type { ContainerSummary } from "../../../api/hooks";
 import { useStack } from "../../../api/stacks";
 import type { Server } from "../../../api/types";
 import { nsSlug } from "../../../lib/nsSlug";
-import { containerNameOf } from "../../service-editor/sections";
+import { copyNameOf } from "../../service-editor/sections";
 import { isStackService } from "../../stacks/StackBadge";
 import { Badge, CopyIcon, bytes } from "../../ui";
 import { Ports } from "./PortMapping";
@@ -43,7 +43,8 @@ export function useContainerNames(
       )
       .map((c) => c.name);
   }
-  return [containerNameOf(r.app, r.env?.name)];
+  const slots = r.app.slots.filter((s) => s.server_id === node.id).map((s) => s.slot);
+  return (slots.length ? slots : [""]).map((s) => copyNameOf(r.app, s, r.env?.name));
 }
 
 /** Ports for a service without a known container (system services): the published ports from local names. */

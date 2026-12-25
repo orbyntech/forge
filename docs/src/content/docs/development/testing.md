@@ -5,9 +5,18 @@ sidebar:
   order: 2
 ---
 
-`cargo test --workspace` (in `src/forge`) runs about 130 tests. Integration tests use real
+`cargo test --workspace` (in `src/forge`) runs more than 2,000 tests. Integration tests use real
 components: SQLite, Cedar, TLS, the agent library, the plugin runner binary and
 the server binary. Nothing security-relevant is mocked.
+
+On a machine with many cores, [`cargo nextest`](https://nexte.st) runs the same
+tests faster, because each gets its own process and they do not share limits
+such as the one on password hashing. It does not run doc tests:
+
+```sh
+cargo install cargo-nextest --locked
+cargo nextest run --workspace
+```
 
 ## Acceptance criteria → tests
 

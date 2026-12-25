@@ -25,7 +25,8 @@ import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, ErrorNote, IconButton, Select, Skeleton, bytes, time } from "../ui";
 import { LANGUAGES, type Language, detectLanguage } from "./lang";
 import { mergeNote } from "./mergeNote";
-import { HexView, Markdown, prettyJson } from "./Preview";
+import { Markdown } from "../Markdown";
+import { HexView, prettyJson } from "./Preview";
 
 const CodeEditor = lazy(() => import("./Editor").then((m) => ({ default: m.CodeEditor })));
 const MergeEditor = lazy(() => import("./Editor").then((m) => ({ default: m.MergeEditor })));

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.10"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -179,4 +179,23 @@ debug = false
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# Every test server validates its access policies when it starts. Without
+# optimisation Cedar needs seconds for that, in each of hundreds of tests.
+[profile.dev.package.cedar-policy]
+opt-level = 3
+
+[profile.dev.package.cedar-policy-core]
+opt-level = 3
+
+# The proof of work of each password sign-in; tests solve it hundreds of times.
+[profile.dev.package.forge-secrets]
+opt-level = 3
+
+[profile.dev.package.ring]
+opt-level = 3
+
+# SQLite's bundled C code. Every test server runs all migrations.
+[profile.dev.package.libsqlite3-sys]
 opt-level = 3

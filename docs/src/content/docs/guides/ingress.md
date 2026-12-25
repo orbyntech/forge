@@ -294,6 +294,8 @@ Proxy and load-balancer rules have these options:
 
 A load balancer also has **Standby targets** (used only when every active
 target is down) and **Balancing**: round robin, least connections or IP hash.
+Nginx cannot combine IP hash with standby targets, so Forge refuses to save
+the two together.
 
 A redirect rule has **Redirect to** (an `http://` or `https://` URL), a
 **Code** (301, 302, 307 or 308) and **Keep the path and query**.
@@ -345,7 +347,7 @@ most 50). `text/html` is always compressed.
 | Setting | Effect |
 | --- | --- |
 | **Deny** | Addresses or CIDRs refused first, such as `192.0.2.0/24` |
-| **Allow only** | When not empty, only these addresses or CIDRs are served |
+| **Allow only** | When not empty, only these addresses or CIDRs are served. The word `private` stands for every private address (see [Serve an endpoint only inside your network](#serve-an-endpoint-only-inside-your-network)) |
 | **Basic authentication** | A **Realm** and 1–100 users with passwords |
 | **Rate limit (req/s per IP)** | `0` is off |
 | **Burst** | Extra requests queued above the rate. `0` means twice the rate |
@@ -358,6 +360,97 @@ Forge hashes basic-auth passwords (SHA-512 crypt) when you save and never
 shows or returns them. To keep a user's password, leave its field empty. On
 each edge the users go to `/etc/nginx/forge/htpasswd/<name>`, mode `0640`,
 readable by Nginx's group.
+
+### Serve an endpoint only inside your network
+
+Use an internal endpoint for an API that only your other services call. They
+get one stable name, and releases with two copies side by side work as they do
+for a public endpoint.
+
+Three things make an endpoint internal:
+
+- **Edge.** Any node with Nginx works. It needs no public address.
+- **Name.** The domain must resolve to the edge's private address for the
+  callers. Use one of these:
+  - the edge node's [local name](/docs/concepts/local-names/), such as
+    `<node-name>.<cluster>.local`, which every node and Forge container
+    already resolves;
+  - a record in a private DNS zone, such as
+    [one you run with PowerDNS](/docs/guides/sites-and-dns/);
+  - a host entry on the calling service: `--add-host <domain>:192.0.2.10`, or
+    `extra_hosts` in its YAML.
+- **Allow only `private`.** Nginx listens on every address of the edge, so a
+  private name alone protects nothing: anyone who reaches the port can send
+  the name. With `private` in **Allow only**, Nginx answers everyone else with
+  `403`.
+
+This example publishes the service `billing` as `billing.internal.example.com`
+on one edge:
+
+1. Write the endpoint to `billing.json`:
+
+   ```json
+   {
+     "name": "billing",
+     "domains": ["billing.internal.example.com"],
+     "placement": { "kind": "nodes", "server_ids": ["<edge-node-id>"] },
+     "targets": [{ "kind": "app", "service_id": "<service-id>", "port": 8080 }],
+     "tls": "off",
+     "access": { "allow": ["private"] }
+   }
+   ```
+
+2. Create and apply it:
+
+   ```sh
+   forge sites create --file billing.json
+   forge sites apply billing
+   ```
+
+3. Point the name at the edge's private address, here `192.0.2.10`, in your
+   private DNS.
+
+4. Check it from another node, then from outside your network:
+
+   ```sh
+   curl -i http://billing.internal.example.com/
+   curl -i -H 'Host: billing.internal.example.com' http://<edge-public-address>/
+   ```
+
+   The first command returns the service's response. The second returns `403`,
+   or does not connect when the edge has no public address.
+
+When you save, Forge replaces `private` with these ranges, which you then see
+in the list: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+`100.64.0.0/10`, `::1` and `fc00::/7`. They include the cluster network. Add
+the address of any caller outside them, such as a node that reaches the edge
+from its public address. To admit less, list your own ranges instead of
+`private`.
+
+For HTTPS, upload a certificate for the name from an authority the callers
+trust. Let's Encrypt over HTTP cannot check a name it cannot reach. With `tls`
+off, requests cross your network unencrypted, except between nodes of one
+cluster network that use its addresses.
+
+The allow list protects the endpoint, and only that:
+
+- **The service's own ports stay open.** Clients that reach the node can
+  connect to the service's published port, and to 20000–29999 during and after
+  a rollout with two copies, without passing the edge. Allow those ports only
+  from the edges in your firewall. Docker opens published ports ahead of
+  `ufw` rules, so use your provider's firewall or Docker's `DOCKER-USER` chain.
+- **A proxy in front hides the client.** Behind a load balancer, tunnel or NAT
+  with a private address, every client looks private. Set the edge group's
+  trusted proxies so Nginx sees the real client, or don't publish the edge
+  through it.
+- **`100.64.0.0/10` is shared.** Some providers and overlay VPNs use it. List
+  your own ranges when you don't control everything in it.
+- **Redirects and certificate checks still answer.** Redirects and
+  `/.well-known/acme-challenge/` are answered for every client.
+- **Custom configuration can open it.** An `allow` inside a custom `location`
+  replaces the list for that path.
+- **It does not identify the caller.** Every machine in the ranges is let in.
+  Add basic authentication, or check a token in the service.
 
 ### Redirect domains and paths
 
@@ -600,6 +693,7 @@ See the [REST API reference](/docs/reference/rest-api/#ingress-sites-and-dns).
 | "static directory … is not inside an approved file root" | The directory is not approved on that edge | Approve the folder under **Files** on every edge |
 | Apply fails with an unknown field error on an edge | The edge's agent is older than the server | Update the agent on that edge, then apply again |
 | Route shows **renewal failing** | Let's Encrypt cannot reach the challenge, or Certbot is missing | Point the domain at the edges, install **Certbot**, **Renew certificate now** |
+| `403` on an internal endpoint from your own node | The node reaches the edge from an address outside **Allow only**, such as its public address | Read the client address in **Logs → Access log** and add it, or make the name resolve to the edge's private address |
 | `502` from the edge | The edge cannot reach the upstream | Check the cluster network and the service's port |
 | **Logs** shows the file is missing | The route was not applied on that edge since its agent was updated | Apply the endpoint again |
 | An edge is taken out of DNS | Three failed health checks in a row | Check the agent and Nginx on that edge |

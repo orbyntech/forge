@@ -83,6 +83,7 @@ pub async fn create(
     }
 
     state.store.put_service(&app).await?;
+    state.deploy.follow_when_routed(app.id).await?;
 
     // Nodes learn which services' logs they collect from the maps.
     state.analytics_maps.nudge();
@@ -215,5 +216,7 @@ pub async fn privileged_approvals(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
 
-    Ok(Json(crate::privileged_approval::list(&state.store, &app, caller.mfa_required()).await?))
+    Ok(Json(
+        crate::privileged_approval::list(&state.store, &app, &super::deploy::approval_rules(&state, &caller)).await?,
+    ))
 }

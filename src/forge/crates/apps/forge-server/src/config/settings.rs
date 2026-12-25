@@ -223,6 +223,9 @@ pub struct SecuritySettings {
     /// MFA-guarded actions without a prompt (D-097). When false, no elevated
     /// token can be created and existing ones act as normal tokens.
     pub allow_elevated_tokens: bool,
+    /// Days after which webhooks and tag watches may no longer reuse the
+    /// approval of a service's privileged settings (D-306); `0`: no limit.
+    pub privileged_approval_days: u32,
     /// `[security.access]`: who may reach the control plane (D-161).
     pub access: AccessSettings,
     /// `[security.rate_limit]`: requests per client address (D-161).
@@ -271,6 +274,17 @@ impl Default for RateLimitSettings {
     }
 }
 
+impl SecuritySettings {
+    /// [`privileged_approval_days`](Self::privileged_approval_days) as a
+    /// time; `None`: no limit.
+    #[must_use]
+    pub fn approval_max_age(&self) -> Option<std::time::Duration> {
+        let days = u64::from(self.privileged_approval_days);
+
+        (days > 0).then(|| std::time::Duration::from_secs(days * 24 * 3600))
+    }
+}
+
 impl Default for SecuritySettings {
     fn default() -> Self {
         Self {
@@ -280,6 +294,7 @@ impl Default for SecuritySettings {
             refresh_token_days: 30,
             trusted_proxies: Vec::new(),
             allow_elevated_tokens: true,
+            privileged_approval_days: 0,
             access: AccessSettings::default(),
             rate_limit: RateLimitSettings::default(),
         }

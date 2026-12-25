@@ -72,8 +72,8 @@ Two paths open the door; either is enough:
   seconds.
 
 Raw ports on a node (`--port` without a service) need `network.tunnel.any`,
-held by **Workspace admin** and **Platform admin** only, and are audited as
-raw. Every path needs an MFA-verified session; AI connectors cannot open
+held by **Workspace admin** and **Platform admin** only, need a
+reason and are audited as raw with that reason. Every path needs an MFA-verified session; AI connectors cannot open
 tunnels.
 
 ## Lifetime

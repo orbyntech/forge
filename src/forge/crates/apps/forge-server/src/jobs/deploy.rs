@@ -25,15 +25,22 @@ use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
     ReleaseRepository, SlotRecord,
 };
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service, SlotState};
+use forge_core::model::{AuditEvent, AuditOutcome, Service, SlotState};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
-use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, ServerId, ServiceId};
+use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, JobId, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::deploy::{DeployService, RolloutEffects, Starter, release_app};
 use crate::jobs::AppJob;
+
+mod edges;
+mod gates;
+mod removed;
+mod serving;
+
+use gates::{Verdict, failing_checks, judge};
 
 /// Longest a deploy on one node may take (image pulls, runtime installs).
 const DEPLOY_WAIT: Duration = Duration::from_secs(35 * 60);
@@ -117,6 +124,8 @@ pub(super) struct Run<'a> {
     pub(super) release: Release,
     pub(super) policy: RolloutPolicy,
     pub(super) payload: &'a Payload,
+    /// The rollout's job: the reconciler later acts as the person behind it.
+    job: JobId,
 }
 
 impl Run<'_> {
@@ -348,11 +357,7 @@ impl DeployJob {
 
                 row.state = SlotState::Failed;
                 self.deploys.put_slot(&row).await?;
-                self.set_instance(r.app.id, server, |i| {
-                    i.status = forge_core::model::InstanceStatus::Failed;
-                    i.last_error = Some(msg.clone());
-                })
-                .await?;
+                self.record_start_failure(r.app.id, &row, &msg).await?;
 
                 return Err(e.into());
             }
@@ -376,12 +381,19 @@ impl DeployJob {
         row.state = SlotState::Started;
         row.updated_at = self.clock.now();
         self.deploys.put_slot(&row).await?;
-        let state = out.get("state").and_then(Value::as_str).map(str::to_owned);
+
+        // Next to a copy that serves, the instance keeps that copy's state.
+        let beside = self.serves_beside(r.app.id, &row).await?;
+        let state = out.get("state").and_then(Value::as_str).map(str::to_owned).filter(|_| !beside);
         self.set_instance(r.app.id, server, |i| {
             i.status = forge_core::model::InstanceStatus::Deployed;
 
             if state.is_some() {
                 i.state = state;
+            }
+
+            if row.weight > 0 {
+                serving::serves(i, r.release.number, r.job);
             }
         })
         .await?;
@@ -458,24 +470,14 @@ impl DeployJob {
 
     async fn route(&self, d: &Deployment, r: &Run<'_>, weights: &[Weight]) -> Done {
         let before = self.deploys.list_slots(r.app.id).await?;
+        self.check_new_copies(d, r, &before, weights).await?;
 
         for w in weights {
             let server = server_of(&w.server_id)?;
             let name = Slot::name(w.slot);
             let mut row = match before.iter().find(|s| s.server_id == server && s.slot == name) {
                 Some(s) => s.clone(),
-                // The single instance a service had before its first
-                // rollout: it serves on the service's own ports.
-                None if w.slot.is_none() => SlotRecord {
-                    service_id: r.app.id,
-                    server_id: server,
-                    slot: String::new(),
-                    release_number: d.from_release,
-                    weight: 100,
-                    state: SlotState::Ready,
-                    ports: json!({}),
-                    updated_at: self.clock.now(),
-                },
+                None if w.slot.is_none() => self.unslotted_row(d, r.app.id, server),
                 None => continue,
             };
 
@@ -495,6 +497,8 @@ impl DeployJob {
             if was != now {
                 self.effects()?.push_health(r.app.id, n).await;
             }
+
+            self.record_serving(r, n, &after).await?;
         }
 
         let names: BTreeMap<String, String> = r.payload.names.clone();
@@ -667,7 +671,7 @@ impl DeployJob {
             return Ok(());
         }
 
-        let r = Run { principal: ctx.job.principal.to_string(), app, release, policy, payload: &p };
+        let r = Run { principal: ctx.job.principal.to_string(), app, release, policy, payload: &p, job: ctx.job.id };
 
         if let Some(cluster) = p.swarm_cluster {
             return self.swarm_rollout(ctx, &mut d, &r, cluster, plan).await;
@@ -687,9 +691,10 @@ impl DeployJob {
             .await;
         }
 
-        let mut outcome = Ok(());
+        let mut outcome = self.before_rollout(&d, &r, &plan).await;
+        let first = if outcome.is_ok() { usize::try_from(d.step).unwrap_or(0) } else { plan.steps.len() };
 
-        for (i, step) in plan.steps.iter().enumerate().skip(usize::try_from(d.step).unwrap_or(0)) {
+        for (i, step) in plan.steps.iter().enumerate().skip(first) {
             if let Err(e) = self.checkpoint(&mut d).await {
                 outcome = Err(e);
                 break;
@@ -731,7 +736,9 @@ impl DeployJob {
     /// and the policy allows, starts a rollback to the previous release.
     async fn fail(&self, d: &mut Deployment, r: &Run<'_>, plan: &Plan, why: &str, aborted: bool, ctx: &StepContext) {
         self.event(d.id, "error", None, why.to_owned()).await;
-        let slots = self.deploys.list_slots(r.app.id).await.unwrap_or_default();
+        let slots = self.deploys.list_slots(r.app.id).await;
+        let known = slots.is_ok();
+        let slots = slots.unwrap_or_default();
         let started: Vec<&Target> =
             plan.steps.iter().take(usize::try_from(d.step + 1).unwrap_or(0)).flat_map(Step::started).collect();
         let mut switched = false;
@@ -740,6 +747,12 @@ impl DeployJob {
             let Ok(server) = server_of(&t.server_id) else { continue };
             let name = Slot::name(t.slot);
             let row = slots.iter().find(|s| s.server_id == server && s.slot == name);
+
+            // Refused before it started: nothing to remove.
+            if known && row.is_none() && plan.slotted && t.slot.is_some() {
+                continue;
+            }
+
             let took_traffic = row.is_some_and(|s| s.weight > 0) || t.slot.is_none() || !plan.slotted;
             if took_traffic {
                 switched |= row.is_none_or(|s| s.release_number == d.release_number);
@@ -833,33 +846,7 @@ impl DeployJob {
         app.updated_at = self.clock.now();
         self.apps.put_service(&app).await.map_err(retry)?;
 
-        if let Some(engine) = self.engine.get() {
-            for server in &p.remove {
-                let job = engine
-                    .submit(NewJob {
-                        kind: crate::service_jobs::APP_ACTION_KIND.into(),
-                        workspace_id: Some(app.workspace_id),
-                        resource: EntityRef::new(EntityKind::Service, app.id),
-                        principal: ctx.job.principal.clone(),
-                        context: ctx.job.context,
-                        idempotency_key: None,
-                        payload: json!({ "service_id": app.id, "server_id": server, "action": "remove", "tail": 0, "cursor": "", "privileged_mounts": [] }),
-                        max_attempts: 2,
-                    })
-                    .await;
-
-                let line = match job {
-                    Ok(j) => format!(
-                        "removing the service from {} (job {})",
-                        p.names.get(&server.to_string()).cloned().unwrap_or_else(|| server.to_string()),
-                        j.id
-                    ),
-                    Err(e) => format!("could not remove the service from {server}: {e}"),
-                };
-
-                self.event(d.id, "info", Some(*server), line).await;
-            }
-        }
+        self.remove_dropped(ctx, &d, &app, &p, policy.drain_secs).await?;
 
         let pruned = self
             .releases
@@ -880,6 +867,8 @@ impl DeployJob {
         d.state = DeploymentState::Succeeded;
         d.finished_at = Some(self.clock.now());
         self.save(&mut d).await.map_err(stop_error)?;
+
+        self.record_digest(&release).await.map_err(retry)?;
 
         // Every copy now runs the vault values as they were when it started (D-179).
         self.apps.clear_secrets_changed(app.id, ctx.job.created_at).await.map_err(retry)?;
@@ -923,54 +912,6 @@ fn in_place_ports(spec: &AppSpec) -> BTreeMap<u16, u16> {
     ports.into_iter().map(|p| (p, p)).collect()
 }
 
-/// The failing checks of a probe answer, for people.
-fn failing_checks(out: &Value) -> String {
-    let failing: Vec<String> = out["checks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|c| c["ok"] == false)
-        .map(|c| {
-            let detail = c["detail"].as_str().unwrap_or_default();
-            if detail.is_empty() {
-                c["name"].as_str().unwrap_or("?").to_owned()
-            } else {
-                format!("{}: {detail}", c["name"].as_str().unwrap_or("?"))
-            }
-        })
-        .collect();
-    if failing.is_empty() { "not ready".into() } else { failing.join("; ") }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Verdict {
-    Pass,
-    TooLittle,
-    Fail(String),
-}
-
-/// A canary's gates against the new release's traffic.
-fn judge(a: &cat::Analysis, s: &crate::deploy::TrafficSample) -> Verdict {
-    if s.requests < u64::from(a.min_requests) {
-        return Verdict::TooLittle;
-    }
-
-    if let Some(max) = a.max_error_rate {
-        let pct = s.errors * 100 / s.requests.max(1);
-        if pct > u64::from(max) {
-            return Verdict::Fail(format!("{pct}% of {} requests failed (at most {max}%)", s.requests));
-        }
-    }
-
-    if let (Some(max), Some(p95)) = (a.max_p95_ms, s.p95_ms)
-        && p95 > u64::from(max)
-    {
-        return Verdict::Fail(format!("p95 {p95} ms (at most {max} ms)"));
-    }
-
-    Verdict::Pass
-}
-
 #[async_trait]
 impl JobHandler for DeployJob {
     fn kind(&self) -> &'static str {
@@ -1000,28 +941,6 @@ impl JobHandler for DeployJob {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::deploy::TrafficSample;
-
-    #[test]
-    fn canary_gates_judge_errors_latency_and_volume() {
-        let a = cat::Analysis { max_error_rate: Some(1), max_p95_ms: Some(300), min_requests: 20 };
-        let s = |requests, errors, p95| TrafficSample { requests, errors, p95_ms: p95 };
-        assert_eq!(judge(&a, &s(10, 9, None)), Verdict::TooLittle);
-        assert_eq!(judge(&a, &s(200, 2, Some(120))), Verdict::Pass, "1% is allowed");
-        assert!(matches!(judge(&a, &s(200, 4, Some(120))), Verdict::Fail(m) if m.contains("2%")));
-        assert!(matches!(judge(&a, &s(200, 0, Some(900))), Verdict::Fail(m) if m.contains("p95 900")));
-    }
-
-    #[test]
-    fn probe_answers_name_the_failing_checks() {
-        let out = json!({ "ready": false, "checks": [
-            { "name": "default", "ok": true, "detail": "" },
-            { "name": "http", "ok": false, "detail": "status 503" },
-            { "name": "cmd", "ok": null, "detail": "checked by the node's health runner" },
-        ] });
-        assert_eq!(failing_checks(&out), "http: status 503");
-        assert_eq!(failing_checks(&json!({ "ready": false })), "not ready");
-    }
 
     #[test]
     fn in_place_copies_keep_the_service_ports() {

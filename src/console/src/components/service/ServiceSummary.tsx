@@ -38,7 +38,7 @@ const Divider = ({ children }: { children: string }) => (
  * and where it lives on each node (directory, files, unit, user, file roots
  * or container). Long values wrap in full, with a copy button.
  */
-export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; environmentName?: string; nodeName: (serverId: string) => string }) {
+export function ServiceSummary({ a, environmentName, containerOf, nodeName }: { a: Service; environmentName?: string; /** The container that serves on a node. */ containerOf: (serverId: string) => string; nodeName: (serverId: string) => string }) {
   const catalog = useCatalog().data?.packages ?? [];
   const spec = a.spec ?? ({} as Partial<Service["spec"]>);
   const rt = RUNTIMES.find((r) => r.id === a.runtime);
@@ -46,6 +46,8 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
   const container = a.runtime === "container";
   const deps = Array.isArray(spec.dependencies) ? spec.dependencies : [];
   const ports = Array.isArray(spec.ports) ? spec.ports.map(String) : [];
+  // A rolled out copy listens on its slot's own ports.
+  const moved = [...new Set(a.slots.filter((s) => s.weight > 0).flatMap((s) => Object.entries(s.ports).map(([from, to]) => `${from} → ${to} (slot ${s.slot})`)))];
   const env = Array.isArray(a.env) ? a.env : [];
   const deployed = (Array.isArray(a.instances) ? a.instances : []).filter((i) => i.status !== "pending");
   const nodeIds = [...new Set((Array.isArray(a.instances) ? a.instances : []).map((i) => i.server_id))];
@@ -72,6 +74,7 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
         </Meta>
       )}
       {container && ports.length > 0 && <Meta label="Ports" value={ports.join(", ")} mono wrap />}
+      {moved.length > 0 && <Meta label="Ports now" value={moved.join(", ")} mono wrap />}
       {!container && spec.listen_port ? <Meta label="Listen port" value={`:${spec.listen_port}`} mono /> : null}
       <Meta label="Limits" value={limits || "none"} />
       {container && <Meta label="Health check" value={spec.healthcheck?.command || "image default"} mono={!!spec.healthcheck} wrap />}
@@ -83,14 +86,14 @@ export function ServiceSummary({ a, environmentName, nodeName }: { a: Service; e
       {container ? (
         <Meta label="Container">
           <span className="flex min-w-0 flex-col">
-            <span className="font-mono text-2xs break-all">{facts.container}</span>
+            <span className="font-mono text-2xs break-all">{[...new Set(deployed.map((i) => containerOf(i.server_id)))].join(", ") || facts.container}</span>
             {deployed.length > 0 && (
               <span className="flex flex-wrap gap-x-3">
                 {deployed.map((i) => (
                   <Link
                     key={i.server_id}
                     to="/nodes/$nodeId/containers/$containerId"
-                    params={{ nodeId: i.server_id, containerId: facts.container }}
+                    params={{ nodeId: i.server_id, containerId: containerOf(i.server_id) }}
                     className="inline-flex items-center gap-1 text-accent hover:underline"
                     title={`Open the container on ${nodeName(i.server_id)}`}
                   >

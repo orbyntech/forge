@@ -16,6 +16,8 @@ import { FeedDeploymentDrawer } from "../deploy/FeedDeploymentDrawer";
 import { PrincipalName } from "../PrincipalName";
 import { DataTable, type Column, type GroupLevel } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge, type FTone } from "../ui/forge";
+import { PodsCell } from "./Pods";
+import { replicasOf, svcStatus } from "./status";
 
 /** A project's letter tile in its colour. */
 export function ProjectTile({ project, letter, className = "" }: { project: { name?: string; color?: string | null } | null | undefined; letter?: string; className?: string }) {
@@ -65,34 +67,6 @@ export function ModeBadge({ cluster }: { cluster: Pick<Cluster, "mode"> | null |
 
 /** Who places replicas in a cluster. */
 export const schedulerOf = (c: Pick<Cluster, "mode"> | null | undefined) => (c?.mode === "swarm" ? "Docker Swarm scheduler" : "Forge scheduler");
-
-/** One status word for a service: rollout first (deploying, failed), then how its active nodes run. */
-export function svcStatus(s: TreeService): string {
-  if (s.rollout === "deploying") return "deploying";
-  if (s.rollout === "failed") return "failed";
-  switch (s.health) {
-    case "ok":
-      return "running";
-    case "warn":
-      return "degraded";
-    case "bad":
-      return "failed";
-    case "stopped":
-      return "stopped";
-    default:
-      return s.swarm ? "swarm" : s.placements.length ? "unknown" : "not placed";
-  }
-}
-
-/** Running and wanted replicas: active placements (Swarm: the configured replicas). */
-export function replicasOf(s: TreeService): [number, number] {
-  if (s.swarm) {
-    const want = s.service.spec?.swarm?.replicas ?? 1;
-    return [s.health === "ok" ? want : 0, want];
-  }
-  const active = s.placements.filter((p) => p.instance.role === "active");
-  return [active.filter((p) => p.health === "ok").length, active.length];
-}
 
 const needsAttention = (s: TreeService) => ["failed", "degraded"].includes(svcStatus(s));
 
@@ -214,22 +188,7 @@ export function ServicesTable({
         ]
       : []),
     { id: "kind", header: "Type", sort: (r) => r.s.runtime, cell: (r) => <KindBadge runtime={r.s.runtime} /> },
-    { id: "status", header: "Status", sort: (r) => svcStatus(r.s), cell: (r) => <StatusBadge status={svcStatus(r.s)} /> },
-    {
-      id: "replicas",
-      header: "Replicas",
-      right: true,
-      sort: (r) => replicasOf(r.s)[1],
-      cell: (r) => {
-        const [run, want] = replicasOf(r.s);
-        return (
-          <span className="mono">
-            <b className={run < want ? "text-warn" : undefined}>{run}</b>
-            <span className="faint">/{want}</span>
-          </span>
-        );
-      },
-    },
+    { id: "status", header: "Pods", sort: (r) => svcStatus(r.s), cell: (r) => <PodsCell s={r.s} /> },
     { id: "placement", header: "Placement", cell: (r) => <Placement s={r.s} /> },
     ...(deployed
       ? [

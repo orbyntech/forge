@@ -17,7 +17,8 @@ import { TagEditor } from "../components/TagEditor";
 import { DeleteEnvironmentConfirm, MoveEnvironmentDrawer, NewEnvironmentDrawer, RenameEnvironmentDrawer, SetProjectDrawer } from "../components/EnvironmentDialogs";
 import { Confirm, Drawer, ErrorNote, Select, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, PageHead, Pill, TabBar } from "../components/ui/forge";
-import { AddServiceCard, DeployTimeline, ModeBadge, ServiceCard, ServicesTable, Toggle, schedulerOf, svcStatus } from "../components/workloads/bits";
+import { AddServiceCard, DeployTimeline, ModeBadge, ServiceCard, ServicesTable, Toggle, schedulerOf } from "../components/workloads/bits";
+import { svcStatus } from "../components/workloads/status";
 
 type Tab = (typeof ENV_TABS)[number];
 type View = "cards" | "table";

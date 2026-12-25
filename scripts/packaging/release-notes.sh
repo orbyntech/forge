@@ -3,17 +3,30 @@
 #   bash scripts/packaging/release-notes.sh <tag> <prerelease:true|false> <owner/repo> <assets-dir>
 #
 # The highlights come from scripts/packaging/release-notes/<tag>.md when it
-# exists (write it before tagging); the install and verify sections are
-# generated from the assets that were actually built, so every command uses a
-# real asset name.
+# exists (write it before tagging; release.yml refuses to publish a stable
+# release without it); the install and verify sections are generated from the
+# assets that were actually built, so every command uses a real asset name.
+#
+# Contract with src/console/src/lib/releaseNotes.ts: the console shows
+# everything before the first `## Install`, `## Files` or `## Verify` line as
+# the release's summary, and reads the line "Orbyn Forge <version>." as "no
+# summary". Change those headings or that line only together with that file.
 set -euo pipefail
 TAG="$1"; PRE="$2"; REPO="$3"; A="$4"
 V="${TAG#v}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DL="https://github.com/$REPO/releases/download/$TAG"
-DOCS="https://forge.orbyntech.com/docs"
+DOCS="https://orbyntech.com/docs/forge"
 KEY=$(sed -n 's/^pub const RELEASE_PUBLIC_KEY: &str = "\(.*\)";/\1/p' "$HERE/../../src/forge/crates/protocol/forge-sdk/src/release.rs")
 [ -n "$KEY" ] || { echo "RELEASE_PUBLIC_KEY not found" >&2; exit 1; }
+
+# A highlights file with one of the headings above would be cut off there.
+if [ -f "$HERE/release-notes/$TAG.md" ] &&
+  bad=$(grep -nE '^## (Install|Files|Verify)[[:space:]]*$' "$HERE/release-notes/$TAG.md"); then
+  echo "scripts/packaging/release-notes/$TAG.md must not contain the headings ## Install, ## Files or ## Verify: this script adds them, and the console cuts the summary at the first one. Rename (line:heading):" >&2
+  echo "$bad" >&2
+  exit 1
+fi
 
 if [ "$PRE" = true ]; then
   echo "> [!NOTE]"

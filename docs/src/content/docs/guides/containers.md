@@ -50,19 +50,28 @@ container runs on and whether it runs.
 
    Each node's header shows how many of its containers run. A node with
    Docker but no containers shows **No containers**.
-2. Type in **Filter containers** to narrow a long list. The filter matches
-   the name, the image, the state and the compose project. While you filter, only nodes
-   with a match are shown.
-3. Read the row. Containers of one compose project are listed together, with
-   the project in the **Compose** column. **Ports** shows each published port
-   as a chip (`host→container`, or one number when both are the same):
-   - A TCP port published on every address, or on one address, opens in a
-     new browser tab.
-   - Loopback-only (`lo`) and UDP ports are not links.
-   - Ports that are not published are counted as **internal**.
+2. Type in the search box to narrow a long list. In a node's **Docker** tab
+   it matches the name, the image, the state and the compose project; in the
+   other lists, the name and the image (and in a cluster, the node). Those also have state buttons and
+   **Filters**.
+3. Read the **Ports** column. Each published port is a chip: the node's port,
+   then `→` and the container's port when they differ.
+   - Select a TCP port to open it in a new browser tab.
+   - A lock marks a port that only the node itself can reach. It is not a
+     link, and neither is a UDP port.
+   - A port that is not published shows as **internal** when the container
+     publishes none.
 
-   Hover the **Ports** cell for the full list. The **CPU / memory** column
-   takes a sample only when you ask for it, so the list stays fast.
+   Hover over the cell, or move the keyboard focus to it, to see every port
+   with its full address (`<ip>:<port>`), the container port it leads to and
+   who can reach it. You can copy each address there.
+4. Select an image to copy its full reference. Hover over it or focus it to
+   see its size, when it was built, its id and digest, and how many containers
+   on the node use it.
+
+In a node's **Docker** tab, containers of one compose project are listed
+together, with the project in the **Compose** column. The **CPU / memory**
+column takes a sample only when you ask for it, so the list stays fast.
 
 ![A node's Docker tab on the Containers sub-tab, with containers grouped by compose project and their published ports as chips](../../../assets/screenshots/containers-docker-compose-grouped.webp)
 

@@ -26,6 +26,12 @@ const TerminalDock = lazy(() => import("../components/terminal/TerminalDock"));
 export function Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   if (path.startsWith("/popout/") || path === "/connect" || path === "/device") return <Outlet />;
+  if (path === "/step-up")
+    return (
+      <StepUpProvider>
+        <Outlet />
+      </StepUpProvider>
+    );
   return (
     <StepUpProvider>
       <TerminalsProvider>

@@ -83,6 +83,13 @@ pub(crate) struct Newest {
     pub copy_error: Option<std::io::Error>,
 }
 
+/// What failed while a checkpoint was added.
+#[derive(Debug, Default)]
+pub(crate) struct Added {
+    pub primary: Option<std::io::Error>,
+    pub copy: Option<std::io::Error>,
+}
+
 impl Newest {
     /// The one that proves the most.
     pub(crate) fn latest(&self) -> Option<&Checkpoint> {
@@ -120,22 +127,25 @@ impl CheckpointFiles {
         Ok(found)
     }
 
-    /// Adds `c` to each file that does not reach it yet. A failure of the
-    /// copy is returned apart: the file here is written all the same.
-    pub(crate) fn add(&self, c: &Checkpoint, found: &Newest) -> std::io::Result<Option<std::io::Error>> {
+    /// Adds `c` to each file that does not reach it yet. Each is tried
+    /// whether or not the other one fails.
+    pub(crate) fn add(&self, c: &Checkpoint, found: &Newest) -> Added {
         let behind = |have: &Option<Checkpoint>| have.as_ref().is_none_or(|h| h.seq < c.seq);
-
-        if behind(&found.primary) {
-            if let Some(dir) = self.primary.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-
-            append(&self.primary, c)?;
-        }
+        let primary = if behind(&found.primary) { self.add_primary(c).err() } else { None };
 
         // The folder itself is not created: a share that is not mounted must
         // not turn into a folder on this disk.
-        Ok(self.copy.as_ref().filter(|_| behind(&found.copy)).and_then(|path| append(path, c).err()))
+        let copy = self.copy.as_ref().filter(|_| behind(&found.copy)).and_then(|path| append(path, c).err());
+
+        Added { primary, copy }
+    }
+
+    fn add_primary(&self, c: &Checkpoint) -> std::io::Result<()> {
+        if let Some(dir) = self.primary.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+
+        append(&self.primary, c)
     }
 
     /// Checks that every file can be written, before something that must

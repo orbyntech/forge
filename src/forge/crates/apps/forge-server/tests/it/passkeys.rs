@@ -5,7 +5,7 @@ use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
 
-use crate::common::{ADMIN_EMAIL, Client, PASSWORD, login_body, start, start_configured, user_with_role};
+use crate::common::{ADMIN_EMAIL, Client, PASSWORD, login_body, start, start_configured, step_up, user_with_role};
 
 fn b64(d: &[u8]) -> String {
     forge_secrets::crypto::b64url(d)
@@ -294,4 +294,107 @@ async fn a_passkey_guards_password_sign_in_and_reset_with_mfa_off() {
     assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
     let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
     assert_eq!(anon.post("/api/v1/auth/passkey/finish", auth.get(&opts)).await.0, StatusCode::OK);
+}
+
+/// D-301 over HTTP: with a passkey, a password with a valid code is refused
+/// too. D-306: with codes off, that account also steps up with the passkey
+/// only, and nobody sets up an authenticator app any more.
+#[tokio::test]
+async fn a_code_does_not_replace_the_passkey() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let secret = step_up(&mut admin).await;
+    let code = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+
+        // The next step's code: inside the allowed drift and not used yet.
+        format!("{:06}", forge_identity::totp::code_at(&secret, i64::try_from(now).unwrap() + 30))
+    };
+    let mut auth = Authenticator::new(&h.base);
+    let (_, opts) = admin.post("/api/v1/me/passkeys/register/begin", json!({})).await;
+    let (s, r) = admin.post("/api/v1/me/passkeys/register/finish", auth.create(&opts)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+
+    let anon = Client::anonymous(&h.base);
+    let mut body = login_body(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    body["totp"] = json!(code());
+    let (s, e) = anon.post("/api/v1/auth/login", body).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::UNAUTHORIZED, Some("passkey_required")), "{e}");
+
+    // Not from an address where nobody could register a passkey.
+    let only_passkeys = json!({ "totp": false, "passkey": true });
+    let (s, e) = admin.put("/api/v1/server/mfa/methods", only_passkeys).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    let (s, e) = admin.put("/api/v1/server/mfa/methods", json!({ "totp": false, "passkey": false })).await;
+    assert!(s.is_client_error(), "{e}");
+    let off = forge_identity::mfa_methods::Methods { totp: false, passkey: true };
+    let state = &h.app.state;
+    state.sign_in.mfa_methods.set(off, state.clock.now()).await.unwrap();
+
+    let refused = (StatusCode::FORBIDDEN, Some("mfa_method_off"));
+    let (s, e) = admin.post("/api/v1/auth/step-up", json!({ "code": code() })).await;
+    assert_eq!((s, e["title"].as_str()), refused, "{e}");
+    let (s, e) = admin.post("/api/v1/auth/totp", json!({})).await;
+    assert_eq!((s, e["title"].as_str()), refused, "{e}");
+    let (_, opts) = admin.post("/api/v1/auth/step-up/passkey/begin", json!({})).await;
+    let (s, r) = admin.post("/api/v1/auth/step-up/passkey/finish", auth.get(&opts)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    admin.csrf = r["csrf_token"].as_str().map(str::to_owned);
+
+    // The other way round, through the API: audited, and passkeys that exist
+    // keep working.
+    let (s, v) = admin.put("/api/v1/server/mfa/methods", json!({ "totp": true, "passkey": false })).await;
+    assert_eq!((s, &v), (StatusCode::OK, &json!({ "totp": true, "passkey": false })));
+    let (s, e) = admin.post("/api/v1/me/passkeys/register/begin", json!({})).await;
+    assert_eq!((s, e["title"].as_str()), refused, "{e}");
+    let (_, opts) = anon.post("/api/v1/auth/passkey/begin", json!({})).await;
+    assert_eq!(anon.post("/api/v1/auth/passkey/finish", auth.get(&opts)).await.0, StatusCode::OK);
+    let (_, audit) = admin.get("/api/v1/audit?action=server.mfa_methods.update").await;
+    assert!(audit.to_string().contains("\"success\"") && audit.to_string().contains("\"denied\""), "{audit}");
+}
+
+/// `forge auth step-up --browser`: a browser session without a verified
+/// factor is sent to verify one first; with one, the app's session has MFA.
+#[tokio::test]
+async fn the_browser_step_up_asks_for_a_factor_first() {
+    use base64::Engine;
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let verifier = "v".repeat(43);
+    let digest = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest.as_ref());
+    let redirect = "http://127.0.0.1:40000/callback";
+    let authorize = |http: reqwest::Client| {
+        let query = [
+            ("response_type", "code"),
+            ("client_id", "forge-app"),
+            ("redirect_uri", redirect),
+            ("code_challenge", &challenge),
+            ("code_challenge_method", "S256"),
+            ("state", "s1"),
+            ("acr_values", "mfa"),
+        ];
+        let req = http.get(format!("{}/oauth/authorize", h.base)).query(&query);
+        async move { req.send().await.unwrap().headers()["location"].to_str().unwrap().to_owned() }
+    };
+
+    let to = authorize(admin.http.clone()).await;
+    assert!(to.starts_with("/step-up?next=%2Foauth%2Fauthorize%3F") && to.contains("acr_values%3Dmfa"), "{to}");
+
+    step_up(&mut admin).await;
+    let to = url::Url::parse(&authorize(admin.http.clone()).await).unwrap();
+    assert!(to.as_str().starts_with(redirect), "{to}");
+    let code = to.query_pairs().find(|(k, _)| k == "code").unwrap().1.into_owned();
+    let form = [
+        ("grant_type", "authorization_code"),
+        ("code", &code),
+        ("code_verifier", &verifier),
+        ("client_id", "forge-app"),
+        ("redirect_uri", redirect),
+    ];
+    let r = reqwest::Client::new().post(format!("{}/oauth/token", h.base)).form(&form).send().await.unwrap();
+    let tokens: Value = r.json().await.unwrap();
+    let mut cli = Client::anonymous(&h.base);
+    cli.bearer = tokens["access_token"].as_str().map(str::to_owned);
+    assert_eq!(cli.get("/api/v1/me").await.1["mfa"], true);
 }

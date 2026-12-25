@@ -127,6 +127,10 @@ pub async fn delete(
     state.store.delete_service(id).await?;
     state.health.health_secrets.forget(id);
 
+    if let Err(e) = state.deploy.forget_strategy(id).await {
+        tracing::warn!(service = %id, error = %e, "forgetting the deploy strategy setting failed");
+    }
+
     // Best effort: a stale record names a job of a service that is gone, which
     // `covering` never matches (it checks the service id).
     if let Err(e) = crate::privileged_approval::forget(&state.store, id).await {

@@ -225,6 +225,11 @@ impl Ingest {
             .await
             .map_err(|e| ImportError::Refused(WorkerError::Unavailable { reason: e.to_string() }))?;
 
+        // A file sent again was counted the first time.
+        if write == FileWrite::Stored {
+            self.analytics.note_skipped(skipped);
+        }
+
         Ok(FileImport { rows, skipped, write })
     }
 
@@ -413,6 +418,18 @@ mod tests {
         let again = ContainerLogBatch { seq: 7, lines: vec![line(9, ContainerStream::Stdout, "new")], dropped: 0 };
         assert_eq!(t.telemetry(node, Timestamp(3), &[], &again.encode_to_vec()).await, Ok(7));
         assert_eq!(store.log_count(), 4);
+    }
+
+    #[tokio::test]
+    async fn rows_left_out_of_a_file_are_counted() {
+        let a = ready(Arc::new(MemoryStore::default())).await;
+        let t = ingest(a.clone(), Arc::new(Maps::default()));
+        let node = ServerId::new();
+        let rows = [spool_file::tests::app("unknown", "{\"@mt\":\"x\"}")];
+        let bytes = spool_file::tests::file(&node.to_string(), &rows);
+        let done = t.spool_file(node, "f1", Timestamp(1), bytes.into()).await.unwrap();
+        assert_eq!((done.rows, done.skipped), (0, 1));
+        assert_eq!(a.status().skipped_rows, 1);
     }
 
     #[tokio::test]

@@ -106,7 +106,9 @@ pub fn parse_command(v: &Value) -> Result<Command, String> {
 
             let count =
                 v.get("count").and_then(Value::as_u64).map_or(4, |c| u32::try_from(c.clamp(1, 10)).unwrap_or(4));
-            Ok(Command::NetProbe(NetProbe { targets, count }))
+            let tcp_only = v.get("tcp_only").and_then(Value::as_bool) == Some(true);
+
+            Ok(Command::NetProbe(NetProbe { targets, count, tcp_only }))
         }
         Some("dns") => {
             let op = v.get("op").cloned().ok_or("dns needs `op`")?;

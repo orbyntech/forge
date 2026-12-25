@@ -36,6 +36,20 @@ pub struct OpenRequest {
     /// SSH endpoint with a pinned host key.
     #[serde(default)]
     pub direct: bool,
+    /// Why the tunnel is needed, for the audit log. Required for a raw port,
+    /// which no service in the catalogue explains.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The longest reason kept, in characters.
+const MAX_REASON: usize = 200;
+
+/// The reason as the audit log gets it; `None` when it says nothing.
+fn reason(given: Option<&str>) -> Option<String> {
+    let text: String = given?.chars().filter(|c| !c.is_control()).take(MAX_REASON).collect();
+
+    Some(text.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
 /// `POST /api/v1/tunnels`.
@@ -77,6 +91,16 @@ pub async fn open(
 
         return Err(ApiError::forbidden(why));
     };
+
+    let reason = reason(req.reason.as_deref());
+
+    if raw && reason.is_none() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            crate::error_codes::REASON_REQUIRED,
+            "a tunnel to a raw port needs a `reason` for the audit log (`forge tunnel open … --reason \"<why>\"`)",
+        ));
+    }
 
     let expires_at = expiry(
         &state,
@@ -141,7 +165,7 @@ pub async fn open(
             Some(server.workspace_id),
             json!({
                 "tunnel": t.id, "target": target_json(&t.target), "port": t.port, "dial_ip": t.target.dial_ip,
-                "bind": bind, "raw": raw, "direct": t.direct, "grant": t.target.grant_id, "expires_at": expiry_json(t.expires_at),
+                "bind": bind, "raw": raw, "reason": reason, "direct": t.direct, "grant": t.target.grant_id, "expires_at": expiry_json(t.expires_at),
                 "via_api_key": caller.via_api_key(),
             }),
         )

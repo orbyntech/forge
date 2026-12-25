@@ -2,10 +2,11 @@
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { useApplyYaml, usePlanYaml, type PlanView } from "../../api/deployments";
 import { errorText, useToast } from "../../app/toast";
 import { CodeField } from "../CodeField";
-import { Badge, Button, ErrorNote, Modal } from "../ui";
+import { Badge, Button, Confirm, ErrorNote, Modal } from "../ui";
 
 const Num = ({ children }: { children: React.ReactNode }) => <span className="font-mono text-2xs tabular-nums">{children}</span>;
 
@@ -19,15 +20,19 @@ export function ApplyYamlDialog({ swarm, onClose, onStarted }: { swarm: boolean;
   const current = planned && planned.yaml === yaml ? planned.view : undefined;
 
   const doPlan = () => plan.mutate({ yaml }, { onSuccess: (view) => setPlanned({ yaml, view }) });
-  const doApply = () =>
+  const [warning, setWarning] = useState<string>();
+  const doApply = (allow_name_change = false) =>
     apply.mutate(
-      { yaml },
+      { yaml, allow_name_change },
       {
         onSuccess: (r) => {
           toast(`Deployment of release ${r.deployment.release_number || "—"} started`);
           onStarted(r.deployment.id);
         },
-        onError: (e) => toast(errorText(e), "error"),
+        onError: (e) => {
+          if (e instanceof ApiError && e.code === "container_name_in_use") setWarning(e.message);
+          else toast(errorText(e), "error");
+        },
       },
     );
 
@@ -41,10 +46,11 @@ export function ApplyYamlDialog({ swarm, onClose, onStarted }: { swarm: boolean;
         <Button disabled={!yaml.trim() || plan.isPending} onClick={doPlan}>
           {plan.isPending && <Loader2 className="size-4 animate-spin" />} Plan
         </Button>
-        <Button variant="primary" disabled={!current || apply.isPending} title={current ? undefined : "Plan the current text first"} onClick={doApply}>
+        <Button variant="primary" disabled={!current || apply.isPending} title={current ? undefined : "Plan the current text first"} onClick={() => doApply()}>
           {apply.isPending && <Loader2 className="size-4 animate-spin" />} Apply
         </Button>
       </div>
+      {warning && <Confirm open onOpenChange={(o) => !o && setWarning(undefined)} title="Other services use this container name" body={warning} confirmLabel="Apply anyway" busy={apply.isPending} onConfirm={() => doApply(true)} />}
     </Modal>
   );
 }

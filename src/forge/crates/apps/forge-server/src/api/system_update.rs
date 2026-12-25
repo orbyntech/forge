@@ -200,6 +200,8 @@ pub async fn apply(
         )
         .await;
 
+    update::begin(&rel.version);
+
     // Runs in the background; the console polls the status, then waits for
     // the new version to answer.
     let st = state.clone();

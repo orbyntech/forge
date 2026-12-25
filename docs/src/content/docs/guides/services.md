@@ -629,8 +629,9 @@ project and environment. Each environment row shows its mode (**Native** or
 
 - **KPIs**: one per kind (**Container**, **Compose stack**, **Linux daemon**)
   with how many are not running, and the kind's deploys over the last 24 hours.
-- **Columns**: **Service** (with its image or command), **Type**, **Status**,
-  **Replicas** (running/wanted, in amber when short), **Placement** (the nodes,
+- **Columns**: **Service** (with its image or command), **Type**, **Pods**
+  (a circle for each copy, how many of the wanted replicas run, and the
+  status; see [Pods](#pods)), **Placement** (the nodes,
   each a link) and **Deployed** (the last recorded deploy; hover for the exact
   time, result, release and who). **Deployed** shows `—` for a service with
   no deploy in the deployments feed.
@@ -644,6 +645,53 @@ project and environment. Each environment row shows its mode (**Native** or
 Links from cluster and node pages open the list narrowed to that cluster or
 project; select **×** on the chip above the table to show everything.
 
+### Pods
+
+A pod is one copy of a service on a node. A service has one on each node,
+and two while a [release rollout](/docs/concepts/deployments/) starts the new
+release next to the old one. The old one is listed first, with an arrow to
+the one that replaces it.
+
+| Circle | Meaning |
+| --- | --- |
+| Green | Running |
+| Orange, turning | Starting, or started and waiting for its health gate |
+| Orange | Running, but part of its health check fails |
+| Green ring | The new release is ready; traffic has not moved to it yet |
+| Red | Failed, stopped by itself, or its health check fails |
+| Grey ring | Stopped on purpose, not deployed yet, draining, or its state is unknown |
+
+Point at a circle for the node, name, release, slot, share of the traffic and
+the last error. Select it to open the container, or the node's services for a
+native service. Docker Swarm places its own tasks, so a service in a Swarm
+cluster shows its replica count here and its tasks on its **Swarm** tab.
+
+**Start**, **Stop** and **Restart** act on the copy that serves. The new copy
+is controlled by its rollout: use **Open the rollout** to pause or abort it.
+
+:::note
+Two copies side by side need an endpoint in front of the service. Without one,
+**Deploy** replaces the copy in place and requests fail for a moment.
+:::
+
+### Release without an interruption
+
+**Settings → Release strategy → Use the release strategy** makes **Deploy**,
+webhooks and watched tags start the new copy beside the old one and move the
+traffic when it is ready. New services turn it on by themselves once an
+endpoint routes to them. For a service you already had:
+
+1. Create an endpoint for the service, if it has none.
+2. Turn on **Use the release strategy**. Forge checks that the strategy can
+   run, and refuses with the reason if it cannot.
+3. If other services use the container's name, Forge lists them. Change them
+   to the endpoint's name first, or select **Turn on anyway**.
+
+The strategy is the one of the service's last release. To choose another, such
+as `blue-green`, [deploy a document](/docs/guides/deploy-with-yaml/) once.
+Read [Both versions use the same data](/docs/concepts/deployments/#both-versions-use-the-same-data)
+before you turn it on for a service with a database.
+
 ## The service page
 
 The **Deployments** tab lists every deploy of the service with its status,
@@ -655,7 +703,7 @@ and how long it took. Select a row to follow its jobs. **Recent deploys** on
 The page has the tabs **Overview**, **Network**, **Configuration**, **Health**, **Storage** and **Releases**. The first three are:
 - **Overview:** the service at a glance.
   - A status strip: **Replicas** (how many run and are healthy, for example `2/2 running · healthy`), **Last deploy** (result, when, who, and the release number when the service uses releases), **Endpoint** (the first route's domain) and **Log ingest keys** (click to jump to them).
-  - **Replicas**: one box per node. Select the node's name to open the node, or the replica to open its [container page](/docs/guides/containers/); for a native service it opens the node's **Services** tab. A container also shows when it started or stopped.
+  - **Pods**: one box per node, with a row for each copy it runs: its name (select it to open the [container page](/docs/guides/containers/), or the node's services for a native service), its release and when it started. The **⋯** menu, also on right-click, has **Open container**, **Logs**, **Shell**, **Start**, **Stop**, **Restart** and **Deployment output**. While a release rollout runs, the card also shows its strategy, its current step and how the node's traffic is split.
   - **Nodes**: one line per node with its role chip, the last deploy result (`deployed`, `failed`…), the live state (`running`, `stopped`…) and health. **Logs** follows the output; the **⋯** menu (or a right-click on the row) has **Deployment output**, **Start**, **Stop**, **Restart**, **Log tail (one-off)**, the role change and **Remove from node**. **Add node** is under the list. The same list, per node, is on the node page's **Services** tab.
   - **Summary**: the type, the full command or image (with a copy button), runtimes, limits and variables, and under **On the node** where the service lives: **Service directory**, **Environment file**, the systemd unit or container, the user it runs as and its file roots.
   - **Log ingest keys** and the log of the last action you ran.

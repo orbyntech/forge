@@ -20,6 +20,17 @@ export function mfaPolicyRequired(caps: Capabilities | undefined): boolean | und
   return skip ? skip.enabled !== true : undefined;
 }
 
+/** Whether people may set up this second factor (D-306). Yes on servers that do not say. */
+export const mfaMethodOn = (caps: Capabilities | undefined, method: "totp" | "passkeys"): boolean =>
+  (Array.isArray(caps?.capabilities) ? caps.capabilities : []).find((c) => c?.id === `auth.${method}.setup`)?.enabled !== false;
+
+/**
+ * Whether the server takes a code from this account: it has an authenticator
+ * app and, where apps are turned off, no passkey to use instead.
+ */
+export const codesCount = (caps: Capabilities | undefined, enrolled: boolean, hasPasskey: boolean): boolean =>
+  enrolled && (mfaMethodOn(caps, "totp") || !hasPasskey);
+
 /**
  * Whether a guarded action will ask this caller to verify a second factor:
  * the policy requires MFA and the session is not MFA-verified yet. False when

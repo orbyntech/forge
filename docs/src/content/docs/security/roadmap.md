@@ -95,7 +95,9 @@ reused that approval, although nobody had verified a second factor.
 node. Turning MFA on should cover them.
 
 **Status:** Fixed. An approval records whether a factor was verified. While
-MFA is required, only verified ones count.
+MFA is required, only verified ones count. The approval also says whether a
+person's factor or an elevated key stands behind it, and can be made to
+[expire](/docs/reference/configuration/).
 
 ## Removing the newest audit entries goes unnoticed
 

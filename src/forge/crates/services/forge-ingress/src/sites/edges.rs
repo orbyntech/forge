@@ -97,23 +97,7 @@ impl Sites {
         let edges: Vec<String> = serde_json::from_value(site.config["edges"].clone()).unwrap_or_default();
         let r = Resolver::new(&self.routing).await?.for_edges(edges);
 
-        if !targets.is_empty() || !standby.is_empty() {
-            let resolved = r.resolve(&self.routing, &targets, &standby).await?;
-            spec.upstreams = resolved.active;
-            spec.standby = resolved.standby;
-
-            // Weights only while a rollout shifts traffic (#73).
-            spec.weights = resolved.weights;
-        }
-
-        for rule in &mut spec.rules {
-            if !rule.targets.is_empty() || !rule.standby_targets.is_empty() {
-                let (active, standby) = r.upstreams(&self.routing, &rule.targets, &rule.standby_targets).await?;
-                rule.upstreams = active;
-                rule.standby = standby;
-            }
-        }
-
+        r.resolve_spec(&self.routing, &mut spec, &targets, &standby).await?;
         spec.validate().map_err(IngressError::bad_request)?;
         site.config["spec"] = serde_json::to_value(&spec).map_err(forge_core::DomainError::internal)?;
 

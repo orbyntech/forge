@@ -1,4 +1,5 @@
 // Types mirroring the /api/v1 JSON shapes (see forge-core::model).
+import type { ReleaseSlot } from "./slots";
 import type { SwarmSettings } from "./swarm";
 
 export type AgentStatus = "pending" | "online" | "offline" | "revoked";
@@ -592,6 +593,14 @@ export interface ServiceInstance {
   exit_code?: number | null;
 }
 
+export interface DeployStrategy {
+  /** `auto`: on once an endpoint routes to the service. */
+  mode: "off" | "on" | "auto";
+  /** Deploy, webhooks and watched tags roll out with `strategy` now. */
+  active: boolean;
+  strategy: string;
+}
+
 export interface Service {
   id: string;
   workspace_id: string;
@@ -604,12 +613,16 @@ export interface Service {
   created_at: number;
   updated_at: number;
   instances: ServiceInstance[];
+  /** The copies release rollouts put on its nodes; empty when it was only deployed in place (or on older servers). */
+  slots: ReleaseSlot[];
   /** Optimistic-lock version; sent back on update. Absent on older servers. */
   version?: number;
   /** The caller may deploy, start, stop and restart it (a hint; the server still authorizes). Absent on older servers. */
   can_deploy?: boolean;
   /** A vault item it mounts as a file changed after its last deploy (epoch ms): deploy it again. */
   secrets_changed_at?: number | null;
+  /** `GET /services/{id}` only: whether ordinary deploys use the release strategy. Absent on older servers. */
+  deploy_strategy?: DeployStrategy | null;
   /** `GET /services/{id}` only: the **Open console** URLs; absent without a console link. */
   console_urls?: ConsoleUrl[];
   /** `GET /services/{id}` only: where **Open shell** goes, per node the caller may open one on. */
@@ -738,6 +751,9 @@ export interface CheckedFacts {
   agent_version?: string;
   collected_at_ms?: number;
   log_listener_blocked?: string;
+  /** What the node's own allowlist accepts; absent when the agent does not report it. */
+  allowed_commands?: string[];
+  refused_commands?: string[];
 }
 
 /** A node's facts with every field type-checked (older servers send none). */
@@ -752,6 +768,10 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     const v = f[k];
     return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
   };
+  const list = (k: string) => {
+    const v = f[k];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : undefined;
+  };
   return {
     os: str("os"),
     os_version: str("os_version"),
@@ -762,6 +782,8 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
     log_listener_blocked: str("log_listener_blocked"),
+    allowed_commands: list("allowed_commands"),
+    refused_commands: list("refused_commands"),
     collected_at_ms: num("collected_at_ms"),
   };
 }

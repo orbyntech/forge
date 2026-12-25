@@ -4,6 +4,7 @@
 pub mod app;
 pub mod deploy;
 pub mod docker_op;
+mod in_place;
 pub mod swarm_rollout;
 pub mod swarm_service;
 

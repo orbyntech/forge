@@ -171,6 +171,9 @@ export interface AutoUpdate {
   batch: number;
   timezone: string;
   enabled_by: string | null;
+  /** When it was saved, and when rollouts stop relying on that sign-in (epoch ms). */
+  enabled_at: number | null;
+  expires_at: number | null;
   last_target: string | null;
   last_job: string | null;
   last_error: string | null;
@@ -186,9 +189,12 @@ function normAuto(raw: unknown): AutoUpdate {
     days: (Array.isArray(r.days) ? r.days : []).filter((d): d is string => typeof d === "string" && (DAYS as readonly string[]).includes(d)),
     start: str(r.start) || "02:00",
     end: str(r.end) || "05:00",
-    batch: num(r.batch) ?? 1,
+    // Up to 0.0.10 a setting nobody had saved came with 0.
+    batch: num(r.batch) || 1,
     timezone: str(r.timezone) || "UTC",
     enabled_by: optStr(r.enabled_by),
+    enabled_at: num(r.enabled_at),
+    expires_at: num(r.expires_at),
     last_target: optStr(r.last_target),
     last_job: optStr(r.last_job),
     last_error: optStr(r.last_error),

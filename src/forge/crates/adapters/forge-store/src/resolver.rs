@@ -1,5 +1,7 @@
 //! Resolves the ancestry of any resource from the registry tables.
 
+use std::collections::{HashMap, HashSet};
+
 use async_trait::async_trait;
 use forge_core::ports::{
     CertificateRepository, ClusterRepository, InstallationRepository, JobRepository, ProjectRepository,
@@ -141,29 +143,63 @@ impl ResourceResolver for Store {
         Ok(resource)
     }
 
+    /// Batches of only servers and of only jobs share their lookups (see
+    /// `resolve_servers` and `resolve_jobs`); any other batch is resolved
+    /// one entity at a time.
+    async fn resolve_many(&self, entities: &[EntityRef]) -> Vec<DomainResult<ResourceRef>> {
+        let all = |kind: EntityKind| entities.len() > 1 && entities.iter().all(|e| e.kind == kind);
+
+        if all(EntityKind::Server) {
+            return self.resolve_servers(entities).await;
+        }
+
+        if all(EntityKind::Job) {
+            return self.resolve_jobs(entities).await;
+        }
+
+        let mut out = Vec::with_capacity(entities.len());
+
+        for e in entities {
+            out.push(self.resolve(e).await);
+        }
+
+        out
+    }
+}
+
+/// The error of a batch lookup for one row (errors are not `Clone`).
+fn copy_error(e: &DomainError) -> DomainError {
+    match e {
+        DomainError::NotFound(m) => DomainError::NotFound(m.clone()),
+        DomainError::Invalid(m) => DomainError::Invalid(m.clone()),
+        other => DomainError::internal(other),
+    }
+}
+
+/// `job` below its already resolved `parent`: the same graph
+/// [`Store::resolve`] builds from the job's chain.
+fn below(job: &EntityRef, parent: &ResourceRef) -> ResourceRef {
+    let nearest = parent.entity.clone();
+    let mut ancestors = vec![nearest.clone()];
+    ancestors.extend(parent.ancestors.iter().cloned());
+    let mut parents = vec![(job.clone(), vec![nearest])];
+    parents.extend(parent.parents.iter().cloned());
+
+    ResourceRef { entity: job.clone(), ancestors, parents }
+}
+
+impl Store {
     /// Servers in one pass: one query for the server rows, and each
     /// environment / workspace chain looked up once (list endpoints authorize
     /// every server; this turns ~4 queries per server into a handful).
-    async fn resolve_many(&self, entities: &[EntityRef]) -> Vec<DomainResult<ResourceRef>> {
-        if entities.len() < 2 || entities.iter().any(|e| e.kind != EntityKind::Server) {
-            let mut out = Vec::with_capacity(entities.len());
-
-            for e in entities {
-                out.push(self.resolve(e).await);
-            }
-
-            return out;
-        }
-
-        let rows: std::collections::HashMap<String, forge_core::model::Server> = match self.list_servers(None).await {
+    async fn resolve_servers(&self, entities: &[EntityRef]) -> Vec<DomainResult<ResourceRef>> {
+        let rows: HashMap<String, forge_core::model::Server> = match self.list_servers(None).await {
             Ok(list) => list.into_iter().map(|s| (s.id.to_string(), s)).collect(),
             Err(e) => return entities.iter().map(|_| Err(DomainError::internal(&e))).collect(),
         };
 
-        let mut ns_memo: std::collections::HashMap<EnvironmentId, Option<Vec<EntityRef>>> =
-            std::collections::HashMap::new();
-        let mut ws_memo: std::collections::HashMap<WorkspaceId, Option<Vec<EntityRef>>> =
-            std::collections::HashMap::new();
+        let mut ns_memo: HashMap<EnvironmentId, Option<Vec<EntityRef>>> = HashMap::new();
+        let mut ws_memo: HashMap<WorkspaceId, Option<Vec<EntityRef>>> = HashMap::new();
         let mut out = Vec::with_capacity(entities.len());
 
         for e in entities {
@@ -208,6 +244,69 @@ impl ResourceResolver for Store {
             }
 
             out.push(Ok(resource));
+        }
+
+        out
+    }
+
+    /// Jobs in one pass: one query for what each job acts on, and each of
+    /// those resources resolved once. A job whose resource does not resolve
+    /// fails: the workspace stored with a job is never used instead.
+    async fn resolve_jobs(&self, entities: &[EntityRef]) -> Vec<DomainResult<ResourceRef>> {
+        let ids: Vec<JobId> = entities.iter().filter_map(|e| parse_id(e).ok()).collect();
+
+        let stored = match self.job_resources(&ids).await {
+            Ok(stored) => stored,
+            Err(e) => return entities.iter().map(|_| Err(DomainError::internal(&e))).collect(),
+        };
+
+        let targets: Vec<DomainResult<EntityRef>> = entities
+            .iter()
+            .map(|e| {
+                let id: JobId = parse_id(e)?;
+                let resource = stored.get(&id).ok_or_else(|| DomainError::NotFound(format!("job {id}")))?;
+
+                resource.parse().map_err(DomainError::Internal)
+            })
+            .collect();
+        let parents = self.resolve_job_targets(&targets).await;
+
+        entities
+            .iter()
+            .zip(targets)
+            .map(|(job, target)| {
+                let target = target?;
+
+                // A job on another job has no ancestors, as in `chain`.
+                if target.kind == EntityKind::Job {
+                    return Ok(ResourceRef::new(job.clone(), Vec::new()));
+                }
+
+                match parents.get(&target) {
+                    Some(Ok(parent)) => Ok(below(job, parent)),
+                    Some(Err(e)) => Err(copy_error(e)),
+                    None => Err(DomainError::NotFound(format!("ancestry of {job}"))),
+                }
+            })
+            .collect()
+    }
+
+    /// Each distinct resource of a batch of jobs, resolved once.
+    async fn resolve_job_targets(
+        &self,
+        targets: &[DomainResult<EntityRef>],
+    ) -> HashMap<EntityRef, DomainResult<ResourceRef>> {
+        let distinct: HashSet<&EntityRef> = targets.iter().flatten().filter(|t| t.kind != EntityKind::Job).collect();
+        let (servers, others): (Vec<EntityRef>, Vec<EntityRef>) =
+            distinct.into_iter().cloned().partition(|t| t.kind == EntityKind::Server);
+        let mut out: HashMap<EntityRef, DomainResult<ResourceRef>> = HashMap::new();
+
+        let resolved = self.resolve_many(&servers).await;
+        out.extend(servers.into_iter().zip(resolved));
+
+        for other in others {
+            let resolved = self.resolve(&other).await;
+            out.insert(other, resolved);
         }
 
         out

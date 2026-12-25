@@ -66,6 +66,10 @@ pub enum TunnelCmd {
         /// reachable from here.
         #[arg(long)]
         direct: bool,
+        /// Why you need the tunnel, for the audit log. Required for a raw
+        /// port; asked for when omitted on a terminal.
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
     },
     /// List your open tunnels.
     List {

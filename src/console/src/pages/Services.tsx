@@ -9,7 +9,8 @@ import { useDeploymentFeed, type FeedDeployment } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
 import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
-import { ServicesTable, svcStatus } from "../components/workloads/bits";
+import { ServicesTable } from "../components/workloads/bits";
+import { svcStatus } from "../components/workloads/status";
 
 // The kinds the server runs (ServiceRuntime). The mockup's fourth KPI,
 // Windows service, waits for a Windows runtime on the server.

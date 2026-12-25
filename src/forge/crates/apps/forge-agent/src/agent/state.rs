@@ -84,7 +84,8 @@ impl Agent {
         let config: AgentConfig = paths.load_config().context("reading agent.toml")?;
         let identity = paths.load_identity().context("reading identity.json (is the agent enrolled?)")?;
         let dir = paths.dir.clone();
-        let agent = Self::from_parts(paths, config, identity, Box::new(LocalExecutor::new(service::platform())))?;
+        let executor = LocalExecutor::new(service::platform()).reporting(config.command_lists());
+        let agent = Self::from_parts(paths, config, identity, Box::new(executor))?;
 
         // Default health checks of the apps deployed here (D-085). The loop
         // starts on the first heartbeat, inside the async runtime.

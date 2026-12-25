@@ -7,7 +7,8 @@ import { useWorkloads, type Workloads } from "../api/explorer";
 import { useCrumbs } from "../app/crumbs";
 import { usePref } from "../app/prefs";
 import { FEmpty, PageHead, StatusBadge } from "../components/ui/forge";
-import { ProjectTile, ServicesTable, svcStatus } from "../components/workloads/bits";
+import { ProjectTile, ServicesTable } from "../components/workloads/bits";
+import { svcStatus } from "../components/workloads/status";
 import { ErrorNote, Skeleton } from "../components/ui";
 
 type View = "grid" | "list";

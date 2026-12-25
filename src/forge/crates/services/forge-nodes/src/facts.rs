@@ -112,6 +112,9 @@ pub fn keep(v: &Value) -> Value {
         "arch",
         "cpus",
         "agent_version",
+        // The node's own allowlist: what it lets Forge do (D-306).
+        "allowed_commands",
+        "refused_commands",
         "address",
         "ssh_principals",
         // Direct port tunnels over the node's SSH (#35 phase 2).
@@ -146,6 +149,10 @@ pub fn keep(v: &Value) -> Value {
         forge_core::tags::LOG_FILES_FACT,
         // Adopts systemd units (D-186): `forge services adopt --unit` checks it.
         forge_core::tags::ADOPTED_UNITS_FACT,
+        // Weights on path rules, and checks of one TCP port: a rollout looks
+        // at both on every edge before it moves traffic.
+        forge_core::tags::RULE_WEIGHTS_FACT,
+        forge_core::tags::TCP_PROBE_FACT,
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -305,6 +312,10 @@ mod tests {
         assert_eq!(k["docker_version"], "29.1.0");
         assert_eq!(k["forge_dns"], "running");
 
+        // The node page shows what the node's own allowlist refuses (D-306).
+        let k = keep(&serde_json::json!({ "refused_commands": ["files"] }));
+        assert_eq!(k["refused_commands"][0], "files");
+
         // The node page warns when containers can't reach the log listener.
         let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
         assert_eq!(k["log_listener_blocked"], "INPUT refuses");
@@ -313,6 +324,10 @@ mod tests {
         // bug as `adopted_containers`, gap 1, refused unit adoption).
         let k = keep(&serde_json::json!({ "adopted_units": true, "log_files": true }));
         assert_eq!((k["adopted_units"].as_bool(), k["log_files"].as_bool()), (Some(true), Some(true)));
+
+        // A rollout reads these of every edge.
+        let k = keep(&serde_json::json!({ "rule_weights": true, "tcp_probe": true }));
+        assert_eq!((k["rule_weights"].as_bool(), k["tcp_probe"].as_bool()), (Some(true), Some(true)));
     }
 
     /// Found on the lab: the control plane's own node was listed (and given

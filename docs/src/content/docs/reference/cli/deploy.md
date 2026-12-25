@@ -39,6 +39,7 @@ placeholders.
 | [`forge deploy releases`](#forge-deploy-releases) | A service's releases, newest first |
 | [`forge deploy release`](#forge-deploy-release) | One release, with the document it was made from |
 | [`forge deploy slots`](#forge-deploy-slots) | The copies of a service on each node, their slot, release and weight |
+| [`forge deploy strategy`](#forge-deploy-strategy) | Shows or sets whether ordinary deploys use the release strategy |
 | [`forge deploy redeploy`](#forge-deploy-redeploy) | Rolls out an earlier release again |
 | [`forge deploy rollback`](#forge-deploy-rollback) | Goes back to the release before the current one |
 | [`forge deploy pause`](#forge-deploy-pause) | Holds a running deployment before its next step |
@@ -89,13 +90,14 @@ the target environment merged in. It does not check that the environment,
 nodes or secrets exist; `plan` does.
 
 ```sh
-forge deploy validate [-f <file>] [--environment <slug>]
+forge deploy validate [-f <file>] [--environment <slug>] [--image <image>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f deploy/web.yaml` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Validate for this environment; its `overrides` entry is merged in | `--environment prod` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
 
 ```
 $ forge -o yaml deploy validate -f forge.deploy.yaml --environment prod
@@ -118,13 +120,14 @@ artifact, the nodes (added and removed), whether it causes downtime and
 each step. Needs the same permissions as `apply`.
 
 ```sh
-forge deploy plan [-f <file>] [--environment <slug>]
+forge deploy plan [-f <file>] [--environment <slug>] [--image <image>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f -` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Plan for this environment; its `overrides` entry is merged in | `--environment staging` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
 
 ```
 $ forge deploy plan
@@ -156,13 +159,15 @@ is live, `10` when the rollout failed, was aborted or was rolled back, and
 `8` when `--timeout` passes first. Audited as `deployment.apply`.
 
 ```sh
-forge deploy apply [-f <file>] [--environment <slug>] [--wait] [--timeout <minutes>]
+forge deploy apply [-f <file>] [--environment <slug>] [--image <image>] [--allow-name-change] [--wait] [--timeout <minutes>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f deploy/web.yaml` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Apply to this environment; its `overrides` entry is merged in | `--environment prod` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` (at least 1) | `--timeout 30` |
 
@@ -188,7 +193,8 @@ The final row uses the [deployment table](#deployment-table) columns, but
 columns print `-`. Use [`forge deploy status`](#forge-deploy-status) for the
 full row.
 
-Exit `7` means the service already has a deployment running.
+Exit `7` means the service already has a deployment running, or other
+services use the container name that this release takes away.
 
 ### forge deploy status
 
@@ -313,6 +319,30 @@ NODE       SLOT  RELEASE  WEIGHT  STATE  PORTS
 <node-id>  b     8        100     ready  {"8080":20005}
 ```
 
+### forge deploy strategy
+
+Shows or sets whether **Deploy**, webhooks and watched tags roll the service
+out with its release strategy, or replace its copy in place. See [Which
+deploys use the strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy).
+Turning it on is refused with the reason when the strategy cannot run.
+Audited as `service.deploy_strategy`.
+
+```sh
+forge deploy strategy <service> [on|off] [-n <environment>] [--allow-name-change]
+```
+
+| Argument or flag | Type | Default | Meaning | Example |
+| --- | --- | --- | --- | --- |
+| `<service>` | name or id, required | — | The service | `web` |
+| `<set>` | `on` or `off` | — | The new setting. Leave it out to show the current one | `on` |
+| `-n`, `--environment <SLUG>` | environment slug | — | The environment when the name is not unique | `-n prod` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
+
+```
+$ forge deploy strategy web on
+On: deploys roll out with the rolling strategy
+```
+
 ### forge deploy redeploy
 
 Rolls out an existing release again, with that release's own rollout
@@ -327,6 +357,7 @@ forge deploy redeploy <service> <number> [-n <environment>] [--wait] [--timeout 
 | `<service>` | name or id, required | — | The service | `web` |
 | `<number>` | integer, required | — | Release number | `6` |
 | `-n`, `--environment <ENVIRONMENT>` | environment name or id | — | The environment, when the name is not unique | `-n prod` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` | `--timeout 20` |
 
@@ -352,6 +383,7 @@ forge deploy rollback <service> [-n <environment>] [--to <number>] [--wait] [--t
 | `<service>` | name or id, required | — | The service | `web` |
 | `-n`, `--environment <ENVIRONMENT>` | environment name or id | — | The environment, when the name is not unique | `-n prod` |
 | `--to <TO>` | integer | the previous release | Release number to go back to; not the current one | `--to 5` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` | `--timeout 15` |
 

@@ -35,12 +35,12 @@ can run them again.
 
 ### From the console
 
-1. Open **Admin → Updates** and find the **Agents** panel.
-   It lists every node you can see, its **Status**, **Platform** and
-   **Agent** version. Outdated agents carry an **outdated** badge. Use the
-   search box to filter by node name, platform, version or status; long lists
-   are paged (**Rows** 10, 20 or 50). **Update agents** always covers every
-   outdated online Linux node, not only the visible page.
+1. Open **Admin → Updates** and find the **Agents** table.
+   It lists every node you can see, with its **Status**, **Platform**,
+   **Agent version** and **Update** state, such as **outdated**. A tag next
+   to the name shows the node's cluster. To find a node, search, select a
+   state above the table, or use **Filters** (**Cluster**, **Status**,
+   **Platform**, **Version**). Select a column name to sort.
 2. Select **Update** in the node's row.
 3. Forge starts an `agent.update` job for the node. Follow it on the
    **Observe → Jobs** page.
@@ -57,10 +57,11 @@ updates leave it alone, so they never downgrade an agent.
 :::
 
 To update several nodes from the console, use **Update agents**, which
-starts a [rollout](#roll-out-in-batches-canary). Its count is the number of
-outdated nodes that can update now; it is the main action only when that
-count is above zero. With outdated nodes that cannot update, it opens the
-rollout dialog to show why; with none outdated, it is turned off.
+starts a [rollout](#roll-out-in-batches-canary). The button shows how many
+outdated nodes can update now, for example **Update 3 agents**. It ignores
+the table's search, filters and pages. With outdated nodes that cannot
+update, it opens the rollout dialog to show why; with none outdated, it is
+turned off.
 
 <!-- screenshot: the Agents panel on Admin → Updates with one node marked outdated and its Update button -->
 
@@ -174,8 +175,8 @@ For background, see [Agents](/docs/concepts/agents/) and [Jobs](/docs/concepts/j
 
 ## Verify
 
-- In the **Agents** panel, the node shows the control plane's version with a
-  check mark.
+- In the **Agents** table, the node shows the control plane's version and
+  **current**.
 - `forge agents versions --outdated` no longer lists the node.
 - The `agent.update` job has the status `succeeded`.
 - On the node, `forge-agent --version` prints the new version.
@@ -286,8 +287,8 @@ rollout, and nodes in later batches are not touched. For background, see
 
 #### From the console
 
-1. Open **Admin → Updates** and find the **Agents** panel.
-2. Select **Update agents (N)**, where N is the number of nodes that will
+1. Open **Admin → Updates** and find the **Agents** table.
+2. Select **Update N agents**, where N is the number of nodes that can
    update. The **Update agents** dialog opens.
 3. Check the three groups:
    - **Will update**: outdated nodes that are online and can update
@@ -305,7 +306,7 @@ rollout, and nodes in later batches are not touched. For background, see
    The first batch is the canary, so `1` tests the release on one node first.
 5. Select **Start rollout**. Forge starts one `agent.rollout` job.
 
-The dialog, and then the **Agents** panel, show the rollout's progress:
+The dialog, and then a card above the **Agents** table, show the rollout's progress:
 for example `batch 1 of 3`, one chip per node with its result, and the error that
 stopped the rollout. Select **Details** to open the job. You can close the
 dialog; the rollout keeps running.
@@ -351,7 +352,7 @@ An empty `server_ids` selects every outdated online Linux node. See
 
 #### Fix a node that needs a reinstall
 
-The **Agents** panel marks such a node **needs reinstall**; hover over the
+The **Agents** table marks such a node **needs reinstall**; hover over the
 badge to see why.
 
 | Reason | Fix |
@@ -405,8 +406,13 @@ When you update the Forge server from **Admin → Updates** or
 with `forge system apply`, the agents follow by default (`--agents rollout`).
 After the new server serves and the agents reconnect, it starts one canary
 rollout of every outdated online Linux agent to its own version, as you. You
-need `server.command` on the nodes, as for any rollout. Set the batch size
-with `--batch`. Windows agents still need a reinstall.
+need `server.command` on the nodes, as for any rollout. Windows agents still
+need a reinstall.
+
+In the console, use **Update agents after the server** and **Batch size** in
+the **This update** card; see
+[Update Forge](/docs/guides/update-forge/#update-from-the-console). With the
+CLI:
 
 1. Run `forge system releases` and pick a version.
 2. Run `forge system apply --version <version> --batch 2 --yes`.
@@ -447,19 +453,21 @@ and keep the batch small so that the canary catches a bad release.
 
 ### Steps
 
-1. Open **Admin → Updates** and find the **Automatic updates** panel.
+1. Open **Admin → Updates** and find the **Automatic updates** card.
 2. Turn on **Update agents automatically**.
 3. Under **Days**, pick the weekdays (**Mon** to **Sun**). Pick none to allow
    every day.
-4. Set **Start** and **End** in UTC, as `HH:MM`. The end may be past
+4. Under **Window**, set the start and end in 24-hour UTC, such as `02:00`
+   to `05:00`. The end may be past
    midnight, and the window belongs to the day it starts: Saturday `23:00` to
    `01:00` runs from Saturday 23:00 to Sunday 01:00.
-5. Set the **Batch size**, from 1 to 100. The first batch is the canary.
-6. Select **Save**. **Reset** discards changes you have not saved.
+5. Set **Nodes at a time**, from 1 to 100. The first batch is the canary.
+6. Select **Save**. **Discard** drops changes you have not saved.
 
 Saving needs `system.update` on the platform, which only **Platform admin**
-has. Saving again renews the 90 days and makes you the person automatic
-rollouts run as.
+has. Automatic rollouts rely on the sign-in that saved the setting, for 90
+days. The card shows the end date as **Runs until**. Select **Renew** next to
+it, or save again, to start a new 90 days. Automatic rollouts then run as you.
 
 To do the same with the API:
 
@@ -497,11 +505,11 @@ Forge does not count it and tries again on the next check inside the window.
 
 ### Verify
 
-- The **Automatic updates** panel shows the **on** badge and you under
-  **Turned on by**. `GET /api/v1/agents/auto-update` returns
+- The **Automatic updates** card shows **On**, and your user id under
+  **Runs as**. `GET /api/v1/agents/auto-update` returns
   `"enabled": true`, your principal (`user:<id>`) in `enabled_by`, the save
   time in `enabled_at` and the end of the 90 days in `expires_at` (epoch ms).
-- After the next window with a new version, **Last run** shows that version
+- After the next window with a new version, **Last version** shows that version
   and a link to the rollout job (`last_target` and `last_job` in the API).
   Select the link to follow the rollout.
 - The audit log has `agent.auto_update.update` for your change, and
@@ -524,11 +532,11 @@ Forge does not count it and tries again on the next check inside the window.
 | Saving fails with `403` `step_up_required` | The server requires MFA and your session is not MFA-verified | Confirm with your authenticator code and save again |
 | Saving fails with `403` | You lack `system.update` on the platform | Ask a platform administrator |
 | Saving fails with `400` "start and end: HH:MM (UTC)" | A time is not in `HH:MM` form | Use times like `02:00` |
-| Saving fails with `400` "the window needs a length" | **Start** and **End** are equal | Pick different times |
+| Saving fails with `400` "the window needs a length" | The start and end are equal | Pick different times |
 | No rollout starts | The time is outside the window (UTC, not your local time), no node is behind, a rollout is already queued or running, or Forge already started a rollout for this version | Check the window in UTC, and compare `last_target` with the version in `GET /api/v1/agents/versions` |
 | `last_error` says "… is disabled" or "… no longer exists", with `agent.auto_update.refused` in the audit log | The person in `enabled_by` can no longer act | Have another platform administrator save the setting from an MFA-verified session |
 | `last_error` says "the setting was saved more than 90 days ago" | The saved MFA expired (`expires_at`) | Save the setting again from an MFA-verified session |
-| The panel shows "Last automatic rollout: …" (`last_error` in the API), and the audit log has `agent.auto_update.failed` | The rollout could not start, for example because the person in `enabled_by` lost `server.command` on a node (`agent.auto_update.node_refused` names the nodes) | Fix the cause. Forge tries again on the next check inside the window, or start a rollout by hand. To make someone else the owner, have them save the settings |
+| The card shows "Last automatic rollout: …" (`last_error` in the API), and the audit log has `agent.auto_update.failed` | The rollout could not start, for example because the person in `enabled_by` lost `server.command` on a node (`agent.auto_update.node_refused` names the nodes) | Fix the cause. Forge tries again on the next check inside the window, or start a rollout by hand. To make someone else the owner, have them save the settings |
 | The automatic rollout job failed | A node's update failed. Later batches were not touched | See the [rollout troubleshooting](#troubleshooting-1) table |
 | `PUT /api/v1/settings/agents.auto_update` fails with `400` | Keys that start with `agents.` have their own endpoints | Use **Admin → Updates** or `PUT /api/v1/agents/auto-update` |
 

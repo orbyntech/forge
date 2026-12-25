@@ -10,12 +10,14 @@ use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use forge_core::deploy_feed::DeploySource;
+use forge_core::model::Job;
 use forge_core::webhooks::{Delivery, DeliveryOutcome, Webhook, WebhookTarget};
 use forge_core::{JobId, WebhookDeliveryId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
+use crate::deploy::strategy::ImageChange;
 use crate::webhooks::{Rejection, SignatureHeaders};
 
 /// Largest delivery body read (CI payloads are small).
@@ -35,7 +37,7 @@ struct Refused<'a> {
 }
 
 /// An accepted delivery's answer: the jobs started and where to follow the
-/// first.
+/// deploy (the first node's, or the whole rollout).
 #[derive(Debug, Serialize)]
 struct Accepted {
     jobs: Vec<JobId>,
@@ -166,7 +168,10 @@ pub async fn fire(
 
     match deploy(&state, &caller, &w, tag.as_deref()).await {
         Ok(jobs) => {
-            let first = jobs.first().copied();
+            // Runtime installs come first; the deploy waits for them.
+            let install = forge_nodes::jobs::package::KIND;
+            let first = jobs.iter().find(|j| j.kind != install).or(jobs.first()).map(|j| j.id);
+            let jobs: Vec<JobId> = jobs.iter().map(|j| j.id).collect();
             record(&state, &w, DeliveryOutcome::Accepted, "", first, tag.clone(), &ip_text).await;
             let target = EntityRefFor(&w);
             caller
@@ -208,10 +213,19 @@ async fn deploy(
     caller: &crate::auth::Caller,
     w: &Webhook,
     tag: Option<&str>,
-) -> Result<Vec<JobId>, crate::error::ApiError> {
+) -> Result<Vec<Job>, crate::error::ApiError> {
     match w.target {
         WebhookTarget::Service { id } => {
             let app = super::services::load_own(state, id).await?;
+
+            // A rollout saves the new tag once it is live, so there is
+            // nothing to put back when it is refused or fails.
+            if state.deploy.follows_strategy(&app).await? {
+                let change = tag.map_or(ImageChange::Keep, |t| ImageChange::Tag(t.to_owned()));
+                let by = super::services::Approvals::Earlier;
+
+                return super::services::roll_out(state, caller, &app, &change, by, DeploySource::Webhook).await;
+            }
 
             let Some(t) = tag else {
                 let (_, Json(jobs)) = super::services::deploy_service(
@@ -222,10 +236,13 @@ async fn deploy(
                     DeploySource::Webhook,
                 )
                 .await?;
-                return Ok(jobs.into_iter().map(|j| j.id).collect());
+                return Ok(jobs);
             };
 
             caller.authorize(forge_core::Action::Deploy, super::services::svc_ref(id)).await?;
+
+            // Before the new tag is saved: a running rollout reads the definition.
+            state.deploy.refuse_during_rollout(id).await?;
             state.webhooks.set_tag(&app, t).await?;
 
             // Compensating, not atomic: the deploy reads the stored spec, so
@@ -249,7 +266,7 @@ async fn deploy(
                             json!({ "service": app.name, "tag": t, "via": "webhook" }),
                         )
                         .await;
-                    Ok(jobs.into_iter().map(|j| j.id).collect())
+                    Ok(jobs)
                 }
                 Err(e) => {
                     if let Err(r) = state.webhooks.restore(&app).await {
@@ -273,7 +290,7 @@ async fn deploy(
             // Compensating, not atomic: when the deploy is refused, the
             // previous `FORGE_TAG` is put back so the stack runs as before.
             match super::stacks::deploy_stack(&state.stacks, caller, id, input, DeploySource::Webhook).await {
-                Ok((_, Json(jobs))) => Ok(jobs.into_iter().map(|j| j.id).collect()),
+                Ok((_, Json(jobs))) => Ok(jobs),
                 Err(e) => {
                     if let Some(prev) = previous
                         && let Err(r) = super::stacks::set_tag(&state.stacks, caller, id, prev.as_deref()).await
