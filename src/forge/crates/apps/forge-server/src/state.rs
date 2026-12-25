@@ -1191,6 +1191,7 @@ impl Services {
                 services: Arc::new(platform.store.clone()),
                 stacks: Arc::new(platform.store.clone()),
                 job_records: Arc::new(platform.store.clone()),
+                deploys: Arc::new(platform.store.clone()),
                 files: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
                 mfa_policy: sign_in.mfa_policy.clone(),

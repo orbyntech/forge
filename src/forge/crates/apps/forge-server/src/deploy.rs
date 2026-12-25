@@ -30,7 +30,7 @@ use forge_core::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-mod copies;
+pub(crate) mod copies;
 
 /// The rollout job's kind.
 pub const ROLLOUT_KIND: &str = "deploy.rollout";

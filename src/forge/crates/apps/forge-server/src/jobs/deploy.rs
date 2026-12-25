@@ -25,9 +25,9 @@ use forge_core::deploy::{
     Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
     ReleaseRepository, SlotRecord,
 };
-use forge_core::model::{AuditEvent, AuditOutcome, NewJob, Service, SlotState};
+use forge_core::model::{AuditEvent, AuditOutcome, Service, SlotState};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
-use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, ServerId, ServiceId};
+use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, JobId, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,6 +36,7 @@ use crate::deploy::{DeployService, RolloutEffects, Starter, release_app};
 use crate::jobs::AppJob;
 
 mod gates;
+mod removed;
 mod serving;
 
 use gates::{Verdict, failing_checks, judge};
@@ -122,6 +123,8 @@ pub(super) struct Run<'a> {
     pub(super) release: Release,
     pub(super) policy: RolloutPolicy,
     pub(super) payload: &'a Payload,
+    /// The rollout's job: the reconciler later acts as the person behind it.
+    job: JobId,
 }
 
 impl Run<'_> {
@@ -389,7 +392,7 @@ impl DeployJob {
             }
 
             if row.weight > 0 {
-                i.deployed_release = Some(r.release.number.to_string());
+                serving::serves(i, r.release.number, r.job);
             }
         })
         .await?;
@@ -493,7 +496,7 @@ impl DeployJob {
                 self.effects()?.push_health(r.app.id, n).await;
             }
 
-            self.record_serving(r.app.id, n, &after).await?;
+            self.record_serving(r, n, &after).await?;
         }
 
         let names: BTreeMap<String, String> = r.payload.names.clone();
@@ -666,7 +669,7 @@ impl DeployJob {
             return Ok(());
         }
 
-        let r = Run { principal: ctx.job.principal.to_string(), app, release, policy, payload: &p };
+        let r = Run { principal: ctx.job.principal.to_string(), app, release, policy, payload: &p, job: ctx.job.id };
 
         if let Some(cluster) = p.swarm_cluster {
             return self.swarm_rollout(ctx, &mut d, &r, cluster, plan).await;
@@ -833,33 +836,7 @@ impl DeployJob {
         app.updated_at = self.clock.now();
         self.apps.put_service(&app).await.map_err(retry)?;
 
-        if let Some(engine) = self.engine.get() {
-            for server in &p.remove {
-                let job = engine
-                    .submit(NewJob {
-                        kind: crate::service_jobs::APP_ACTION_KIND.into(),
-                        workspace_id: Some(app.workspace_id),
-                        resource: EntityRef::new(EntityKind::Service, app.id),
-                        principal: ctx.job.principal.clone(),
-                        context: ctx.job.context,
-                        idempotency_key: None,
-                        payload: json!({ "service_id": app.id, "server_id": server, "action": "remove", "tail": 0, "cursor": "", "privileged_mounts": [] }),
-                        max_attempts: 2,
-                    })
-                    .await;
-
-                let line = match job {
-                    Ok(j) => format!(
-                        "removing the service from {} (job {})",
-                        p.names.get(&server.to_string()).cloned().unwrap_or_else(|| server.to_string()),
-                        j.id
-                    ),
-                    Err(e) => format!("could not remove the service from {server}: {e}"),
-                };
-
-                self.event(d.id, "info", Some(*server), line).await;
-            }
-        }
+        self.remove_dropped(ctx, &d, &app, &p, policy.drain_secs).await?;
 
         let pruned = self
             .releases

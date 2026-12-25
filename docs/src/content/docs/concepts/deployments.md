@@ -102,11 +102,19 @@ slot gets its port in `$PORT` and must listen on it.
 A new release goes into the slot that does not serve now (`a` if nothing
 serves yet). A service deployed before slots existed runs as the unslotted
 instance; its first slotted rollout starts slot `a` next to it and stops it
-once traffic has moved.
+once traffic has moved. Until then the unslotted instance is listed with
+100% of the traffic, so an endpoint applied during the rollout keeps it.
 
 Strategies that never run two copies at once (`recreate`, and `rolling` or
 `manual` with `replacement: stop-first`) deploy in place: into the slot that
 serves now, or into the unslotted instance.
+
+While a rollout runs, nothing else replaces its copies: **Deploy**, a webhook
+and **Remove** answer `409` for that service, and a watched tag waits until it
+is over. Abort the rollout first if you need to act at once.
+
+A node that a new release leaves out stops getting traffic first. After
+`drainTimeout` the service is removed there.
 
 :::note
 Slot ports are reached only through a Forge endpoint. Edge nodes must be
@@ -219,7 +227,9 @@ wait at once.
 
 When a step fails, or someone aborts or rejects the deployment:
 
-1. New copies that never took traffic are stopped and removed.
+1. New copies that never took traffic are stopped and removed. When the old
+   copy still serves, the service stays `deployed` and Forge keeps it running;
+   the deployment carries the error.
 2. The deployment ends `failed` or `aborted`.
 3. Forge starts an automatic rollback to `from_release` when all of these
    hold: the deployment failed (not aborted or rejected),

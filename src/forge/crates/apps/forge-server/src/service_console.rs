@@ -164,7 +164,12 @@ pub async fn shell_targets(
         let name = container.then(|| {
             // A deployment runs slot copies (`--<slot>`); the one with the
             // most traffic is the one to look at.
-            let slot = slots.iter().filter(|s| s.server_id == i.server_id).max_by_key(|s| s.weight);
+            // Until its first rollout moves traffic that is the unslotted one.
+            let slot = slots
+                .iter()
+                .filter(|s| s.server_id == i.server_id)
+                .max_by_key(|s| s.weight)
+                .filter(|s| !s.slot.is_empty());
 
             match (&app.adopted_from, slot) {
                 // The adopted container keeps its name until the first deploy.

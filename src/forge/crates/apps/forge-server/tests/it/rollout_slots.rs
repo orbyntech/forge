@@ -80,15 +80,22 @@ impl Node {
 }
 
 fn blue_green(image: &str) -> Value {
+    document(blue_green_spec(image))
+}
+
+fn blue_green_spec(image: &str) -> Value {
+    json!({
+        "runtime": "container", "artifact": { "image": image }, "template": { "ports": ["8080:80"] },
+        "strategy": { "type": "blue-green" },
+        "health": { "startupTimeout": "30s", "stabilizationPeriod": "0s" },
+        "traffic": { "drainTimeout": "0s" },
+    })
+}
+
+fn document(spec: Value) -> Value {
     json!({ "yaml": json!({
         "apiVersion": "forge/v1", "kind": "Deployment",
-        "metadata": { "name": "web", "environment": "web-prod" },
-        "spec": {
-            "runtime": "container", "artifact": { "image": image }, "template": { "ports": ["8080:80"] },
-            "strategy": { "type": "blue-green" },
-            "health": { "startupTimeout": "30s", "stabilizationPeriod": "0s" },
-            "traffic": { "drainTimeout": "0s" },
-        },
+        "metadata": { "name": "web", "environment": "web-prod" }, "spec": spec,
     }).to_string() })
 }
 
@@ -155,7 +162,7 @@ async fn blue_green_keeps_the_serving_copy_on_record_until_traffic_moves() {
 
     // Without an endpoint nothing could reach the second copy: refused.
     let (s, e) = admin.post("/api/v1/deployments", blue_green("nginx:1.28")).await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
     let site = json!({
         "name": "web", "domains": ["web.example.com"], "edges": [server],
         "targets": [{ "kind": "app", "service_id": app, "port": 8080 }],
@@ -170,11 +177,21 @@ async fn blue_green_keeps_the_serving_copy_on_record_until_traffic_moves() {
     let during = listed(&admin, &app, "both copies", |a| copies(a).iter().any(|c| c.3 == "started")).await;
     assert_eq!(copies(&during), [("", 0, 100, "ready"), ("a", 1, 0, "started")], "{during}");
     let (_, preview) = admin.post("/api/v1/sites/preview", site).await;
-    assert_eq!(
-        preview["config"]["spec"]["upstreams"].as_array().or(preview["upstreams"].as_array()).map(Vec::len),
-        Some(1),
-        "{preview}"
-    );
+    assert_eq!(preview["upstreams"].as_array().map(Vec::len), Some(1), "the old copy: {preview}");
+
+    let shell = |a: &Value| a["shell_targets"][0]["container"].clone();
+    let (_, one) = admin.get(&format!("/api/v1/services/{app}")).await;
+    assert_eq!(shell(&one), "forge-app-web-prod-web", "a shell opens in the copy that serves");
+
+    // Nobody replaces or removes the serving copy underneath the rollout.
+    let (s, e) = admin.post(&format!("/api/v1/services/{app}/deploy"), json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    let action = format!("/api/v1/services/{app}/instances/{server}/actions");
+
+    for refused in ["deploy", "remove"] {
+        let (s, e) = admin.post(&action, json!({ "action": refused })).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{refused}: {e}");
+    }
 
     // Ready: traffic moves, the old copy goes, and the release is recorded.
     node.ready.store(true, Ordering::SeqCst);
@@ -183,6 +200,9 @@ async fn blue_green_keeps_the_serving_copy_on_record_until_traffic_moves() {
     let after = listed(&admin, &app, "one copy", |a| copies(a).len() == 1).await;
     assert_eq!(copies(&after), [("a", 1, 100, "ready")]);
     assert_eq!(after["instances"][0]["deployed_release"], "1", "{after}");
+    assert_eq!(after["instances"][0]["last_job_id"], started["deployment"]["job_id"], "the reconciler acts as them");
+    let (_, one) = admin.get(&format!("/api/v1/services/{app}")).await;
+    assert_eq!(shell(&one), "forge-app-web-prod-web--a");
     let sent = node.seen.lock().unwrap().clone();
     let at = |action: &str, slot: &str| sent.iter().position(|(a, s)| a == action && s == slot);
     assert!(at("deploy", "a") < at("retire", ""), "the old copy stops last: {sent:?}");
@@ -202,4 +222,41 @@ async fn blue_green_keeps_the_serving_copy_on_record_until_traffic_moves() {
         (&json!("deployed"), &json!("1"), &Value::Null),
         "{i}"
     );
+}
+
+/// A release that leaves a node out takes it out of the endpoints before the
+/// service is removed there, whether or not that node answers.
+#[tokio::test]
+async fn a_node_a_release_leaves_gets_no_traffic_before_it_is_removed() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let stays = crate::app_deploy::node(&h, "lab-a").await;
+    let leaves = crate::app_deploy::node(&h, "lab-b").await;
+    let app = crate::app_deploy::container(&admin, "web", stays).await;
+    let both = json!([{ "server_id": stays }, { "server_id": leaves }]);
+    let (s, r) = admin.put(&format!("/api/v1/services/{app}/instances"), both).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let site = json!({
+        "name": "web", "domains": ["web.example.com"], "edges": [stays],
+        "targets": [{ "kind": "app", "service_id": app, "port": 8080 }],
+    });
+    let (s, created) = admin.post("/api/v1/sites", site.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+
+    // Only the node that stays has an agent: the removal on the other waits.
+    let node = Node::play(&h, stays);
+    node.ready.store(true, Ordering::SeqCst);
+    let mut spec = blue_green_spec("nginx:1.28");
+    spec["placement"] = json!({ "nodes": ["lab-a"] });
+    let (s, started) = admin.post("/api/v1/deployments", document(spec)).await;
+    assert!(s.is_success(), "{started}");
+    let d = finished(&admin, &started).await;
+    assert_eq!(d["state"], "succeeded", "{d}");
+
+    let after = listed(&admin, &app, "the node still has it", |a| a["instances"].as_array().unwrap().len() == 2).await;
+    let left: Vec<_> = after["slots"].as_array().unwrap().iter().filter(|s| s["server_id"] == json!(leaves)).collect();
+    assert_eq!((left.len(), &left[0]["weight"]), (1, &json!(0)), "{after}");
+    let (_, preview) = admin.post("/api/v1/sites/preview", site).await;
+    assert_eq!(preview["upstreams"].as_array().map(Vec::len), Some(1), "only the node that stays: {preview}");
 }

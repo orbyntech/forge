@@ -226,6 +226,9 @@ async fn deploy(
             };
 
             caller.authorize(forge_core::Action::Deploy, super::services::svc_ref(id)).await?;
+
+            // Before the new tag is saved: a running rollout reads the definition.
+            state.deploy.refuse_during_rollout(id).await?;
             state.webhooks.set_tag(&app, t).await?;
 
             // Compensating, not atomic: the deploy reads the stored spec, so

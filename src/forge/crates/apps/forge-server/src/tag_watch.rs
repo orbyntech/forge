@@ -29,6 +29,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::deploy::DeploymentRepository;
 use forge_core::deploy_feed::DeployTarget;
 use forge_core::files::FileRepository;
 use forge_core::model::{AuditEvent, AuditOutcome, JobStatus, Service};
@@ -61,6 +62,8 @@ pub struct TagWatchPorts {
     pub stacks: Arc<dyn StackRepository>,
     /// The deploy jobs a watch follows.
     pub job_records: Arc<dyn JobRepository>,
+    /// Running rollouts, which a watch waits for.
+    pub deploys: Arc<dyn DeploymentRepository>,
     /// Approved bind roots, for a service's privileged mounts.
     pub files: Arc<dyn FileRepository>,
     pub audit: Arc<dyn AuditRecorder>,
@@ -590,6 +593,12 @@ async fn check_one(
 ) -> DomainResult<()> {
     // A deleted service takes its watch with it.
     let Some(app) = state.services.get_service(id).await? else { return remove(state.settings.as_ref(), id).await };
+
+    // Still due, so the next pass looks again.
+    if state.deploys.active_deployment(id).await?.is_some() {
+        return Ok(());
+    }
+
     let image = app.spec.get("image").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
     let started_from = w.clone();
     w.checked_at = Some(now);

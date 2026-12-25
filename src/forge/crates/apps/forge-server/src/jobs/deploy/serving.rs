@@ -3,11 +3,20 @@
 
 use forge_catalog::deploy::{Plan, Slot, Step};
 use forge_core::deploy::{Deployment, SlotRecord, serving};
-use forge_core::model::{InstanceStatus, SlotState};
-use forge_core::{ServerId, ServiceId};
+use forge_core::model::{InstanceDesired, InstanceStatus, ServiceInstance, SlotState};
+use forge_core::{JobId, ServerId, ServiceId};
 use serde_json::json;
 
 use super::{DeployJob, Done, Run, server_of};
+
+/// Records on `i` that `release` serves, put there by `job`: the release the
+/// node's reports are compared with, and, as an ordinary deploy does, that
+/// the service is meant to run and as whom the reconciler may restart it.
+pub(super) fn serves(i: &mut ServiceInstance, release: i64, job: JobId) {
+    i.deployed_release = Some(release.to_string());
+    i.desired = InstanceDesired::Running;
+    i.last_job_id = Some(job);
+}
 
 impl DeployJob {
     /// Records the unslotted copies this plan replaces, before a new copy
@@ -56,9 +65,9 @@ impl DeployJob {
         }
     }
 
-    /// Records the release that serves on `server` as the deployed one, so
-    /// the node's reports are compared with it and not with the one before.
-    pub(super) async fn record_serving(&self, app: ServiceId, server: ServerId, rows: &[SlotRecord]) -> Done {
+    /// Records the release that serves on `server` as the deployed one
+    /// ([`serves`]).
+    pub(super) async fn record_serving(&self, r: &Run<'_>, server: ServerId, rows: &[SlotRecord]) -> Done {
         let Some(release) = serving(rows, server).filter(|s| s.weight > 0).map(|s| s.release_number) else {
             return Ok(());
         };
@@ -68,8 +77,8 @@ impl DeployJob {
             return Ok(());
         }
 
-        self.set_instance(app, server, |i| {
-            i.deployed_release = Some(release.to_string());
+        self.set_instance(r.app.id, server, |i| {
+            serves(i, release, r.job);
 
             if i.status == InstanceStatus::Drifted {
                 i.status = InstanceStatus::Deployed;

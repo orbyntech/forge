@@ -115,6 +115,8 @@ async fn submit_deploy(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
 
+    state.deploy.refuse_during_rollout(app.id).await?;
+
     if crate::jobs::app::adopted_unit(&app).is_some() {
         return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));
     }

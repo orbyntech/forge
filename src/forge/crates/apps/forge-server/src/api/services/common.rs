@@ -113,7 +113,7 @@ pub async fn list(
             .into_iter()
             .map(|app| {
                 let instances = by_app.remove(&app.id).unwrap_or_default();
-                let slots = slots_by_app.remove(&app.id).unwrap_or_default();
+                let slots = slots_by_app.remove(&app.id).into_iter().flatten().collect();
                 let can_deploy = deployable.contains(&app.environment_id) || app_deployable.contains(&app.id);
                 AppView { app, instances, slots, can_deploy, console_urls: Vec::new(), shell_targets: Vec::new() }
             })
@@ -158,7 +158,7 @@ pub async fn get(
     caller.authorize(Action::View, svc_ref(app.id)).await?;
     let instances = state.store.list_instances(id).await?;
     let can_deploy = caller.can(Action::Deploy, svc_ref(app.id)).await;
-    let slots = state.deploy.copies_of(&[id]).await?.remove(&id).unwrap_or_default();
+    let slots = state.deploy.copies(id).await?;
     let console_urls = crate::service_console::console_urls(&state, &app, &instances).await?;
     let shell_targets = crate::service_console::shell_targets(&state, &caller, &app, &instances).await?;
 

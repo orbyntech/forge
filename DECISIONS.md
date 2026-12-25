@@ -2148,3 +2148,16 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `AppState` wraps `Arc<dyn AsRef<Services> + Send + Sync>` instead of being `Arc<Services>`, and is used the same way through `Deref`. Development builds optimise `cedar-policy`, `cedar-policy-core`, `libsqlite3-sys`, `ring` and `forge-secrets`, as they already did for password hashing.
 **Why.** To prove that a handler is `Send`, the compiler walked every type in the server, about 12 ms for each of 20,000 checks: more than half the build time of `forge-server`. Each test server spent 4 of its 6 seconds validating access policies with unoptimised code.
 **Notes.** No validation was removed. `cargo nextest run` is faster than `cargo test` here, because tests in one process share limits such as password hashing.
+
+## D-308 A rollout records the copy that serves, and the console shows every pod
+
+**Status.** In force. Extends D-177.
+**Decision.** Before a side-by-side rollout starts a new copy, the unslotted instance it replaces gets its own slot row with all the traffic. When traffic moves, the instance's `deployed_release` follows. A new copy that cannot start leaves the instance `deployed` while another copy serves. `GET /services` returns the `slots`, and the console shows one circle per copy instead of separate status and replica columns.
+**Why.** An endpoint applied during a service's first rollout lost its working upstream. A failed new copy marked a healthy service as failed, and the reconciler stopped looking after it.
+**Notes.** The deployment still carries the error of a failed rollout.
+
+## D-309 A rollout has its service to itself, and Forge looks after what it leaves
+
+**Status.** In force. Extends D-177 and D-308.
+**Decision.** While a rollout runs, an in-place deploy or a removal of the same service answers `409`; a watched tag waits. When a copy takes the traffic, the instance records the rollout's job and is meant to run, as after an in-place deploy. A node that a release leaves out drops to 0% and out of the endpoints, and is drained, before the service is removed there.
+**Why.** On a lab, a deploy during a rollout replaced the serving copy. A service released only by rollouts was not restarted after a crash, because no job said as whom. Edges kept removed nodes as upstreams.

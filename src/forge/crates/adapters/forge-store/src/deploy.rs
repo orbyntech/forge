@@ -197,6 +197,20 @@ impl ReleaseRepository for Store {
     }
 }
 
+impl Store {
+    /// The host ports `slot` of `app` has, in the order of its port list.
+    async fn ports_of_slot(&self, app: ServiceId, slot: &str) -> DomainResult<Vec<u16>> {
+        let rows = sqlx::query("SELECT port FROM deploy_ports WHERE service_id = $1 AND slot = $2 ORDER BY idx")
+            .bind(app.to_string())
+            .bind(slot)
+            .fetch_all(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        rows.iter().map(|r| int(r, "port").and_then(|p| u16::try_from(p).map_err(DomainError::internal))).collect()
+    }
+}
+
 #[async_trait]
 impl DeploymentRepository for Store {
     async fn create_deployment(&self, d: &Deployment) -> DomainResult<()> {
@@ -468,19 +482,7 @@ impl DeploymentRepository for Store {
     }
 
     async fn slot_ports(&self, app: ServiceId, slot: &str, count: u32, range: (u16, u16)) -> DomainResult<Vec<u16>> {
-        let have = |rows: Vec<AnyRow>| -> DomainResult<Vec<u16>> {
-            rows.iter().map(|r| int(r, "port").map(|p| u16::try_from(p).unwrap_or(0))).collect()
-        };
-        let current = have(
-            sqlx::query("SELECT port FROM deploy_ports WHERE service_id = $1 AND slot = $2 ORDER BY idx")
-                .bind(app.to_string())
-                .bind(slot)
-                .fetch_all(self.pool())
-                .await
-                .map_err(db_err)?,
-        )?;
-        let mut ports = current;
-        let mut idx = ports.len() as i64;
+        let mut ports = self.ports_of_slot(app, slot).await?;
 
         // Lowest free port first; a port taken concurrently fails on UNIQUE
         // and the next one is tried.
@@ -502,18 +504,18 @@ impl DeploymentRepository for Store {
                 let r = sqlx::query("INSERT INTO deploy_ports (service_id, slot, idx, port) VALUES ($1, $2, $3, $4)")
                     .bind(app.to_string())
                     .bind(slot)
-                    .bind(idx)
+                    .bind(ports.len() as i64)
                     .bind(candidate)
                     .execute(self.pool())
                     .await;
 
                 match r {
-                    Ok(_) => {
-                        ports.push(u16::try_from(candidate).unwrap_or(0));
-                        idx += 1;
-                    }
+                    Ok(_) => ports.push(u16::try_from(candidate).unwrap_or(0)),
                     Err(e) => match db_err(e) {
-                        DomainError::Conflict(_) => {}
+                        // The port went to another slot, or a node starting
+                        // at the same time took this slot's next number:
+                        // then its port is this slot's port here too.
+                        DomainError::Conflict(_) => ports = self.ports_of_slot(app, slot).await?,
                         other => return Err(other),
                     },
                 }

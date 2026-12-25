@@ -53,6 +53,10 @@ pub async fn action(
         return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));
     }
 
+    if matches!(req.action.as_str(), "deploy" | "remove") {
+        state.deploy.refuse_during_rollout(app.id).await?;
+    }
+
     if !state.store.list_instances(id).await?.iter().any(|i| i.server_id == server) {
         return Err(ApiError::not_found("the service is not placed on this node"));
     }

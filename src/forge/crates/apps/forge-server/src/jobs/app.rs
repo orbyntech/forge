@@ -726,6 +726,13 @@ impl AppJob {
             return Err(StepError::Fatal("server is revoked".into()));
         }
 
+        // Also for a tag watch or the reconciler, which do not ask first.
+        if p.action == "deploy" {
+            crate::deploy::copies::refuse_during_rollout(self.deploys.as_ref(), app.id)
+                .await
+                .map_err(|e| StepError::Fatal(e.to_string()))?;
+        }
+
         let mut spec = self.resolved_spec(&app, &ctx.job.principal.to_string()).await?;
 
         // A tag watch's deploy runs the digest it read, on every node.
