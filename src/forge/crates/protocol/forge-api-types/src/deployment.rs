@@ -2,7 +2,7 @@
 //! `/deployments` and of redeploying or rolling back a service, and the
 //! answers of the deployments feed (`GET /deployments`, `/deployments/stats`).
 
-use forge_core::deploy::{DeploymentKind, DeploymentState};
+use forge_core::deploy::{DeploymentKind, DeploymentState, Strategy};
 use forge_core::deploy_feed::DeploySource;
 use forge_core::{DeploymentId, EnvironmentId, JobId, ProjectId, ServiceId, StackId, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -28,13 +28,27 @@ pub struct DocInput {
     pub allow_name_change: bool,
 }
 
-/// `PUT /services/{id}/deploy-strategy`.
+/// `PUT /services/{id}/deploy-strategy`. What is left out stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StrategyInput {
     /// **Deploy**, webhooks and watched tags roll out with the release
     /// strategy; `false`: they replace the copy in place.
-    pub follow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<bool>,
+    /// The strategy they use from now on, instead of the last release's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub strategy: Option<Strategy>,
+    /// Longest wait for a new copy to become ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_timeout_secs: Option<u64>,
+    /// How long it must then stay ready before it gets traffic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilization_secs: Option<u64>,
+    /// How long the old copy keeps running to finish its requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drain_secs: Option<u64>,
     /// Follow it although other services still use the container name the
     /// first side-by-side release takes away.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -60,12 +60,11 @@ export function PageCrumb({ back, current }: { back: ReactNode; current: string 
 
 /**
  * Sticky action bar at the bottom of a full-page form: a note on the left, buttons on the right.
- * `-bottom-5` cancels `<main>`'s bottom padding (`py-5`), which sticky positioning keeps clear,
- * so the bar sits flush with the bottom edge with no content showing below it.
+ * `stickbar` keeps it on the bottom edge of the scrolled area, and on a phone above the navigation.
  */
 export function ActionBar({ note, children }: { note?: ReactNode; children: ReactNode }) {
   return (
-    <div className="sticky -bottom-5 z-10 -mx-4 mt-4 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-bg/95 px-4 py-2.5 backdrop-blur md:-mx-6 md:px-6">
+    <div className="stickbar z-10 -mx-3.5 mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-bg/95 px-4 py-2.5 backdrop-blur md:-mx-7 md:px-7">
       {note && <span className="mr-auto min-w-0 text-2xs text-faint">{note}</span>}
       {children}
     </div>

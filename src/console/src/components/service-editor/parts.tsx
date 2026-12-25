@@ -26,19 +26,23 @@ export function SectionCard({
   const Icon = meta.icon;
   const id = domId;
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-4 rounded-lg border border-line bg-panel">
-      <header className="card-head flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg border-b border-line px-4 py-2.5">
-        <Icon className="size-4 shrink-0 text-accent" aria-hidden />
-        <h3 id={`${id}-title`} className="text-sm-dense font-semibold">
-          {meta.label}
-        </h3>
-        {status && <StatusMark status={status} />}
-        <span className="min-w-0 flex-1 truncate text-xs text-muted" title={meta.hint}>
-          {meta.hint}
+    <section id={id} aria-labelledby={`${id}-title`} className="card ssec">
+      <header className="hd">
+        <span className="ssec-ic">
+          <Icon className="i" aria-hidden />
         </span>
-        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+        <div className="grow" style={{ minWidth: 0 }}>
+          <h2 id={`${id}-title`} className="row" style={{ gap: 6 }}>
+            {meta.label}
+            {status && <StatusMark status={status} />}
+          </h2>
+          <p className="xs muted" style={{ margin: 0 }}>
+            {meta.hint}
+          </p>
+        </div>
+        {actions && <div className="r">{actions}</div>}
       </header>
-      <div className="space-y-4 px-4 py-4">
+      <div className="bd space-y-4">
         {children}
         {messages && messages.length > 0 && (
           <ul className={`space-y-0.5 text-xs ${status === "error" ? "text-bad" : "text-warn"}`} aria-live="polite">

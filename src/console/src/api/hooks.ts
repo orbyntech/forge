@@ -58,6 +58,7 @@ import type {
   TunnelGrant,
   TunnelTarget,
   DeployStrategy,
+  DeployStrategyInput,
 } from "./types";
 import { errorText } from "../lib/errors";
 import { busyStatus, rolling } from "../lib/pods";
@@ -1024,13 +1025,9 @@ export const useServiceExport = (id?: string) =>
     enabled: !!id,
   });
 export const useDeployService = () => useAction((id: string) => post<Job[]>(`/api/v1/services/${enc(id)}/deploy`), serviceKeys);
-/** Whether ordinary deploys use the release strategy; `allowNameChange` confirms the container name warning. */
+/** Whether ordinary deploys use the release strategy, which one and its timings. */
 export const useSetDeployStrategy = () =>
-  useAction(
-    ({ id, follow, allowNameChange }: { id: string; follow: boolean; allowNameChange?: boolean }) =>
-      api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, { follow, allow_name_change: allowNameChange === true }),
-    serviceKeys,
-  );
+  useAction(({ id, ...input }: DeployStrategyInput & { id: string }) => api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, input), serviceKeys);
 /** One action on one placement. `run` no longer exists. */
 export type ServiceAction = "prepare" | "deploy" | "start" | "stop" | "restart" | "status" | "logs" | "follow" | "remove";
 export const useServiceAction = () =>

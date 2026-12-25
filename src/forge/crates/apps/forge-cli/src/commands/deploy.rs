@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use follow::{follow, started};
-use forge_api_types::deployment::{DocInput, ReleaseInput};
+use forge_api_types::deployment::{DocInput, ReleaseInput, StrategyInput};
 use serde_json::{Value, json};
 
 use crate::error::{CliError, Result};
@@ -131,6 +131,11 @@ pub enum DeployCmd {
         /// `on` or `off`; leave it out to show the setting.
         #[arg(value_enum)]
         set: Option<strategy::Follow>,
+        /// The strategy they use from now on, instead of the last release's.
+        #[arg(long = "type", value_name = "TYPE")]
+        kind: Option<strategy::Kind>,
+        #[command(flatten)]
+        timings: strategy::Timings,
         #[command(flatten)]
         name: NameArgs,
     },
@@ -389,7 +394,18 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
             out::result(g.output, &v, None);
             Ok(())
         }
-        DeployCmd::Strategy { svc, set, name } => strategy::run(g, &mut api, &svc, set, name.allow_name_change).await,
+        DeployCmd::Strategy { svc, set, kind, timings, name } => {
+            let change = StrategyInput {
+                follow: set.map(|f| f == strategy::Follow::On),
+                strategy: kind.map(Into::into),
+                startup_timeout_secs: timings.startup_timeout,
+                stabilization_secs: timings.stabilization,
+                drain_secs: timings.drain,
+                allow_name_change: name.allow_name_change,
+            };
+
+            strategy::run(g, &mut api, &svc, &change).await
+        }
         DeployCmd::Redeploy { svc, number, name, wait } => {
             let id = service_id(&mut api, &svc).await?;
             let v = api

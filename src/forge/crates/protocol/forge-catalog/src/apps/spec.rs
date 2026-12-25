@@ -358,6 +358,10 @@ pub struct HealthCheck {
     pub retries: u32,
     #[serde(default)]
     pub start_period_secs: u32,
+    /// Time between checks until the first one passes; `0`: Forge's own 2 s.
+    /// Left out when unset, because agents before it refuse the field.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub start_interval_secs: u32,
 }
 
 pub(crate) const fn thirty() -> u32 {

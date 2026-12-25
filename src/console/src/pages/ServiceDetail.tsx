@@ -92,7 +92,7 @@ function ServicePage({ appId }: { appId: string }) {
   const [saving, setSaving] = useState<"save" | "deploy" | null>(null);
   const [saveProblem, setSaveProblem] = useState<SaveProblem | null>(null);
   const [job, setJob] = useState<string>();
-  const [confirm, setConfirm] = useState<Bulk | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<Bulk | "deploy" | "delete" | null>(null);
   const [bulkBusy, setBulkBusy] = useState<Bulk | null>(null);
   const [removing, setRemoving] = useState<string>();
   const [deployOut, setDeployOut] = useState<string>();
@@ -265,7 +265,7 @@ function ServicePage({ appId }: { appId: string }) {
             </button>
           )}
           <span title={deployWhy ?? (swarm ? "Create or update the Docker service in the swarm" : a.deploy_strategy?.active ? `Start a ${a.deploy_strategy.strategy} release` : "Deploy to every node")} className="inline-flex">
-            <button type="button" className="btn pri" disabled={deployBusy || !!deployWhy} onClick={deployNow}>
+            <button type="button" className="btn pri" disabled={deployBusy || !!deployWhy} onClick={() => setConfirm("deploy")}>
               {deployBusy ? <Loader2 className="i animate-spin" /> : <Rocket className="i" />}
               Deploy
             </button>
@@ -360,6 +360,7 @@ function ServicePage({ appId }: { appId: string }) {
                           <ServicePods
                             s={row.s}
                             rollout={rollout}
+                            acting={act.isPending ? { serverId: act.variables.server, action: act.variables.action } : undefined}
                             onAction={run}
                             onLogs={openLogs}
                             shellOf={shellOf}
@@ -595,7 +596,7 @@ function ServicePage({ appId }: { appId: string }) {
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`${confirm === "stop" ? "Stop" : "Restart"} ${a.name}?`}
         confirmLabel={confirm === "stop" ? "Stop" : "Restart"}
-        onConfirm={() => confirm && confirm !== "delete" && void runAll(confirm)}
+        onConfirm={() => (confirm === "stop" || confirm === "restart") && void runAll(confirm)}
         body={
           <div className="space-y-2 text-sm-dense">
             <p>
@@ -605,6 +606,18 @@ function ServicePage({ appId }: { appId: string }) {
             {confirm === "stop" && <p className="faint">Ingress endpoints that forward to it return errors while it is stopped.</p>}
           </div>
         }
+      />
+      <Confirm
+        open={confirm === "deploy"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={`Deploy ${a.name}?`}
+        confirmLabel="Deploy"
+        confirmVariant="primary"
+        onConfirm={() => {
+          setConfirm(null);
+          deployNow();
+        }}
+        body={<DeployNote a={a} environment={env?.name} nodes={swarm ? undefined : instances.map((i) => hostOf(i.server_id))} />}
       />
       <Confirm
         open={confirm === "delete"}
@@ -625,6 +638,32 @@ function ServicePage({ appId }: { appId: string }) {
         }
       />
     </>
+  );
+}
+
+/** What **Deploy** is about to do: which image, where, and whether requests fail meanwhile. `nodes` absent: Docker Swarm places it. */
+function DeployNote({ a, environment, nodes }: { a: Service; environment?: string; nodes?: string[] }) {
+  const what = a.spec.image || a.spec.command;
+  return (
+    <div className="space-y-2 text-sm-dense">
+      <p>
+        Deploys <span className="mono break-all">{what}</span>
+        {environment && (
+          <>
+            {" "}
+            to <b>{environment}</b>
+          </>
+        )}
+        {nodes && ` on ${nodes.join(", ")}`}.
+      </p>
+      <p className="faint">
+        {!nodes
+          ? "Docker Swarm updates its tasks as the service's update settings say."
+          : a.deploy_strategy?.active
+            ? `Starts a ${a.deploy_strategy.strategy} release: the running copy serves until the new one is ready.`
+            : "Replaces the running copy in place, with a short interruption."}
+      </p>
+    </div>
   );
 }
 

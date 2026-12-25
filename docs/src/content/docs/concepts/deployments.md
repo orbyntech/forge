@@ -58,8 +58,13 @@ strategy** setting:
 | Setting | An ordinary deploy |
 | --- | --- |
 | Off | Replaces the running copy in place, with a short interruption |
-| On | Creates a release and rolls it out with the strategy of the last release, or `rolling`, `start-first` when there is none |
+| On | Creates a release and rolls it out with the strategy you picked, or the last release's, or `rolling`, `start-first` when there is none |
 | Automatic | As **On** once an endpoint routes to the service, as **Off** before that |
+
+Picking another strategy than the last release's keeps that release's timings,
+batch size and approvals. New copies start first, and a canary moves 10 %, then
+50 %, then all of the traffic, a minute apart. For other steps, deploy a
+document with them.
 
 New services start as automatic. Services that existed before this setting are
 off, and stay off until you turn it on. Automatic also stays off for a service
@@ -274,6 +279,19 @@ required HTTP and TCP readiness check of the workload, moved to the slot's
 ports. A copy passes when it is ready and then stays ready for
 `stabilizationPeriod`. If it is not ready and stable within
 `startupTimeout`, the step fails.
+
+Forge asks every second. For a container with a Docker health check, the node
+has Docker run the first checks 2 seconds apart instead of waiting for the
+check's own interval (30 seconds by default). Set another **Start interval**
+under **Settings → Health checks**. This needs Docker Engine 25 or
+later; older engines wait for the interval. Failures in the first minute do
+not count against the container, because it may still be starting.
+
+## Image downloads
+
+A deploy asks the registry what the image's tag points to now, and downloads
+only the layers the node does not have. When the image is named by digest and
+the node has it, the node does not contact the registry.
 
 The node's regular health runner follows the copy that serves: when traffic
 moves to another slot, Forge sends the node the service's policy for that

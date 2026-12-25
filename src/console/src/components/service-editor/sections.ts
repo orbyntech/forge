@@ -92,7 +92,13 @@ export const sectionDomId = (id: SectionId) => `service-section-${id}`;
 
 export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
-export const VOL_RE = /^\/[^:\s]*:\/[^:\s]*(:(ro|rw))?$/;
+/** A host folder or a named Docker volume, then where it is mounted (as `valid_volume` on the server). */
+export const VOL_RE = /^(\/[^:\s]*|[A-Za-z0-9][A-Za-z0-9_.-]{0,63}):\/[^:\s]*(:(ro|rw))?$/;
+/** Whether a volume binds a host folder outside `home`; a named volume is Docker's own. */
+export const outsideHome = (v: string, home: string) => {
+  const source = v.split(":")[0] ?? "";
+  return VOL_RE.test(v) && source.startsWith("/") && source !== home && !source.startsWith(`${home}/`);
+};
 export const HOST_RE = /^[A-Za-z0-9.-]+:((\d{1,3}\.){3}\d{1,3}|host-gateway)$/;
 /** Server rule for service names. */
 export const NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
@@ -217,7 +223,7 @@ export function sectionIssues(id: SectionId, v: ServiceInput, b: BasicsState): {
       if (dupes.length) errors.push(`Duplicate names: ${[...new Set(dupes)].join(", ")}.`);
       break;
     case "volumes":
-      if (v.volumes.some((p) => p && !VOL_RE.test(p))) errors.push("Volumes: use /host/path:/container/path[:ro].");
+      if (v.volumes.some((p) => p && !VOL_RE.test(p))) errors.push("Volumes: use /host/path:/container/path[:ro] or volume-name:/container/path[:ro].");
       if (v.tmpfs.some((t) => t.target && (!pathOk(t.target) || t.size_mb < 0 || t.size_mb > 1048576))) errors.push("tmpfs: an absolute container path and a size up to 1 TiB.");
       if (v.tmpfs.length > 20) errors.push("tmpfs: at most 20 mounts.");
       break;

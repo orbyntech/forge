@@ -84,6 +84,10 @@ impl ServiceDef {
                 "Retries": hc.retries,
                 "StartPeriod": secs(hc.start_period_secs),
             });
+
+            if hc.start_interval_secs > 0 {
+                container["Healthcheck"]["StartInterval"] = secs(hc.start_interval_secs).into();
+            }
         }
 
         let mut limits = Map::new();

@@ -50,6 +50,7 @@ export function toComposeYaml(v: ServiceInput): string {
       timeout: `${v.healthcheck.timeout_secs}s`,
       retries: v.healthcheck.retries,
       start_period: `${v.healthcheck.start_period_secs}s`,
+      ...(v.healthcheck.start_interval_secs ? { start_interval: `${v.healthcheck.start_interval_secs}s` } : {}),
     };
   if (v.cpu_millis || v.memory_mb)
     doc.deploy = { resources: { limits: { ...(v.cpu_millis ? { cpus: String(v.cpu_millis / 1000) } : {}), ...(v.memory_mb ? { memory: `${v.memory_mb}M` } : {}) } } };
@@ -123,7 +124,7 @@ export function fromComposeYaml(text: string, base: ServiceInput): ServiceInput 
     labels: pairs(d.labels),
     read_only: !!d.read_only,
     stop_timeout_secs: secs(d.stop_grace_period),
-    healthcheck: hc && test ? { command: test, interval_secs: secs(hc.interval) || 30, timeout_secs: secs(hc.timeout) || 5, retries: Number(hc.retries ?? 3) || 3, start_period_secs: secs(hc.start_period) } : null,
+    healthcheck: hc && test ? { command: test, interval_secs: secs(hc.interval) || 30, timeout_secs: secs(hc.timeout) || 5, retries: Number(hc.retries ?? 3) || 3, start_period_secs: secs(hc.start_period), start_interval_secs: secs(hc.start_interval) } : null,
     cpu_millis: limits.cpus ? Math.round(Number(limits.cpus) * 1000) || 0 : 0,
     memory_mb: limits.memory ? mib(limits.memory) : 0,
     log_max_mb: maxSize ? mib(maxSize) : 0,

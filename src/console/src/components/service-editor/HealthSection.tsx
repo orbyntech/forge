@@ -4,13 +4,14 @@ import type { HealthCheck, ServiceInput } from "../../api/types";
 import { Input, Mono } from "../ui";
 import { Check, FormField, Grid, NumberInput } from "./parts";
 
-const DEFAULT_CHECK: HealthCheck = { command: "", interval_secs: 30, timeout_secs: 5, retries: 3, start_period_secs: 0 };
+const DEFAULT_CHECK: HealthCheck = { command: "", interval_secs: 30, timeout_secs: 5, retries: 3, start_period_secs: 0, start_interval_secs: 0 };
 
 const TIMINGS = [
   ["interval_secs", "Every (s)"],
   ["timeout_secs", "Timeout (s)"],
   ["retries", "Retries"],
   ["start_period_secs", "Start period (s)"],
+  ["start_interval_secs", "Start interval (s)"],
 ] as const;
 
 /**
@@ -58,13 +59,14 @@ export function HealthSection({ value, set, serviceId }: { value: ServiceInput; 
               />
             )}
           </FormField>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:col-span-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 md:col-span-2">
             {TIMINGS.map(([k, label]) => (
               <FormField key={k} label={label}>
-                {(id) => <NumberInput id={id} min={0} value={hc[k]} onChange={(n) => set({ healthcheck: { ...hc, [k]: Math.max(0, Math.round(n)) } })} />}
+                {(id) => <NumberInput id={id} min={0} value={hc[k] ?? 0} placeholder={k === "start_interval_secs" ? "2" : undefined} onChange={(n) => set({ healthcheck: { ...hc, [k]: Math.max(0, Math.round(n)) } })} />}
               </FormField>
             ))}
           </div>
+          <p className="text-xs text-faint md:col-span-2">Until the first check passes, Docker checks every start interval, 2 seconds unless you set one. This also applies to the image's own check.</p>
         </Grid>
       )}
       <p className="text-xs text-faint">Forge's startup, readiness and liveness checks are on the {tab} tab.</p>

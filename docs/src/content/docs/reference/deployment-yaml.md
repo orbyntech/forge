@@ -194,7 +194,7 @@ release, steps below 100 are skipped: there is nothing to compare with.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `startupTimeout` | duration | `"5m"` | Longest wait for a new copy to become ready, 1s–3h |
-| `stabilizationPeriod` | duration | `"30s"` | The copy must then stay ready this long before it gets traffic, at most 1h |
+| `stabilizationPeriod` | duration | `"5s"` | The copy must then stay ready this long before it gets traffic, at most 1h |
 | `checks` | object | the service's own policy | `readiness`, `liveness`, `startup` and `defaultChecks`, as in the [health policy](/docs/reference/health-policy/). Leave it out to keep the service's current checks |
 
 The gate uses the default check (unit active or container running, plus a
@@ -206,7 +206,7 @@ vault-backed headers are left to the node's regular health runner.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `drainTimeout` | duration | `"30s"` | How long a copy taken out of traffic keeps running so requests in flight finish, at most 1h |
+| `drainTimeout` | duration | `"10s"` | How long a copy taken out of traffic keeps running so requests in flight finish, at most 1h |
 
 ## spec.rollback
 

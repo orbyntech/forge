@@ -159,6 +159,12 @@ pub enum AppsError {
         "the registry {host} refused to pull {from}:{tag} without credentials (or the image does not exist); for a private image add a registry for {host} in Forge (Settings > Registries, or forge registries add) and deploy again ({docker})"
     )]
     PullRefused { host: String, from: String, tag: String, docker: String },
+    /// Neither the registry nor the node has the image.
+    #[cfg(unix)]
+    #[error(
+        "the registry has no image {image}, and the node does not have it either; check the tag. The running copy was left alone"
+    )]
+    ImageNotFound { image: String },
     /// Three pulls failed on transient errors; `last` is the last one.
     #[cfg(unix)]
     #[error("pulling {from}:{tag} failed three times: {last}")]
@@ -325,6 +331,7 @@ impl From<AppsError> for AgentError {
             | A::GitFetch { .. }
             | A::WrongCommit { .. }
             | A::Unzip(_)
+            | A::ImageNotFound { .. }
             | A::PullRetries { .. } => Self::Tool(text),
             #[cfg(unix)]
             A::Launcher { .. }

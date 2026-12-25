@@ -11,6 +11,17 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Rollouts wait less
+
+The defaults of a [deployment document](/docs/reference/deployment-yaml/#spechealth)
+changed: `stabilizationPeriod` from 30 to 5 seconds and `drainTimeout` from 30
+to 10 seconds. Set them in the document if a program needs longer. Services
+that already have a release keep the timings of that release until you apply a
+document again or change them under **Settings → Release strategy**.
+
+Update the agents too: the new agent runs the first Docker health checks 2
+seconds apart, where Docker waited one whole interval.
+
 ## Deploys can follow the release strategy
 
 - **Services you already have deploy as before.** Turn on [Use the release
