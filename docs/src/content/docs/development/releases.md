@@ -73,8 +73,9 @@ Each step needs a maintainer's go-ahead.
 
 1. Set the version in the workspace `src/forge/Cargo.toml` (`[workspace.package]
    version`). For release candidates the tag adds `-rc-NN` to it.
-2. Optional: write the highlights to
-   `scripts/packaging/release-notes/<tag>.md`; they head the release notes.
+2. Write the [highlights](#highlights) to
+   `scripts/packaging/release-notes/<tag>.md`. A stable release is not
+   published without them; for a release candidate they are optional.
 3. Merge everything into `master` through pull requests and wait for the
    full CI run on `master` to pass.
 4. There is no separate release branch: the tag goes on a `master` commit.
@@ -104,6 +105,34 @@ Each step needs a maintainer's go-ahead.
 A tag that does not match `src/forge/Cargo.toml` fails in the first job. To fix a
 tag, delete it (`git push origin :refs/tags/<tag>`), fix, and tag again.
 
+### Highlights
+
+The highlights tell operators what a release is for. They head the release
+notes on GitHub, and the console shows them on **Settings** → **Updates**
+before an operator installs the update. Commit the file before you tag: the
+workflow reads it from the tagged commit.
+
+Write for people who run Forge, not for people who change it:
+
+1. Start with one or two sentences on what the release is for.
+2. Add short lists under the headings that apply, and leave out the others:
+
+| Heading | List |
+| --- | --- |
+| `## New` | What operators can do now that they could not do before |
+| `## Improved` | What works better than before |
+| `## Fixed` | Problems that are gone, described as the operator saw them |
+| `## Before you update` | What to check or change first, such as a changed default or a flag that scripts must pass |
+
+Do not use the headings `## Install`, `## Files` or `## Verify`.
+`release-notes.sh` adds those sections itself, and the console ends the
+summary at the first one, so the script rejects a file that contains them.
+
+:::caution
+The repository is public, and so is this file from the first push. Do not
+describe a security gap that is not fixed yet.
+:::
+
 ### What the release workflow does
 
 `.github/workflows/release.yml` runs on the tag push:
@@ -112,7 +141,10 @@ tag, delete it (`git push origin :refs/tags/<tag>`), fix, and tag again.
    stable tag is on `master` (a warning for a release candidate), that the
    tag matches `src/forge/Cargo.toml`, and that the `FORGE_RELEASE_KEY` secret holds
    the private half of `RELEASE_PUBLIC_KEY` (ring's PKCS#8 document ends
-   with the public key) and that the scripts and docs pin that key.
+   with the public key) and that the scripts and docs pin that key. It also
+   checks the [highlights](#highlights): a stable release that would be
+   published without them fails; a release candidate or a dry run gets a
+   warning. A reserved heading in them always fails.
 2. **Web console**: builds `src/console` once and shares it as an artifact.
 3. **Build** each target: `forge-server`, `forge-analytics-worker`,
    `forge-plugin-runner` and the agents, then the `forge` CLI in a second

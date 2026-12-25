@@ -301,6 +301,14 @@ pub fn process_orders(orders: &[Order], limit: usize) -> Result<Summary, Error> 
   - CI runs, in full, on every PR into either branch and every push to them.
   - Releases are tags on `master`; a tag runs the release pipeline. Only
     the maintainer cuts a release.
+  - **Every new tag needs release notes.** Before tagging, write
+    `scripts/packaging/release-notes/<tag>.md` in the version bump PR: one or
+    two sentences on what the release is for, then short lists under `## New`,
+    `## Improved`, `## Fixed` and `## Before you update` (leave out empty
+    ones). Cover everything merged since the last tag, in words an operator
+    understands, and never describe a security gap that is still open. GitHub
+    and **Settings → Updates** in the console show them; the release workflow
+    refuses to publish a stable tag without the file.
 - Work in that one clone. Don't create git worktrees or sibling copies.
 - Make small commits with imperative subjects.
 - Keep `DECISIONS.md` current for significant choices.
