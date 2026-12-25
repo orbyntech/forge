@@ -1543,7 +1543,7 @@ many of them read:
 
 ## D-166 Faster release builds: native Alpine builds and a prebuilt DuckDB
 
-**Status.** In force. Amended by D-210 and D-211.
+**Status.** In force. Amended by D-210, D-211 and D-318.
 **Decision.** Both Linux release targets build natively in one pinned Alpine image set in `scripts/ci/alpine.sh`: `x86_64-unknown-linux-musl` on `ubuntu-latest` and `aarch64-unknown-linux-musl` on `ubuntu-24.04-arm`. `release.yml` no longer uses `cross`; `Cross.toml` stays for local builds. `.github/workflows/duckdb-prebuilt.yml` compiles the release dependencies in the same image and publishes them as `ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>`; the release build restores that artifact first. `[profile.release]` keeps `lto = "fat"` and `codegen-units = 1`. The `forge` CLI keeps its own cargo invocation so its keyring dependencies do not reach the server and agent.
 **Why.** Compiling DuckDB's bundled C++ took 20 to 23 of about 33 minutes per Linux target, and tag builds cannot reuse GitHub caches.
 **Notes.** A missing or mismatched artifact only makes the release slower. To revert, delete the restore step in `release.yml` or point the Linux matrix back at `cross`.
@@ -1905,7 +1905,7 @@ many of them read:
 
 ## D-210 The prebuilt DuckDB artifact also holds the CLI's dependencies
 
-**Status.** In force. Amends D-166.
+**Status.** In force. Amends D-166. Amended by D-318.
 **Decision.** `duckdb-prebuilt.yml` runs both release cargo commands of `scripts/ci/alpine.sh build`: the server, agent and services, then `forge-cli`. The packed artifact keeps every dependency of both, so a Linux release build of the CLI compiles workspace crates only. The CLI keeps its own cargo invocation (D-166).
 **Why.** The CLI build recompiled about 100 dependencies missing from the artifact, 7.5 of the 29 minutes of the v0.0.3-rc-04 `x86_64-unknown-linux-musl` build (refactor plan step B1).
 **Notes.** The artifact and the prebuilt run grow by the CLI's dependencies. The Windows CLI build does not use the artifact. Verified in release dry run 47089016337: the x86_64 CLI build compiled forge-* crates only and took 3 min 52 s.
@@ -2216,3 +2216,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The deploy setting holds an optional strategy, startup timeout, stabilization period and drain timeout. **Deploy**, webhooks and watched tags use what is set, and the last release's for the rest. A deployment document uses the one it names and does not change the setting. Another strategy keeps the last release's timings and approvals; a canary gets the steps 10, 50 and 100.
 **Why.** Choosing blue-green took a YAML document, and turning the switch on silently meant rolling.
 **Notes.** Forge does not go back to the last release's strategy by itself once one is picked.
+
+## D-318 Prebuilt release dependencies are named by their content
+
+**Status.** In force. Amends D-166 and D-210.
+**Decision.** The prebuilt artifact's name ends in a hash of the external packages, manifests, Cargo configuration and image. `duckdb-prebuilt.yml` also runs on `develop`, does nothing when the hash is published, and otherwise adds to the newest artifact; it does not compile the `forge-*` crates. Releases link `forge-server` apart from the other binaries, with the same package selection. CI runs lint and tests in parallel, and only pushes save caches.
+**Why.** Every version bump rebuilt DuckDB for up to an hour. The old name ignored features, so v0.0.9, which added `parquet`, compiled DuckDB during the release and took 44 minutes.
+**Notes.** Seven releases, v0.0.6 to v0.1.1, had three different hashes.

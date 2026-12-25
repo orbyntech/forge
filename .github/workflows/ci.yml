@@ -4,7 +4,7 @@ name: CI
 # heavy release builds (musl, packages, images) run in release.yml, for tags
 # and the release dry run. See docs: development/releases ("CI policy").
 #
-#   every push / PR         plan, Rust (Linux): fmt, clippy, build, tests
+#   every push / PR         plan, lint (fmt, debt counts, clippy), tests
 #   when their paths change  PostgreSQL build, UI + docs builds (+ npm audit)
 #   "full" (every job above, whatever changed): pushes to master or develop,
 #   PRs into either, "[full-ci]" in the commit message, or a manual run with "full"
@@ -13,13 +13,14 @@ name: CI
 #                            master, so a new advisory or a yanked crate
 #                            does not fail unrelated pull requests
 #
-# The Linux runners share one small server (8 vCPU, 15 GiB, other services
-# on it). At most two light jobs run at once (one per runner, and each run
-# has two lanes), each with `-j 2`, niced, under the host build lock
-# (scripts/ci/build.sh) that keeps them out of a release build's way. A new
-# commit to a pull request cancels that pull request's older run. A push to
-# master or develop is never cancelled: each push gets its own concurrency
-# group, so every merge gets a complete run.
+# Every job starts at once, each on its own GitHub-hosted runner. "Rust
+# (Linux)" compiles nothing: it is the required check that says whether lint
+# and tests passed. A new commit to a pull request cancels that pull request's
+# older run. A push to master or develop is never cancelled: each push gets its
+# own concurrency group, so every merge gets a complete run.
+#
+# Only pushes to develop and master save the Rust caches. Pull requests read
+# them; copies per pull request pushed the good ones out of the 10 GB limit.
 
 on:
   push:
@@ -47,6 +48,9 @@ env:
   # All jobs run on GitHub-hosted runners (free for public repositories).
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Panics still name their file and line. Without line tables the test
+  # binaries compile, link and cache faster.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   plan:
@@ -104,13 +108,12 @@ jobs:
           out agent '^(src/forge/crates/apps/forge-agent/|src/forge/crates/protocol/|src/forge/crates/domain/)'
           cat "$GITHUB_OUTPUT"
 
-  # Lane A. Plan runs beside it, then lane B: deny/audit -> PostgreSQL -> web.
-  rust:
+  lint:
     defaults:
       run:
         working-directory: src/forge
-    name: Rust (Linux)
-    timeout-minutes: 90
+    name: Lint (Linux)
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -124,6 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
+          save-if: ${{ github.event_name == 'push' }}
       # DuckDB's bundled C++ (and the other C/C++ build scripts) through
       # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
       # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
@@ -136,19 +140,69 @@ jobs:
       - name: Debt counts
         run: python3 "$GITHUB_WORKSPACE/scripts/dev/debt_check.py" --check
       - name: Clippy
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    defaults:
+      run:
+        working-directory: src/forge
+    name: Test (Linux)
+    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      CC: sccache cc
+      CXX: sccache c++
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/forge
+          save-if: ${{ github.event_name == 'push' }}
+      # DuckDB's bundled C++ (and the other C/C++ build scripts) through
+      # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
+      # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
+      # with rust-cache (refactor plan B3, D-211).
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      # Downloads the released binary and checks its checksum. Pinned by commit.
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-nextest
       # The forge-agent binary for the startup smoke test (it::agent_binary_smoke)
       # and the analytics worker for the supervisor tests (it::analytics_worker).
       - name: Build agent and analytics worker binaries
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo build -p forge-agent -p forge-analytics-worker --bin forge-agent --bin forge-analytics-worker
+        run: cargo build -p forge-agent -p forge-analytics-worker --bin forge-agent --bin forge-analytics-worker
+      - name: Build the tests
+        run: cargo nextest run --workspace --no-run
+      # One process per test: faster than `cargo test` here (D-307).
       - name: Test
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo test --workspace
+        run: cargo nextest run --workspace --no-fail-fast
         env:
           FORGE_REQUIRE_AGENT_BIN: "1"
           FORGE_REQUIRE_WORKER_BIN: "1"
+      # nextest does not run documentation tests.
+      - name: Documentation tests
+        run: cargo test --workspace --doc
       - name: sccache statistics
         if: always()
         run: sccache --show-stats
+
+  # The check that master requires. It must run and fail when a job above
+  # failed: a skipped job would count as passed.
+  rust:
+    name: Rust (Linux)
+    needs: [lint, test]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "lint: $LINT, test: $TEST"
+          [ "$LINT" = success ] && [ "$TEST" = success ]
 
   rust-windows:
     defaults:
@@ -185,8 +239,8 @@ jobs:
       run:
         working-directory: src/forge
     name: Store on PostgreSQL
-    needs: [plan, supply-chain]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.store == 'true' }}
+    needs: plan
+    if: needs.plan.outputs.store == 'true'
     timeout-minutes: 60
     runs-on: ubuntu-latest
     env:
@@ -199,13 +253,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/forge
+          save-if: ${{ github.event_name == 'push' }}
       # DuckDB's bundled C++ (and the other C/C++ build scripts) through
       # sccache with the Actions cache, so a cold rust-cache run, e.g. after a
       # Cargo.lock change, does not compile DuckDB again. Rust compiles stay
       # with rust-cache (refactor plan B3, D-211).
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Build with PostgreSQL driver
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo build -p forge-server --features postgres
+        run: cargo build -p forge-server --features postgres
 
   supply-chain:
     defaults:
@@ -222,16 +277,16 @@ jobs:
         with:
           manifest-path: src/forge/Cargo.toml
           command: check
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+        with:
+          tool: cargo-audit
       - name: cargo audit
-        run: |
-          command -v cargo-audit >/dev/null || bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light cargo install --locked cargo-audit
-          cargo audit
+        run: cargo audit
 
   web:
     name: UI and docs
-    needs: [plan, postgres]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.web == 'true' }}
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -241,10 +296,10 @@ jobs:
           node-version: 22
       - name: UI
         working-directory: src/console
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light sh -c 'npm ci && npm run lint && npm run build && npm test'
+        run: sh -c 'npm ci && npm run lint && npm run build && npm test'
       - name: Docs
         working-directory: docs
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/build.sh" light sh -c 'npm ci && npm run build'
+        run: sh -c 'npm ci && npm run build'
       # Advisories in what ships to browsers (dev tooling excluded); high or
       # critical fails the run.
       - name: npm audit (UI and docs)

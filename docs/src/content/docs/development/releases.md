@@ -21,13 +21,16 @@ ticked (unticked by default).
 | Job | Checks | Runs |
 | --- | --- | --- |
 | Plan | which jobs the changed files need | always |
-| Rust (Linux) | `cargo fmt --check`, `cargo clippy -D warnings`, build, `cargo test --workspace` | always |
+| Lint (Linux) | `cargo fmt --check`, the debt counts, `cargo clippy -D warnings` | always |
+| Test (Linux) | `cargo nextest run --workspace`, then the documentation tests | always |
+| Rust (Linux) | that **Lint** and **Test** passed; the check `master` requires | always |
 | Rust (Windows) | clippy, build, tests | full runs or agent changes |
 | cargo deny + cargo audit | licences, advisories, sources | changes to `Cargo.lock`, a `Cargo.toml`, `deny.toml` or `.cargo/audit.toml`, full runs included; manual runs with **full** |
 | Store on PostgreSQL | builds with the `postgres` feature | store or lockfile changes |
 | UI and docs | `npm ci && npm run build` for each, then `npm audit --omit=dev --audit-level=high` | web changes |
 
-A new commit cancels the older run of the same branch or pull request.
+The jobs run at the same time. A new commit cancels the older run of the same
+pull request.
 
 `.github/workflows/supply-chain.yml` runs `cargo deny check` and
 `cargo audit` against `master` once a day, and by hand from **Actions** →
@@ -44,9 +47,9 @@ Every job runs on a GitHub-hosted runner: `ubuntu-latest` for Linux jobs,
 Windows tests and build. Nothing is built for
 macOS. The repository is public, so these minutes are free.
 
-- **Build wrapper.** `scripts/ci/build.sh light|heavy <command>` wraps every
-  compile and runs it under `nice` and `ionice`. On GitHub-hosted runners it
-  takes no lock.
+- **Build wrapper.** `scripts/ci/build.sh light|heavy <command>` wraps the
+  console and Windows builds of a release and runs them under `nice` and
+  `ionice`. On GitHub-hosted runners it takes no lock.
 - **Release builds** use `-j 4` (`FORGE_CI_BUILD_JOBS`). Each Alpine build
   container is capped with
   `FORGE_CI_CONTAINER_OPTS="--memory=14g --memory-swap=14g"`, so a link that
@@ -54,7 +57,9 @@ macOS. The repository is public, so these minutes are free.
 - **Latest wins.** `ci.yml` runs cancel the older run
   of the same ref. A newer release dry run of the same tag replaces the
   older one. A tagged release is never cancelled.
-- **Build cache.** Rust jobs use `Swatinem/rust-cache`.
+- **Build cache.** Rust jobs use `Swatinem/rust-cache`. Pull requests read the
+  cache; only pushes to `develop` and `master` save it, which keeps the
+  repository under GitHub's 10 GB limit.
 
 ### Repository settings
 
@@ -146,8 +151,8 @@ describe a security gap that is not fixed yet.
    published without them fails; a release candidate or a dry run gets a
    warning. A reserved heading in them always fails.
 2. **Web console**: builds `src/console` once and shares it as an artifact.
-3. **Build** each target: `forge-server`, `forge-analytics-worker`,
-   `forge-plugin-runner` and the agents, then the `forge` CLI in a second
+3. **Build** each target: `forge-server`; the agent, `forge-plugin-runner`,
+   `forge-analytics-worker` and `forge-dns`; and the `forge` CLI with its own
    `cargo build -p forge-cli` (its features stay out of the server and agent
    binaries). Linux targets (`x86_64-unknown-linux-musl`,
    `aarch64-unknown-linux-musl`) build natively in a pinned Alpine container
@@ -155,7 +160,7 @@ describe a security gap that is not fixed yet.
    [prebuilt DuckDB](#prebuilt-duckdb); Windows
    (`x86_64-pc-windows-msvc`) with `cargo` and `link.exe`. The release version
    is compiled in (`FORGE_BUILD_VERSION`). The job checks architecture and
-   static linking, and that the x86_64 server and worker report the version.
+   static linking, and that the server reports the version.
 4. **Package and sign**: `scripts/packaging/package.sh` assembles the
    tarballs, the Windows zip, the raw binaries the updater downloads and the
    CLI binaries, each package with `dist/MANIFEST.json` naming the version;
@@ -183,34 +188,56 @@ tags. `.github/workflows/duckdb-prebuilt.yml` therefore compiles the release
 dependencies once per target and publishes them to GHCR:
 
 ```text
+ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>-<hash>
 ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>
 ```
 
-It uses the same pinned image, in-container paths (`/work`, `/cargo`,
-`/work/target/alpine`) and cargo commands as the release, the server build
-and then the CLI build, so Cargo considers the restored DuckDB and the
-CLI's other dependencies up to date. The release then compiles only the
-workspace crates (`forge-*`).
+The hash covers what decides how the dependencies are built: the external
+packages in `Cargo.lock`, every `Cargo.toml` without the workspace version,
+Cargo's configuration, the image and the package selection. A version bump
+does not change it. The name without a hash is the newest artifact.
 
-Each Linux target builds in two parallel jobs, **Build <target> (server)**
-and **Build <target> (cli)**. Both restore the artifact. The server job runs
-the server, agent and services command (`alpine.sh build <target> --no-cli`);
-the CLI job runs the CLI command (`--cli-only`). Each job runs the same cargo
-command as a full build, so features unify as before. The package job merges
-their `bin-<target>-<group>` artifacts.
+The workflow uses the same pinned image, in-container paths (`/work`,
+`/cargo`, `/work/src/forge/target/alpine`) and package selection as the
+release, so Cargo considers the restored dependencies up to date. The release
+then compiles only the workspace crates (`forge-*`). The workflow itself does
+not compile those: `scripts/ci/deps-only-rustc.sh` stands in for the compiler
+and leaves empty files for them.
+
+Each Linux target builds in three parallel jobs that all restore the
+artifact, because linking keeps about one core busy per binary:
+
+| Job | `alpine.sh build <target> …` | Binaries |
+| --- | --- | --- |
+| **Build <target> (server)** | `server` | `forge-server` |
+| **Build <target> (services)** | `services` | the agent and its helper, the plugin runner, the analytics worker, `forge-dns` |
+| **Build <target> (cli)** | `cli` | `forge` |
+
+The first two select the same packages and differ only in what they link, so
+features unify as in one build. The package job merges their
+`bin-<target>-<group>` artifacts. Each job also keeps a
+`timings-<target>-<group>` artifact, Cargo's report of how long every crate
+and link took.
 
 The release's **Restore the prebuilt DuckDB** step logs one of:
 
-- `prebuilt DuckDB restored from …`: DuckDB is not compiled;
-- `prebuilt DuckDB not found` or `mismatched`: the release compiles DuckDB
-  as before (about 20 minutes longer). It never fails the build.
+- `prebuilt DuckDB restored from …-<hash>`: only the workspace crates compile;
+- `no prebuilt dependencies for this exact Cargo.lock and features`: it uses
+  the newest artifact, and Cargo compiles the dependencies that changed.
+  Expect a longer build if DuckDB is one of them;
+- `prebuilt DuckDB not found` or `mismatched`: the release compiles all
+  dependencies. It never fails the build.
 
-**Refreshing.** The workflow runs on pushes to `master` that change
-`src/forge/Cargo.lock`, `src/forge/rust-toolchain.toml`, `scripts/ci/alpine.sh` or the workflow,
-and by hand (**Actions** → **Prebuilt DuckDB** → **Run workflow**, about
-35 minutes). Run it after bumping `libduckdb-sys` or the image in
-`scripts/ci/alpine.sh`, before tagging. The image is pinned by digest; update
-the tag and digest together.
+**Refreshing.** The workflow runs on pushes to `develop` and `master` that
+change `Cargo.lock`, a `Cargo.toml`, Cargo's configuration, the build scripts
+or the workflow. It ends within a minute or two when the artifact for the hash exists.
+Otherwise it starts from the newest artifact and compiles what changed. DuckDB
+compiles again only for another DuckDB version or feature, or another Rust
+version. After such a change, wait for the run on `develop` before you tag.
+
+To compile everything again, run it by hand with **clean** ticked (**Actions**
+→ **Prebuilt DuckDB** → **Run workflow**). The image is pinned by digest in
+`scripts/ci/alpine.sh`; update the tag and digest together.
 
 The publishing job has `packages: write` through `GITHUB_TOKEN`; the release
 build reads with `packages: read`. Nothing else needs a secret.
