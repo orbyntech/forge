@@ -6,7 +6,8 @@ sidebar:
 ---
 
 GitHub Actions does two things: it verifies every push and pull request
-with light builds, and it builds, signs and publishes releases from tags.
+with light builds, and it builds releases on their release branch and signs
+and publishes them from tags.
 Everything heavier, such as the installer test and the fleet benchmark, is
 a local tool you run by hand.
 
@@ -55,8 +56,9 @@ macOS. The repository is public, so these minutes are free.
   `FORGE_CI_CONTAINER_OPTS="--memory=14g --memory-swap=14g"`, so a link that
   runs away fails the job with a clear error.
 - **Latest wins.** `ci.yml` runs cancel the older run
-  of the same ref. A newer release dry run of the same tag replaces the
-  older one. A tagged release is never cancelled.
+  of the same ref. A newer release dry run of the same tag, or a newer push
+  to the release branch, replaces the older one. A tagged release is never
+  cancelled.
 - **Build cache.** Rust jobs use `Swatinem/rust-cache`. Pull requests read the
   cache; only pushes to `develop` and `master` save it, which keeps the
   repository under GitHub's 10 GB limit.
@@ -76,15 +78,16 @@ Maintainers keep these settings on `orbyntech/forge`:
 
 Each step needs a maintainer's go-ahead.
 
-1. Set the version in the workspace `src/forge/Cargo.toml` (`[workspace.package]
+1. Create the branch `chore/release-X.Y.Z` from `develop`
+   (`chore/release-X.Y.Z-rc-NN` for a release candidate). The name matters:
+   every push to it [builds that version](#building-before-the-tag).
+2. Set the version in the workspace `src/forge/Cargo.toml` (`[workspace.package]
    version`). For release candidates the tag adds `-rc-NN` to it.
-2. Write the [highlights](#highlights) to
+3. Write the [highlights](#highlights) to
    `scripts/packaging/release-notes/<tag>.md`. A stable release is not
    published without them; for a release candidate they are optional.
-3. Merge everything into `master` through pull requests and wait for the
-   full CI run on `master` to pass.
-4. There is no separate release branch: the tag goes on a `master` commit.
-
+4. Push the branch, open its pull request into `master`, and merge it when
+   CI passes. Wait for the full CI run on `master` to pass.
 5. Run the release [dry run](#dry-run) on `master`, download its
    `release-assets` and run the installer test against those packages on
    Debian and a RHEL-like, on your own machine:
@@ -109,6 +112,33 @@ Each step needs a maintainer's go-ahead.
 
 A tag that does not match `src/forge/Cargo.toml` fails in the first job. To fix a
 tag, delete it (`git push origin :refs/tags/<tag>`), fix, and tag again.
+
+### Building before the tag
+
+A push to `chore/release-X.Y.Z` runs `.github/workflows/release.yml` without
+signing or publishing: it builds every binary and checks the packages while
+the pull request is reviewed. The run fails at once when a stable version has
+no highlights or the branch name does not match `src/forge/Cargo.toml`.
+
+A tag, or a dry run, then looks for that build in the job **Find a finished
+build** (`scripts/ci/find-build.sh`). It uses the binaries only when all of
+these are true:
+
+- a push to the release branch of this repository started the run. Pull
+  requests and forks cannot start such a run;
+- the commit has the same Git tree as the commit to release, so every file is
+  the same, build scripts and workflow included;
+- the run succeeded, and its seven `bin-*` artifacts still exist. GitHub keeps
+  them for 14 days.
+
+A run for the same source that is not finished yet is waited for, up to 45
+minutes. In every other case the release builds as usual; the job's notice
+says why. The usual reason is that `master` got another change after the
+branch was built. Merge `master` into the release branch before you merge the
+pull request to avoid that.
+
+The server reports the commit of the release branch as its build, not the
+merge commit that carries the tag. Their files are identical.
 
 ### Highlights
 
@@ -140,7 +170,8 @@ describe a security gap that is not fixed yet.
 
 ### What the release workflow does
 
-`.github/workflows/release.yml` runs on the tag push:
+`.github/workflows/release.yml` runs on the tag push, and on pushes to a
+release branch without the signing in step 5 and without step 6:
 
 1. **Check tag, version and signing key** (seconds): the tag format, that a
    stable tag is on `master` (a warning for a release candidate), that the
@@ -150,8 +181,11 @@ describe a security gap that is not fixed yet.
    checks the [highlights](#highlights): a stable release that would be
    published without them fails; a release candidate or a dry run gets a
    warning. A reserved heading in them always fails.
-2. **Web console**: builds `src/console` once and shares it as an artifact.
-3. **Build** each target: `forge-server`; the agent, `forge-plugin-runner`,
+2. **Find a finished build**: looks for the binaries that the
+   [release branch](#building-before-the-tag) built from the same source. When
+   it finds them, steps 3 and 4 are skipped.
+3. **Web console**: builds `src/console` once and shares it as an artifact.
+4. **Build** each target: `forge-server`; the agent, `forge-plugin-runner`,
    `forge-analytics-worker` and `forge-dns`; and the `forge` CLI with its own
    `cargo build -p forge-cli` (its features stay out of the server and agent
    binaries). Linux targets (`x86_64-unknown-linux-musl`,
@@ -161,7 +195,8 @@ describe a security gap that is not fixed yet.
    (`x86_64-pc-windows-msvc`) with `cargo` and `link.exe`. The release version
    is compiled in (`FORGE_BUILD_VERSION`). The job checks architecture and
    static linking, and that the server reports the version.
-4. **Package and sign**: `scripts/packaging/package.sh` assembles the
+5. **Package and sign**: checks that the server reports the version.
+   `scripts/packaging/package.sh` assembles the
    tarballs, the Windows zip, the raw binaries the updater downloads and the
    CLI binaries, each package with `dist/MANIFEST.json` naming the version;
    it adds `get-forge.sh` and `get-forge.ps1`. `check-release.sh` checks
@@ -171,7 +206,7 @@ describe a security gap that is not fixed yet.
    verifies the signature independently with OpenSSL the way users do
    (`get-forge.sh --verify-only`). `release-notes.sh` writes the notes. All
    of it is kept as the `release-assets` artifact for 14 days.
-5. **Publish**: creates the release in this repository as a draft, uploads
+6. **Publish**: creates the release in this repository as a draft, uploads
    the assets, then publishes it (pre-release for `-rc-NN`). Only this job
    has write access, through the workflow's `GITHUB_TOKEN`.
 
@@ -246,7 +281,8 @@ build reads with `packages: read`. Nothing else needs a secret.
 
 A manual run with **publish** unticked runs every job except **Publish**
 and builds the branch you run it on, named as the tag you give, which need
-not exist yet. Use it before tagging:
+not exist yet. It uses the binaries of the release branch when the source is
+the same; tick **rebuild** to compile them again. Use it before tagging:
 
 ```sh
 gh workflow run release.yml --ref master -f tag=v0.2.0-rc-01 -f publish=false
