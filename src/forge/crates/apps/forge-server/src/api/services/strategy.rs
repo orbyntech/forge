@@ -3,7 +3,6 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use forge_api_types::deployment::StrategyInput;
 use forge_catalog::deploy::RolloutChoice;
 use forge_core::deploy::DeploymentKind;
 use forge_core::deploy_feed::DeploySource;
@@ -60,7 +59,7 @@ pub async fn set_strategy(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(id): Path<ServiceId>,
-    Json(input): Json<StrategyInput>,
+    Json(input): Json<forge_api_types::deployment::StrategyInput>,
 ) -> ApiResult<Json<StrategyView>> {
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;

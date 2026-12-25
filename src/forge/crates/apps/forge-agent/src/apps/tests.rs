@@ -204,7 +204,8 @@ async fn an_image_the_node_has_by_digest_is_not_pulled_again() {
     // Not there: pulled by its digest.
     let empty = tempfile::tempdir().unwrap();
     let (socket, seen) = fake_docker(empty.path(), "404 Not Found", "{\"message\":\"no such image\"}");
-    assert!(fetch(&socket, &digest, None).await.is_err());
+    let missing = fetch(&socket, &digest, None).await.unwrap_err();
+    assert!(matches!(&missing, super::error::AppsError::ImageNotFound { image } if *image == digest), "{missing}");
     let asked = seen.lock().unwrap().clone();
     assert!(
         asked[1].starts_with("POST http://docker/v1.43/images/create?fromImage=ghcr.io/acme/app&tag=sha256:"),

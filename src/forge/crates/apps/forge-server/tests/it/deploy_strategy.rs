@@ -123,7 +123,11 @@ async fn a_webhook_rolls_out_the_new_tag_and_its_status_follows_the_rollout() {
 
     // New services wait for an endpoint; until then a deploy is in place.
     let before = view(&admin, &app).await;
-    assert_eq!(before["deploy_strategy"], json!({ "mode": "auto", "active": false, "strategy": "rolling" }));
+    let defaults = json!({
+        "mode": "auto", "active": false, "strategy": "rolling", "chosen": false,
+        "startup_timeout_secs": 300, "stabilization_secs": 5, "drain_secs": 10,
+    });
+    assert_eq!(before["deploy_strategy"], defaults);
     endpoint(&admin, &app, server).await;
     assert_eq!(view(&admin, &app).await["deploy_strategy"]["active"], true);
 

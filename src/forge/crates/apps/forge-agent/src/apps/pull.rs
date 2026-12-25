@@ -29,7 +29,11 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
 
         let e = match docker::api_with_registry_auth(socket, "POST", &path, header, Duration::from_secs(20 * 60)).await
         {
-            Ok(_) => return Ok(()),
+            Ok(Some(_)) => return Ok(()),
+            // No such image there. One built on the node itself still runs;
+            // otherwise the deploy ends here, before the old copy stops.
+            Ok(None) if on_node(socket, &image_ref(from, tag)).await => return Ok(()),
+            Ok(None) => return Err(AppsError::ImageNotFound { image: image_ref(from, tag) }),
             Err(e) => e,
         };
 
@@ -49,6 +53,19 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
     Err(AppsError::PullRetries { from: from.to_owned(), tag: tag.to_owned(), last })
 }
 
+/// `from` at `tag`, which may be a digest.
+fn image_ref(from: &str, tag: &str) -> String {
+    format!("{from}{}{tag}", if tag.starts_with("sha256:") { '@' } else { ':' })
+}
+
+/// Whether the node has the image `reference`.
+async fn on_node(socket: &Path, reference: &str) -> bool {
+    let path = format!("/images/{reference}/json");
+    let here = docker::call_at(socket, "GET", &path, None, Duration::from_secs(15)).await;
+
+    here.is_ok_and(|(status, _)| status == 200)
+}
+
 /// Makes `image` available. One named by digest that the node already has
 /// cannot have changed, so the registry is not asked: a redeploy or a
 /// rollback also works while the registry is away. A tag is always looked
@@ -56,13 +73,8 @@ pub(crate) async fn pull(socket: &Path, from: &str, tag: &str, auth: Option<&Reg
 pub(crate) async fn fetch(socket: &Path, image: &str, auth: Option<&RegistryAuth>) -> AppsResult<()> {
     let (from, tag, reference) = pull_ref(image);
 
-    if tag.starts_with("sha256:") {
-        let path = format!("/images/{reference}/json");
-        let here = docker::call_at(socket, "GET", &path, None, Duration::from_secs(15)).await;
-
-        if here.is_ok_and(|(status, _)| status == 200) {
-            return Ok(());
-        }
+    if tag.starts_with("sha256:") && on_node(socket, &reference).await {
+        return Ok(());
     }
 
     pull(socket, &from, &tag, auth).await
