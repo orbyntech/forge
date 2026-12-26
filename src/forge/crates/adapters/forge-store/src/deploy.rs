@@ -76,6 +76,7 @@ fn deployment_row(r: &AnyRow) -> DomainResult<Deployment> {
         job_id: opt_parsed(r, "job_id")?,
         plan: json(r, "plan")?,
         step: int(r, "step")?,
+        step_times: serde_json::from_str(&text(r, "step_times")?).map_err(DomainError::internal)?,
         error: opt_text(r, "error")?,
         created_by: parsed(r, "created_by")?,
         created_at: ts(r, "created_at")?,
@@ -231,8 +232,8 @@ impl DeploymentRepository for Store {
         sqlx::query(
             "INSERT INTO deployments (id, service_id, workspace_id, release_id, release_number, from_release, kind, strategy,
                                       state, request, job_id, plan, step, error, created_by, created_at, updated_at,
-                                      finished_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+                                      finished_at, step_times)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
         )
         .bind(d.id.to_string())
         .bind(d.service_id.to_string())
@@ -252,6 +253,7 @@ impl DeploymentRepository for Store {
         .bind(d.created_at.0)
         .bind(d.updated_at.0)
         .bind(d.finished_at.map(|t| t.0))
+        .bind(serde_json::to_string(&d.step_times).map_err(DomainError::internal)?)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -264,7 +266,7 @@ impl DeploymentRepository for Store {
         let mut tx = self.pool().begin().await.map_err(db_err)?;
         sqlx::query(
             "UPDATE deployments SET state = $2, job_id = $3, plan = $4, step = $5, error = $6, updated_at = $7,
-                                    finished_at = $8
+                                    finished_at = $8, step_times = $9
              WHERE id = $1",
         )
         .bind(d.id.to_string())
@@ -275,6 +277,7 @@ impl DeploymentRepository for Store {
         .bind(d.error.clone())
         .bind(d.updated_at.0)
         .bind(d.finished_at.map(|t| t.0))
+        .bind(serde_json::to_string(&d.step_times).map_err(DomainError::internal)?)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;

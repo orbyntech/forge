@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -106,4 +106,67 @@ fn ipv6_routes_are_read() {
 async fn a_bad_subnet_is_pinned() {
     let e = subnet_free("not-a-subnet").await.unwrap_err();
     assert_eq!(crate::error::seen(e), ("Invalid", "invalid subnet".to_owned()));
+}
+
+fn raw_event(second: i64, action: &str) -> Value {
+    json!({
+        "time": second, "timeNano": second * 1_000_000_000, "Type": "container", "Action": action,
+        "Actor": { "ID": "0123456789abcdef", "Attributes": { "name": "shop" } }
+    })
+}
+
+/// Health checks no longer push a container's start out of the list.
+#[test]
+fn exec_events_are_not_kept() {
+    let log = EventLog::default();
+    log.push(&raw_event(1, "start"));
+
+    for i in 0..2000 {
+        log.push(&raw_event(2 + i, "exec_start: /bin/sh -c true"));
+    }
+
+    log.push(&raw_event(3000, "health_status: healthy"));
+    assert!(log.since(0).is_none(), "Docker is asked while it is not followed");
+
+    let text = [raw_event(1, "die"), raw_event(2, "exec_die")].map(|e| e.to_string()).join("\n");
+    assert_eq!(event_lines(&text).len(), 1);
+}
+
+/// What the stream delivers is kept once, also when Docker repeats the last
+/// second after a reconnect.
+#[tokio::test]
+async fn followed_events_are_kept_once_and_newest_first() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("docker.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let body = [raw_event(10, "create"), raw_event(20, "exec_die"), raw_event(20, "start")].map(|e| format!("{e}\n"));
+
+    let server = tokio::spawn(async move {
+        let mut asked = Vec::new();
+
+        for _ in 0..2 {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).await.unwrap();
+            asked.push(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap().to_owned());
+            let text = body.concat();
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", text.len());
+            s.write_all(format!("{head}{text}").as_bytes()).await.unwrap();
+        }
+
+        asked
+    });
+
+    let log = EventLog::default();
+    log.follow(&socket).await.unwrap();
+    log.follow(&socket).await.unwrap();
+    assert!(server.await.unwrap()[1].contains("/events?since=20 "), "goes on from the last event");
+
+    let actions = |since| -> Vec<String> {
+        log.since(since).unwrap().iter().map(|e| e["action"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(actions(0), ["start", "create"]);
+    assert_eq!(actions(15), ["start"]);
 }

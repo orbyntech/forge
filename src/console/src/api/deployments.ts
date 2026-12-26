@@ -54,6 +54,11 @@ export interface Release {
 
 export type DeploymentState = "pending" | "running" | "paused" | "awaiting_approval" | "succeeded" | "failed" | "aborted" | "rolled_back";
 
+interface StepTime {
+  started_at: number;
+  finished_at: number | null;
+}
+
 export interface Deployment {
   id: string;
   service_id: string;
@@ -66,6 +71,8 @@ export interface Deployment {
   request: string | null;
   job_id: string | null;
   step: number;
+  /** When each step reached so far ran; empty on older servers and deployments. */
+  step_times: StepTime[];
   error: string | null;
   created_by: string;
   created_at: number;
@@ -145,6 +152,7 @@ function normDeployment(d: Partial<Deployment> | null | undefined): Deployment {
     request: o.request ?? null,
     job_id: o.job_id ?? null,
     step: num(o.step),
+    step_times: arr<Partial<StepTime>>(o.step_times).map((t) => ({ started_at: num(t?.started_at), finished_at: typeof t?.finished_at === "number" ? t.finished_at : null })),
     error: o.error ?? null,
     created_by: principalRef(o.created_by),
     created_at: num(o.created_at),

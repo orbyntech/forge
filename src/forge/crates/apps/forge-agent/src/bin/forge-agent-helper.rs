@@ -165,6 +165,8 @@ fn main() {
         health,
         #[cfg(unix)]
         containers: None,
+        #[cfg(unix)]
+        docker_events: forge_agent::apps::docker_ops::EventLog::default(),
     };
     let resp = rt.block_on(handle(req, None, ctx));
     respond(&resp);

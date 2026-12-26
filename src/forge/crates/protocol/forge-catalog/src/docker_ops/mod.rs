@@ -7,6 +7,7 @@
 //! created: driver options can reach the host and are never accepted.
 //! System networks and Forge's own networks cannot be removed.
 
+mod events;
 mod op;
 mod remote;
 mod validate;
@@ -14,6 +15,7 @@ mod validate;
 #[cfg(test)]
 mod tests;
 
+pub use events::EventFilter;
 pub use op::*;
 pub use remote::*;
 pub use validate::*;

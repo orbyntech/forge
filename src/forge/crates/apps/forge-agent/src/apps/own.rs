@@ -65,11 +65,32 @@ pub(crate) async fn current_container(socket: &Path, spec: &AppSpec, t: Duration
     }
 }
 
+/// How long Docker may take to stop container `id`: its own stop timeout,
+/// which the settings now may no longer say, on top of `t`. Without an
+/// answer it is `t`, which covers Docker's default of 10 seconds.
+async fn stop_limit(socket: &Path, id: &str, t: Duration) -> Duration {
+    let path = format!("/containers/{id}/json");
+
+    match docker::api_with_registry_auth(socket, "GET", &path, None, t).await {
+        Ok(Some(inspect)) => t + docker::stop_grace(&inspect),
+        _ => t,
+    }
+}
+
+/// Starts, stops or restarts (`verb`) container `id`, giving it the stop
+/// timeout it was created with. `None`: there is no such container.
+pub(crate) async fn change_state(socket: &Path, id: &str, verb: &str, t: Duration) -> AppsResult<Option<()>> {
+    let limit = if verb == "start" { t } else { stop_limit(socket, id, t).await };
+    let path = format!("/containers/{id}/{verb}");
+
+    Ok(docker::api_with_registry_auth(socket, "POST", &path, None, limit).await?.map(|_| ()))
+}
+
 /// Removes the container Forge deployed for `spec` so a new one can take its
 /// name. Someone else's container is left alone and is an error.
 pub(crate) async fn make_way(socket: &Path, spec: &AppSpec, t: Duration) -> AppsResult<()> {
     if let Some(id) = deployed_container(socket, spec, t).await? {
-        force_remove(socket, &id, t).await?;
+        stop_and_remove(socket, &id, t).await?;
     }
 
     Ok(())
@@ -80,7 +101,7 @@ pub(crate) async fn make_way(socket: &Path, spec: &AppSpec, t: Duration) -> Apps
 /// it must stay possible to take the service off the node.
 pub(crate) async fn remove_current(socket: &Path, spec: &AppSpec, t: Duration) -> AppsResult<()> {
     match current_container(socket, spec, t).await {
-        Ok(Some(id)) => force_remove(socket, &id, t).await,
+        Ok(Some(id)) => stop_and_remove(socket, &id, t).await,
         Ok(None) => Ok(()),
         Err(e @ AppsError::ContainerNameTaken { .. }) => {
             tracing::warn!(app = %spec.key(), error = %e, "nothing removed");
@@ -91,8 +112,14 @@ pub(crate) async fn remove_current(socket: &Path, spec: &AppSpec, t: Duration) -
     }
 }
 
-/// Removes container `id`, running or not. Gone already is fine.
-async fn force_remove(socket: &Path, id: &str, t: Duration) -> AppsResult<()> {
+/// Stops container `id`, so the app can finish its work, then removes it.
+/// Docker kills it only after its stop timeout. Not running, or gone already,
+/// is fine. A failed stop does not keep the container: the removal is forced.
+async fn stop_and_remove(socket: &Path, id: &str, t: Duration) -> AppsResult<()> {
+    if let Err(error) = change_state(socket, id, "stop", t).await {
+        tracing::warn!(container = id, %error, "could not stop the container, removing it anyway");
+    }
+
     docker::api_with_registry_auth(socket, "DELETE", &format!("/containers/{id}?force=1"), None, t).await?;
 
     Ok(())

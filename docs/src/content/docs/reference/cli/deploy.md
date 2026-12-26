@@ -179,7 +179,7 @@ Release      8  ghcr.io/<org>/web:1.4.2@sha256:0123456789ab
 Deployment <deployment-id>
 · rolling out release 8 (canary, 9 steps)
 · starting release 8 on <node-1> (slot b)
-· <node-1> (slot b) is ready
+· <node-1> (slot b) is ready: healthy after 6.2s
 ! waiting for approval: forge deploy approve <deployment-id>
 · route traffic: <node-1> slot b 10%, <node-1> slot a 90%
 · canary at 10%: 412 requests, 0 errors, p95 87 ms
@@ -199,7 +199,11 @@ services use the container name that this release takes away.
 ### forge deploy status
 
 Shows one deployment: the table row, each step (done steps marked `✓`)
-and its events. With `--follow` it prints events as they happen and exits
+with its start and how long it took, and its events. The event
+`… is ready: healthy after 6.2s` says how long a new copy took from its start
+to its last change to healthy; the step itself also waits for the
+stabilization period. Deployments made before this was recorded show no step
+times. With `--follow` it prints events as they happen and exits
 like `apply --wait` (no time limit).
 
 ```sh
@@ -217,14 +221,14 @@ ID               RELEASE  FROM  KIND   STRATEGY  STATE    STEP  ERROR
 <deployment-id>  8        7     apply  rolling   running  3     -
 
 Steps
-  ✓  1. start the release on <node-1> (slot b)
-  ✓  2. wait until <node-1> (slot b) is ready and stable
-  ✓  3. route traffic: <node-1> slot b 100%, <node-1> slot a 0%
-     4. wait 10s (the old copies finish their requests)
+  ✓  1. start the release on <node-1> (slot b) (2026-11-14 18:20:01 UTC, 4.8 s)
+  ✓  2. wait until <node-1> (slot b) is ready and stable (2026-11-14 18:20:06 UTC, 11.4 s)
+  ✓  3. route traffic: <node-1> slot b 100%, <node-1> slot a 0% (2026-11-14 18:20:17 UTC, 420 ms)
+     4. wait 10s (the old copies finish their requests) (2026-11-14 18:20:18 UTC, running)
      ...
 
 Events
-  info rolling out release 8 (rolling, 10 steps)
+  2026-11-14 18:20:01 UTC info rolling out release 8 (rolling, 10 steps)
   ...
 ```
 

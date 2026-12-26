@@ -345,7 +345,7 @@ pub(crate) async fn container(
             let adopted = Some(spec.adopted_container.as_str()).filter(|c| !c.is_empty() && *c != name);
 
             if let Some(old) = adopted {
-                let _ = docker::api("POST", &format!("/containers/{old}/stop"), None, t).await;
+                let _ = change_state(socket, old, "stop", t).await;
             }
 
             if let Err(e) = create_and_start(spec, &name, t).await {
@@ -364,9 +364,7 @@ pub(crate) async fn container(
         }
         "start" | "stop" | "restart" => {
             let id = current_container(socket, spec, t).await?.ok_or(AppsError::ContainerNotFound)?;
-            docker::api("POST", &format!("/containers/{id}/{action}"), None, t)
-                .await?
-                .ok_or(AppsError::ContainerNotFound)?;
+            change_state(socket, &id, action, t).await?.ok_or(AppsError::ContainerNotFound)?;
         }
         "remove" | "retire" => {
             remove_current(socket, spec, t).await?;

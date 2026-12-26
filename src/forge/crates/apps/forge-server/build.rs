@@ -62,11 +62,13 @@ fn main() {
         std::env::var("FORGE_UI_DIST").map(PathBuf::from).unwrap_or_else(|_| manifest.join("../../../../console/dist"));
     println!("cargo:rerun-if-changed={}", dist.display());
     let index = dist.join("index.html");
-    println!("cargo:rerun-if-changed={}", index.display());
 
     let mut files = Vec::new();
 
+    // A watched file that does not exist makes Cargo rebuild the server on
+    // every command. The folder is enough to notice a console built later.
     if index.is_file() {
+        println!("cargo:rerun-if-changed={}", index.display());
         walk(&dist, &dist, &mut files);
     }
 

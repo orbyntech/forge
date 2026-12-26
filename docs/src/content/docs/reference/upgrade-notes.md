@@ -11,6 +11,14 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Containers are stopped before they are replaced
+
+Deploys and removals used to kill the old container at once. It now gets its
+stop signal and its [stop timeout](/docs/guides/services/#stop-a-container-cleanly),
+10 seconds unless the service sets one. A deploy in place of an app that ignores
+the signal takes that much longer, and the app is down meanwhile. Update the
+agents to get this.
+
 ## Rollouts wait less
 
 The defaults of a [deployment document](/docs/reference/deployment-yaml/#spechealth)
