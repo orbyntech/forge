@@ -22,7 +22,6 @@ use tokio::sync::broadcast;
 
 use crate::agent_hub::CommandQueue;
 use crate::config::ServerConfig;
-use crate::events::ServerEvent;
 use forge_nodes::agent_dist::AgentDist;
 use forge_nodes::jobs::agent_command::AgentCommandJob;
 use forge_nodes::jobs::diagnostics::DiagnosticsJob;
@@ -54,7 +53,8 @@ pub struct Services {
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
     pub agent_keys: Arc<forge_nodes::agent_keys::AgentKeys>,
-    pub events: broadcast::Sender<ServerEvent>,
+    /// Live events of the console and their history (D-324).
+    pub activity: Arc<forge_activity::ActivityFeed>,
     pub envelope: Envelope,
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
     /// Signs short-lived user certificates for browser terminal sessions.
@@ -798,7 +798,6 @@ impl Services {
             public_address.clone(),
             signed_out.clone(),
         );
-        let (events, _) = broadcast::channel(1024);
         let agent_updates = Arc::new(forge_nodes::agent_update_overview::AgentUpdateOverview::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -815,6 +814,7 @@ impl Services {
             public_address,
             allowed_hosts,
         });
+        let activity = crate::live_events::feed(&platform);
         let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
             config: platform.config.clone(),
             clock: platform.clock.clone(),
@@ -1106,7 +1106,7 @@ impl Services {
             ssh_ca: ssh_ca.clone(),
             telemetry: telemetry.clone(),
             swarm: swarm.clone(),
-            events: events.clone(),
+            activity: activity.clone(),
             analytics_maps: analytics_maps.clone(),
             reconciler: reconciler.clone(),
             deploy_log: deploy_log.clone(),
@@ -1282,7 +1282,7 @@ impl Services {
             audit: audit.clone(),
             identity: identity.clone(),
             envelope: envelope.clone(),
-            events: events.clone(),
+            activity: activity.clone(),
             plugins,
             pins,
             system_email,
@@ -1371,7 +1371,7 @@ impl Services {
             reconciler,
             ca,
             agent_keys,
-            events,
+            activity,
             envelope,
             ssh,
             ssh_ca,
@@ -1441,8 +1441,9 @@ impl Services {
         crate::system_audit::record(&self.audit, action, outcome, details).await;
     }
 
-    pub fn publish(&self, event: ServerEvent) {
-        let _ = self.events.send(event);
+    /// Tells the console that a node changed.
+    pub fn publish(&self, change: forge_activity::NodeChange) {
+        self.activity.node_changed(change);
     }
 }
 

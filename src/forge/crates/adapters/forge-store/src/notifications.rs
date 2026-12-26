@@ -182,6 +182,15 @@ where
     Ok(done.rows_affected() > 0)
 }
 
+pub(crate) fn transition_row(r: &AnyRow) -> DomainResult<AlarmTransition> {
+    Ok(AlarmTransition {
+        alarm_id: parsed(r, "alarm_id")?,
+        workspace_id: parsed(r, "workspace_id")?,
+        kind: named(r, "kind")?,
+        at: ts(r, "at")?,
+    })
+}
+
 #[async_trait]
 impl NotificationRepository for Store {
     async fn put_channel(&self, c: &Channel) -> DomainResult<()> {
@@ -326,16 +335,8 @@ impl NotificationRepository for Store {
         .fetch_all(self.pool())
         .await
         .map_err(db_err)?;
-        rows.iter()
-            .map(|r| {
-                Ok(AlarmTransition {
-                    alarm_id: parsed(r, "alarm_id")?,
-                    workspace_id: parsed(r, "workspace_id")?,
-                    kind: named(r, "kind")?,
-                    at: ts(r, "at")?,
-                })
-            })
-            .collect()
+
+        rows.iter().map(transition_row).collect()
     }
 
     async fn plan_transition(

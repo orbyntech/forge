@@ -149,6 +149,39 @@ pub struct Heartbeat {
     /// two pushes.
     #[prost(message, optional, tag = "14")]
     pub unit_states: Option<UnitStates>,
+    /// Containers that ended by themselves since the last heartbeat
+    /// (D-324), oldest first, at most [`MAX_CONTAINER_EXITS`]. Empty from
+    /// older agents.
+    #[prost(message, repeated, tag = "15")]
+    pub container_exits: Vec<ContainerExit>,
+}
+
+/// Most container exits in one heartbeat; the rest waits for the next.
+pub const MAX_CONTAINER_EXITS: usize = 64;
+
+/// A container that ended although nobody stopped it.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, prost::Message)]
+pub struct ContainerExit {
+    #[prost(string, tag = "1")]
+    pub container_id: String,
+    #[prost(string, tag = "2")]
+    pub name: String,
+    /// The `forge.app` label (`<environment>/<service>`), or empty.
+    #[prost(string, tag = "3")]
+    pub app: String,
+    /// The `forge.stack` label (`<environment>/<stack>`), or empty.
+    #[prost(string, tag = "4")]
+    pub stack: String,
+    #[prost(int64, tag = "5")]
+    pub exit_code: i64,
+    #[prost(bool, tag = "6")]
+    pub out_of_memory: bool,
+    /// Docker started it again before this was sent.
+    #[prost(bool, tag = "7")]
+    pub restarted: bool,
+    /// Docker's time, epoch ms.
+    #[prost(int64, tag = "8")]
+    pub at_ms: i64,
 }
 
 /// Every adopted systemd unit an agent checks.

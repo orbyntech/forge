@@ -7,6 +7,7 @@
 //! Queries are written in the common subset of both dialects: `$n`
 //! placeholders, `TEXT`/`BIGINT` columns, `ON CONFLICT`, and `RETURNING`.
 
+mod activity;
 mod alert_stats;
 mod alerts;
 mod analytics_queries;

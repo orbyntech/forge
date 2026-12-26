@@ -64,7 +64,7 @@ bar and account menu, the shared tables and drawers, the
 3. **Use the top bar.** From left to right it holds the breadcrumbs of the
    current page, **Search or jump to…** (the command palette), the update
    badge, **+** (**New service**), the jobs button (a dot while jobs run;
-   it opens the jobs drawer), the bell (firing alerts, and package updates you have not seen yet) and
+   it opens the jobs drawer), the events button ([live events](/docs/guides/live-events/)), the bell (firing alerts, and package updates you have not seen yet) and
    the account menu.
 
 4. **Open your account menu.** Select your name at the top right. The menu

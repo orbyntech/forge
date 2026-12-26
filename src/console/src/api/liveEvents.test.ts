@@ -42,6 +42,29 @@ describe("connectLiveEvents", () => {
     close();
   });
 
+  it("completes an older server's event and ignores what is not an event", () => {
+    const seen: LiveEvent[] = [];
+    const close = connectLiveEvents("ws://x", (e) => seen.push(e));
+    const s = FakeSocket.all[0]!;
+    s.onmessage?.({ data: "null" });
+    s.onmessage?.({ data: JSON.stringify({ type: "later" }) });
+    s.onmessage?.({ data: JSON.stringify({ type: "server", server_id: "n1", status: "offline" }) });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ category: "node", severity: "warning", title: "Node went offline" });
+    close();
+  });
+
+  it("tells when the socket opens and drops, but not after close", () => {
+    const status: boolean[] = [];
+    const close = connectLiveEvents("ws://x", () => undefined, (open) => status.push(open));
+    FakeSocket.all[0]!.onopen?.();
+    FakeSocket.all[0]!.onclose?.();
+    vi.advanceTimersByTime(500);
+    FakeSocket.all[1]!.onopen?.();
+    close();
+    expect(status).toEqual([true, false, true]);
+  });
+
   it("reconnects with backoff after a drop", () => {
     const close = connectLiveEvents("ws://x", () => undefined);
     FakeSocket.all[0]!.onclose?.();
@@ -121,6 +144,13 @@ describe("createInvalidator", () => {
     expect(count(keys.stacks)).toBe(1);
     expect(count(keys.servers)).toBe(1);
     expect(count(keys.server("s1"))).toBe(1);
+  });
+
+  it("refreshes nothing for an activity", () => {
+    const { invalidator, seen } = setup();
+    invalidator.handle({ type: "activity", id: "a1", title: "Certificate renewed" } as LiveEvent);
+    vi.advanceTimersByTime(1000);
+    expect(seen).toEqual([]);
   });
 
   it("refreshes nothing after stop", () => {

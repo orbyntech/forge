@@ -24,6 +24,7 @@ forge-audit = { path = "crates/services/forge-audit" }
 forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
+forge-activity = { path = "crates/services/forge-activity" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }

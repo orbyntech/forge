@@ -308,9 +308,53 @@ export interface VersionInfo {
   build?: string | null;
 }
 
-export type LiveEvent =
-  | { type: "job"; job_id: string; kind: string; status: JobStatus; step: string | null }
-  | { type: "server"; server_id: string; status: AgentStatus };
+export type EventCategory = "deploy" | "service" | "site" | "package" | "container" | "health" | "alert" | "certificate" | "config" | "release" | "update" | "node" | "network" | "other";
+export type EventSeverity = "info" | "ok" | "warning" | "failure";
+
+/** Something an event is about, with the name to show for it. */
+export interface EventRef {
+  id: string;
+  name: string;
+}
+
+interface EventBase {
+  /** A job sends the same id for every change, so its line updates in place. */
+  id: string;
+  /** Server time of this change. */
+  at: number;
+  /** When the item began; keeps its place in the list while it changes. */
+  start: number;
+  category: EventCategory;
+  severity: EventSeverity;
+  title: string;
+  /** Short reason or note. */
+  detail: string | null;
+  /** A routine check nobody started by hand. */
+  background: boolean;
+  service: EventRef | null;
+  stack: EventRef | null;
+  node: EventRef | null;
+  environment: EventRef | null;
+  /** Who caused it; null is Forge itself. */
+  actor: string | null;
+}
+
+interface JobEvent extends EventBase {
+  type: "job";
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  step: string | null;
+  /** The step in words, such as "Health check". */
+  step_label: string | null;
+  created_at: number | null;
+  started_at: number | null;
+  finished_at: number | null;
+  error: string | null;
+}
+
+/** An event of the live socket or its history, as `normEvent` completes it. */
+export type LiveEvent = JobEvent | (EventBase & { type: "server"; server_id: string; status: AgentStatus }) | (EventBase & { type: "activity" });
 
 // ------------------------------------------------------------------ App Store
 

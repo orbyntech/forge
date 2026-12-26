@@ -489,6 +489,7 @@ pub fn router(state: AppState) -> Router {
         .route("/plugins/{id}/invoke", post(plugins::invoke))
         // live events
         .route("/events", get(events::subscribe))
+        .route("/events/recent", get(events::recent))
         // file explorer (api/files.rs)
         .merge(files::routes())
         .merge(onboarding::routes())

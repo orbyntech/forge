@@ -11,6 +11,14 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Live events are described by the server
+
+Messages on `GET /api/v1/events` have a new shape: each is an
+[event with a title and names](/docs/reference/rest-api/#live-events), and one
+job keeps one `id`. `type`, `job_id`, `kind`, `status` and `step` are still
+there. A script that read them keeps working if it ignores other fields and
+the new type `activity`. Update the agents to see container exits.
+
 ## Packages have exact versions
 
 Installations you already have keep working. Each one gets its real version from

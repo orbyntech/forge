@@ -10,6 +10,7 @@ use std::time::Duration;
 use http_body_util::BodyExt;
 use serde_json::Value;
 
+use super::exits::Exits;
 use super::{MAX_EVENTS, QUICK, event_view, is_exec};
 use crate::docker::{stream_at, unreported};
 use crate::error::AgentResult;
@@ -25,6 +26,8 @@ const FIRST_SINCE: u64 = 86_400;
 struct Kept {
     /// Oldest first: Docker's time in nanoseconds and the event as reported.
     events: VecDeque<(i64, Value)>,
+    /// Containers that ended by themselves.
+    exits: Exits,
     /// Whether Docker's events are being followed now.
     live: bool,
 }
@@ -102,7 +105,14 @@ impl EventLog {
             }
 
             k.events.push_back((ns, view));
+            k.exits.push(event);
         });
+    }
+
+    /// Containers that ended by themselves after `after_ms`, oldest first.
+    #[must_use]
+    pub fn exits_after(&self, after_ms: i64) -> Vec<forge_proto::messages::ContainerExit> {
+        self.with(|k| k.exits.after(after_ms))
     }
 
     /// The events since `since` (Unix seconds), newest first. `None` while

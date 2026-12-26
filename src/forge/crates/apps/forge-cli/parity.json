@@ -432,6 +432,7 @@
     "POST /api/v1/services/{id}/health/validate": "used by the console's health check editor; `forge api call`",
     "GET /api/v1/services/health-summary": "per-node health of many services for the console's Service Explorer; `forge api call`",
     "GET /api/v1/events": "server-sent event stream for the console; `forge jobs watch` follows jobs",
+    "GET /api/v1/events/recent": "history behind the console's Live events panel; `forge api call`",
     "POST /api/v1/fabric/suggest": "fabric design helper for the console editor",
     "POST /api/v1/jobs": "generic job submission; typed commands start their own jobs",
     "POST /api/v1/nodes/onboard": "SSH-based onboarding wizard (console)",
