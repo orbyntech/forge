@@ -13,12 +13,7 @@ pkg_status() {
   command -v gitlab-ctl >/dev/null 2>&1 || { echo not-installed; return; }
   gitlab-ctl status puma >/dev/null 2>&1 && echo running || echo stopped
 }
-pkg_install() {
-  need_supported
-  need_systemd
-  port_free "$FORGE_P_PORT"
-  mem_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
-  [ "$mem_mb" -ge 3800 ] || die "GitLab needs at least 4 GB of RAM (this node has ${mem_mb} MB)"
+pkg_repo() {
   case "$(os_family)" in
     deb)
       case "$OS_ID" in *ubuntu*) dist=ubuntu ;; *) dist=debian ;; esac
@@ -28,6 +23,14 @@ pkg_install() {
       rpm_repo gitlab "https://packages.gitlab.com/gitlab/gitlab-ce/el/$EL_MAJOR/$RPM_ARCH" https://packages.gitlab.com/gitlab/gitlab-ce/gpgkey
       ;;
   esac
+}
+pkg_install() {
+  need_supported
+  need_systemd
+  port_free "$FORGE_P_PORT"
+  mem_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
+  [ "$mem_mb" -ge 3800 ] || die "GitLab needs at least 4 GB of RAM (this node has ${mem_mb} MB)"
+  pkg_repo
   host="${FORGE_P_HOST:-$(hostname -f 2>/dev/null || hostname)}"
   url="http://$host:$FORGE_P_PORT"
   pw="$(pkg_env_get FORGE_PKG_GITLAB_CE_ROOT_PASSWORD)"

@@ -28,3 +28,18 @@ export function imageOf(images: readonly DockerImage[], container: string, ref: 
     images.find((i) => i.full_id === ref || i.id === ref.replace(/^sha256:/, "").slice(0, 12))
   );
 }
+
+/** The repository of an image reference, without its tag and digest. */
+function repository(ref: string): string {
+  const repo = ref.split("@")[0] ?? "";
+  // A colon before the last slash belongs to a registry's port.
+  const colon = repo.indexOf(":", repo.lastIndexOf("/") + 1);
+
+  return colon < 0 ? repo : repo.slice(0, colon);
+}
+
+/** The tag of an image reference; empty without one. */
+export const tagOf = (ref: string) => (ref.split("@")[0] ?? "").slice(repository(ref).length + 1);
+
+/** `ref` with another tag. A digest goes: it would keep the old image. */
+export const withTag = (ref: string, tag: string) => `${repository(ref)}:${tag}`;

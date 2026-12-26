@@ -35,7 +35,7 @@ mod body_tests {
 
     #[test]
     fn package_bodies_keep_their_wire_form() {
-        assert_eq!(update_body("27.3.1-1".into()).ok(), Some(json!({ "build": "27.3.1-1" })));
+        assert_eq!(update_body("27.3.1-1".into(), false).ok(), Some(json!({ "build": "27.3.1-1" })));
         assert_eq!(policy_body("auto_patch".into()).ok(), Some(json!({ "update_policy": "auto_patch" })));
         assert_eq!(action_body("restart".into()).ok(), Some(json!({ "action": "restart" })));
     }
@@ -62,11 +62,12 @@ mod install_tests {
     fn install_takes_flags_or_a_file_but_not_both() {
         let flags = ["forge", "packages", "install", "--package", "nginx", "--node", "lab-b", "--node", "lab-c"];
 
-        let Ok(PackagesCmd::Install { file, package, nodes, version, params }) = parse(&flags) else {
+        let Ok(PackagesCmd::Install { file, package_flag, nodes, version, params, package: None }) = parse(&flags)
+        else {
             panic!("install")
         };
 
-        assert_eq!((file, package.as_deref(), version), (None, Some("nginx"), None));
+        assert_eq!((file, package_flag.as_deref(), version), (None, Some("nginx"), None));
         assert_eq!((nodes, params), (vec!["lab-b".to_owned(), "lab-c".to_owned()], Vec::<String>::new()));
         assert!(parse(&["forge", "packages", "install", "--file", "i.json"]).is_ok());
         assert!(parse(&["forge", "packages", "install", "--file", "i.json", "--package", "nginx"]).is_err());

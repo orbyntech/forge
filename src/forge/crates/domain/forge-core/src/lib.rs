@@ -37,6 +37,7 @@ pub mod node_jobs;
 pub mod node_logs;
 pub mod notifications;
 pub mod observation;
+pub mod package_versions;
 pub mod passkey;
 pub mod permissions;
 pub mod pins;

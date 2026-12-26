@@ -88,6 +88,7 @@ so these templates work for any package.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `database-stopped` | Database stopped | critical | `installations` | `package.state` | state in `stopped` | sustained, `for_ms` `120000` | trigger no longer holds, hold `0` |
 | `database-operation-failed` | Install or upgrade failed | major | `installations` | `package.status` | state in `failed` | immediate | trigger no longer holds, hold `0` |
+| `package-update-available` | Package update available | info | `installations` | `package.update` | state in `revision`, `patch`, `minor`, `major` | immediate | trigger no longer holds, hold `0` |
 | `database-host-disk-filling` | Database host disk filling up | warning | `servers` | `node.disk.max_used_percent` | `gt` `85` | sustained, `for_ms` `300000` | trigger no longer holds, hold `0` |
 | `database-host-memory-pressure` | Database host memory pressure | major | `servers` | `node.mem.used_percent` | `gt` `90` | sustained, `for_ms` `600000` | `lt` `85`, hold `0` |
 

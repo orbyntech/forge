@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use clap::Subcommand;
-use forge_api_types::package::{ActionRequest, InstallRequest, PolicyRequest, UpdateRequest};
+use forge_api_types::package::{ActionRequest, InstallRequest, NoticeChange, PolicyRequest, UpdateRequest};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -16,6 +16,8 @@ use crate::{Global, connect, target};
 
 use crate::support::input::*;
 use crate::support::lookup::*;
+
+mod versions;
 
 #[derive(Subcommand, Debug)]
 pub enum PackagesCmd {
@@ -36,19 +38,25 @@ pub enum PackagesCmd {
         #[command(flatten)]
         paging: out::Paging,
     },
+    /// The versions of a package you can install, newest first.
+    Versions(versions::VersionsArgs),
     /// Install a package on one or more nodes, from flags or a JSON spec (`--file install.json`).
     #[command(disable_version_flag = true)]
     Install {
-        /// The install request as JSON (`@-` reads stdin); replaces the other flags.
-        #[arg(long, conflicts_with_all = ["package", "nodes", "version", "params"])]
-        file: Option<String>,
         /// Package id from the catalog, such as `nginx`.
-        #[arg(long, required_unless_present = "file")]
+        #[arg(value_name = "PACKAGE", required_unless_present_any = ["file", "package_flag"])]
         package: Option<String>,
+        /// The install request as JSON (`@-` reads stdin); replaces the other flags.
+        #[arg(long, conflicts_with_all = ["package", "package_flag", "nodes", "version", "params"])]
+        file: Option<String>,
+        /// The same as the PACKAGE argument.
+        #[arg(long = "package", value_name = "PACKAGE", conflicts_with = "package")]
+        package_flag: Option<String>,
         /// A node to install on (id, hostname or display name); repeat for more.
         #[arg(long = "node", value_name = "NODE", required_unless_present = "file")]
         nodes: Vec<String>,
-        /// One of the package's catalog versions (default: its first, the catalog default).
+        /// An exact version (`forge packages versions`), or a catalog channel such as `stable`
+        /// (default: the first channel, at the newest version the node knows).
         #[arg(long)]
         version: Option<String>,
         /// A package parameter `KEY=VALUE`; repeat for more. Missing keys take their default.
@@ -68,6 +76,26 @@ pub enum PackagesCmd {
         /// The build to install (default: the candidate the node reported).
         #[arg(long)]
         build: Option<String>,
+        /// Confirm a new major version of a package with data: the update converts the data.
+        #[arg(long)]
+        accept_major: bool,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Hide the update offered to an installation; a newer version shows again.
+    Skip { installation: String },
+    /// Hide an installation's updates for some days.
+    Remind {
+        installation: String,
+        /// 1 to 90.
+        #[arg(long, default_value_t = 7)]
+        days: u8,
+    },
+    /// Show the skipped or postponed updates of an installation again.
+    Unskip { installation: String },
+    /// Go back to the version before the last update (not for packages with data).
+    Rollback {
+        installation: String,
         #[arg(long)]
         yes: bool,
     },
@@ -158,11 +186,14 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             out::list(g.output, rows, Some(INSTALLED_COLS), paging.into(), out::Total::Rows);
             Ok(())
         }
-        PackagesCmd::Install { file, package, nodes, version, params } => {
+        PackagesCmd::Versions(args) => versions::versions(g, &mut api, args).await,
+        PackagesCmd::Install { package, file, package_flag, nodes, version, params } => {
             let body = match file {
                 Some(file) => file_body(&mut api, "POST", INSTALL_PATH, &file).await?,
                 None => {
-                    let package = package.ok_or_else(|| CliError::usage("pass --package and --node, or --file"))?;
+                    let package = package
+                        .or(package_flag)
+                        .ok_or_else(|| CliError::usage("pass a package and --node, or --file"))?;
                     let flags = InstallFlags { package, nodes, version, params };
                     let body = install_from_flags(&mut api, flags).await?;
                     check_body(&mut api, "POST", INSTALL_PATH, &body).await?;
@@ -183,6 +214,8 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
                     ("PACKAGE", "/package"),
                     ("INSTALLED", "/installed"),
                     ("CANDIDATE", "/candidate"),
+                    ("SIZE", "/kind"),
+                    ("HIDDEN", "/quiet"),
                     ("STATE", "/state"),
                 ]),
                 paging,
@@ -190,32 +223,40 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             Ok(())
         }
         PackagesCmd::Check => show(g, &api.post("/api/v1/package-updates/check", &json!({})).await?, None),
-        PackagesCmd::Update { installation, build, yes } => {
+        PackagesCmd::Update { installation, build, accept_major, yes } => {
             // The server installs exactly the build the node reported as the
             // candidate (`forge packages updates`), unless --build names one.
             let build = match build {
                 Some(b) => b,
                 None => {
-                    let ups = api.get("/api/v1/package-updates").await?;
-                    ups.as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|u| u["installation_id"].as_str() == Some(installation.as_str()))
-                        .and_then(|u| u["candidate"].as_str().filter(|c| !c.is_empty()).map(str::to_owned))
-                        .ok_or_else(|| {
-                            CliError::new(
-                                Exit::NotFound,
-                                format!("no update candidate for installation {installation}: run `forge packages check` first"),
-                            )
-                            .with_code("no_candidate")
-                        })?
+                    versions::candidate(&mut api, &installation).await?.ok_or_else(|| no_candidate(&installation))?
                 }
             };
 
             confirm(g, yes, &format!("Update installation {installation} to {build}?"))?;
-            let v =
-                api.post(&format!("/api/v1/installations/{}/update", enc(&installation)), &update_body(build)?).await?;
+            let v = api
+                .post(
+                    &format!("/api/v1/installations/{}/update", enc(&installation)),
+                    &update_body(build, accept_major)?,
+                )
+                .await?;
             show(g, &v, None)
+        }
+        PackagesCmd::Skip { installation } => {
+            let build = versions::candidate(&mut api, &installation).await?;
+            let build = build.ok_or_else(|| no_candidate(&installation))?;
+
+            show(g, &versions::notice(&mut api, &installation, NoticeChange::Skip { build }).await?, None)
+        }
+        PackagesCmd::Remind { installation, days } => {
+            show(g, &versions::notice(&mut api, &installation, NoticeChange::RemindLater { days }).await?, None)
+        }
+        PackagesCmd::Unskip { installation } => {
+            show(g, &versions::notice(&mut api, &installation, NoticeChange::Show).await?, None)
+        }
+        PackagesCmd::Rollback { installation, yes } => {
+            confirm(g, yes, &format!("Put installation {installation} back to the version before its last update?"))?;
+            show(g, &versions::rollback(&mut api, &installation).await?, None)
         }
         PackagesCmd::Policy { installation, policy, yes } => {
             confirm(g, yes, &format!("Set the update policy of installation {installation} to {policy}?"))?;
@@ -261,6 +302,14 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             )
         }
     }
+}
+
+fn no_candidate(installation: &str) -> CliError {
+    CliError::new(
+        Exit::NotFound,
+        format!("no update candidate for installation {installation}: run `forge packages check` first"),
+    )
+    .with_code("no_candidate")
 }
 
 const INSTALL_PATH: &str = "/api/v1/packages/install";
@@ -321,8 +370,8 @@ pub(super) fn install_body(
 }
 
 /// The body of `POST /api/v1/installations/{id}/update`.
-pub(super) fn update_body(build: String) -> Result<Value> {
-    Ok(serde_json::to_value(UpdateRequest { build })?)
+pub(super) fn update_body(build: String, accept_major: bool) -> Result<Value> {
+    Ok(serde_json::to_value(UpdateRequest { build, accept_major })?)
 }
 
 /// The body of `PUT /api/v1/installations/{id}/policy`.

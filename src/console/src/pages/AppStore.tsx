@@ -3,8 +3,10 @@ import { Box, LayoutGrid, List, Sparkles, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useCatalog, useInstallations } from "../api/hooks";
+import { useUpdateRows } from "../api/packageUpdates";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { InstallWizard } from "../components/InstallWizard";
+import { PackageUpdateBadge } from "../components/updates/PackageUpdateBadge";
 import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Badge, Button, Empty, ErrorNote, SearchInput, Skeleton } from "../components/ui";
 import { PageHead } from "../components/ui/forge";
@@ -33,6 +35,7 @@ export function AppStore() {
   const search = useSearch({ from: "/app-store" });
   const catalog = useCatalog();
   const installations = useInstallations().data ?? [];
+  const updates = useUpdateRows();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<PackageCategory | "all">("all");
   const [chosen, setChosen] = useState<CatalogPackage | null>(null);
@@ -54,7 +57,7 @@ export function AppStore() {
         title="App Store"
         sub="Install runtimes, databases, web servers and platform plugins on any node — one or many at a time."
       />
-      <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">
         {/* Category rail */}
         <nav aria-label="Categories" className="lg:sticky lg:top-4 lg:self-start">
           <div className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
@@ -101,19 +104,20 @@ export function AppStore() {
                 const Icon = categoryIcon(p.category);
                 const n = count(p.id);
                 return (
-                  <div key={p.id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0 hover:bg-panel-2/60">
+                  <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2 last:border-b-0 sm:flex-nowrap hover:bg-panel-2/60">
                     <span className="grid size-8 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
                       <Icon className="size-4" />
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1 basis-40">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <Link to="/app-store/$packageId" params={{ packageId: p.id }} className="truncate font-medium hover:text-accent">
                           {p.name}
                         </Link>
                         {n > 0 && <Badge tone="ok">on {n} node{n === 1 ? "" : "s"}</Badge>}
                         {p.os.includes("windows") && <Badge>Windows too</Badge>}
+                        <PackageUpdateBadge rows={updates.filter((r) => r.package === p.id)} />
                       </div>
-                      <div className="truncate text-xs text-muted">{p.summary}</div>
+                      <div className="mt-0.5 truncate text-xs text-muted">{p.summary}</div>
                     </div>
                     <div className="hidden w-44 shrink-0 text-2xs text-faint md:block">
                       <div className="truncate">{p.versions.length > 1 ? `Versions ${p.versions.join(", ")}` : `Version ${p.versions[0]}`}</div>
@@ -122,7 +126,7 @@ export function AppStore() {
                     <span className="hidden w-28 shrink-0 truncate text-2xs text-faint lg:block" title={p.license}>
                       {p.license}
                     </span>
-                    <div className="flex shrink-0 gap-1.5">
+                    <div className="ml-auto flex shrink-0 gap-1.5">
                       <Link to="/app-store/$packageId" params={{ packageId: p.id }}>
                         <Button variant="ghost" className="h-7 px-2 text-xs">
                           Details
@@ -157,6 +161,7 @@ export function AppStore() {
                           <Badge>{KIND[p.kind]}</Badge>
                           {n > 0 && <Badge tone="ok">on {n} node{n === 1 ? "" : "s"}</Badge>}
                           {p.os.includes("windows") && <Badge>Windows too</Badge>}
+                          <PackageUpdateBadge rows={updates.filter((r) => r.package === p.id)} />
                         </div>
                       </div>
                     </div>

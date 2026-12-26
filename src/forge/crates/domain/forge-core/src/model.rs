@@ -953,7 +953,31 @@ pub struct PackageVersions {
     /// Version the running service reports.
     #[serde(default)]
     pub running: String,
+    /// Held at this build when the node's packages are upgraded outside
+    /// Forge (D-323).
+    #[serde(default)]
+    pub held: bool,
+    /// Containers: the digest of the running image.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub digest: String,
     pub checked_at: Timestamp,
+}
+
+impl PackageVersions {
+    /// Before the first report.
+    #[must_use]
+    pub const fn unknown() -> Self {
+        Self {
+            manager: String::new(),
+            package: String::new(),
+            installed: String::new(),
+            candidate: String::new(),
+            running: String::new(),
+            held: false,
+            digest: String::new(),
+            checked_at: Timestamp(0),
+        }
+    }
 }
 
 /// A vendor release line (from endoflife.date).

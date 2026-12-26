@@ -11,6 +11,20 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Packages have exact versions
+
+Installations you already have keep working. Each one gets its real version from
+its node at the next check, without a reinstall or restart, and is **not** held:
+an `apt upgrade` on the node can still move it. Only an exact version you
+choose from now on is held.
+
+- **Update the agents** to list versions and install exact ones. An older agent
+  installs channels only.
+- **SQL Server and RustFS** are tracked now and can be updated in place.
+  Installing one again keeps its version, where it used to pull the newest
+  image.
+- Installing another version over a package answers an error. Use **Update**.
+
 ## Containers are stopped before they are replaced
 
 Deploys and removals used to kill the old container at once. It now gets its

@@ -17,25 +17,27 @@ esac
 PROC="$PGBIN/postgres"
 pg() { su postgres -c "$PGBIN/psql -p ${FORGE_P_PORT:-5432} $1"; }
 pkg_running() { pg "-qtAc 'show server_version'"; }
+pkg_repo() {
+  case "$(os_family)" in
+    deb) apt_repo pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc "https://apt.postgresql.org/pub/repos/apt $CODENAME-pgdg main" ;;
+    rpm)
+      if [ -n "$PROBE" ]; then
+        rpm_repo pgdg "https://download.postgresql.org/pub/repos/yum/$VERSION/redhat/rhel-$EL_MAJOR-$RPM_ARCH" https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL
+        return
+      fi
+      "$DNF_BIN" install -y -q "https://download.postgresql.org/pub/repos/yum/reporpms/EL-$EL_MAJOR-$RPM_ARCH/pgdg-redhat-repo-latest.noarch.rpm" >/dev/null
+      module_off postgresql
+      ;;
+  esac
+}
 pkg_install() {
   need_supported
   if [ -z "$(os_installed "$OS_PKG")" ]; then
-    case "$(os_family)" in
-      deb)
-        apt_update
-        if [ -z "$(os_candidate "$OS_PKG")" ]; then
-          apt_repo pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc "https://apt.postgresql.org/pub/repos/apt $CODENAME-pgdg main"
-        fi
-        ;;
-      rpm)
-        if [ -z "$(os_candidate "$OS_PKG")" ]; then
-          "$DNF_BIN" install -y -q "https://download.postgresql.org/pub/repos/yum/reporpms/EL-$EL_MAJOR-$RPM_ARCH/pgdg-redhat-repo-latest.noarch.rpm" >/dev/null
-          # The distribution's own PostgreSQL module would shadow PGDG.
-          "$DNF_BIN" -qy module disable postgresql >/dev/null 2>&1 || true
-        fi
-        ;;
-    esac
-    os_install "$(pinned "$OS_PKG")"
+    if [ "$(os_family)" = deb ]; then apt_update; fi
+    # The distribution's own packages, unless they lack this version.
+    if [ -z "$(os_candidate "$OS_PKG")" ] || { [ -n "$BUILD" ] && ! os_offers "$OS_PKG" "$BUILD"; }; then pkg_repo; fi
+    if [ "$(os_family)" = deb ]; then apt_update; fi
+    os_install "$(pinned "$OS_PKG")" $(siblings)
   fi
   if [ "$(os_family)" = rpm ] && [ ! -f "$PGCONF/PG_VERSION" ]; then
     PGSETUP_INITDB_OPTIONS="--auth-host=scram-sha-256 --auth-local=peer" "$PGBIN/postgresql-$VERSION-setup" initdb >/dev/null

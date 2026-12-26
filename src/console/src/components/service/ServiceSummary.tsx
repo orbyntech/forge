@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { Container, FolderOpen } from "lucide-react";
+import { Fragment } from "react";
 
 import { uniqueRoots, useFileRoots } from "../../api/files";
 import { useCatalog } from "../../api/hooks";
+import { useUpdateRows } from "../../api/packageUpdates";
 import type { Service } from "../../api/types";
 import { Meta, MetaGrid } from "../feed/Feed";
 import { RUNTIMES, serviceFacts } from "../service-editor/sections";
+import { PackageUpdateBadge } from "../updates/PackageUpdateBadge";
 
 /** The app's file root on one node, as a link that opens it in the node's Files tab. */
 function AppFileRoot({ serverId, appId, home, node }: { serverId: string; appId: string; home: string; node: string }) {
@@ -40,6 +43,7 @@ const Divider = ({ children }: { children: string }) => (
  */
 export function ServiceSummary({ a, environmentName, containerOf, nodeName }: { a: Service; environmentName?: string; /** The container that serves on a node. */ containerOf: (serverId: string) => string; nodeName: (serverId: string) => string }) {
   const catalog = useCatalog().data?.packages ?? [];
+  const updates = useUpdateRows();
   const spec = a.spec ?? ({} as Partial<Service["spec"]>);
   const rt = RUNTIMES.find((r) => r.id === a.runtime);
   const facts = serviceFacts(spec.environment ?? environmentName ?? "", a.name, a.adopted_from);
@@ -60,12 +64,15 @@ export function ServiceSummary({ a, environmentName, containerOf, nodeName }: { 
       {!container && (
         <Meta label="Runtimes">
           {deps.length ? (
-            <span className="flex flex-wrap gap-1">
+            <span className="flex flex-wrap items-center gap-1">
               {deps.map((d) => (
-                <span key={d.package} className="rounded bg-accent-soft px-1 text-2xs leading-4 text-accent">
-                  {catalog.find((c) => c.id === d.package)?.name ?? d.package} {d.version}
-                  {d.params?.flavor ? ` · ${d.params.flavor}` : ""}
-                </span>
+                <Fragment key={d.package}>
+                  <span className="rounded bg-accent-soft px-1 text-2xs leading-4 text-accent">
+                    {catalog.find((c) => c.id === d.package)?.name ?? d.package} {d.version}
+                    {d.params?.flavor ? ` · ${d.params.flavor}` : ""}
+                  </span>
+                  <PackageUpdateBadge rows={updates.filter((r) => r.package === d.package && r.line === d.version && nodeIds.includes(r.server_id))} />
+                </Fragment>
               ))}
             </span>
           ) : (

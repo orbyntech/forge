@@ -489,6 +489,7 @@ $ forge alerts templates --place database
 ID                             PLACE     SEVERITY  SUBJECT                     CONDITION
 database-stopped               database  critical  package.state               is stopped for 2 min
 database-operation-failed      database  major     package.status              is failed
+package-update-available       database  info      package.update              is revision, patch, minor or major
 database-host-disk-filling     database  warning   node.disk.max_used_percent  > 85.0 for 5 min
 database-host-memory-pressure  database  major     node.mem.used_percent       > 90.0 for 10 min
 ```

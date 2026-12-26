@@ -30,6 +30,7 @@ mod log_keys;
 mod log_signals;
 mod notifications;
 mod observations;
+mod package_versions;
 mod passkeys;
 mod permissions;
 mod pins;

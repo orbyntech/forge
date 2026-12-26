@@ -56,4 +56,5 @@ The CLI also has `x86_64-pc-windows-msvc`.
 | --- | --- |
 | `github.com`, `api.github.com` | Release checks and updates. Optional; see [Update Forge](/docs/guides/update-forge/) |
 | `endoflife.date` | Release lines (LTS, latest, end of life) on the Updates page, refreshed daily. Optional |
+| `hub.docker.com`, `registry-1.docker.io`, `auth.docker.io`, `ghcr.io`, `quay.io`, `mcr.microsoft.com`, and the registries you stored | Image versions for the version lists (read at most daily, or when someone selects **Refresh**), and [watched tags](/docs/guides/services/#redeploy-when-an-image-tag-moves). Optional: without them the last list stays |
 | Your OIDC issuer | Single sign-on, if configured |

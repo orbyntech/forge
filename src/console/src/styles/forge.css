@@ -532,16 +532,10 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .card.bd { padding: 18px; }
 
 /* ---------- Templates ---------- */
-.feat { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
-.feat-card { position: relative; overflow: hidden; padding: 18px; color: #fff; border-radius: var(--f-r); background: var(--f-grad); box-shadow: 0 16px 34px -18px var(--color-accent); display: flex; flex-direction: column; gap: 10px; min-height: 168px; }
-:root[data-theme="dark"] .feat-card { box-shadow: none; }
-.feat-card::after { content: ""; position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.22), transparent 70%); }
-.feat-card.alt { background: linear-gradient(135deg, #0f6e6e, #16865f 60%, #3bb8a0); box-shadow: 0 16px 34px -18px #16865f; }
-.feat-card.alt2 { background: linear-gradient(135deg, #3f2a8f, #7048c8 60%, #a07ae8); box-shadow: 0 16px 34px -18px #7048c8; }
-.feat-card p { margin: 0; opacity: .88; font-size: 12.5px; }
-.feat-card .chips2 { display: flex; flex-wrap: wrap; gap: 5px; }
-.feat-card .chips2 span { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.25); border-radius: 20px; padding: 1px 9px; font-size: 11.5px; font-weight: 560; }
-.feat-card .btn { background: #fff; color: #14283d; border-color: transparent; align-self: flex-start; margin-top: auto; }
+.stackrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+.stackrow .card { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-width: 0; color: inherit; }
+.stackrow .tile { width: 32px; height: 32px; border-radius: 9px; }
+.stackrow .grow > * { display: block; }
 .tpl { display: flex; flex-direction: column; gap: 12px; padding: 18px; cursor: pointer; }
 .tpl .tile { width: 44px; height: 44px; border-radius: 13px; font-size: 17px; }
 .tpl h4 { margin: 0; font-size: 14.5px; font-weight: 650; }

@@ -13,7 +13,7 @@ mod service;
 
 pub use releases::parse_releases;
 pub use rows::{UpdateRow, Upstream, checkable, row};
-pub use schedule::PlannedCheck;
+pub use schedule::{PlannedCheck, node_delay};
 pub use service::{PackageUpdates, check_policy};
 
 #[cfg(test)]

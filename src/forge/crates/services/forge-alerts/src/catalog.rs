@@ -28,6 +28,8 @@ pub const APP_DEPLOY_STATUS: &str = "app.deploy.status";
 pub const PACKAGE_STATE: &str = "package.state";
 /// A package installation's lifecycle status.
 pub const PACKAGE_STATUS: &str = "package.status";
+/// The update a package installation is offered (D-323).
+pub const PACKAGE_UPDATE: &str = "package.update";
 /// Days until an uploaded ingress certificate expires.
 pub const TLS_CERT_EXPIRES: &str = "tls.cert.expires_in_days";
 /// Registry checks of a watched image tag that failed in a row.
@@ -41,6 +43,7 @@ pub const CONTROL_PLANE_SUBJECTS: &[&str] = &[
     APP_DEPLOY_STATUS,
     PACKAGE_STATE,
     PACKAGE_STATUS,
+    PACKAGE_UPDATE,
     TLS_CERT_EXPIRES,
     TAG_WATCH_FAILURES,
 ];
@@ -194,6 +197,12 @@ const DEFS: &[Def] = &[
         ],
         ScopeKind::Installations,
         "A package installation's lifecycle status.",
+    ),
+    state(
+        PACKAGE_UPDATE,
+        &["none", "revision", "patch", "minor", "major"],
+        ScopeKind::Installations,
+        "The update offered for a package installation, by size (`revision`: the same version, packaged again, often a security fix). `none` when it is current, or the update was skipped or put off.",
     ),
     Def {
         source: SubjectSource::ControlPlane,
@@ -717,6 +726,16 @@ fn build() -> Vec<AlertTemplate> {
             PACKAGE_STATUS,
             Installations,
             spec(is(&["failed"]), Mode::Immediate, plain()),
+        ),
+        t(
+            "package-update-available",
+            Database,
+            "Package update available",
+            "A newer version of an installed package is offered. Clears once it is updated, skipped or put off.",
+            Info,
+            PACKAGE_UPDATE,
+            Installations,
+            spec(is(&["revision", "patch", "minor", "major"]), Mode::Immediate, plain()),
         ),
         t(
             "database-host-disk-filling",

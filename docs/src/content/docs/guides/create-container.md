@@ -51,6 +51,7 @@ before you save.
 3. Enter the **Name**. It is also the stack name, lower-cased, so pick one
    that is unique in the environment.
 4. Enter the **Image**, such as `nginx:1.27` or `ghcr.io/<org>/app:<tag>`.
+   **Choose version** lists the image's tags, newest first.
    Pin a tag rather than `latest`, so a later restart runs the same code.
    Private images need a [registry added in Forge](/docs/guides/registries/).
 

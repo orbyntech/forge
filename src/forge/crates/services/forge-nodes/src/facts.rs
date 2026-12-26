@@ -153,6 +153,8 @@ pub fn keep(v: &Value) -> Value {
         // at both on every edge before it moves traffic.
         forge_core::tags::RULE_WEIGHTS_FACT,
         forge_core::tags::TCP_PROBE_FACT,
+        // Lists the versions of a package and installs an exact one (D-323).
+        crate::package_versions::VERSIONS_FACT,
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -328,6 +330,10 @@ mod tests {
         // A rollout reads these of every edge.
         let k = keep(&serde_json::json!({ "rule_weights": true, "tcp_probe": true }));
         assert_eq!((k["rule_weights"].as_bool(), k["tcp_probe"].as_bool()), (Some(true), Some(true)));
+
+        // Without this no node is asked for its package versions.
+        let k = keep(&serde_json::json!({ "package_versions": true }));
+        assert_eq!(k["package_versions"], true);
     }
 
     /// Found on the lab: the control plane's own node was listed (and given

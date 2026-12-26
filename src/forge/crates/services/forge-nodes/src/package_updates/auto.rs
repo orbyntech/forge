@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use forge_catalog::versions::{UpdateKind, classify};
+use forge_catalog::versions::UpdateKind;
 use forge_core::model::{AuditEvent, AuditOutcome};
 use forge_core::node_jobs::AppliedBy;
 use forge_core::{DomainError, DomainResult, EntityRef, InstallationId};
@@ -46,14 +46,28 @@ impl PackageUpdates {
             }
         };
 
+        // A skipped or postponed update is not applied either.
+        let notices = match self.notices().await {
+            Ok(n) => n,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot read update notices; skipping this update pass");
+
+                return Vec::new();
+            }
+        };
+
+        let now = self.clock.now();
         let mut to_check = Vec::new();
 
         // A check runs as the principal of the last job, so there must be one.
         for i in all.iter().filter(|i| checkable(i) && i.last_job_id.is_some()) {
             let auto = i.update_policy == forge_core::model::UpdatePolicy::AutoPatch
+                && !notices.get(&i.id).zip(i.versions.as_ref()).is_some_and(|(n, v)| n.is_quiet(&v.candidate, now))
                 && i.versions
                     .as_ref()
-                    .and_then(|v| classify(&v.installed, &v.candidate))
+                    .and_then(|v| {
+                        forge_catalog::update_kind(forge_catalog::find(&i.package)?, &v.installed, &v.candidate)
+                    })
                     .is_some_and(|k| matches!(k, UpdateKind::Patch | UpdateKind::Revision));
             let owner = enabled_by.get(&auto_patch_key(i.id)).and_then(|v| serde_json::from_str::<AppliedBy>(v).ok());
 
@@ -100,8 +114,9 @@ impl PackageUpdates {
                 && let Some(build) = i.versions.as_ref().map(|v| v.candidate.clone())
             {
                 let principal = owner.principal;
-                let outcome =
-                    self.start_update(i, &build, RunAs { principal: principal.clone(), context: owner.context }).await;
+                let outcome = self
+                    .start_update(i, &build, false, RunAs { principal: principal.clone(), context: owner.context })
+                    .await;
                 let ev = AuditEvent::new(
                     "system:package-updates",
                     forge_core::audit_actions::PACKAGE_UPDATE,

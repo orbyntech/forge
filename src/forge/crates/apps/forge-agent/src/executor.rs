@@ -216,6 +216,9 @@ impl LocalExecutor {
                 // Pushes native service container states for the service
                 // reconciler (D-177).
                 "app_states": cfg!(unix),
+                // Lists the versions of a package and installs an exact one
+                // of every package (D-323). Older agents omit it.
+                "package_versions": true,
                 "docker_version": caps.docker_version,
                 // forge-dns on fabric nodes: running, stopped or missing.
                 "forge_dns": forge_dns_status().await,

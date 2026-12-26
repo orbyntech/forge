@@ -43,6 +43,7 @@ forge-stacks.workspace = true
 forge-plugin-host.workspace = true
 forge-sdk.workspace = true
 forge-api-types = { workspace = true, features = ["schema"] }
+forge-registry.workspace = true
 forge-ssh.workspace = true
 forge-docker.workspace = true
 http-body-util.workspace = true

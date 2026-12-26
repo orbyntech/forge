@@ -89,6 +89,9 @@ in Node, without a browser; stub `fetch`, `document` or `WebSocket` with
 | `src/pages/Team.tsx`, `src/pages/Secrets.tsx` | `/team?tab=members\|access\|roles\|accounts` (the old `/members` and `/access` redirect) and `/secrets?tab=vault\|nodes\|registries` (the old `/vault` and `/settings/registries` redirect) |
 | `src/components/tunnels/` | Port tunnels (D-100): `parts.tsx` (`TunnelTable`, target links, `tunnelCommand`), `CreateGrant.tsx`, `ServicePorts.tsx` (the read-only **Ports** block on service, stack and package pages), `MyTunnels.tsx` (Settings → Tunnels). `pages/Tunnels.tsx` is **Admin → Tunnels & SFTP**. Hooks `useTunnels`, `useTunnelHistory`, `useTunnelGrants`, `useServicePorts` never throw; an older server without the endpoints yields `supported: false` |
 | `src/components/UpdateBadge.tsx` | Header pill when a newer Forge release is out; links to `/admin/updates` (`pages/ForgeUpdates.tsx`). Both use `useForgeUpdate`, `useForgeReleases` and `useApplyForgeUpdate` from `api/hooks.ts` |
+| `src/components/versions/` | The version picker (D-323): `VersionPicker` with a wrapper for packages and one for images, and the install wizard's version step. Data in `api/packageVersions.ts` |
+| `src/components/updates/` | Package updates: the dashboard card, the badge, the update dialog and the row menu (skip, remind, go back). Data in `api/packageUpdates.ts` |
+| `src/components/NotificationBell.tsx` | The bell: firing alerts, and package updates this browser has not shown yet (kept in `localStorage`) |
 | `src/pages/` | One file per route, lazy-loaded |
 
 `src/app/Layout.tsx` renders the terminal pop-out windows (`/popout/…`) and

@@ -9,7 +9,7 @@ pkg_running() { java -cp "$TC/lib/catalina.jar" org.apache.catalina.util.ServerI
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  os_install "$(pinned "$OS_PKG")"
+  os_install "$(pinned "$OS_PKG")" $(siblings)
   # The HTTP connector: <Connector port="8080" protocol="HTTP/1.1" …
   sed -i "s/<Connector port=\"[0-9]*\" protocol=\"HTTP\/1.1\"/<Connector port=\"$FORGE_P_PORT\" protocol=\"HTTP\/1.1\"/" "$TCCONF/server.xml"
   if [ "$FORGE_P_BIND" != all ] && ! grep -q 'address="127.0.0.1" protocol="HTTP/1.1"' "$TCCONF/server.xml"; then

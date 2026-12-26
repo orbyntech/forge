@@ -1803,7 +1803,7 @@ waits for the window. Without flags, the command shows the watch.
 
 Only single-container services can watch a tag: not native services, not
 Swarm services, not stacks, and not an image pinned to a digest. The
-server asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored in
+server asks only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored in
 Forge (with their credential), over HTTPS. A service with privileged
 settings redeploys only when an earlier deploy with MFA approved those
 settings on each node; otherwise the change is held and audited as

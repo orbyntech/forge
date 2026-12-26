@@ -4,17 +4,15 @@ OS_PKG=rabbitmq-server
 SERVICE=rabbitmq-server
 PROC=beam.smp
 KEYS=https://github.com/rabbitmq/signing-keys/releases/download/3.0
-pkg_running() { rabbitmqctl -q version 2>/dev/null; }
-pkg_install() {
-  need_supported
-  port_free "$FORGE_P_PORT"
+# Erlang may print a warning first.
+pkg_running() { rabbitmqctl -q version 2>/dev/null | grep -m1 -E '^[0-9]+\.'; }
+pkg_repo() {
   case "$(os_family)" in
     deb)
       case "$OS_ID" in *ubuntu*) dist=ubuntu ;; *) dist=debian ;; esac
-      apt_repo rabbitmq-erlang "$KEYS/cloudsmith.rabbitmq-erlang.E495BB49CC4BBE5B.key" \
-        "https://ppa1.rabbitmq.com/rabbitmq/rabbitmq-erlang/deb/$dist $CODENAME main"
-      apt_repo rabbitmq-server "$KEYS/cloudsmith.rabbitmq-server.9F4587F226208342.key" \
-        "https://ppa1.rabbitmq.com/rabbitmq/rabbitmq-server/deb/$dist $CODENAME main"
+      key="$KEYS/rabbitmq-release-signing-key.asc"
+      apt_repo rabbitmq-erlang "$key" "https://deb1.rabbitmq.com/rabbitmq-erlang/$dist/$CODENAME $CODENAME main"
+      apt_repo rabbitmq-server "$key" "https://deb1.rabbitmq.com/rabbitmq-server/$dist/$CODENAME $CODENAME main"
       ;;
     rpm)
       rpm_repo rabbitmq-erlang "https://yum1.rabbitmq.com/erlang/el/$EL_MAJOR/$RPM_ARCH" \
@@ -23,6 +21,11 @@ pkg_install() {
         "$KEYS/cloudsmith.rabbitmq-server.9F4587F226208342.key"
       ;;
   esac
+}
+pkg_install() {
+  need_supported
+  port_free "$FORGE_P_PORT"
+  pkg_repo
   os_install "$(pinned rabbitmq-server)"
   install -d -m 0755 /etc/rabbitmq
   {

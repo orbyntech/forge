@@ -205,6 +205,10 @@ pub struct FromTemplateInput {
     /// Variable values; empty secrets are generated.
     #[serde(default)]
     pub values: BTreeMap<String, String>,
+    /// The template's compose file with other image versions, instead of its
+    /// own. Checked like the content of any stack.
+    #[serde(default)]
+    pub content: Option<String>,
 }
 
 /// `POST /stacks/from-template`: a compose stack from a template, through
@@ -218,14 +222,20 @@ pub async fn from_template(
         .ok_or_else(|| ApiError::bad_request(format!("unknown template `{}`", input.template)))?;
     let env = forge_catalog::stack_templates::render_env(t, &input.values, forge_secrets::crypto::random_token::<24>)
         .map_err(ApiError::bad_request)?;
+
+    let note = match &input.content {
+        Some(c) if c != t.compose => format!("from the {} template, edited", t.title),
+        _ => format!("from the {} template", t.title),
+    };
+
     let stack_input = CreateInput {
         environment_id: input.environment_id,
         server_id: input.server_id,
         name: input.name,
-        content: t.compose.to_owned(),
+        content: input.content.unwrap_or_else(|| t.compose.to_owned()),
         env: Some(env),
         dir: None,
-        note: Some(format!("from the {} template", t.title)),
+        note: Some(note),
     };
 
     create(State(state), caller, Json(stack_input)).await

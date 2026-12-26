@@ -5,7 +5,7 @@ UPGRADE_WITH="mariadb-client mariadb-common mariadb-server-core mariadb-client-c
 pkg_running() { mysql -N -e 'SELECT VERSION()' 2>/dev/null | sed 's/-.*//'; }
 pkg_install() {
   need_supported
-  os_install "$(pinned mariadb-server)"
+  os_install "$(pinned mariadb-server)" $(siblings)
   case "$(os_family)" in
     rpm) cnf=/etc/my.cnf.d/90-forge.cnf ;;
     *) cnf=/etc/mysql/mariadb.conf.d/90-forge.cnf ;;

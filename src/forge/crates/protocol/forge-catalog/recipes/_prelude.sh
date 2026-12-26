@@ -17,6 +17,9 @@ CONTAINER=""      # or the container name, for container packages
 OS_PKG=""         # the OS package whose version is the installed build (apt/dnf)
 UPGRADE_WITH=""   # sibling packages released with OS_PKG (same build), upgraded together
 BUILD="${FORGE_PKG_BUILD:-}"  # exact build to install or upgrade to (validated)
+IMAGE=""          # container packages: the image repository, without a tag
+NO_HOLD=""        # set for packages the OS itself needs: never held back
+PROBE=""          # a scratch folder while versions are listed; the node is not changed
 
 log() { printf 'forge: %s\n' "$*"; }
 # step <command…>: shows the command about to run, shell style (`$ …`), in
@@ -53,8 +56,20 @@ has_systemd() { [ -d /run/systemd/system ]; }
 APT_LOCK="-o DPkg::Lock::Timeout=300"
 APT_UPDATED=""
 apt_update() { [ -n "$APT_UPDATED" ] || { step apt-get update; apt-get $APT_LOCK update -q; APT_UPDATED=1; }; }
-apt_install() { need_debian; apt_update; step apt-get install -y "$@"; apt-get $APT_LOCK install -y -q --no-install-recommends "$@"; }
-apt_remove() { apt-get $APT_LOCK purge -y -qq "$@" >/dev/null 2>&1 || true; apt-get $APT_LOCK autoremove -y -qq >/dev/null 2>&1 || true; }
+# With an exact build the package may be held at another one (os_hold).
+# The packages built from the same source then follow the exact build too:
+# they often need each other at the same version.
+apt_install() { need_debian; apt_update; apt_follow; step apt-get install -y "$@"; apt-get $APT_LOCK $APT_PIN install -y -q --no-install-recommends ${BUILD:+--allow-change-held-packages} "$@"; }
+APT_PIN=""
+apt_follow() {
+  [ -n "$BUILD" ] && [ -n "$OS_PKG" ] && [ -z "$APT_PIN" ] || return 0
+  _src="$(apt-cache show "$OS_PKG=$BUILD" 2>/dev/null | awk '/^Source:/ {print $2; exit}')"
+  _prefs="$(mktemp)"; chmod 0644 "$_prefs"
+  [ ! -f /etc/apt/preferences ] || cat /etc/apt/preferences > "$_prefs"
+  printf '\nPackage: src:%s\nPin: version %s\nPin-Priority: 1001\n' "${_src:-$OS_PKG}" "$BUILD" >> "$_prefs"
+  APT_PIN="-o Dir::Etc::Preferences=$_prefs"
+}
+apt_remove() { apt-mark unhold "$@" >/dev/null 2>&1 || true; apt-get $APT_LOCK purge -y -qq "$@" >/dev/null 2>&1 || true; apt-get $APT_LOCK autoremove -y -qq >/dev/null 2>&1 || true; }
 installed_deb() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed"; }
 
 # apt_repo <name> <key-url> <deb-line-without-signed-by>
@@ -63,6 +78,12 @@ installed_deb() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "insta
 # never block later apt runs on the node.
 apt_repo() {
   need_debian
+  if [ -n "$PROBE" ]; then
+    grep -qsF " $3" "/etc/apt/sources.list.d/forge-$1.list" && return 0  # already on the node
+    # Only read for version numbers: an install checks the signing key.
+    echo "deb [trusted=yes] $3" > "$PROBE/sources/forge-$1.list"
+    return 0
+  fi
   apt_install ca-certificates curl gnupg
   install -d -m 0755 /etc/apt/keyrings
   _key="/etc/apt/keyrings/forge-$1.gpg"
@@ -94,6 +115,70 @@ pinned() {
   if [ -z "$BUILD" ]; then echo "$1"; return; fi
   case "$(pkg_mgr)" in apt) echo "$1=$BUILD" ;; *) echo "$1-$BUILD" ;; esac
 }
+# A build without its epoch: RPM packages of one release may differ in it.
+no_epoch() { echo "${1#*:}"; }
+# pinned_if <pkg>: at the requested build when the repositories offer the
+# package at it, else the bare package.
+pinned_if() {
+  if [ -n "$BUILD" ]; then
+    _b="$(os_installed "$1")"
+    if [ -n "$_b" ] && [ "$(no_epoch "$_b")" = "$(no_epoch "$BUILD")" ]; then ( BUILD="$_b"; pinned "$1" ); return; fi
+    _b="$(os_builds "$1" | while read -r _o; do [ "$(no_epoch "$_o")" = "$(no_epoch "$BUILD")" ] || continue; echo "$_o"; break; done)"
+    if [ -n "$_b" ]; then ( BUILD="$_b"; pinned "$1" ); return; fi
+  fi
+  echo "$1"
+}
+# The packages released with OS_PKG, at the requested build. An older build
+# needs them named, or the package manager picks their newest one.
+siblings() {
+  [ -n "$BUILD" ] || return 0
+  for _s in $UPGRADE_WITH; do _p="$(pinned_if "$_s")"; [ "$_p" = "$_s" ] || echo "$_p"; done
+}
+# os_builds <pkg>: every build the node's repositories offer, newest first.
+os_builds() {
+  case "$(pkg_mgr)" in
+    apt) apt-cache $APT_PROBE madison "$1" 2>/dev/null | awk -F'|' '{gsub(/ /, "", $2); if (!seen[$2]++) print $2}' ;;
+    dnf|yum) "$(pkg_mgr)" -q $DNF_PROBE repoquery --showduplicates --arch "$RPM_ARCH,noarch" --qf '%{evr}\n' "$1" 2>/dev/null \
+      | grep . | sort -Vru ;;
+  esac
+}
+APT_PROBE=""
+DNF_PROBE=""
+os_offers() { os_builds "$1" | grep -qxF "$2"; }
+# Keeps the installed build in place when the node's packages are upgraded
+# outside Forge. Forge's own updates move it.
+hold_list() {
+  _cur="$(no_epoch "$(os_installed "$OS_PKG")")"
+  echo "$OS_PKG"
+  for _s in $UPGRADE_WITH; do [ "$(no_epoch "$(os_installed "$_s")")" != "$_cur" ] || echo "$_s"; done
+}
+os_hold() {
+  [ -z "$NO_HOLD" ] && [ -n "$OS_PKG" ] && [ -n "$(os_installed "$OS_PKG")" ] || return 0
+  case "$(pkg_mgr)" in
+    # shellcheck disable=SC2046
+    apt) apt-mark hold $(hold_list) >/dev/null ;;
+    dnf|yum)
+      "$DNF_BIN" -q versionlock list >/dev/null 2>&1 || "$DNF_BIN" install -y -q 'dnf-command(versionlock)' >/dev/null 2>&1 || true
+      # shellcheck disable=SC2046
+      "$DNF_BIN" -q versionlock add $(hold_list) >/dev/null 2>&1 \
+        || log "warning: could not lock $OS_PKG; a dnf upgrade on this node can move it" ;;
+  esac
+}
+os_unhold() {
+  case "$(pkg_mgr)" in
+    # shellcheck disable=SC2046
+    apt) apt-mark unhold $(hold_list) >/dev/null 2>&1 || true ;;
+    # shellcheck disable=SC2046
+    dnf|yum) "$DNF_BIN" -q versionlock delete $(hold_list) >/dev/null 2>&1 || true ;;
+  esac
+}
+os_held() {
+  case "$(pkg_mgr)" in
+    apt) apt-mark showhold "$1" 2>/dev/null | grep -q . ;;
+    dnf|yum) "$DNF_BIN" -q versionlock list 2>/dev/null | grep -qF "$1" ;;
+    *) return 1 ;;
+  esac
+}
 # Refreshes package indexes at most once an hour (read-only otherwise).
 os_refresh() {
   case "$(pkg_mgr)" in
@@ -103,7 +188,7 @@ os_refresh() {
 }
 os_installed() {
   case "$(pkg_mgr)" in
-    apt) dpkg-query -W -f='${Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^install ok installed //p' ;;
+    apt) dpkg-query -W -f='${Status} ${Version}' "$1" 2>/dev/null | sed -n 's/^\(install\|hold\) ok installed //p' ;;
     dnf|yum) rpm -q --qf '%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}\n' "$1" 2>/dev/null | grep -v 'not installed' | tail -1 || true ;;
   esac
 }
@@ -113,34 +198,76 @@ os_candidate() {
     dnf|yum) "$(pkg_mgr)" -q repoquery --latest-limit 1 --arch "$RPM_ARCH,noarch" --qf '%{evr}' "$1" 2>/dev/null | tail -1 || true ;;
   esac
 }
-# Upgrades OS_PKG (and installed UPGRADE_WITH siblings) to BUILD, or to the
-# newest candidate, without touching other packages.
+# Moves OS_PKG (and installed UPGRADE_WITH siblings) to BUILD, or to the
+# newest candidate, without touching other packages. With GO_BACK set, BUILD
+# may be older than what is installed.
+GO_BACK=""
 os_upgrade() {
   _pkgs="$(pinned "$1")"
-  _cur="$(os_installed "$1")"
+  _cur="$(no_epoch "$(os_installed "$1")")"
+  _held=""; if os_held "$1"; then _held=1; os_unhold; fi
   for _p in $UPGRADE_WITH; do
     # Only siblings on the same build as the main package move with it.
-    if [ -n "$_cur" ] && [ "$(os_installed "$_p")" = "$_cur" ]; then _pkgs="$_pkgs $(pinned "$_p")"; fi
+    if [ -n "$_cur" ] && [ "$(no_epoch "$(os_installed "$_p")")" = "$_cur" ]; then _pkgs="$_pkgs $(pinned_if "$_p")"; fi
   done
   case "$(pkg_mgr)" in
     # shellcheck disable=SC2086
-    apt) apt_update; apt-get $APT_LOCK install -y -qq --only-upgrade --no-install-recommends            -o Dpkg::Options::=--force-confold $_pkgs >/dev/null ;;
+    apt) apt_update; apt_follow; apt-get $APT_LOCK $APT_PIN install -y -qq --only-upgrade --no-install-recommends ${GO_BACK:+--allow-downgrades} \
+           -o Dpkg::Options::=--force-confold $_pkgs >/dev/null || { [ -z "$_held" ] || os_hold; die "apt could not install $_pkgs"; } ;;
     # shellcheck disable=SC2086
-    dnf|yum) "$(pkg_mgr)" -y -q upgrade $_pkgs >/dev/null ;;  # changed configs are kept (.rpmnew)
+    dnf|yum) _verb=upgrade; [ -z "$GO_BACK" ] || _verb=downgrade
+      "$(pkg_mgr)" -y -q $_verb $_pkgs >/dev/null || { [ -z "$_held" ] || os_hold; die "dnf could not install $_pkgs"; } ;;  # changed configs are kept (.rpmnew)
     *) die "no supported package manager on this node" ;;
   esac
+  [ -z "$_held" ] || os_hold
 }
 json_str() { printf '"%s"' "$(printf '%s' "$1" | tr -cd 'A-Za-z0-9.+~:_ ()/-' | cut -c1-120)"; }
 # Recipes may override: prints the version the running service reports.
 pkg_running() { :; }
 # Recipes may override: what to do after the OS package was upgraded.
 pkg_after_upgrade() { if [ -n "$CONTAINER$SERVICE" ]; then pkg_restart; fi; }
+# Newest first by version, so the cut in json_list drops the oldest.
+sort_builds() { awk '{v = $0; sub(/^[0-9]+:/, "", v); print v "\t" $0}' | sort -t "$(printf '\t')" -k1,1Vr | cut -f2-; }
+json_list() { # one string per line on stdin
+  _n=0; printf '['
+  while read -r _l; do
+    [ -n "$_l" ] || continue
+    [ "$_n" = 0 ] || printf ','
+    json_str "$_l"; _n=$((_n + 1)); [ "$_n" -lt 40 ] || break
+  done
+  printf ']'
+}
 pkg_versions() {
+  if [ -n "$CONTAINER" ]; then ctr_versions; return; fi
   if [ -z "$OS_PKG" ]; then echo '{"manager":"manual"}'; return; fi
   os_refresh
   _run="$(pkg_running 2>/dev/null | head -1 || true)"
-  printf '{"manager":%s,"package":%s,"installed":%s,"candidate":%s,"running":%s}
-'     "$(json_str "$(pkg_mgr)")" "$(json_str "$OS_PKG")" "$(json_str "$(os_installed "$OS_PKG")")"     "$(json_str "$(os_candidate "$OS_PKG")")" "$(json_str "$_run")"
+  _hold=false; if os_held "$OS_PKG"; then _hold=true; fi
+  printf '{"manager":%s,"package":%s,"installed":%s,"candidate":%s,"running":%s,"held":%s,"available":%s}\n' \
+    "$(json_str "$(pkg_mgr)")" "$(json_str "$OS_PKG")" "$(json_str "$(os_installed "$OS_PKG")")" \
+    "$(json_str "$(os_candidate "$OS_PKG")")" "$(json_str "$_run")" "$_hold" "$(os_builds "$OS_PKG" | json_list)"
+}
+# Recipes override pkg_repo to add the vendor's repository, and pkg_builds
+# when the versions do not come from OS_PKG in a package repository.
+pkg_repo() { :; }
+pkg_builds() { os_builds "$OS_PKG"; }
+# pkg_available: the builds an install could use, newest first. The vendor
+# repository is read from a scratch folder; nothing on the node changes.
+pkg_available() {
+  _dir="$PROBE/$VERSION"; rm -rf "$_dir"
+  mkdir -p "$_dir/sources" "$_dir/lists/partial" "$_dir/cache/archives/partial"
+  chmod -R 0755 "$PROBE"  # apt fetches as its own user
+  ( PROBE="$_dir"; pkg_repo ) >/dev/null
+  pkg_builds
+  [ -n "$(ls "$_dir/sources")" ] || return 0
+  case "$(pkg_mgr)" in
+    apt)
+      APT_PROBE="-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=$_dir/sources -o Dir::State::lists=$_dir/lists -o Dir::Cache=$_dir/cache"
+      # shellcheck disable=SC2086
+      apt-get $APT_LOCK $APT_PROBE update -qq >&2 || log "warning: the vendor repository of $ID $VERSION could not be read" >&2 ;;
+    dnf|yum) DNF_PROBE="--setopt=reposdir=$_dir/sources --setopt=cachedir=$_dir/cache" ;;
+  esac
+  pkg_builds
 }
 
 # ---------------------------------------------------------------- deb + rpm
@@ -156,12 +283,13 @@ os_install() {
 os_remove() {
   case "$(os_family)" in
     deb) apt_remove "$@" ;;
-    rpm) "$DNF_BIN" remove -y -q "$@" >/dev/null 2>&1 || true ;;
+    rpm) "$DNF_BIN" -q versionlock delete "$@" >/dev/null 2>&1 || true; "$DNF_BIN" remove -y -q "$@" >/dev/null 2>&1 || true ;;
   esac
 }
 # rpm_repo <name> <baseurl> <gpg-key-url>
 rpm_repo() {
-  cat > "/etc/yum.repos.d/forge-$1.repo" <<REPO
+  _repos="${PROBE:+$PROBE/sources}"
+  cat > "${_repos:-/etc/yum.repos.d}/forge-$1.repo" <<REPO
 [forge-$1]
 name=forge-$1
 baseurl=$2
@@ -169,6 +297,7 @@ enabled=1
 gpgcheck=1
 gpgkey=$3
 REPO
+  [ -z "$PROBE" ] || return 0
   # Checked at once; a repository dnf cannot use is removed again.
   if ! "$DNF_BIN" -q makecache --disablerepo='*' --enablerepo="forge-$1" >/dev/null 2>&1; then
     rm -f "/etc/yum.repos.d/forge-$1.repo"
@@ -176,10 +305,17 @@ REPO
   fi
 }
 # rpm_repo_file <name> <url of a .repo file>
-rpm_repo_file() { curl -fsSL --retry 3 "$2" -o "/etc/yum.repos.d/forge-$1.repo"; }
+rpm_repo_file() { _repos="${PROBE:+$PROBE/sources}"; curl -fsSL --retry 3 "$2" -o "${_repos:-/etc/yum.repos.d}/forge-$1.repo"; }
+# The distribution's own module of this name would shadow the vendor's.
+module_off() { [ -n "$PROBE" ] || "$DNF_BIN" -qy module disable "$1" >/dev/null 2>&1 || true; }
 # EPEL (and CRB, which EPEL packages often need) on RHEL-likes.
 epel_enable() {
   rpm -q epel-release >/dev/null 2>&1 && return 0
+  if [ -n "$PROBE" ]; then
+    rpm_repo epel "https://dl.fedoraproject.org/pub/epel/$EL_MAJOR/Everything/$RPM_ARCH/" \
+      "https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-$EL_MAJOR"
+    return 0
+  fi
   "$DNF_BIN" install -y -q epel-release >/dev/null 2>&1 \
     || "$DNF_BIN" install -y -q "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$EL_MAJOR.noarch.rpm" >/dev/null
   "$DNF_BIN" config-manager --set-enabled crb >/dev/null 2>&1 \
@@ -292,6 +428,64 @@ svc() { # svc start|stop|restart|enable|disable|status <name>
 need_docker() { command -v docker >/dev/null 2>&1 || die "Docker is not installed on this node; install the Docker Engine package first"; }
 ctr_status() { docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null | grep -q true && echo running || echo stopped; }
 
+# The tag to run: the exact version, else the one the recipe gives its channel.
+ctr_tag() { echo "${BUILD:-$1}"; }
+# The tag of the installed container, or nothing.
+ctr_now() { docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null | sed -n "s|^$IMAGE:\([^@]*\).*|\1|p"; }
+ctr_label() { docker inspect -f "{{index .Config.Labels \"$1\"}}" "$CONTAINER" 2>/dev/null | grep -v '^<no value>$' | grep . || true; }
+# What the container runs: its tag, the image's digest and the version the
+# image names in its labels.
+ctr_versions() {
+  if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
+    echo '{"manager":"docker"}'; return
+  fi
+  _ref="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")"; _ref="${_ref%%@*}"
+  _digest="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$(docker inspect -f '{{.Image}}' "$CONTAINER")" 2>/dev/null \
+    | sed -n "s|^$IMAGE@||p" | head -1)"
+  # Not the OCI version label: many images inherit the one of their base image.
+  _run="$(ctr_label com.microsoft.version)"
+  printf '{"manager":"docker","package":%s,"installed":%s,"candidate":"","running":%s,"digest":%s}\n' \
+    "$(json_str "$IMAGE")" "$(json_str "${_ref##*:}")" "$(json_str "$_run")" "$(json_str "$_digest")"
+}
+# Waits until the container is up and stays up (its health check, if any).
+ctr_settled() {
+  _i=0; _up=0
+  while [ "$_i" -lt "${1:-90}" ]; do
+    _st="$(docker inspect -f '{{.State.Running}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$CONTAINER" 2>/dev/null)"
+    case "$_st" in
+      "true 0 healthy") return 0 ;;
+      "true 0 none") _up=$((_up + 1)); [ "$_up" -lt 10 ] || return 0 ;;
+      "true 0 starting") ;;
+      *) return 1 ;;
+    esac
+    _i=$((_i + 1)); sleep 1
+  done
+  return 1
+}
+# Replaces the container by one of BUILD. The old one is kept, stopped,
+# until the new one stays up; otherwise it comes back. Data is a host
+# folder, so neither step touches it.
+ctr_upgrade() {
+  [ -n "$BUILD" ] || die "no version was named"
+  need_docker
+  _old="$CONTAINER-forge-previous"
+  step docker pull "$IMAGE:$BUILD"
+  docker pull -q "$IMAGE:$BUILD" >/dev/null || die "cannot pull $IMAGE:$BUILD; nothing was changed"
+  # After a crash between the two steps the old container has this name.
+  if docker inspect "$CONTAINER" >/dev/null 2>&1; then
+    if docker inspect "$_old" >/dev/null 2>&1; then docker rm -f "$CONTAINER" >/dev/null; else docker rename "$CONTAINER" "$_old"; fi
+  fi
+  docker inspect "$_old" >/dev/null 2>&1 || die "$CONTAINER is not installed"
+  step docker stop "$CONTAINER"
+  docker stop -t 60 "$_old" >/dev/null
+  if ( pkg_install ) && ctr_settled 90; then docker rm -f "$_old" >/dev/null; return 0; fi
+  docker logs --tail 20 "$CONTAINER" 2>&1 || true
+  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker rename "$_old" "$CONTAINER" && docker start "$CONTAINER" >/dev/null
+  if ctr_settled 60; then die "$IMAGE:$BUILD did not stay up; the version before it runs again"; fi
+  die "$IMAGE:$BUILD did not stay up, and the version before it does not start either; see docker logs $CONTAINER"
+}
+
 # ---------------------------------------------------------------- env file
 gen_secret() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n' | cut -c1-28; }
 pkg_env_get() { if [ -f "$PKG_ENV" ]; then sed -n "s/^$1=//p" "$PKG_ENV" | tail -1; fi; }
@@ -330,13 +524,41 @@ pkg_status() {
   fi
 }
 
+# Gives the service up to a minute to run, and checks that it stays up.
+svc_settled() {
+  [ -n "$SERVICE" ] || return 0
+  _i=0
+  until [ "$(pkg_status)" = running ]; do _i=$((_i + 1)); [ "$_i" -lt 60 ] || return 1; sleep 1; done
+  sleep 3
+  [ "$(pkg_status)" = running ]
+}
+
 forge_dispatch() {
   case "${1:-}" in
     install)
       install -d -m 0755 "$PKG_DATA" /etc/forge/pkgs
+      # Installing again repairs: it keeps the version that is there.
+      if [ -z "$BUILD" ] && [ -n "$OS_PKG" ] && os_held "$OS_PKG"; then BUILD="$(os_installed "$OS_PKG")"; fi
+      if [ -z "$BUILD" ] && [ -n "$CONTAINER" ] && command -v docker >/dev/null 2>&1; then
+        BUILD="$(ctr_now)"
+      elif [ -n "$CONTAINER" ] && command -v docker >/dev/null 2>&1; then
+        _now="$(ctr_now)"
+        [ -z "$_now" ] || [ "$_now" = "$BUILD" ] || die "$IMAGE:$_now is installed; use Update to move it to $BUILD"
+      fi
+      # An exact build is looked up in fresh indexes.
+      if [ -n "$BUILD" ] && [ -n "$OS_PKG" ] && is_debian_like; then apt_update; fi
+      if [ -n "$OS_PKG" ] && [ -n "$BUILD" ] && [ -n "$(os_installed "$OS_PKG")" ] && [ "$(os_installed "$OS_PKG")" != "$BUILD" ]; then
+        die "$OS_PKG $(os_installed "$OS_PKG") is installed; use Update to move it to $BUILD"
+      fi
       pkg_install
+      if [ -n "$OS_PKG" ] && [ -n "$BUILD" ] && [ -z "$NO_HOLD" ]; then
+        _now="$(os_installed "$OS_PKG")"
+        [ "$_now" = "$BUILD" ] || die "$OS_PKG is at $_now after the install, not $BUILD"
+        os_hold
+      fi
       pkg_env VERSION "$VERSION"
-      log "installed $ID $VERSION"
+      log "installed $ID $VERSION${BUILD:+ ($BUILD)}"
+      log "versions: $(pkg_versions)"
       pkg_status ;;
     uninstall) pkg_uninstall; rm -f "$PKG_ENV"; log "uninstalled $ID"; echo not-installed ;;
     start) pkg_start; pkg_status ;;
@@ -344,14 +566,26 @@ forge_dispatch() {
     restart) pkg_restart; pkg_status ;;
     status) pkg_status ;;
     versions) pkg_versions ;;
-    upgrade)
-      [ -n "$OS_PKG" ] || die "$ID is not installed from a package repository; update it manually"
-      [ -n "$(os_installed "$OS_PKG")" ] || die "$OS_PKG is not installed"
-      os_upgrade "$OS_PKG"
-      pkg_after_upgrade
-      _now="$(os_installed "$OS_PKG")"
-      [ -z "$BUILD" ] || [ "$_now" = "$BUILD" ] || die "$OS_PKG is at $_now after the upgrade, not $BUILD"
-      log "upgraded $OS_PKG to $_now"
+    upgrade|rollback)
+      if [ -n "$CONTAINER" ]; then
+        ctr_upgrade
+        log "updated $CONTAINER to $BUILD"
+      elif command -v pkg_move >/dev/null 2>&1; then
+        # Neither a container nor an OS package: the recipe replaces it.
+        pkg_move
+        log "updated $ID to $BUILD"
+      else
+        [ -n "$OS_PKG" ] || die "$ID is not installed from a package repository; update it manually"
+        [ -n "$(os_installed "$OS_PKG")" ] || die "$OS_PKG is not installed"
+        [ "$1" = upgrade ] || GO_BACK=1
+        os_upgrade "$OS_PKG"
+        pkg_after_upgrade
+        _now="$(os_installed "$OS_PKG")"
+        [ -z "$BUILD" ] || [ "$_now" = "$BUILD" ] || die "$OS_PKG is at $_now after the update, not $BUILD"
+        log "updated $OS_PKG to $_now"
+        log "versions: $(pkg_versions)"
+        svc_settled || die "$SERVICE does not run after the update to $_now; see its log"
+      fi
       log "state: $(pkg_status)"
       pkg_versions ;;
     *) die "unknown action ${1:-}" ;;

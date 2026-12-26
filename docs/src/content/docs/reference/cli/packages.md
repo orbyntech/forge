@@ -17,10 +17,15 @@ Every command takes the [global flags](/docs/reference/cli/#global-flags).
 | --- | --- |
 | [`forge packages catalog`](#forge-packages-catalog) | Lists the packages you can install |
 | [`forge packages installed`](#forge-packages-installed) | Lists installations on the nodes you can see |
+| [`forge packages versions`](#forge-packages-versions) | Lists the versions of a package you can install, newest first |
 | [`forge packages install`](#forge-packages-install) | Installs a package on one or more nodes, by node name or id |
 | [`forge packages updates`](#forge-packages-updates) | Lists installed, available and running builds per installation |
 | [`forge packages check`](#forge-packages-check) | Asks the nodes for fresh build information now |
 | [`forge packages update`](#forge-packages-update) | Updates one installation to its candidate build, or a build you name |
+| [`forge packages skip`](#forge-packages-skip) | Hides the update offered now |
+| [`forge packages remind`](#forge-packages-remind) | Hides an installation's updates for some days |
+| [`forge packages unskip`](#forge-packages-unskip) | Shows hidden updates again |
+| [`forge packages rollback`](#forge-packages-rollback) | Goes back to the version before the last update |
 | [`forge packages policy`](#forge-packages-policy) | Sets an installation's update policy |
 | [`forge packages action`](#forge-packages-action) | Starts, stops, restarts, checks or uninstalls an installation |
 | [`forge packages releases`](#forge-packages-releases) | Lists vendor release lines, LTS and end-of-life dates |
@@ -210,6 +215,54 @@ Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 **See also**: [`forge packages updates`](#forge-packages-updates),
 [`forge packages action`](#forge-packages-action).
 
+### forge packages versions
+
+Lists the exact versions of a package that can be installed, newest first:
+what the package repositories of your nodes offer, or the tags of the image
+for container packages. Any signed-in user can run it; only nodes you may
+`view` count. `--refresh` needs `server.manage` on the nodes (**Operator** or
+higher).
+
+**Synopsis**
+
+```text
+forge packages versions [OPTIONS] <PACKAGE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<package>` | catalog id | — | yes | The package | `postgresql` |
+| `--search <TEXT>` | string | none | no | Only versions or release lines that match | `--search 17.` |
+| `--node <NODE>` | node id, host name or display name; repeatable | every node you see | no | Only what these nodes offer | `--node lab-c` |
+| `--prerelease` | flag | off | no | Also previews, betas and release candidates | `--prerelease` |
+| `--refresh` | flag | off | no | Read the list again first, and wait up to three minutes for the nodes. A list read in the last five minutes is not read again | `--refresh` |
+| `--limit`, `--page`, `--all` | | `50`, `1`, off | no | Paging, as for [`updates`](#forge-packages-updates) | `--all` |
+
+**Examples**
+
+```sh
+# The versions of PostgreSQL 17
+forge packages versions postgresql --search 17.
+# Ask one node again, and print the version numbers
+forge -o json packages versions docker --node <node-name> --refresh | jq -r '.result[].version'
+```
+
+**Output**
+
+The columns are `VERSION`, `CHANNEL` (the catalog version it belongs to),
+`LINE` (the release line), `RELEASED`, `EOL` and `NOTES`: `recommended`,
+`latest`, `LTS`, `pre-release` and `end of life`. Where the versions come from
+and when they were read is printed to stderr, and so is the reason when the
+last read failed and an older list is shown.
+
+Exit codes: `0` success; `3` not signed in; `4` permission denied; `6` no such
+package or node; `9` server unreachable.
+
+**See also**: [`forge packages install`](#forge-packages-install),
+[Choose a version](/docs/guides/app-store/#choose-a-version).
+
 ### forge packages install
 
 Installs a package on one or more nodes. Forge checks every node first, so
@@ -220,7 +273,7 @@ per node. Needs `package.manage` on every node, with an MFA-verified session
 **Synopsis**
 
 ```text
-forge packages install --package <PACKAGE> --node <NODE> [--node <NODE>…] [--version <VERSION>] [--param <KEY=VALUE>…]
+forge packages install <PACKAGE> --node <NODE> [--node <NODE>…] [--version <VERSION>] [--param <KEY=VALUE>…]
 forge packages install --file <FILE>
 ```
 
@@ -231,18 +284,18 @@ combined: `--file` conflicts with every other flag.
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--package <PACKAGE>` | catalog id | — | yes, unless `--file` | The package to install, as [`forge packages catalog`](#forge-packages-catalog) lists it | `--package nginx` |
+| `<package>` | catalog id | — | yes, unless `--file` | The package to install, as [`forge packages catalog`](#forge-packages-catalog) lists it. `--package <PACKAGE>` is the same | `nginx` |
 | `--node <NODE>` | node id, host name or display name; repeatable | — | yes, unless `--file` | A node to install on. Repeat for more nodes (1 to 100). Each name must match exactly one node you can see; an ambiguous name exits with `2` and lists the ids | `--node lab-b --node lab-c` |
-| `--version <VERSION>` | string | the package's first catalog version | no | One of the package's `versions` in the catalog. Without it, the CLI reads the catalog and takes the first version, the catalog default | `--version 8.3` |
+| `--version <VERSION>` | string | the package's first channel | no | An exact version from [`forge packages versions`](#forge-packages-versions), or one of the package's `versions` in the catalog (a channel). A channel installs the newest version the node knows of it. Without it, the CLI reads the catalog and takes the first channel | `--version 17.10` |
 | `--param <KEY=VALUE>` | `KEY=VALUE`; repeatable | none | no | A value for one of the package's `params`. The value may be empty and may contain `=`. Missing keys take the parameter's default | `--param listen_port=8080` |
-| `--file <FILE>` | path, `@<path>` or `@-` | — | yes, unless `--package` and `--node` | The install request as JSON (fields below). `@-` reads it from stdin. Node names are not accepted in the file | `--file install.json` |
+| `--file <FILE>` | path, `@<path>` or `@-` | — | yes, unless `<package>` and `--node` | The install request as JSON (fields below). `@-` reads it from stdin. Node names are not accepted in the file | `--file install.json` |
 
 The flags build the same body as the file. The JSON body:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `package` | string | — (required) | Package id from the catalog, such as `nginx` |
-| `version` | string | — (required) | One of the package's `versions` in the catalog, such as `stable` |
+| `version` | string | — (required) | An exact version such as `17.10`, or one of the package's `versions` in the catalog, such as `stable` |
 | `params` | object of strings | `{}` | Values for the package's `params`, keyed by `key`. Missing keys take the parameter's default |
 | `server_ids` | list of node ids | — (required) | 1 to 100 nodes. Node names are not accepted |
 
@@ -263,17 +316,18 @@ Example `install.json`:
 
 :::caution
 Packages install as root on the node. Installing again on a node that
-already has the same package and version repairs it with the new
-parameters.
+already has the same package repairs it with the new parameters and keeps its
+version. Move it to another version with
+[`forge packages update`](#forge-packages-update).
 :::
 
 **Examples**
 
 ```sh
 # Install Nginx (its default version) on two nodes found by name
-forge packages install --package nginx --node lab-b --node lab-c
+forge packages install nginx --node lab-b --node lab-c
 # Install PHP 8.3 with a parameter, then wait for the job
-JOB_ID=$(forge -o json packages install --package php --version 8.3 --node <node-name> \
+JOB_ID=$(forge -o json packages install php --version 8.3 --node <node-name> \
   --param <key>=<value> | jq -r '.result[0].job.id')
 forge jobs wait "$JOB_ID"
 # Install from a file
@@ -347,10 +401,9 @@ forge -o json packages updates | jq -r '.result[] | select(.kind != null) | "\(.
 
 ```text
 $ forge packages updates
-INSTALLATION                          PACKAGE  INSTALLED                    CANDIDATE                    STATE
-01900000-0000-7000-8000-000000000041  docker   5:29.9.3-1~debian.13~trixie  5:29.9.3-1~debian.13~trixie  running
-01900000-0000-7000-8000-000000000042  docker   5:29.9.3-1~debian.13~trixie  5:29.9.3-1~debian.13~trixie  running
-01900000-0000-7000-8000-000000000043  nginx    1.26.3-3+deb13u10            1.26.3-3+deb13u10            running
+INSTALLATION                          PACKAGE  INSTALLED                    CANDIDATE                     SIZE   HIDDEN  STATE
+01900000-0000-7000-8000-000000000041  docker   5:29.9.3-1~debian.13~trixie  5:29.10.2-1~debian.13~trixie  minor  no      running
+01900000-0000-7000-8000-000000000043  nginx    1.26.3-3+deb13u10            1.26.3-3+deb13u10             -      no      running
 ```
 
 ```json
@@ -393,8 +446,16 @@ $ forge -o json packages updates
 `kind` is the size of the available update: `revision` (same upstream
 version, new package revision, such as a security backport), `patch`,
 `minor` or `major`. It is `null` when the candidate is not newer than the
-installed build, or before the first check. Packages installed from a vendor
-tarball or script are not listed.
+installed build, or before the first check. `SIZE` shows it.
+
+| Field | Meaning |
+| --- | --- |
+| `held` | The package is kept at this build on the node (`apt-mark hold`, `dnf versionlock`): an upgrade outside Forge does not move it |
+| `quiet` | The update is skipped or put off; `HIDDEN` shows it |
+| `skipped`, `snoozed_until` | The skipped build, and until when updates are hidden (epoch ms) |
+| `previous` | The build [`forge packages rollback`](#forge-packages-rollback) installs, or `null` |
+| `needs_migration` | A new major version of a package with data: the update needs `--accept-major` |
+
 `upstream.ahead_of_node` is `true` when the vendor has released a newer build
 than the node's repositories offer.
 
@@ -469,7 +530,8 @@ forge packages update [OPTIONS] <INSTALLATION>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<installation>` | installation id | — | yes | The installation to update | `<installation-id>` |
-| `--build <BUILD>` | string | the node's candidate build | no | The build to install. The server accepts only the node's current candidate, so use this to pin the build you reviewed | `--build 1.26.3-3+deb13u11` |
+| `--build <BUILD>` | string | the node's candidate build | no | The build to install. The server accepts the node's candidate or a newer build from its version list, never an older one, so use this to pin the build you reviewed | `--build 1.26.3-3+deb13u11` |
+| `--accept-major` | flag | off | needed for a new major version of a package with data | Confirms that you made a backup and accept that the data is converted. There is no way back | `--accept-major` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
 :::caution
@@ -508,13 +570,101 @@ invalid build, an invalid id, or no `--yes` where no prompt is possible; `3`
 not signed in; `4` permission denied; `5` MFA needed; `6` no such
 installation, or no candidate build without `--build` (`no_candidate`: run
 [`forge packages check`](#forge-packages-check) first); `7` no check has run
-yet, the build is not the node's candidate or is not newer than the
-installed one, or the installation is busy; `9` server unreachable.
+yet, the node does not offer the build, it is not newer than the installed one,
+`--accept-major` is missing, or the installation is busy; `9` server unreachable.
 
 **See also**: [`forge packages updates`](#forge-packages-updates),
 [`forge packages policy`](#forge-packages-policy),
 [`forge jobs wait`](/docs/reference/cli/jobs/#forge-jobs-wait),
 [Update a package](/docs/guides/app-store/#6-keep-it-updated).
+
+### forge packages skip
+
+Hides the update offered to an installation now; a newer version shows again.
+A hidden update raises no alert, and the `auto_patch` policy does not apply it. Needs `server.manage` on the node (**Operator** or higher). Audited as
+`package.update_notice`.
+
+**Synopsis**
+
+```text
+forge packages skip <INSTALLATION>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<installation>` | installation id | — | yes | The installation | `<installation-id>` |
+
+Exit codes: `0` success; `3` not signed in; `4` permission denied; `6`
+no such installation, or no update to skip; `9` server unreachable.
+
+### forge packages remind
+
+Hides all updates of an installation for some days. Needs `server.manage` on the node (**Operator** or higher). Audited as
+`package.update_notice`.
+
+**Synopsis**
+
+```text
+forge packages remind [--days <DAYS>] <INSTALLATION>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<installation>` | installation id | — | yes | The installation | `<installation-id>` |
+| `--days <DAYS>` | integer, 1 to 90 | `7` | no | How long to hide the updates | `--days 14` |
+
+Exit codes: `0` success; `2` an invalid number of days; `3` not signed in; `4` permission denied; `6`
+no such installation; `9` server unreachable.
+
+### forge packages unskip
+
+Shows the skipped or postponed updates of an installation again. Needs `server.manage` on the node (**Operator** or higher). Audited as
+`package.update_notice`.
+
+**Synopsis**
+
+```text
+forge packages unskip <INSTALLATION>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<installation>` | installation id | — | yes | The installation | `<installation-id>` |
+
+Exit codes: `0` success; `3` not signed in; `4` permission denied; `6`
+no such installation; `9` server unreachable.
+
+### forge packages rollback
+
+Installs the version from before the last update. Only packages that keep no
+data can go back: runtimes, web servers and tools. Needs `package.manage` on
+the node, with an MFA-verified session (**Operator** or higher). Audited as
+`package.rollback`. The service restarts.
+
+**Synopsis**
+
+```text
+forge packages rollback [--yes] <INSTALLATION>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<installation>` | installation id | — | yes | The installation | `<installation-id>` |
+| `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
+
+`result` is the queued `package.action` job.
+
+Exit codes: `0` the job was queued; `1` you did not confirm; `3` not signed
+in; `4` permission denied; `5` MFA needed; `6` no such installation; `7` there
+is no version to go back to, or the package keeps data; `9` server unreachable.
 
 ### forge packages policy
 

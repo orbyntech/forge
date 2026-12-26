@@ -2251,3 +2251,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** In the console, a secret that is not the password of a Forge account (a variable, a registry token, a node's SSH password) uses `SecretInput`: a text field masked with `-webkit-text-security`. `type="password"` is only for account passwords; a test checks it.
 **Why.** Browsers put the saved Forge login into any password field and ignore `autocomplete="off"`, so opening a service's settings replaced a stored secret in the form, and saving would have kept it.
 **Notes.** A browser that cannot mask text gets a password field with `autocomplete="new-password"`.
+
+## D-323 Exact versions come from the nodes and registries, and stay where they are
+
+**Status.** In force. Extends D-035 and D-195.
+**Decision.** A package's versions are what each node's repositories offer, including the vendor's repository the recipe would add (read from a scratch folder; the node is not changed), or the tags of its image. Lists are stored, read again daily and on demand, and kept when a read fails. An install names a listed version; each node gets its own build of it. The catalog channel (`17`, `stable`) stays the installation's key. An exactly installed OS package is held (`apt-mark hold`, `dnf versionlock`); Forge's own update moves it. Only packages without data go back a version.
+**Why.** The release feed knows only each line's newest version, not what a node can install. Holding was chosen over reporting because an unrelated upgrade would otherwise move a database.
+**Notes.** Packages installed from a channel, and every earlier installation, are not held. Agents say they can do this with the `package_versions` fact.

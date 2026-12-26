@@ -50,6 +50,7 @@ mod observations;
 pub(crate) mod onboarding;
 pub(crate) mod openapi;
 pub(crate) mod package_updates;
+pub(crate) mod package_versions;
 mod packages;
 mod passkeys;
 mod password_reset;
@@ -454,6 +455,11 @@ pub fn router(state: AppState) -> Router {
         .route("/installations", get(packages::list))
         .route("/installations/{id}/actions", post(packages::action))
         .route("/installations/{id}/update", post(package_updates::update))
+        .route("/environments/{id}/image-versions", get(package_versions::image_versions))
+        .route("/packages/{id}/versions", get(package_versions::list))
+        .route("/packages/{id}/versions/refresh", post(package_versions::refresh))
+        .route("/installations/{id}/update-notice", put(package_versions::set_notice))
+        .route("/installations/{id}/rollback", post(package_versions::rollback))
         .route("/installations/{id}/policy", put(package_updates::set_policy))
         .route("/package-updates", get(package_updates::list))
         .route("/package-releases", get(package_updates::releases))

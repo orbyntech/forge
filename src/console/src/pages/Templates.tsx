@@ -1,6 +1,6 @@
 // Templates (design/plans/mockups/templates.html): compose stack templates as
-// feature cards, then the package catalogue. Full-project stacks (forge.yml)
-// are not built yet (ui-replacement.md); "Use this stack" opens New stack.
+// a compact row, then the package catalogue. Full-project stacks (forge.yml)
+// are not built yet (ui-replacement.md); a stack opens New stack on its template.
 // Package details stay at /app-store/$packageId.
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleArrowUp, Download, Layers, PackageCheck, Rocket, Search, Sparkles, Tag } from "lucide-react";
@@ -8,11 +8,13 @@ import { useMemo, useState, type CSSProperties } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useCatalog, useInstallations } from "../api/hooks";
+import { useUpdateRows } from "../api/packageUpdates";
 import { useStackTemplates } from "../api/stacks";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import { errorText } from "../app/toast";
 import { InstallWizard } from "../components/InstallWizard";
+import { PackageUpdateBadge } from "../components/updates/PackageUpdateBadge";
 import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Select, Skeleton } from "../components/ui";
 import { FEmpty, Hint, PageHead, Pill } from "../components/ui/forge";
@@ -23,7 +25,7 @@ const KINDS: { id: CatalogPackage["kind"]; label: string; tone: "acc" | "teal" |
   { id: "plugin", label: "Plugin", tone: "vio" },
 ];
 const TILE: Record<string, string> = { databases: "var(--color-ok)", monitoring: "var(--color-orange)", storage: "var(--color-teal)", web: "var(--color-accent)", devops: "var(--color-violet)", runtimes: "var(--color-indigo)" };
-const FEAT = ["", "alt", "alt2"];
+const STACK_TILE: Record<string, string> = { database: "var(--color-ok)", monitoring: "var(--color-orange)", web: "var(--color-accent)" };
 
 /** Top-level service names of a compose file (`services:` children), for the stack chips. */
 function composeServices(compose: string): string[] {
@@ -45,6 +47,7 @@ export function Templates() {
   const catalog = useCatalog();
   const stacks = useStackTemplates();
   const installations = useInstallations().data ?? [];
+  const updates = useUpdateRows();
   const [filter, setFilter] = useState<{ q: string; cat: PackageCategory | "all"; kind: string }>({ q: "", cat: "all", kind: "" });
   const [chosen, setChosen] = useState<CatalogPackage | null>(null);
   const caps = useMyCapabilities().data;
@@ -93,33 +96,22 @@ export function Templates() {
       ) : stackList.length === 0 ? (
         <Hint>This server offers no stack templates.</Hint>
       ) : (
-        <div className="feat">
-          {stackList.map((t, i) => {
+        <div className="stackrow">
+          {stackList.map((t) => {
             const svcs = composeServices(t.compose);
             return (
-              <div key={t.id} className={`feat-card ${FEAT[i % FEAT.length]}`}>
-                <div className="row">
-                  <Layers className="i" style={{ width: 22, height: 22 }} aria-hidden />
-                  <div style={{ minWidth: 0 }}>
-                    <b style={{ fontSize: 15 }}>{t.title}</b>
-                    <div className="xs" style={{ opacity: 0.8 }}>
-                      {t.category || "stack"} · {svcs.length} service{svcs.length === 1 ? "" : "s"}
-                    </div>
-                  </div>
-                </div>
-                <p>{t.description}</p>
-                {svcs.length > 0 && (
-                  <div className="chips2">
-                    {svcs.map((s) => (
-                      <span key={s}>{s}</span>
-                    ))}
-                  </div>
-                )}
-                <Link to="/stacks/new" className="btn sm">
-                  Use this stack
-                  <ArrowRight className="i" />
-                </Link>
-              </div>
+              <Link key={t.id} to="/stacks/new" search={{ template: t.id }} className="card click" title={t.description}>
+                <span className="tile" style={{ "--c": STACK_TILE[t.category.toLowerCase()] ?? "var(--color-accent)" } as CSSProperties}>
+                  <Layers className="i" aria-hidden />
+                </span>
+                <span className="grow">
+                  <b className="trunc">{t.title}</b>
+                  <span className="xs muted trunc">
+                    {t.category || "Stack"} · {svcs.length === 1 ? "1 service" : `${svcs.length} services`}
+                  </span>
+                </span>
+                <ArrowRight className="i faint" aria-hidden />
+              </Link>
             );
           })}
         </div>
@@ -206,6 +198,11 @@ export function Templates() {
                   </div>
                   {n > 0 && <Pill tone="ok">on {n} node{n === 1 ? "" : "s"}</Pill>}
                 </div>
+                {updates.some((r) => r.package === p.id && r.kind && !r.quiet) && (
+                  <div className="flex min-w-0">
+                    <PackageUpdateBadge rows={updates.filter((r) => r.package === p.id)} />
+                  </div>
+                )}
                 <p>{p.summary}</p>
                 <div className="foot">
                   {kind && <Pill tone={kind.tone}>{kind.label}</Pill>}
