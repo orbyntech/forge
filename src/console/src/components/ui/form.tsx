@@ -16,6 +16,31 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 const control = "ctl-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-sm-dense transition-[border-color,box-shadow] hover:border-faint/60 placeholder:text-faint disabled:opacity-60";
 /** A text field; takes every `<input>` prop, `ref` included. */
 export const Input = (p: ComponentProps<"input">) => <input {...p} className={`${control} ${p.className ?? ""}`} />;
+
+/** Whether the browser can mask a plain text field (`.masked` in forge.css). */
+const MASKS = typeof CSS !== "undefined" && !!CSS.supports?.("-webkit-text-security", "disc");
+
+/**
+ * A field for a secret that is not the user's own password: a variable, a
+ * registry token, a node's SSH password. Browsers put the saved Forge login
+ * into any password field, whatever `autocomplete` says, and saving the form
+ * would store it. So this is a text field with its characters masked.
+ */
+export const SecretInput = ({ shown = false, className = "", ...p }: Omit<ComponentProps<"input">, "type" | "autoComplete"> & { shown?: boolean }) => (
+  <Input
+    {...p}
+    type={shown || MASKS ? "text" : "password"}
+    autoComplete={MASKS ? "off" : "new-password"}
+    autoCapitalize="none"
+    autoCorrect="off"
+    spellCheck={false}
+    data-1p-ignore=""
+    data-bwignore=""
+    data-lpignore="true"
+    className={`${shown ? "" : "masked"} ${className}`}
+  />
+);
+
 /** Searchable, compact dropdown; same props as `<select>`. */
 export const Select = SearchSelect;
 export const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (

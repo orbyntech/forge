@@ -3,7 +3,7 @@ import { NodeJobTabs } from "./JobLog";
 import { useEffect, useMemo, useState } from "react";
 
 import { useClusters, useInstallations, useInstallPackage, useMe, usePackageReleases, useServers } from "../api/hooks";
-import { type CatalogPackage, nodeName, type PackageParam, type PackageRelease } from "../api/types";
+import { type CatalogPackage, nodeFacts, nodeName, type PackageParam, type PackageRelease } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { Badge, Button, Field, Input, Modal, Mono, Select, Status } from "./ui";
 
@@ -34,6 +34,14 @@ function ParamInput({ p, value, onChange }: { p: PackageParam; value: string; on
       return <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="auto" pattern="[A-Za-z0-9.:\-]*" />;
   }
 }
+
+/** Shown when Docker Engine is about to be installed where the node already has one. */
+const DockerFound = () => (
+  <p className="flex items-start gap-1.5 text-xs text-warn">
+    <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+    <span>Forge already uses the Docker Engine found on a chosen node, so you do not need to install it. Installing replaces the distribution's Docker packages with Docker CE and can restart the containers there.</span>
+  </p>
+);
 
 /** Configure → choose one or more nodes → review & install (one job per node). */
 /** " · LTS", " · latest", " · EOL in 40 d" for a catalog line, from vendor data. */
@@ -96,10 +104,13 @@ export function InstallWizard({
     () =>
       nodes.map((n) => {
         const mine = installations.filter((i) => i.server_id === n.id);
-        const missing = (pkg?.requires ?? []).filter((r) => !mine.some((i) => i.package === r && i.status === "installed"));
+        // Docker may be there without the App Store: the node reports it.
+        const found = nodeFacts(n).docker_version;
+        const missing = (pkg?.requires ?? []).filter((r) => !(r === "docker" && found) && !mine.some((i) => i.package === r && i.status === "installed"));
         const existing = mine.find((i) => i.package === pkg?.id && i.version === version);
         const osOk = pkg?.os.includes(n.os) ?? false;
-        return { n, missing, existing, osOk, ok: osOk && missing.length === 0 && !existing?.status.endsWith("ing") };
+        const foundDocker = pkg?.id === "docker" && !mine.some((i) => i.package === "docker" && i.status === "installed") ? found : undefined;
+        return { n, missing, existing, foundDocker, osOk, ok: osOk && missing.length === 0 && !existing?.status.endsWith("ing") };
       }),
     [nodes, installations, pkg, version],
   );
@@ -199,7 +210,7 @@ export function InstallWizard({
         <div className="space-y-2">
           <p className="text-sm-dense text-muted">Pick every node that should run {pkg.name}. Each node gets its own durable job.</p>
           <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto rounded-lg border border-line">
-            {rows.map(({ n, missing, existing, osOk, ok }) => (
+            {rows.map(({ n, missing, existing, foundDocker, osOk, ok }) => (
               <li key={n.id}>
                 <label className={`flex items-center gap-3 px-3 py-2.5 ${ok ? "cursor-pointer hover:bg-panel-2" : "opacity-60"}`}>
                   <input type="checkbox" disabled={!ok} checked={selected.has(n.id)} onChange={() => toggle(n.id)} />
@@ -209,6 +220,7 @@ export function InstallWizard({
                       <Badge tone={n.role === "control" ? "accent" : "muted"}>{n.role}</Badge>
                       {n.cluster_id && <Badge tone="accent">{clusters.find((c) => c.id === n.cluster_id)?.name}</Badge>}
                       {existing && <Badge tone="ok">{existing.status === "installed" ? "installed — reinstall" : existing.status}</Badge>}
+                      {foundDocker && <Badge tone="ok">Docker {foundDocker} found</Badge>}
                     </div>
                     <div className="text-xs text-muted">
                       {n.os}/{n.arch}
@@ -226,6 +238,7 @@ export function InstallWizard({
               </li>
             ))}
           </ul>
+          {chosen.some((r) => r.foundDocker) && <DockerFound />}
           {rows.some((r) => r.n.status !== "online" && selected.has(r.n.id)) && (
             <p className="flex items-center gap-1.5 text-xs text-warn">
               <TriangleAlert className="size-3.5" /> Offline nodes run the install when their agent reconnects.
@@ -252,6 +265,7 @@ export function InstallWizard({
             <dt className="text-muted">Nodes</dt>
             <dd>{chosen.map((r) => r.n.hostname).join(", ")}</dd>
           </dl>
+          {chosen.some((r) => r.foundDocker) && <DockerFound />}
           <p className="rounded-lg border border-line bg-panel-2/50 p-3 text-xs text-muted">
             Runs as root through the node's Forge helper, using a recipe compiled into the agent: Forge sends only the package,
             version and these values. Passwords are generated on the node and never leave it.

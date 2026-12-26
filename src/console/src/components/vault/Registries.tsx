@@ -9,7 +9,7 @@ import { REGISTRY_KINDS, type Registry, type RegistryBody, type RegistryForm, ty
 import { errorText, useToast } from "../../app/toast";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, type FTone, Hint, StatusBadge } from "../ui/forge";
-import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, Switch, ago, time } from "../ui";
+import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, Switch, ago, time, SecretInput } from "../ui";
 
 /** Tone per test result the server records: `ok`, `unauthorized`, `unreachable` or `error`. */
 const REGISTRY_TONE: Partial<Record<string, FTone>> = { ok: "ok", unauthorized: "bad", unreachable: "warn", error: "bad" };
@@ -303,13 +303,11 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
           </div>
           <div className="field">
             <label htmlFor="rg-secret">Password or token</label>
-            <input
+            <SecretInput
               id="rg-secret"
               className="input mono"
-              type="password"
               value={form.secret}
               onChange={(e) => set({ secret: e.target.value })}
-              autoComplete="new-password"
               placeholder={existing ? "Leave empty to keep" : undefined}
               required={!existing}
             />

@@ -164,6 +164,8 @@ textarea.input { height: auto; padding: 9px 10px; font-family: var(--font-mono);
 .field .help { color: var(--color-faint); font-size: 11.5px; }
 .field .input { width: 100%; }
 .ctl-full { width: 100%; }
+/* A secret in a text field (SecretInput); the placeholder stays readable. */
+.masked:not(:placeholder-shown) { -webkit-text-security: disc; }
 .kv { display: grid; grid-template-columns: 1fr 1fr 70px; gap: 6px; align-items: center; margin-bottom: 6px; }
 .switch { width: 36px; height: 21px; border-radius: 20px; background: var(--color-line-strong); position: relative; cursor: pointer; border: 0; flex: none; transition: background .15s; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }

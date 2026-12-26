@@ -747,6 +747,7 @@ export interface NodeFacts {
   collected_at_ms?: number | null;
   /** Why containers can't reach the node's log listener (host firewall). */
   log_listener_blocked?: string | null;
+  docker_version?: string | null;
 }
 
 /** `GET /api/v1/tags?kind=…` entry. */
@@ -767,6 +768,8 @@ export interface CheckedFacts {
   agent_version?: string;
   collected_at_ms?: number;
   log_listener_blocked?: string;
+  /** Docker Engine on the node, whoever installed it. */
+  docker_version?: string;
   /** What the node's own allowlist accepts; absent when the agent does not report it. */
   allowed_commands?: string[];
   refused_commands?: string[];
@@ -798,6 +801,7 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
     log_listener_blocked: str("log_listener_blocked"),
+    docker_version: str("docker_version"),
     allowed_commands: list("allowed_commands"),
     refused_commands: list("refused_commands"),
     collected_at_ms: num("collected_at_ms"),

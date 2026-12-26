@@ -493,7 +493,8 @@ forge docker events <node-name> --since-secs 3600 \
 ```
 
 Prints up to 1000 events, newest first. The table shows the time as a date;
-`-o json` keeps Docker's Unix seconds. Commands run in a container
+`-o json` keeps Docker's Unix seconds. `SIGNAL` is the signal of a `kill` and
+`EXIT` the exit code of a `die`; older agents do not report them. Commands run in a container
 (`exec_create`, `exec_start`, `exec_die`) are left out: command health checks
 make three of them each time. See
 [how far back events go](/docs/guides/docker-resources/#8-read-events-and-disk-use).

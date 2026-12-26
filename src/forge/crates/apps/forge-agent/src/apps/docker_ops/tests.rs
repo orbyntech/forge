@@ -64,6 +64,19 @@ fn events_are_newest_first_and_capped() {
 }
 
 #[test]
+fn an_event_says_the_signal_and_the_exit_code() {
+    let event = |action: &str, key: &str, value: &str| {
+        let mut e = raw_event(1, action);
+        e["Actor"]["Attributes"][key] = value.into();
+        event_view(&e)
+    };
+
+    assert_eq!(event("kill", "signal", "15")["signal"], 15);
+    assert_eq!(event("die", "exitCode", "137")["exit_code"], 137);
+    assert!(event_view(&raw_event(1, "start"))["signal"].is_null());
+}
+
+#[test]
 fn routes_are_read_and_overlaps_found() {
     let text = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n\
 eth0\t00000000\t0102000A\t0003\t0\t0\t0\t00000000\n\

@@ -21,7 +21,7 @@ import {
 import { errorText, useToast } from "../app/toast";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { TimezoneForm } from "../components/settings/TimezoneForm";
-import { Badge, Button, Confirm, ErrorNote, Field, Input, Mono, Select, Skeleton, UnsavedBar } from "../components/ui";
+import { Badge, Button, Confirm, ErrorNote, Field, Input, Mono, Select, Skeleton, UnsavedBar, SecretInput } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
 
@@ -391,14 +391,12 @@ function SystemEmailForm({ view, hasAddress }: { view: SystemEmailView; hasAddre
           label="Password"
           hint={keepsPassword ? "Stored. Leave empty to keep it." : username ? "Required for this server and user." : "Only with a user name."}
         >
-          <Input
-            type="password"
+          <SecretInput
             value={form.password}
             onChange={(e) => set({ password: e.target.value })}
             disabled={!username}
             required={!!username && !keepsPassword}
             placeholder={keepsPassword ? "••••••••" : ""}
-            autoComplete="new-password"
           />
         </Field>
       </div>

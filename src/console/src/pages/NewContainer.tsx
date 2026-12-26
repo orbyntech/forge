@@ -11,7 +11,7 @@ import { useMfaRetry } from "../components/stacks/parts";
 import { NAME, blankDraft, type KV, type PortRow, type VolRow, draftProblems, toContainerForm } from "../components/stacks/containerDraft";
 import { Created, Crumb, Line, Rows, Section, small } from "../components/stacks/NewContainerParts";
 import { useForm } from "../lib/useForm";
-import { ActionBar, Badge, Button, Field, Input, PageHeader, Select } from "../components/ui";
+import { ActionBar, Badge, Button, Field, Input, PageHeader, Select, SecretInput } from "../components/ui";
 
 
 /**
@@ -172,7 +172,7 @@ export function NewContainer() {
               render={(r, set, i) => (
                 <>
                   <Input className={`w-48 font-mono ${small}`} placeholder="KEY" aria-label={`Variable ${i + 1}`} value={r.key} onChange={(e) => set({ key: e.target.value })} />
-                  <Input className={`min-w-0 flex-1 font-mono ${small}`} type="password" autoComplete="off" placeholder="value" aria-label={`Value ${i + 1}`} value={r.value} onChange={(e) => set({ value: e.target.value })} />
+                  <SecretInput className={`min-w-0 flex-1 font-mono ${small}`} placeholder="value" aria-label={`Value ${i + 1}`} value={r.value} onChange={(e) => set({ value: e.target.value })} />
                 </>
               )}
             />

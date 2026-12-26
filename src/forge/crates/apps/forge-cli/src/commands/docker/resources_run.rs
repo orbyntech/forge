@@ -17,8 +17,15 @@ use crate::support::container::{WaitFlags, job_or_wait, pairs, show};
 const IMAGE_COLS: &[Col] = &[("ID", "/id"), ("TAGS", "/tags"), ("SIZE", "/size"), ("CREATED", "/created")];
 const VOLUME_COLS: &[Col] =
     &[("NAME", "/name"), ("DRIVER", "/driver"), ("SCOPE", "/scope"), ("MANAGED", "/managed"), ("CREATED", "/created")];
-const EVENT_COLS: &[Col] =
-    &[("TIME", "/time"), ("TYPE", "/type"), ("ACTION", "/action"), ("NAME", "/name"), ("ID", "/id")];
+const EVENT_COLS: &[Col] = &[
+    ("TIME", "/time"),
+    ("TYPE", "/type"),
+    ("ACTION", "/action"),
+    ("SIGNAL", "/signal"),
+    ("EXIT", "/exit_code"),
+    ("NAME", "/name"),
+    ("ID", "/id"),
+];
 const NETWORK_COLS: &[Col] = &[
     ("ID", "/id"),
     ("NAME", "/name"),

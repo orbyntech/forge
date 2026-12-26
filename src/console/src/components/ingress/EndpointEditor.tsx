@@ -41,6 +41,7 @@ import {
   Skeleton,
   TextArea,
   ago,
+  SecretInput,
 } from "../ui";
 import { EdgeApplyStatus } from "./EdgeApplyStatus";
 import { AccessLogQuery, ConfigSection, LogsSection } from "./EditorConfig";
@@ -772,10 +773,8 @@ function AccessSection({
                   onChange={(e) => setUser(u._k, { user: e.target.value })}
                   placeholder="user"
                 />
-                <Input
+                <SecretInput
                   aria-label={`Password for ${u.user || "new user"}`}
-                  type="password"
-                  autoComplete="new-password"
                   className="min-w-0 flex-1 text-xs"
                   value={u.password}
                   onChange={(e) => setUser(u._k, { password: e.target.value })}

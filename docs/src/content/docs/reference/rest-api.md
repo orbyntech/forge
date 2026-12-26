@@ -2084,7 +2084,7 @@ operation; nothing needs the Docker TLS endpoint.
 | GET | `/servers/{id}/docker/volumes` | `server.manage`: `[{name, driver, mountpoint, scope, created, labels, managed}]` |
 | GET | `/servers/{id}/docker/networks` | `server.manage`: `[{id, name, driver, scope, internal, attachable, subnets, containers, protected}]` |
 | GET | `/servers/{id}/docker/disk-usage` | `server.manage`: `{images, containers, volumes, build_cache}`, each `{count, bytes}` |
-| GET | `/servers/{id}/docker/events?since_secs=&event=&container=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300), without `exec_*`. `event`: only these actions, comma-separated (`start,die,health_status`). `container`: only this container, by name or the start of its id |
+| GET | `/servers/{id}/docker/events?since_secs=&event=&container=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300), without `exec_*`. `event`: only these actions, comma-separated (`start,die,health_status`). `container`: only this container, by name or the start of its id. Each is `{time, type, action, id, name, signal, exit_code}`; `signal` is set for a `kill`, `exit_code` for a `die` |
 | POST | `/servers/{id}/docker/ops` | By operation (below). `200` with the node's answer, or `202` with a `docker.op` job for pulls, pushes and prunes |
 
 **Operations** (`{"op": "<name>", …}`):
