@@ -362,9 +362,10 @@ const stacks = createRoute({
 const newStack = createRoute({
   getParentRoute: parent,
   path: "/stacks/new",
-  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string; template?: string } => ({
     node: typeof s.node === "string" && s.node ? s.node : undefined,
     environment: typeof s.environment === "string" && s.environment ? s.environment : undefined,
+    template: optStr(s.template),
   }),
   component: lazyRouteComponent(() => import("../pages/NewStack"), "NewStack"),
 });

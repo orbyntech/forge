@@ -377,13 +377,19 @@ function TemplateForm({
 export function FromTemplate({
   node,
   environment,
+  initial,
   onDone,
 }: {
   node: string;
   environment: string;
+  /** Id of the template to open first. */
+  initial?: string;
   onDone: (s: Stack) => void;
 }) {
-  const [picked, setPicked] = useState<StackTemplate>();
+  const templates = useStackTemplates();
+  // Undefined until somebody picks one or goes back to the list.
+  const [choice, setPicked] = useState<StackTemplate | null>();
+  const picked = choice === undefined && initial ? templates.data?.find((t) => t.id === initial) : choice;
   if (!picked) return <TemplateGrid onPick={setPicked} />;
   return (
     <TemplateForm
@@ -391,7 +397,7 @@ export function FromTemplate({
       template={picked}
       node={node}
       environment={environment}
-      onBack={() => setPicked(undefined)}
+      onBack={() => setPicked(null)}
       onDone={onDone}
     />
   );

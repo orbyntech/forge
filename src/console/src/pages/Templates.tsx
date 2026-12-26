@@ -1,6 +1,6 @@
 // Templates (design/plans/mockups/templates.html): compose stack templates as
-// feature cards, then the package catalogue. Full-project stacks (forge.yml)
-// are not built yet (ui-replacement.md); "Use this stack" opens New stack.
+// a compact row, then the package catalogue. Full-project stacks (forge.yml)
+// are not built yet (ui-replacement.md); a stack opens New stack on its template.
 // Package details stay at /app-store/$packageId.
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleArrowUp, Download, Layers, PackageCheck, Rocket, Search, Sparkles, Tag } from "lucide-react";
@@ -25,7 +25,7 @@ const KINDS: { id: CatalogPackage["kind"]; label: string; tone: "acc" | "teal" |
   { id: "plugin", label: "Plugin", tone: "vio" },
 ];
 const TILE: Record<string, string> = { databases: "var(--color-ok)", monitoring: "var(--color-orange)", storage: "var(--color-teal)", web: "var(--color-accent)", devops: "var(--color-violet)", runtimes: "var(--color-indigo)" };
-const FEAT = ["", "alt", "alt2"];
+const STACK_TILE: Record<string, string> = { database: "var(--color-ok)", monitoring: "var(--color-orange)", web: "var(--color-accent)" };
 
 /** Top-level service names of a compose file (`services:` children), for the stack chips. */
 function composeServices(compose: string): string[] {
@@ -96,33 +96,22 @@ export function Templates() {
       ) : stackList.length === 0 ? (
         <Hint>This server offers no stack templates.</Hint>
       ) : (
-        <div className="feat">
-          {stackList.map((t, i) => {
+        <div className="stackrow">
+          {stackList.map((t) => {
             const svcs = composeServices(t.compose);
             return (
-              <div key={t.id} className={`feat-card ${FEAT[i % FEAT.length]}`}>
-                <div className="row">
-                  <Layers className="i" style={{ width: 22, height: 22 }} aria-hidden />
-                  <div style={{ minWidth: 0 }}>
-                    <b style={{ fontSize: 15 }}>{t.title}</b>
-                    <div className="xs" style={{ opacity: 0.8 }}>
-                      {t.category || "stack"} · {svcs.length} service{svcs.length === 1 ? "" : "s"}
-                    </div>
-                  </div>
-                </div>
-                <p>{t.description}</p>
-                {svcs.length > 0 && (
-                  <div className="chips2">
-                    {svcs.map((s) => (
-                      <span key={s}>{s}</span>
-                    ))}
-                  </div>
-                )}
-                <Link to="/stacks/new" className="btn sm">
-                  Use this stack
-                  <ArrowRight className="i" />
-                </Link>
-              </div>
+              <Link key={t.id} to="/stacks/new" search={{ template: t.id }} className="card click" title={t.description}>
+                <span className="tile" style={{ "--c": STACK_TILE[t.category.toLowerCase()] ?? "var(--color-accent)" } as CSSProperties}>
+                  <Layers className="i" aria-hidden />
+                </span>
+                <span className="grow">
+                  <b className="trunc">{t.title}</b>
+                  <span className="xs muted trunc">
+                    {t.category || "Stack"} · {svcs.length === 1 ? "1 service" : `${svcs.length} services`}
+                  </span>
+                </span>
+                <ArrowRight className="i faint" aria-hidden />
+              </Link>
             );
           })}
         </div>

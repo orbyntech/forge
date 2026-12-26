@@ -90,7 +90,7 @@ export function NewStack() {
   const deploy = useDeployStack();
   const mfa = useMfaRetry();
   const [starting, setStarting] = useState(false);
-  const [mode, setMode] = useState<"compose" | "template">("compose");
+  const [mode, setMode] = useState<"compose" | "template">(search.template ? "template" : "compose");
 
   const togglePreview = () => {
     const next = !showPreview;
@@ -259,6 +259,7 @@ export function NewStack() {
         <FromTemplate
           node={serverId}
           environment={ns}
+          initial={search.template}
           onDone={(s) => setDone({ id: s.id, name: s.name, jobs: [] })}
         />
       </div>
