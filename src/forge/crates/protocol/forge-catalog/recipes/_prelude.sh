@@ -442,7 +442,8 @@ ctr_versions() {
   _ref="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")"; _ref="${_ref%%@*}"
   _digest="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$(docker inspect -f '{{.Image}}' "$CONTAINER")" 2>/dev/null \
     | sed -n "s|^$IMAGE@||p" | head -1)"
-  _run="$(ctr_label org.opencontainers.image.version)"; [ -n "$_run" ] || _run="$(ctr_label com.microsoft.version)"
+  # Not the OCI version label: many images inherit the one of their base image.
+  _run="$(ctr_label com.microsoft.version)"
   printf '{"manager":"docker","package":%s,"installed":%s,"candidate":"","running":%s,"digest":%s}\n' \
     "$(json_str "$IMAGE")" "$(json_str "${_ref##*:}")" "$(json_str "$_run")" "$(json_str "$_digest")"
 }

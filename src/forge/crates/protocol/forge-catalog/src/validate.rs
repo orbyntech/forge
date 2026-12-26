@@ -56,8 +56,8 @@ impl Param {
 /// Whether `build` can be a version of `channel`: the strict format of its
 /// kind (an image tag or a package build), and on a numbered channel (`17`,
 /// `2022`) a version of that line.
-pub fn check_build(pkg: &Package, channel: &str, build: &str) -> Result<(), String> {
-    let of_line = if pkg.image.is_empty() {
+pub fn is_build_of(pkg: &Package, channel: &str, build: &str) -> bool {
+    if pkg.image.is_empty() {
         let line = versions::numbers(channel);
 
         versions::valid_build(build) && versions::numbers(build).starts_with(&line)
@@ -70,9 +70,7 @@ pub fn check_build(pkg: &Package, channel: &str, build: &str) -> Result<(), Stri
                 || TagVersion::parse(build).is_some_and(|t| {
                     t.variant == pkg.image_variant && (versions::numbers(channel).is_empty() || t.is_of_line(channel))
                 }))
-    };
-
-    if of_line { Ok(()) } else { Err(format!("`{build}` is not a version of {} {channel}", pkg.name)) }
+    }
 }
 
 /// The tag format of the registry protocol.
@@ -103,7 +101,9 @@ pub fn validate(
             return Err(format!("`{BUILD_PARAM}` only applies to install, upgrade and rollback"));
         }
 
-        check_build(pkg, version, b)?;
+        if !is_build_of(pkg, version, b) {
+            return Err(format!("`{b}` is not a version of {} {version}", pkg.name));
+        }
     }
 
     if action == ROLLBACK && (build.is_none() || !can_go_back(pkg)) {

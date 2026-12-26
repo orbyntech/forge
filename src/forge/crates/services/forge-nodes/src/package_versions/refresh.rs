@@ -85,7 +85,7 @@ impl VersionCatalog {
     async fn agent_ready(&self, id: ServerId) -> DomainResult<bool> {
         let facts = self.facts.facts_of(id).await?;
 
-        Ok(facts.is_some_and(|(f, _)| f.get(super::VERSIONS_FACT).and_then(serde_json::Value::as_bool) == Some(true)))
+        Ok(facts.is_some_and(|(f, _)| super::agent_can(&f)))
     }
 
     /// Queues the job that lists `pkg`'s builds on `node`, and records who
@@ -98,7 +98,7 @@ impl VersionCatalog {
                 workspace_id: Some(node.workspace_id),
                 resource: EntityRef::server(node.id),
                 principal: who.principal.clone(),
-                context: who.context.clone(),
+                context: who.context,
                 idempotency_key: None,
                 payload: serde_json::to_value(job::Payload { server_id: node.id, package: pkg.id.to_owned() })
                     .map_err(forge_core::DomainError::internal)?,
@@ -117,11 +117,7 @@ impl VersionCatalog {
                     channel: (*channel).to_owned(),
                     builds: old.map_or_else(Vec::new, |l| l.builds.clone()),
                     state: ListState { attempted_at: Some(now), ..state },
-                    requested_by: Some(AppliedBy {
-                        principal: who.principal.clone(),
-                        context: who.context.clone(),
-                        at: now,
-                    }),
+                    requested_by: Some(AppliedBy { principal: who.principal.clone(), context: who.context, at: now }),
                 })
                 .await?;
         }
@@ -220,7 +216,7 @@ impl VersionCatalog {
 
             // The refresh keeps the day somebody last asked, so a list
             // nobody uses stops being read.
-            let who = RunAs { principal: by.principal.clone(), context: by.context.clone() };
+            let who = RunAs { principal: by.principal.clone(), context: by.context };
             let at = by.at;
             self.ask_node(pkg, &node, &who, &lists).await?;
             self.keep_asked_at(pkg, node.id, at).await?;

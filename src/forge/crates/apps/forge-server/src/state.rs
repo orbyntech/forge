@@ -1057,6 +1057,12 @@ impl Services {
             }),
             packages: packages.clone(),
             package_versions: package_versions.clone(),
+            image_versions: Arc::new(forge_nodes::package_versions::images::ImageVersions {
+                versions: Arc::new(platform.store.clone()),
+                registry: image_registry.clone(),
+                logins: registries.clone(),
+                clock: platform.clock.clone(),
+            }),
             package_updates: Arc::new(forge_nodes::package_updates::PackageUpdates {
                 installations: Arc::new(platform.store.clone()),
                 settings: Arc::new(platform.store.clone()),

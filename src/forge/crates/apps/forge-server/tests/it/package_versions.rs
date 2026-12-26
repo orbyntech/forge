@@ -53,6 +53,7 @@ async fn an_exact_version_installs_each_nodes_own_build() {
     assert_eq!(versions, ["17.10", "17.9"], "{l}");
     assert_eq!(l["source"], "node_repositories");
     assert!(l["checked_at"].is_i64());
+    assert_eq!(l["nodes"][0]["exact"], true);
 
     let install =
         |version: &str, nodes: Value| json!({"package": "postgresql", "version": version, "server_ids": nodes});
@@ -104,6 +105,8 @@ async fn an_old_agent_is_not_asked_for_an_exact_version() {
     let node = node_with(&h, "lab-a", "nginx", "stable", &["1.24.0-2ubuntu7.1"]).await;
     let store = &h.app.state.store;
     store.put_facts(node.id, &json!({}), h.app.state.clock.now()).await.unwrap();
+    let (_, l) = admin.get("/api/v1/packages/nginx/versions").await;
+    assert_eq!(l["nodes"][0]["exact"], false, "{l}");
     let body = json!({"package": "nginx", "version": "1.24.0", "server_ids": [node.id]});
     let (s, e) = admin.post("/api/v1/packages/install", body).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
@@ -184,4 +187,39 @@ async fn a_database_never_changes_its_major_version_in_one_step() {
     assert_eq!(s, StatusCode::ACCEPTED, "{e}");
     let (s, e) = admin.post(&path("rollback"), json!({})).await;
     assert_eq!(s, StatusCode::CONFLICT, "data is never put under an older version: {e}");
+}
+
+#[tokio::test]
+async fn an_images_versions_are_listed_for_its_own_flavour() {
+    let h = start().await;
+    let admin = admin(&h).await;
+    let (_, cluster) = admin.post("/api/v1/clusters", json!({"name": "shop"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "web"})).await;
+    let new = json!({"name": "shop-uat", "cluster_id": cluster["id"], "project_id": project["id"]});
+    let (s, env) = admin.post("/api/v1/environments", new).await;
+    assert!(s.is_success(), "{env}");
+    let tag = |n: &str| ImageTag { name: n.into(), digest: None, published_at: None };
+    let tags = ImageTags {
+        image: "postgres".into(),
+        tags: ["latest", "17", "17.7", "17.10", "17.10-alpine", "18.1-alpine", "18rc1"].map(tag).to_vec(),
+        state: ListState::good(h.app.state.clock.now()),
+    };
+    h.app.state.store.put_image_tags(&tags).await.unwrap();
+    let path = format!("/api/v1/environments/{}/image-versions", env["id"].as_str().unwrap());
+    let names = |l: &Value| -> Vec<String> {
+        l["versions"].as_array().unwrap().iter().map(|v| v["version"].as_str().unwrap().to_owned()).collect()
+    };
+
+    let (s, l) = admin.get(&format!("{path}?image=postgres:17.7")).await;
+    assert_eq!(s, StatusCode::OK, "{l}");
+    assert_eq!(names(&l), ["17.10", "17.7"], "newest first, without moving tags: {l}");
+    let (_, l) = admin.get(&format!("{path}?image=postgres:17.10-alpine")).await;
+    assert_eq!(names(&l), ["18.1-alpine", "17.10-alpine"], "{l}");
+
+    // A registry outside the allowed list is not asked.
+    let (s, e) = admin.get(&format!("{path}?image=registry.example.test/shop/web:1")).await;
+    assert!(s.is_client_error(), "{e}");
+
+    let anonymous = Client::anonymous(&h.base);
+    assert_eq!(anonymous.get(&format!("{path}?image=postgres")).await.0, StatusCode::UNAUTHORIZED);
 }

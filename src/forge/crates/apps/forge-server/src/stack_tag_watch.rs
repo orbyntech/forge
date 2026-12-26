@@ -194,12 +194,12 @@ async fn read_digest(
     // The images may have changed since the watch was set.
     let r = match ImageRef::parse(image).and_then(|r| registry_allowed(&r, known).map(|()| r)) {
         Ok(r) => r,
-        Err(e) => return Ok(Err(e)),
+        Err(e) => return Ok(Err(e.into())),
     };
 
     let creds = state.registries.basic_for(stack.workspace_id, image).await?;
 
-    Ok(http.digest(&r, creds.as_ref()).await)
+    Ok(http.digest(&r, creds.as_ref()).await.map_err(Into::into))
 }
 
 async fn check_one(

@@ -1,7 +1,7 @@
 //! The version list of one package: what the nodes and the registry offer,
 //! newest first, with the vendor's release lines.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use forge_catalog::versions::{compare, is_prerelease, numbers, upstream};
 use forge_catalog::{Package, updatable};
@@ -10,11 +10,11 @@ use forge_core::package_versions::{ImageTags, NodeBuilds};
 use forge_core::{DomainResult, ServerId, Timestamp};
 use serde::Serialize;
 
-use super::VersionCatalog;
 use super::containers::channel_versions;
+use super::{VersionCatalog, agent_can};
 
 /// A list older than this is marked as old: the daily refresh missed it.
-const STALE_AFTER_MS: i64 = 30 * 3600 * 1000;
+pub(super) const STALE_AFTER_MS: i64 = 30 * 3600 * 1000;
 
 /// Where the versions come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -60,6 +60,9 @@ pub struct NodeState {
     pub error: Option<String>,
     /// Why the package cannot be installed on this node at all.
     pub unsupported: Option<String>,
+    /// Whether its agent can install an exact version; older ones install
+    /// channels only.
+    pub exact: bool,
 }
 
 /// The versions of one package.
@@ -97,6 +100,8 @@ pub struct VersionFilter {
 #[derive(Debug)]
 pub struct Sources<'a> {
     pub nodes: &'a [Server],
+    /// The nodes whose agent can install an exact version.
+    pub able: &'a HashSet<ServerId>,
     pub builds: &'a [NodeBuilds],
     pub tags: Option<&'a ImageTags>,
     pub releases: &'a [PackageRelease],
@@ -157,7 +162,7 @@ fn from_nodes(pkg: &Package, s: &Sources<'_>) -> Vec<ListedVersion> {
             // A channel this Forge no longer has.
             let Some(at) = pkg.versions.iter().position(|v| *v == b.channel) else { continue };
 
-            for build in b.builds.iter().filter(|x| forge_catalog::check_build(pkg, &b.channel, x).is_ok()) {
+            for build in b.builds.iter().filter(|x| forge_catalog::is_build_of(pkg, &b.channel, x)) {
                 let version = upstream(build).to_owned();
                 let entry = found
                     .entry((at, version.clone()))
@@ -223,15 +228,18 @@ fn node_state(pkg: &Package, node: &Server, s: &Sources<'_>) -> NodeState {
     let unsupported =
         (!pkg.os.contains(&node.os.as_str())).then(|| format!("{} does not support {}", pkg.name, node.os));
 
+    let exact = s.able.contains(&node.id);
+
     if pkg.image.is_empty() {
         NodeState {
             server_id: node.id,
             checked_at: own().filter_map(|b| b.state.checked_at).min(),
             error: own().find_map(|b| b.state.error.clone()),
             unsupported,
+            exact,
         }
     } else {
-        NodeState { server_id: node.id, checked_at: None, error: None, unsupported }
+        NodeState { server_id: node.id, checked_at: None, error: None, unsupported, exact }
     }
 }
 
@@ -247,8 +255,16 @@ impl VersionCatalog {
         let builds = self.versions.node_builds(Some(pkg.id)).await?;
         let mut releases = self.installations.list_releases().await?;
         releases.retain(|r| r.product == pkg.upstream);
-        let sources =
-            Sources { nodes, builds: &builds, tags: tags.as_ref(), releases: &releases, now: self.clock.now() };
+        let facts = self.facts.all_facts().await?;
+        let able = facts.iter().filter(|(_, (f, _))| agent_can(f)).map(|(id, _)| *id).collect();
+        let sources = Sources {
+            nodes,
+            able: &able,
+            builds: &builds,
+            tags: tags.as_ref(),
+            releases: &releases,
+            now: self.clock.now(),
+        };
 
         Ok(build_list(pkg, &sources, filter))
     }

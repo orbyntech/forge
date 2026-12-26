@@ -9,7 +9,7 @@ use forge_core::model::Server;
 use forge_core::{DomainError, ServerId};
 
 use super::containers::channel_versions;
-use super::{VERSIONS_FACT, VersionCatalog};
+use super::{VersionCatalog, agent_can};
 use crate::error::{NodesError, NodesResult};
 
 /// The version an install names.
@@ -30,7 +30,7 @@ impl Choice {
         }
 
         // Every channel refuses it: not a version of this package.
-        if !pkg.versions.iter().any(|c| forge_catalog::check_build(pkg, c, version).is_ok()) {
+        if !pkg.versions.iter().any(|c| forge_catalog::is_build_of(pkg, c, version)) {
             return Err(NodesError::bad_request(format!("{} has no version `{version}`", pkg.name)));
         }
 
@@ -51,7 +51,7 @@ impl VersionCatalog {
     pub async fn supported_by_agent(&self, id: ServerId) -> NodesResult<bool> {
         let facts = self.facts.facts_of(id).await?;
 
-        Ok(facts.is_some_and(|(f, _)| f.get(VERSIONS_FACT).and_then(serde_json::Value::as_bool) == Some(true)))
+        Ok(facts.is_some_and(|(f, _)| agent_can(&f)))
     }
 
     /// Finds `choice` on `server`. Exact versions come from the stored
@@ -107,7 +107,7 @@ impl VersionCatalog {
         // Lists are newest first: the newest package of that version.
         let found = pkg.versions.iter().find_map(|channel| {
             let build = of_channel(channel)?.builds.iter().find(|b| {
-                (upstream(b) == version || b.as_str() == version) && forge_catalog::check_build(pkg, channel, b).is_ok()
+                (upstream(b) == version || b.as_str() == version) && forge_catalog::is_build_of(pkg, channel, b)
             })?;
 
             Some(Chosen { channel, build: Some(build.clone()) })

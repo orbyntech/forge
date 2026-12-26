@@ -6,6 +6,7 @@
 //! or to its own token service, never to another host it names.
 
 mod client;
+mod error;
 mod image_ref;
 mod tags;
 mod token;
@@ -14,5 +15,6 @@ mod token;
 mod tests;
 
 pub use client::{Credentials, Registry, remote_digest};
+pub use error::RegistryError;
 pub use image_ref::{ImageRef, registry_allowed};
 pub use token::token_url;

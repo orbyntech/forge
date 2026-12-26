@@ -2437,15 +2437,56 @@ rm -f report-header
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/catalog` | signed in — packages (no recipes) and roadmap |
-| POST | `/packages/install` | `package.manage` (MFA) on every node — `{package, version, params, server_ids}`; one `package.action` job per node |
+| POST | `/packages/install` | `package.manage` (MFA) on every node — `{package, version, params, server_ids}`; one `package.action` job per node. `version` is an exact version from the package's list or a catalog channel. `409` when a node does not offer it; then nothing starts. Each element answers the `build` its node installs |
 | GET | `/installations?server_id=` | `view` (filtered) |
 | POST | `/installations/{id}/actions` | `{action}`: `start`, `stop`, `restart`, `uninstall`, `install` (repair) — `package.manage`; `status` — `server.manage` |
-| POST | `/installations/{id}/update` | `{build}`: update to exactly this build, which must be the node's reported candidate — `package.manage` |
+| GET | `/packages/{id}/versions` | The versions of a package that can be installed, newest first; see [Package versions](#package-versions) — signed in; only nodes the caller may `view` |
+| POST | `/packages/{id}/versions/refresh` | `{server_ids}` (empty: every node you manage): read the versions again → `202` `{started, fresh, skipped}` — `server.manage` on the nodes. A list read in the last five minutes is not read again (`fresh`); offline nodes and older agents are `skipped` |
+| GET | `/environments/{id}/image-versions` | The versions of a container image; see [Package versions](#package-versions) — `deploy` on the environment |
+| POST | `/installations/{id}/update` | `{build, accept_major?}`: update to exactly this build, which must be the node's reported candidate or a newer one of its version list — `package.manage`. A new major version of a package with data needs `accept_major: true`, else `409` |
+| POST | `/installations/{id}/rollback` | Back to the build before the last update → `202` with the job — `package.manage`. `409` when there is none, or the package keeps data |
+| PUT | `/installations/{id}/update-notice` | `{action: "skip", build}`, `{action: "remind_later", days}` (1–90) or `{action: "show"}` — `server.manage` |
 | PUT | `/installations/{id}/policy` | `{update_policy}`: `notify` or `auto_patch` — `package.manage` (MFA). Automatic patches run as the person who last set `auto_patch`, with their current roles |
-| GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`) |
+| GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`). `held`: kept at this build outside Forge; `quiet`: skipped (`skipped`) or put off (`snoozed_until`); `previous`: the build a rollback installs; `needs_migration`: the update needs `accept_major` |
 | GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node) |
 | GET | `/package-releases` | Vendor release lines per product: latest, LTS, EOL (any signed-in user) |
 | POST | `/package-updates/check` | Ask every node you manage for fresh build facts (`server.manage` per node) |
+
+### Package versions
+
+`GET /packages/{id}/versions` answers from stored lists; it contacts no node
+and no registry. Query parameters:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `q` | none | Only versions or release lines that match, such as `17.` |
+| `nodes` | every node you may view | Comma-separated node ids |
+| `prerelease` | `false` | Also previews, betas and release candidates |
+| `offset`, `limit` | `0`, `50` | Paging; `limit` is 1 to 200 |
+
+The answer:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `package` | string | The package id |
+| `source` | string | `node_repositories` or `registry` |
+| `image` | string or null | The image whose tags these are |
+| `channels` | list of strings | The versions built into Forge. They install without a list |
+| `checked_at` | epoch ms or null | The oldest good read among the sources |
+| `stale` | boolean | The list is older than 30 hours, or the last read failed |
+| `error` | string or null | Why the last read failed |
+| `nodes` | list | Per node: `server_id`, `checked_at`, `error`, and `unsupported`, the reason the package cannot be installed there, and `exact`, whether the node's agent can install an exact version (older ones install channels only) |
+| `total` | integer | Matches before paging |
+| `versions` | list | `version`, `channel`, `line`, `latest`, `recommended`, `lts`, `prerelease`, `end_of_life`, `eol`, `released_at`, and `nodes`, the ids of the nodes that offer it (empty for images) |
+
+`GET /environments/{id}/image-versions` lists the version tags of the image of
+a container service, read with the workspace's registry login. It takes
+`image` (required), `variant` (such as `alpine`; empty for the plain image;
+without it the flavour of the image's own tag), `q`, `prerelease`, `refresh`,
+`offset` and `limit`. The answer has `image`, `tag`, `checked_at`, `stale`,
+`error`, `variants`, `variant`, `total` and `versions` (`version`, `line`,
+`latest`, `prerelease`, `released_at`). A registry that cannot be read is told
+in `error`, not as a failed request.
 
 ## Ingress, sites and DNS
 
@@ -2624,7 +2665,7 @@ How a watch behaves:
   image that names a tag. Native services, Swarm services and compose stacks
   answer `400` (`only a single-container service (not a Swarm service) can watch its tag`).
   An image pinned to a digest (`…@sha256:…`) answers `400`.
-- **Which registries.** Docker Hub, `ghcr.io`, `quay.io`, and registries
+- **Which registries.** Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com`, and registries
   stored in Forge for the workspace, with their credential. Any other host
   answers `400` (`… add <host> under Registries first`). Requests are HTTPS
   `HEAD` on `/v2/<repository>/manifests/<tag>`; a bearer token is fetched

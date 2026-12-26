@@ -18,8 +18,9 @@ pkg_install() {
     deb)
       apt_update
       if [ -n "$(os_candidate openjdk-21-jre-headless)" ]; then jre=openjdk-21-jre-headless; else jre=openjdk-17-jre-headless; fi
-      # Jenkins needs a font, which a minimal system lacks.
-      os_install fontconfig fonts-dejavu-core "$jre"
+      # Jenkins draws text: it needs a font and HarfBuzz, which a minimal
+      # system lacks.
+      os_install fontconfig fonts-dejavu-core libharfbuzz0b "$jre"
       ;;
     rpm)
       os_install fontconfig java-21-openjdk-headless

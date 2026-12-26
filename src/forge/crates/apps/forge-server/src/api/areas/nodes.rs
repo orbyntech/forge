@@ -84,6 +84,8 @@ pub struct NodesArea {
     pub packages: Arc<forge_nodes::packages::Packages>,
     /// Which versions of a package can be installed (D-323).
     pub package_versions: Arc<forge_nodes::package_versions::VersionCatalog>,
+    /// The versions of a container service's image.
+    pub image_versions: Arc<forge_nodes::package_versions::images::ImageVersions>,
     /// Package updates: upgrades, the update policy and the automatic pass.
     pub package_updates: Arc<forge_nodes::package_updates::PackageUpdates>,
     /// Quick commands on a node.

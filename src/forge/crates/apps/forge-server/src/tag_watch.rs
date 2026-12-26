@@ -289,7 +289,7 @@ pub fn check(app: &Service, interval: u32, registry_known: bool) -> Result<(), S
 
     let image = app.spec.get("image").and_then(serde_json::Value::as_str).unwrap_or_default();
 
-    registry_allowed(&ImageRef::parse(image)?, registry_known)
+    Ok(registry_allowed(&ImageRef::parse(image)?, registry_known)?)
 }
 
 /// What one check decided.
@@ -425,7 +425,7 @@ async fn check_one(
     let r = match ImageRef::parse(&image).and_then(|r| registry_allowed(&r, known).map(|()| r)) {
         Ok(r) => r,
         Err(e) => {
-            w.last_error = Some(e);
+            w.last_error = Some(e.into());
             w.result = Some("held".into());
 
             return save(state.settings.as_ref(), id, &w, now).await;
@@ -439,6 +439,7 @@ async fn check_one(
     let digest = match http.digest(&r, creds.as_ref()).await {
         Ok(d) => d,
         Err(e) => {
+            let e = String::from(e);
             w.failures = w.failures.saturating_add(1);
             w.result = Some("registry error".into());
 

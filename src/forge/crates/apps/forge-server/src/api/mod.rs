@@ -455,6 +455,7 @@ pub fn router(state: AppState) -> Router {
         .route("/installations", get(packages::list))
         .route("/installations/{id}/actions", post(packages::action))
         .route("/installations/{id}/update", post(package_updates::update))
+        .route("/environments/{id}/image-versions", get(package_versions::image_versions))
         .route("/packages/{id}/versions", get(package_versions::list))
         .route("/packages/{id}/versions/refresh", post(package_versions::refresh))
         .route("/installations/{id}/update-notice", put(package_versions::set_notice))

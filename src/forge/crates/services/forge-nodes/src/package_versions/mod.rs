@@ -8,6 +8,7 @@
 //! life come from the vendor data of `package_updates`.
 
 pub mod containers;
+pub mod images;
 mod list;
 mod refresh;
 mod resolve;
@@ -28,6 +29,11 @@ pub use resolve::{Choice, Chosen};
 /// The node fact an agent sends when it can list versions and install an
 /// exact one of every package.
 pub const VERSIONS_FACT: &str = "package_versions";
+
+/// Whether the agent that sent `facts` can do that.
+fn agent_can(facts: &serde_json::Value) -> bool {
+    facts.get(VERSIONS_FACT).and_then(serde_json::Value::as_bool) == Some(true)
+}
 
 /// The version catalog, over the ports it needs.
 #[derive(Debug, Clone)]

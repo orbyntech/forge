@@ -114,6 +114,9 @@ pub trait PackageVersionRepository: Send + Sync + std::fmt::Debug {
 /// Reads image tags from registries.
 #[async_trait]
 pub trait ImageTagSource: Send + Sync + std::fmt::Debug {
+    /// Refuses an image that is malformed or on a registry the server may
+    /// not ask: only public ones and those stored in Forge (`known`).
+    fn check(&self, image: &str, known: bool) -> DomainResult<()>;
     /// Every tag of `image`'s repository, in no particular order.
     async fn tags(&self, image: &str, login: Option<&RegistryLoginSecret>) -> DomainResult<Vec<ImageTag>>;
     /// The digest `image`'s tag points at now.

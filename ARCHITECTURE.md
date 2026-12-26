@@ -50,6 +50,7 @@ Library crates:
 | `forge-catalog` | App Store catalog (manifests, typed parameters, recipes) and service specs shared by the control plane and the root helper |
 | `forge-ssh` | SSH adapter (`russh`): pinned host keys, node bootstrap, browser terminal sessions |
 | `forge-docker` | Docker Engine API adapter: the deny-by-default endpoint catalog and the mutual-TLS client (D-125) |
+| `forge-registry` | Container registry adapter: tag digests and tag lists over HTTPS (D-195, D-323) |
 
 ### Dependency direction (SOLID / hexagonal)
 
@@ -61,7 +62,7 @@ A crate may depend only on layers above it in this table.
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
 | Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-api-types`, `forge-catalog` | Domain |
 | Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-ingress` | Domain, protocol, other services |
-| Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
+| Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-registry`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |
 
 ```
@@ -519,7 +520,7 @@ source reads observations (heartbeat measurements such as
 `node.disk.max_used_percent` and health probe states) and computes
 control-plane subjects from the registry on each pass: agent status and
 certificate expiry per node, instance state and deployment status per
-service instance, state and status per package installation, and
+service instance, state, status and offered update per package installation, and
 expiry per uploaded ingress certificate (D-118). Installations and
 certificates are alarm resources but not Cedar entities: an alarm on one is
 visible through its node or its workspace. Tracker events open and close

@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use reqwest::{RequestBuilder, Response, StatusCode};
 
-use crate::ImageRef;
 use crate::token::{realm_trusted, token_url};
+use crate::{ImageRef, RegistryError};
 
 /// Media types a tag may resolve to; the digest is the one Docker records
 /// for a pull by tag.
@@ -24,8 +24,8 @@ pub(crate) async fn send(
     r: &ImageRef,
     creds: Option<&Credentials>,
     request: impl Fn(Option<&str>) -> RequestBuilder,
-) -> Result<Response, String> {
-    let resp = request(None).send().await.map_err(|e| format!("{}: {e}", r.host))?;
+) -> Result<Response, RegistryError> {
+    let resp = request(None).send().await.map_err(RegistryError::request(&r.host))?;
 
     if resp.status() != StatusCode::UNAUTHORIZED {
         return Ok(resp);
@@ -36,7 +36,7 @@ pub(crate) async fn send(
         .get(reqwest::header::WWW_AUTHENTICATE)
         .and_then(|v| v.to_str().ok())
         .and_then(token_url)
-        .ok_or_else(|| format!("{} asked for credentials it did not describe", r.host))?;
+        .ok_or_else(|| RegistryError::Challenge(r.host.clone()))?;
     let mut req = http.get(&challenge);
 
     // A realm on another host is asked anonymously: the credential
@@ -49,13 +49,13 @@ pub(crate) async fn send(
         .send()
         .await
         .and_then(Response::error_for_status)
-        .map_err(|e| format!("{}: token: {}", r.host, e.status().map_or_else(|| e.to_string(), |s| s.to_string())))?
+        .map_err(RegistryError::token(&r.host))?
         .json()
         .await
-        .map_err(|e| format!("{}: token: {e}", r.host))?;
-    let token = t["token"].as_str().or_else(|| t["access_token"].as_str()).unwrap_or_default().to_owned();
+        .map_err(RegistryError::token(&r.host))?;
+    let token = t["token"].as_str().or_else(|| t["access_token"].as_str()).unwrap_or("").to_owned();
 
-    request(Some(&token)).send().await.map_err(|e| format!("{}: {e}", r.host))
+    request(Some(&token)).send().await.map_err(RegistryError::request(&r.host))
 }
 
 /// The digest `r`'s tag points at now. `creds` is the stored registry's
@@ -64,7 +64,7 @@ pub async fn remote_digest(
     http: &reqwest::Client,
     r: &ImageRef,
     creds: Option<&Credentials>,
-) -> Result<String, String> {
+) -> Result<String, RegistryError> {
     let url = format!("{}/manifests/{}", r.base(), r.tag);
     let resp = send(http, r, creds, |token| {
         let req = http.head(&url).header(reqwest::header::ACCEPT, ACCEPT);
@@ -77,7 +77,9 @@ pub async fn remote_digest(
     .await?;
 
     if !resp.status().is_success() {
-        return Err(format!("{} answered {} for {}:{}", r.host, resp.status(), r.repo, r.tag));
+        let what = format!("{}:{}", r.repo, r.tag);
+
+        return Err(RegistryError::Status { host: r.host.clone(), status: resp.status(), what });
     }
 
     resp.headers()
@@ -85,7 +87,7 @@ pub async fn remote_digest(
         .and_then(|v| v.to_str().ok())
         .filter(|d| d.starts_with("sha256:"))
         .map(str::to_owned)
-        .ok_or_else(|| format!("{} named no digest for {}:{}", r.host, r.repo, r.tag))
+        .ok_or_else(|| RegistryError::NoDigest { host: r.host.clone(), what: format!("{}:{}", r.repo, r.tag) })
 }
 
 /// Registry lookups at the same time across everything that shares a client.
@@ -111,8 +113,8 @@ impl Registry {
     }
 
     /// The digest `r`'s tag points at now; waits for a free lookup slot.
-    pub async fn digest(&self, r: &ImageRef, creds: Option<&Credentials>) -> Result<String, String> {
-        let _slot = self.permits.acquire().await.map_err(|e| e.to_string())?;
+    pub async fn digest(&self, r: &ImageRef, creds: Option<&Credentials>) -> Result<String, RegistryError> {
+        let _slot = self.permits.acquire().await.map_err(|_| RegistryError::Closed)?;
 
         remote_digest(&self.http, r, creds).await
     }

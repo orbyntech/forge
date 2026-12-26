@@ -1,14 +1,14 @@
 //! The tags of a repository: every name from the registry's tag list and,
 //! on Docker Hub, the push date and digest of the newest ones.
 
+use forge_core::DomainResult;
 use forge_core::package_versions::{ImageTag, ImageTagSource};
 use forge_core::registries::{DOCKER_HUB, RegistryLoginSecret};
-use forge_core::{DomainError, DomainResult};
 use reqwest::header::LINK;
 use serde_json::Value;
 
 use crate::client::{Credentials, send};
-use crate::{ImageRef, Registry};
+use crate::{ImageRef, Registry, RegistryError, registry_allowed};
 
 /// Pages of one tag list Forge reads: a repository with more is cut there.
 const MAX_PAGES: usize = 20;
@@ -55,7 +55,7 @@ fn hub_details(doc: &Value) -> Vec<ImageTag> {
 
 impl Registry {
     /// Every tag name of `r`'s repository.
-    async fn tag_names(&self, r: &ImageRef, creds: Option<&Credentials>) -> Result<Vec<String>, String> {
+    async fn tag_names(&self, r: &ImageRef, creds: Option<&Credentials>) -> Result<Vec<String>, RegistryError> {
         let base = r.base();
         let origin = base.split("/v2/").next().unwrap_or(&base).to_owned();
         let mut url = format!("{base}/tags/list?n={PAGE_SIZE}");
@@ -73,11 +73,13 @@ impl Registry {
             .await?;
 
             if !resp.status().is_success() {
-                return Err(format!("{} answered {} for the tags of {}", r.host, resp.status(), r.repo));
+                let what = format!("the tags of {}", r.repo);
+
+                return Err(RegistryError::Status { host: r.host.clone(), status: resp.status(), what });
             }
 
             let next = resp.headers().get(LINK).and_then(|v| v.to_str().ok()).and_then(|l| next_page(&origin, l));
-            let doc: Value = resp.json().await.map_err(|e| format!("{}: {e}", r.host))?;
+            let doc: Value = resp.json().await.map_err(RegistryError::request(&r.host))?;
             names.extend(doc["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
 
             match next {
@@ -114,11 +116,17 @@ impl Registry {
 
 #[async_trait::async_trait]
 impl ImageTagSource for Registry {
+    fn check(&self, image: &str, known: bool) -> DomainResult<()> {
+        registry_allowed(&ImageRef::parse(image)?, known)?;
+
+        Ok(())
+    }
+
     async fn tags(&self, image: &str, login: Option<&RegistryLoginSecret>) -> DomainResult<Vec<ImageTag>> {
-        let r = ImageRef::parse(image).map_err(DomainError::Invalid)?;
-        let _slot = self.permits.acquire().await.map_err(DomainError::internal)?;
+        let r = ImageRef::parse(image)?;
+        let _slot = self.permits.acquire().await.map_err(|_| RegistryError::Closed)?;
         let creds = login.map(|l| (l.username.clone(), l.secret.clone()));
-        let names = self.tag_names(&r, creds.as_ref()).await.map_err(DomainError::Internal)?;
+        let names = self.tag_names(&r, creds.as_ref()).await?;
         let newest = if r.host == DOCKER_HUB { self.hub_newest(&r).await } else { Vec::new() };
         let known: std::collections::HashMap<&str, &ImageTag> = newest.iter().map(|t| (t.name.as_str(), t)).collect();
 
@@ -132,10 +140,10 @@ impl ImageTagSource for Registry {
     }
 
     async fn digest(&self, image: &str, login: Option<&RegistryLoginSecret>) -> DomainResult<String> {
-        let r = ImageRef::parse(image).map_err(DomainError::Invalid)?;
+        let r = ImageRef::parse(image)?;
         let creds = login.map(|l| (l.username.clone(), l.secret.clone()));
 
-        Self::digest(self, &r, creds.as_ref()).await.map_err(DomainError::Internal)
+        Ok(Self::digest(self, &r, creds.as_ref()).await?)
     }
 }
 

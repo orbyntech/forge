@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use forge_catalog::versions::NodeVersions;
 use forge_core::model::{AgentStatus, NodeRole, PackageRelease, Server};
 use forge_core::package_versions::{ImageTag, ImageTags, ListState, NodeBuilds};
@@ -80,7 +82,7 @@ fn nodes_with_different_systems_share_one_list_newest_first() {
         release("15", "15.20", false, "2026-11-11"),
     ];
     let nodes = [a.clone(), b.clone()];
-    let s = Sources { nodes: &nodes, builds: &lists, tags: None, releases: &releases, now: NOW };
+    let s = Sources { nodes: &nodes, able: &HashSet::new(), builds: &lists, tags: None, releases: &releases, now: NOW };
 
     let l = build_list(pkg, &s, &all());
     assert_eq!(names(&l), ["18.4", "17.10", "17.9", "15.20"], "by number, no previews");
@@ -109,7 +111,7 @@ fn long_term_support_is_recommended_where_the_vendor_marks_it() {
         builds(&a, "nodejs", "22", &["22.24.0-1nodesource1"], ListState::good(NOW)),
     ];
     let releases = [release("24", "24.3.0", false, "2028-04-30"), release("22", "22.24.0", true, "2027-04-30")];
-    let s = Sources { nodes: &[a], builds: &lists, tags: None, releases: &releases, now: NOW };
+    let s = Sources { nodes: &[a], able: &HashSet::new(), builds: &lists, tags: None, releases: &releases, now: NOW };
     let l = build_list(pkg, &s, &all());
     assert!(l.versions[0].latest && !l.versions[0].recommended);
     assert!(l.versions[1].lts && l.versions[1].recommended);
@@ -121,13 +123,17 @@ fn a_failed_read_keeps_the_list_and_says_it_is_old() {
     let a = node("lab-a");
     let state = ListState::good(Timestamp(NOW.0 - 3_600_000)).failed(NOW, "no route to host".into());
     let lists = [builds(&a, "docker", "stable", &["5:29.10.2-1~ubuntu.24.04~noble"], state)];
-    let s = Sources { nodes: &[a], builds: &lists, tags: None, releases: &[], now: NOW };
+    let s = Sources { nodes: &[a], able: &HashSet::new(), builds: &lists, tags: None, releases: &[], now: NOW };
     let l = build_list(pkg, &s, &all());
     assert_eq!(names(&l), ["29.10.2"]);
     assert!(l.stale && l.error.as_deref() == Some("no route to host"));
 
     // Never read at all: the channels built into Forge still install.
-    let none = build_list(pkg, &Sources { nodes: &[], builds: &[], tags: None, releases: &[], now: NOW }, &all());
+    let none = build_list(
+        pkg,
+        &Sources { nodes: &[], able: &HashSet::new(), builds: &[], tags: None, releases: &[], now: NOW },
+        &all(),
+    );
     assert!(none.versions.is_empty() && none.checked_at.is_none() && !none.stale);
     assert_eq!(none.channels, ["stable"]);
 }
@@ -151,7 +157,7 @@ fn sql_tags() -> Vec<ImageTag> {
 fn image_versions_come_from_its_tags() {
     let pkg = forge_catalog::find("sqlserver").unwrap();
     let tags = ImageTags { image: pkg.image.into(), tags: sql_tags(), state: ListState::good(NOW) };
-    let s = Sources { nodes: &[], builds: &[], tags: Some(&tags), releases: &[], now: NOW };
+    let s = Sources { nodes: &[], able: &HashSet::new(), builds: &[], tags: Some(&tags), releases: &[], now: NOW };
     let l = build_list(pkg, &s, &all());
     assert_eq!(names(&l), ["2025-CU1-ubuntu-24.04", "2022-CU21-ubuntu-22.04", "2022-CU20-ubuntu-22.04"]);
     assert_eq!((l.versions[1].channel, l.versions[1].line.as_str()), ("2022", "2022"));

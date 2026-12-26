@@ -4,6 +4,8 @@
 //!   first, with the time they were read.
 //! * `POST /api/v1/packages/{id}/versions/refresh` — read them again, for
 //!   this package only.
+//! * `GET  /api/v1/environments/{id}/image-versions` — the versions of an
+//!   image, for the image field of a container service.
 //! * `PUT  /api/v1/installations/{id}/update-notice` — skip an update, put
 //!   it off, or show it again.
 //! * `POST /api/v1/installations/{id}/rollback` — back to the version before
@@ -14,14 +16,14 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use forge_api_types::package::{NoticeChange, RefreshVersionsRequest};
 use forge_core::audit_actions::{PACKAGE_ROLLBACK, PACKAGE_UPDATE_NOTICE};
 use forge_core::model::{Job, Server};
 use forge_core::package_versions::UpdateNotice;
-use forge_core::{Action, DomainError, EntityRef, InstallationId, ServerId};
+use forge_core::{Action, DomainError, EntityKind, EntityRef, EnvironmentId, InstallationId, JobId, ServerId};
+use forge_nodes::package_versions::images::{ImageFilter, ImageVersionList};
 use forge_nodes::package_versions::{Refreshed, VersionFilter, VersionList};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::packages::run_as;
 use crate::api::areas::{NodesArea, NodesState};
@@ -97,7 +99,7 @@ pub async fn refresh(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<String>,
-    Json(req): Json<RefreshVersionsRequest>,
+    Json(req): Json<forge_api_types::package::RefreshVersionsRequest>,
 ) -> ApiResult<(StatusCode, Json<Refreshed>)> {
     let pkg = package(&id)?;
     let nodes = nodes(&state, &caller, &req.server_ids, Action::ServerManage).await?;
@@ -111,11 +113,76 @@ pub async fn refresh(
     Ok((StatusCode::ACCEPTED, Json(refreshed)))
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ImageQuery {
+    /// The image, with or without a tag: `postgres:17-alpine`.
+    pub image: String,
+    #[serde(default)]
+    pub q: String,
+    /// The flavour to list (`alpine`; empty for the plain image); without
+    /// it, the one of the image's tag.
+    pub variant: Option<String>,
+    #[serde(default)]
+    pub prerelease: bool,
+    /// Read the registry again, at most every five minutes.
+    #[serde(default)]
+    pub refresh: bool,
+    #[serde(default)]
+    pub offset: usize,
+    /// 1 to 200, 50 by default.
+    pub limit: Option<usize>,
+}
+
+/// Needs `deploy` on the environment: the server may ask a registry with
+/// the workspace's stored login.
+pub async fn image_versions(
+    State(state): State<NodesState>,
+    caller: Caller,
+    Path(id): Path<EnvironmentId>,
+    Query(q): Query<ImageQuery>,
+) -> ApiResult<Json<ImageVersionList>> {
+    caller.authorize(Action::Deploy, EntityRef::new(EntityKind::Environment, id)).await?;
+    let env = state.tenancy.get_environment(id).await?;
+    let filter = ImageFilter {
+        search: q.q,
+        variant: q.variant,
+        prereleases: q.prerelease,
+        refresh: q.refresh,
+        offset: q.offset,
+        limit: q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
+    };
+
+    Ok(Json(state.image_versions.list(env.workspace_id, &q.image, &filter).await?))
+}
+
+/// The audit detail of a notice change.
+#[derive(Debug, Serialize)]
+struct NoticeDetail<'a> {
+    package: &'a str,
+    version: &'a str,
+    change: &'a forge_api_types::package::NoticeChange,
+}
+
+/// The audit detail of a rollback.
+#[derive(Debug, Serialize)]
+struct RollbackDetail<'a> {
+    package: &'a str,
+    version: &'a str,
+    from: Option<&'a str>,
+    to: &'a str,
+    job_id: JobId,
+}
+
+/// `Null` cannot happen: the details are plain structs of strings.
+fn detail(d: &impl Serialize) -> Value {
+    serde_json::to_value(d).unwrap_or(Value::Null)
+}
+
 pub async fn set_notice(
     State(state): State<NodesState>,
     caller: Caller,
     Path(id): Path<InstallationId>,
-    Json(req): Json<NoticeChange>,
+    Json(req): Json<forge_api_types::package::NoticeChange>,
 ) -> ApiResult<Json<UpdateNotice>> {
     let inst = state.packages.installation(id).await?;
     caller.authorize(Action::ServerManage, EntityRef::server(inst.server_id)).await?;
@@ -125,7 +192,7 @@ pub async fn set_notice(
             PACKAGE_UPDATE_NOTICE,
             &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
-            json!({ "package": inst.package, "version": inst.version, "change": req }),
+            detail(&NoticeDetail { package: &inst.package, version: &inst.version, change: &req }),
         )
         .await;
 
@@ -145,12 +212,12 @@ pub async fn rollback(
             PACKAGE_ROLLBACK,
             &EntityRef::server(inst.server_id),
             Some(inst.workspace_id),
-            json!({
-                "package": inst.package,
-                "version": inst.version,
-                "from": inst.versions.as_ref().map(|v| v.installed.clone()),
-                "to": build,
-                "job_id": job.id,
+            detail(&RollbackDetail {
+                package: &inst.package,
+                version: &inst.version,
+                from: inst.versions.as_ref().map(|v| v.installed.as_str()),
+                to: &build,
+                job_id: job.id,
             }),
         )
         .await;

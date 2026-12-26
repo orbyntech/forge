@@ -2,17 +2,16 @@
 
 use forge_core::registries::{DOCKER_HUB, image_host};
 
+use crate::RegistryError;
+
 /// Registries the server may ask without a stored credential.
 const PUBLIC_REGISTRIES: [&str; 4] = [DOCKER_HUB, "ghcr.io", "quay.io", "mcr.microsoft.com"];
 
 /// Whether the server may ask `r`'s registry: a public one, or one stored
 /// in Forge (`registry_known`).
-pub fn registry_allowed(r: &ImageRef, registry_known: bool) -> Result<(), String> {
+pub fn registry_allowed(r: &ImageRef, registry_known: bool) -> Result<(), RegistryError> {
     if !registry_known && !PUBLIC_REGISTRIES.contains(&r.host.as_str()) {
-        return Err(format!(
-            "Forge asks only Docker Hub, ghcr.io, quay.io, mcr.microsoft.com and registries stored in Forge; add {} under Registries first",
-            r.host
-        ));
+        return Err(RegistryError::UnknownRegistry(r.host.clone()));
     }
 
     Ok(())
@@ -29,9 +28,9 @@ pub struct ImageRef {
 }
 
 impl ImageRef {
-    pub fn parse(image: &str) -> Result<Self, String> {
+    pub fn parse(image: &str) -> Result<Self, RegistryError> {
         if image.contains('@') {
-            return Err("the image is pinned to a digest; watch a tag such as :latest".into());
+            return Err(RegistryError::PinnedToDigest);
         }
 
         let host = image_host(image);
@@ -49,7 +48,7 @@ impl ImageRef {
         let repo = if host == DOCKER_HUB && !repo.contains('/') { format!("library/{repo}") } else { repo.to_owned() };
 
         if repo.is_empty() || !forge_core::webhooks::tag_ok(tag) {
-            return Err(format!("`{image}` is not an image reference with a tag"));
+            return Err(RegistryError::NotAnImage(image.to_owned()));
         }
 
         Ok(Self { host, repo, tag: tag.to_owned() })
