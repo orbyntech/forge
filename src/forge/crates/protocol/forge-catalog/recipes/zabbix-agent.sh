@@ -41,7 +41,7 @@ pkg_install() {
   pkg_repo
   os_install "$(pinned zabbix-agent2)"
   conf=/etc/zabbix/zabbix_agent2.conf
-  host="$(hostname)"
+  host="$(uname -n)"
   sed -i "s/^Server=.*/Server=$FORGE_P_SERVER/; s/^ServerActive=.*/ServerActive=$FORGE_P_SERVER/; s/^Hostname=.*/Hostname=$host/" "$conf"
   fw_open 10050
   svc enable zabbix-agent2
