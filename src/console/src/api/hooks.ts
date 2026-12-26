@@ -26,9 +26,6 @@ import type {
   ContainerMount,
   ContainerPort,
   Installation,
-  PackageRelease,
-  UpdatePolicy,
-  UpdateRow,
   Cluster,
   Environment,
   ProjectBase,
@@ -665,28 +662,6 @@ export const usePackageAction = () =>
     ({ id, action }: { id: string; action: "start" | "stop" | "restart" | "status" | "uninstall" | "install" }) =>
       post<Job>(`/api/v1/installations/${id}/actions`, { action }),
     [keys.installationsAll, keys.jobs],
-  );
-
-export const usePackageUpdates = (enabled = true) =>
-  useQuery({
-    queryKey: keys.installationUpdates,
-    enabled,
-    queryFn: () => get<UpdateRow[]>("/api/v1/package-updates"),
-    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status.endsWith("ing")) ? 3000 : 60_000),
-  });
-
-export const usePackageReleases = () =>
-  useQuery({ queryKey: keys.packageReleases, queryFn: () => get<PackageRelease[]>("/api/v1/package-releases"), staleTime: 60 * 60_000 });
-
-export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [keys.jobs]);
-
-export const useApplyUpdate = () =>
-  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [keys.installationsAll, keys.jobs]);
-
-export const useUpdatePolicy = () =>
-  useAction(
-    ({ id, update_policy }: { id: string; update_policy: UpdatePolicy }) => api<Installation>("PUT", `/api/v1/installations/${id}/policy`, { update_policy }),
-    [keys.installationsAll],
   );
 
 // ------------------------------------------------------------------ containers

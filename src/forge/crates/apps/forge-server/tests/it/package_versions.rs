@@ -223,3 +223,24 @@ async fn an_images_versions_are_listed_for_its_own_flavour() {
     let anonymous = Client::anonymous(&h.base);
     assert_eq!(anonymous.get(&format!("{path}?image=postgres")).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_template_takes_another_image_version_and_keeps_its_secrets_on_the_server() {
+    let h = start().await;
+    let admin = admin(&h).await;
+    let node = node_with(&h, "lab-a", "docker", "stable", &[]).await;
+    let (_, cluster) = admin.post("/api/v1/clusters", json!({"name": "shop"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "web"})).await;
+    let new = json!({"name": "shop-uat", "cluster_id": cluster["id"], "project_id": project["id"]});
+    let (_, env) = admin.post("/api/v1/environments", new).await;
+    let t = forge_catalog::stack_templates::find("postgres").unwrap();
+    let old = t.compose.lines().find(|l| l.contains("image:")).unwrap();
+    let (before, _) = old.rsplit_once(':').unwrap();
+    let content = t.compose.replace(old, &format!("{before}:17.9"));
+    let body = json!({"template": "postgres", "environment_id": env["id"], "server_id": node.id, "name": "db", "content": content});
+    let (s, r) = admin.post("/api/v1/stacks/from-template", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (_, stack) = admin.get(&format!("/api/v1/stacks/{}", r["stack"]["id"].as_str().unwrap())).await;
+    assert!(stack.to_string().contains(":17.9"), "{stack}");
+    assert!(!r["stack"]["env_keys"].as_array().unwrap().is_empty(), "the secrets were generated: {r}");
+}

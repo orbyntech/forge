@@ -2233,7 +2233,7 @@ signature:
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/stack-templates` | `view` on the workspace: `[{id, title, description, category, compose, variables: [{name, label, default, secret}]}]` |
-| POST | `/stacks/from-template` | As `POST /stacks`: `{template, environment_id, server_id, name, values}` → `201 {stack, preview}`. Empty secret variables are generated; unknown variables and values with a newline or `'` give `400` |
+| POST | `/stacks/from-template` | As `POST /stacks`: `{template, environment_id, server_id, name, values, content?}` → `201 {stack, preview}`. `content` replaces the template's compose file, for other image versions. Empty secret variables are generated; unknown variables and values with a newline or `'` give `400` |
 
 ### Docker Swarm
 

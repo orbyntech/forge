@@ -637,6 +637,8 @@ export const useCreateFromTemplate = () =>
       server_id: string;
       name: string;
       values: Record<string, string>;
+      /** The compose file with other image versions. */
+      content?: string;
     }) => {
       const r = await post<unknown>("/api/v1/stacks/from-template", b);
       const o = isObj(r) ? r : {};

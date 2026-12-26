@@ -1,15 +1,16 @@
 import type { ServiceInput } from "../../api/types";
 import { Input } from "../ui";
+import { ImageInput } from "../versions/ImageInput";
 import { FormField, Grid } from "./parts";
 
 /** Container: the image reference and overrides of its CMD and ENTRYPOINT. */
-export function ImageSection({ value, set }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void }) {
+export function ImageSection({ value, set, environmentId }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; /** Whose registry logins list the image's versions. */ environmentId?: string }) {
   const bad = /\s/.test(value.image.trim());
   return (
     <Grid>
       <FormField wide label="Image" error={bad ? "No spaces in an image reference." : undefined} hint="registry/name:tag, for example nginx:1.27-alpine or ghcr.io/acme/api:1.4.2. Pin a tag; latest changes under you.">
         {(id, invalid) => (
-          <Input id={id} required aria-invalid={invalid || undefined} className={`font-mono ${invalid ? "border-bad" : ""}`} value={value.image} onChange={(e) => set({ image: e.target.value.trim() })} placeholder="ghcr.io/acme/api:1.4.2" spellCheck={false} />
+          <ImageInput id={id} image={value.image} onChange={(image) => set({ image })} environment={environmentId} invalid={invalid} />
         )}
       </FormField>
       <FormField label="Command" hint="Overrides the image's CMD (run with /bin/sh -c).">

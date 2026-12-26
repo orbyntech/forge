@@ -8,11 +8,13 @@ import { useMemo, useState, type CSSProperties } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useCatalog, useInstallations } from "../api/hooks";
+import { useUpdateRows } from "../api/packageUpdates";
 import { useStackTemplates } from "../api/stacks";
 import type { CatalogPackage, PackageCategory } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import { errorText } from "../app/toast";
 import { InstallWizard } from "../components/InstallWizard";
+import { PackageUpdateBadge } from "../components/updates/PackageUpdateBadge";
 import { CATEGORIES, categoryIcon } from "../components/packageCategories";
 import { Select, Skeleton } from "../components/ui";
 import { FEmpty, Hint, PageHead, Pill } from "../components/ui/forge";
@@ -45,6 +47,7 @@ export function Templates() {
   const catalog = useCatalog();
   const stacks = useStackTemplates();
   const installations = useInstallations().data ?? [];
+  const updates = useUpdateRows();
   const [filter, setFilter] = useState<{ q: string; cat: PackageCategory | "all"; kind: string }>({ q: "", cat: "all", kind: "" });
   const [chosen, setChosen] = useState<CatalogPackage | null>(null);
   const caps = useMyCapabilities().data;
@@ -206,6 +209,11 @@ export function Templates() {
                   </div>
                   {n > 0 && <Pill tone="ok">on {n} node{n === 1 ? "" : "s"}</Pill>}
                 </div>
+                {updates.some((r) => r.package === p.id && r.kind && !r.quiet) && (
+                  <div className="flex min-w-0">
+                    <PackageUpdateBadge rows={updates.filter((r) => r.package === p.id)} />
+                  </div>
+                )}
                 <p>{p.summary}</p>
                 <div className="foot">
                   {kind && <Pill tone={kind.tone}>{kind.label}</Pill>}

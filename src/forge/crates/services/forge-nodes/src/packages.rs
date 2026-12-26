@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use forge_catalog::apps::DOCKER_PACKAGE;
+use forge_catalog::versions::upstream;
 use forge_catalog::{Package, Validated};
 use forge_core::model::{Installation, InstallationStatus, Job, NewJob, Server, UpdatePolicy};
 use forge_core::ports::{InstallationRepository, ServerRepository};
@@ -287,6 +288,10 @@ fn keep_version(pkg: &Package, choice: &Choice, chosen: &mut Chosen, installed: 
 
     match (choice, &chosen.build) {
         (Choice::Channel(_), _) if !there.is_empty() => chosen.build = None,
+        // The node offers a newer package of the version that is there.
+        (Choice::Exact(_), Some(b)) if pkg.image.is_empty() && !there.is_empty() && upstream(b) == upstream(there) => {
+            chosen.build = Some(there.to_owned());
+        }
         (Choice::Exact(_), Some(b)) if !there.is_empty() && b != there => {
             return Err(DomainError::Conflict(format!(
                 "{} {there} is installed there already; use Update to move it to a newer version",

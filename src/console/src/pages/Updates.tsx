@@ -1,23 +1,19 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowRight, BellRing, CheckCircle2, ExternalLink, RefreshCw, ShieldCheck, Zap } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowRight, BellRing, CheckCircle2, ExternalLink, Eye, RefreshCw, ShieldCheck, Zap } from "lucide-react";
 
-import { useServices, useApplyUpdate, useCheckUpdates, usePackageUpdates, useServers, useUpdatePolicy } from "../api/hooks";
-import type { UpdateKind, UpdateRow } from "../api/types";
+import { useInstallations, useServers } from "../api/hooks";
+import { useCheckUpdates, usePackageUpdates, useUpdatePolicy } from "../api/packageUpdates";
+import type { UpdateRow } from "../api/types";
 import { errorText, useToast } from "../app/toast";
-import { Badge, Button, Empty, ErrorNote, Modal, Mono, Select, Skeleton, Table, Td, ago } from "../components/ui";
+import { UpdateKindBadge } from "../components/updates/PackageUpdateBadge";
+import { usePackageUpdateMenu } from "../components/updates/usePackageUpdateMenu";
+import { Badge, Button, Empty, ErrorNote, Mono, RowMenu, Select, Skeleton, Table, Td, ago, time, useRowMenu } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
 import { FilterBar } from "../components/filters/FilterBar";
 import type { UpdatesSearch } from "../app/router";
+import { pendingUpdates, UPDATE_KIND, UPDATE_KINDS } from "../lib/packageUpdates";
 import { csv, one, toCsv } from "../lib/search";
-
-const KIND: Record<UpdateKind, { label: string; tone: "ok" | "accent" | "warn" | "bad"; hint: string }> = {
-  revision: { label: "security / packaging", tone: "ok", hint: "Same upstream version, new package revision (often a security backport)." },
-  patch: { label: "patch", tone: "ok", hint: "Bug and security fixes; no behaviour changes expected." },
-  minor: { label: "minor", tone: "accent", hint: "New features; read the release notes first." },
-  major: { label: "major", tone: "bad", hint: "Breaking changes are likely; plan the upgrade." },
-};
 
 /** `true`/`false` or a date: is the line past end of life, or how many days are left. */
 function eolInfo(eol: string | null): { past: boolean; days?: number } | null {
@@ -50,10 +46,10 @@ export function Updates() {
   useCrumbs([{ label: "Applications", to: "/apps" }, { label: "Package updates" }]);
   const rows = usePackageUpdates();
   const nodes = useServers().data ?? [];
-  const appsQ = useServices();
-  const apps = useMemo(() => appsQ.data ?? [], [appsQ.data]);
+  const installations = useInstallations().data ?? [];
   const check = useCheckUpdates();
-  const apply = useApplyUpdate();
+  const menu = usePackageUpdateMenu();
+  const rm = useRowMenu();
   const policy = useUpdatePolicy();
   const toast = useToast();
   const search = useSearch({ from: "/apps-updates" });
@@ -62,28 +58,18 @@ export function Updates() {
   const q = search.q ?? "";
   const show = search.show ?? "updates";
   const kinds = csv(search.kind);
-  const [confirm, setConfirm] = useState<UpdateRow>();
 
   const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
   const all = rows.data ?? [];
-  const pending = all.filter((r) => r.kind);
+  const pending = pendingUpdates(all);
   const base = all.filter(
     (r) => (!search.node || r.server_id === search.node) && (!kinds.length || (!!r.kind && kinds.includes(r.kind))) && `${r.name} ${r.package} ${host(r.server_id)}`.toLowerCase().includes(q.toLowerCase()),
   );
-  const list = show === "updates" ? base.filter((r) => r.kind) : base;
+  const offered = base.filter((r) => r.kind);
+  // Skipped and postponed updates stay in sight, after the others.
+  const list = [...pendingUpdates(base), ...offered.filter((r) => r.quiet), ...(show === "all" ? base.filter((r) => !r.kind) : [])];
   const nodeIds = [...new Set(all.map((r) => r.server_id))].sort((a, b) => host(a).localeCompare(host(b)));
   const lastCheck = Math.max(0, ...all.map((r) => r.checked_at ?? 0));
-
-  /** Services on the same node that use this package (dependency or its env file). */
-  const dependents = useMemo(
-    () => (r: UpdateRow) =>
-      apps.filter(
-        (a) =>
-          a.instances.some((i) => i.server_id === r.server_id) &&
-          ((a.spec.dependencies ?? []).some((d) => d.package === r.package) || a.spec.env_files.some((f) => f.includes(`/pkgs/${r.package}.env`))),
-      ),
-    [apps],
-  );
 
   const runCheck = () =>
     check.mutate(undefined, {
@@ -91,23 +77,11 @@ export function Updates() {
       onError: (e) => toast(errorText(e), "error"),
     });
 
-  const doUpdate = (r: UpdateRow) =>
-    apply.mutate(
-      { id: r.installation_id, build: r.candidate },
-      {
-        onSuccess: () => {
-          toast(`Updating ${r.name} on ${host(r.server_id)}`);
-          setConfirm(undefined);
-        },
-        onError: (e) => toast(errorText(e), "error"),
-      },
-    );
-
   return (
     <>
       <PageHead
         title="Package updates"
-        sub="Updates for packages installed on your nodes, from each node's own package repositories (apt, dnf). Vendor release lines show which versions are LTS, latest or near end of life. Forge and its agents update under Administration → Forge updates."
+        sub="Updates for packages installed on your nodes, from each node's own package repositories and the registries of container packages. Vendor release lines show which versions are LTS, latest or near end of life. Forge and its agents update under Administration → Forge updates."
         actions={
           <Button onClick={runCheck} disabled={check.isPending}>
             <RefreshCw className={`size-4 ${check.isPending ? "animate-spin" : ""}`} /> Check now
@@ -125,7 +99,7 @@ export function Updates() {
           value: show,
           onChange: (v) => patch({ show: v === "all" ? "all" : undefined }),
           options: [
-            { id: "updates", label: "With updates", count: base.filter((r) => r.kind).length },
+            { id: "updates", label: "With updates", count: offered.length },
             { id: "all", label: "All tracked", count: base.length },
           ],
         }}
@@ -137,7 +111,7 @@ export function Updates() {
             multi: true,
             value: kinds,
             onChange: (v) => patch({ kind: toCsv(v) }),
-            options: (Object.keys(KIND) as UpdateKind[]).map((k) => ({ value: k, label: KIND[k].label, count: pending.filter((r) => r.kind === k).length })),
+            options: UPDATE_KINDS.map((k) => ({ value: k, label: UPDATE_KIND[k].label, count: pending.filter((r) => r.kind === k).length })),
           },
           { id: "node", label: "Node", value: one(search.node), onChange: (v) => patch({ node: v[0] }), options: nodeIds.map((id) => ({ value: id, label: host(id) })) },
         ]}
@@ -153,20 +127,26 @@ export function Updates() {
               ? lastCheck
                 ? `Last checked ${ago(lastCheck)}. Forge checks every six hours.`
                 : "Run a check to ask your nodes what their repositories offer."
-              : "Packages installed from the App Store through apt or dnf appear here."}
+              : "Packages installed from the App Store appear here."}
           </Empty>
         ) : (
           <Table head={["Package", "Node", "Installed", "", "Available", "Release line", "Policy", ""]}>
             {list.map((r) => {
               const busy = r.status.endsWith("ing");
-              const k = r.kind ? KIND[r.kind] : null;
+              const actions = menu.actions(r);
+              const failure = installations.find((i) => i.id === r.installation_id)?.last_error;
               return (
-                <tr key={r.installation_id} className="hover:bg-panel-2/60">
+                <tr key={r.installation_id} className={`hover:bg-panel-2/60 ${r.quiet ? "text-muted" : ""}`} {...rm.rowProps(actions, `Actions for ${r.name}`)}>
                   <Td>
                     <div className="font-medium">{r.name}</div>
                     <div className="text-2xs text-faint">
                       {r.manager || "—"} · <Mono>{r.os_package || r.package}</Mono>
                     </div>
+                    {failure && (
+                      <div className="mt-0.5 line-clamp-2 max-w-xs text-2xs break-words text-bad" title={failure}>
+                        Last job failed: {failure}
+                      </div>
+                    )}
                   </Td>
                   <Td>
                     <Link to="/nodes/$nodeId" params={{ nodeId: r.server_id }} className="hover:text-accent">
@@ -176,16 +156,30 @@ export function Updates() {
                   <Td>
                     <Mono>{r.installed || "unknown"}</Mono>
                     {r.running && <div className="text-2xs text-faint">running {r.running}</div>}
+                    {r.held && (
+                      <div className="text-2xs text-faint" title="Operating system updates outside Forge do not move it">
+                        held in place
+                      </div>
+                    )}
                   </Td>
-                  <Td>{r.kind && <ArrowRight className="size-3.5 text-faint" />}</Td>
+                  <Td className="px-0!">{r.kind && <ArrowRight className="size-3.5 text-faint" />}</Td>
                   <Td>
                     {r.kind ? (
                       <div className="space-y-0.5">
                         <Mono>{r.candidate}</Mono>
-                        <div>
-                          <span title={k?.hint}>
-                            <Badge tone={k?.tone}>{k?.label}</Badge>
-                          </span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {r.quiet ? (
+                            <span className="text-2xs text-faint" title={r.snoozed_until ? time(r.snoozed_until) : undefined}>
+                              {r.skipped === r.candidate ? "skipped" : r.snoozed_until ? `reminder ${ago(r.snoozed_until)}` : "not shown"}
+                            </span>
+                          ) : (
+                            <UpdateKindBadge r={r} />
+                          )}
+                          {r.release_notes && (
+                            <a href={r.release_notes} target="_blank" rel="noreferrer" title="Release notes" className="inline-flex items-center gap-1 text-xs text-muted hover:text-accent">
+                              Notes <ExternalLink className="size-3.5" aria-hidden />
+                            </a>
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -200,7 +194,7 @@ export function Updates() {
                   <Td>
                     <Lifecycle r={r} />
                   </Td>
-                  <Td>
+                  <Td className="px-2!">
                     <Select
                       className="h-7 w-auto py-0 text-xs"
                       value={r.update_policy}
@@ -212,21 +206,28 @@ export function Updates() {
                         )
                       }
                     >
-                      <option value="notify">Notify me</option>
-                      <option value="auto_patch">Auto-apply patches</option>
+                      <option value="notify" data-hint="Shows updates; you decide when each one is installed.">
+                        Notify me
+                      </option>
+                      <option value="auto_patch" data-hint="Installs patch, security and packaging updates by itself. Never applies minor or major versions.">
+                        Auto-apply patches
+                      </option>
                     </Select>
+                    {r.update_policy === "auto_patch" && <div className="mt-0.5 text-2xs text-faint whitespace-nowrap">never minor or major versions</div>}
                   </Td>
-                  <Td className="text-right whitespace-nowrap">
-                    {r.release_notes && (
-                      <a href={r.release_notes} target="_blank" rel="noreferrer" className="mr-2 inline-flex items-center gap-1 text-xs text-muted hover:text-accent">
-                        Notes <ExternalLink className="size-3" />
-                      </a>
-                    )}
-                    {r.kind && (
-                      <Button variant="primary" className="h-7 px-2.5 text-xs" disabled={busy} onClick={() => setConfirm(r)}>
-                        <Zap className="size-3.5" /> {busy ? r.status : "Update"}
+                  <Td className="pl-0! text-right whitespace-nowrap">
+                    {r.quiet ? (
+                      <Button className="h-7 px-2.5 text-xs" onClick={() => menu.showAgain(r)}>
+                        <Eye className="size-3.5" /> Show again
                       </Button>
+                    ) : (
+                      r.kind && (
+                        <Button variant="primary" className="h-7 px-2.5 text-xs" disabled={busy} onClick={() => menu.review(r)}>
+                          <Zap className="size-3.5" /> {busy ? r.status : "Update"}
+                        </Button>
+                      )
                     )}
+                    <RowMenu actions={actions} label={`Actions for ${r.name}`} />
                   </Td>
                 </tr>
               );
@@ -235,52 +236,8 @@ export function Updates() {
         )}
       </Card>
 
-      {confirm && (
-        <Modal open onOpenChange={(o) => !o && setConfirm(undefined)} title={`Update ${confirm.name} on ${host(confirm.server_id)}?`}>
-          <div className="space-y-3 text-sm">
-            <div className="flex items-center gap-2 rounded-md border border-line bg-panel-2/50 px-3 py-2 font-mono text-xs">
-              {confirm.installed} <ArrowRight className="size-3.5 text-faint" /> {confirm.candidate}
-              {confirm.kind && (
-                <span className="ml-auto">
-                  <Badge tone={KIND[confirm.kind].tone}>{KIND[confirm.kind].label}</Badge>
-                </span>
-              )}
-            </div>
-            <p className="text-warn">
-              The service restarts to load the new build. Expect a short outage of {confirm.name} on {host(confirm.server_id)}.
-            </p>
-            {(() => {
-              const deps = dependents(confirm);
-              return deps.length ? (
-                <div>
-                  <div className="mb-1 text-xs font-medium text-muted">Services on this node that use it</div>
-                  <ul className="space-y-0.5 text-xs">
-                    {deps.map((a) => (
-                      <li key={a.id}>
-                        <Link to="/services/$serviceId" params={{ serviceId: a.id }} className="hover:text-accent">
-                          {a.name}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <p className="text-xs text-muted">No Forge services on this node depend on it.</p>
-              );
-            })()}
-            {confirm.kind && <p className="text-xs text-muted">{KIND[confirm.kind].hint}</p>}
-            <p className="text-xs text-faint">
-              Forge installs exactly {confirm.candidate} with {confirm.manager}, then checks that the service reports the new version.
-            </p>
-          </div>
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={() => setConfirm(undefined)}>Cancel</Button>
-            <Button variant="primary" disabled={apply.isPending} onClick={() => doUpdate(confirm)}>
-              <Zap className="size-4" /> Update now
-            </Button>
-          </div>
-        </Modal>
-      )}
+      {rm.menu}
+      {menu.dialogs}
     </>
   );
 }

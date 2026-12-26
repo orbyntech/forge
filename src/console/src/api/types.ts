@@ -393,17 +393,8 @@ export interface PackageVersions {
   candidate: string;
   running: string;
   checked_at: number;
-}
-
-export interface PackageRelease {
-  product: string;
-  line: string;
-  latest: string;
-  lts: boolean;
-  released_at: string | null;
-  latest_at: string | null;
-  eol: string | null;
-  support_until: string | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held?: boolean;
 }
 
 export interface UpdateRow {
@@ -421,6 +412,16 @@ export interface UpdateRow {
   running: string;
   checked_at: number | null;
   kind: UpdateKind | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held: boolean;
+  /** Somebody skipped the offered update or put it off. */
+  quiet: boolean;
+  skipped: string | null;
+  snoozed_until: number | null;
+  /** The build to go back to; only set where going back is safe. */
+  previous: string | null;
+  /** The update converts data: it has to be accepted explicitly. */
+  needs_migration: boolean;
   update_policy: UpdatePolicy;
   release_notes: string;
   upstream: {

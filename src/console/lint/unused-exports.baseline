@@ -243,7 +243,6 @@ src/components/FormPage.tsx FormSectionMeta
 src/components/FormPage.tsx SectionState
 src/components/FormPage.tsx SummaryPanel
 src/components/FormPage.tsx SummaryRow
-src/components/InstallWizard.tsx lineLabel
 src/components/InstanceState.tsx LiveKind
 src/components/JobVisuals.tsx Tone
 src/components/JobVisuals.tsx toneSoft

@@ -49,6 +49,7 @@ function staleKeys(ev: LiveEvent): { now: QueryKey[]; batched: QueryKey[] } {
   const batched: QueryKey[] = [keys.jobs, keys.installationsAll, keys.services, keys.serviceAny];
   if (ev.kind === "app.action") batched.push(keys.clusterRoutingAll);
   if (typeof ev.kind === "string" && ev.kind.startsWith("stack.")) batched.push(keys.stacks, keys.stack);
+  if (ev.kind === "package.versions") batched.push(keys.packageVersionsAll);
   if (ev.kind === "node.bootstrap") batched.push(keys.onboardingNodes, keys.onboardingConsoleAll);
   return { now: [keys.job(ev.job_id), keys.steps(ev.job_id)], batched };
 }

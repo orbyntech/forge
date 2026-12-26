@@ -146,6 +146,10 @@ An exact version stays where it is: Forge holds the package, so an
 from Forge does. A channel install is not held. Container packages always run
 the exact tag, never `latest`.
 
+![The version list of the PostgreSQL installer: versions grouped by release line, newest first, with recommended, latest and end of life badges, light theme](../../../assets/screenshots/app-store-version-picker.webp)
+
+![The version list of the PostgreSQL installer: versions grouped by release line, newest first, with recommended, latest and end of life badges, dark theme](../../../assets/screenshots/app-store-version-picker-dark.webp)
+
 :::note
 Listing versions needs a current agent on the node. Older agents install
 channels only.
@@ -254,6 +258,10 @@ A newer version also shows on the dashboard, on the package and node pages, and
 once per version under the bell. To get it by email, Slack or webhook, create an
 alert from the template **Package update available**; see
 [Alert templates](/docs/guides/alert-templates/).
+
+![The dashboard card listing three package updates with their size, light theme](../../../assets/screenshots/dashboard-updates-card.webp)
+
+![The dashboard card listing three package updates with their size, dark theme](../../../assets/screenshots/dashboard-updates-card-dark.webp)
 
 **With the CLI**
 
