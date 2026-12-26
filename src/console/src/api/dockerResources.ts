@@ -110,6 +110,9 @@ export interface DockerEvent {
   action: string;
   id?: string;
   name?: string;
+  /** Signal of a `kill`, exit code of a `die`; absent from older agents. */
+  signal?: number;
+  exit_code?: number;
 }
 
 export type NetworkDriver = "bridge" | "overlay";
@@ -266,9 +269,11 @@ export function normDisk(v: unknown): DockerDiskUsage {
   return { images: bucket(o.images), containers: bucket(o.containers), volumes: bucket(o.volumes), build_cache: bucket(o.build_cache) };
 }
 
+const count = (v: unknown) => (typeof v === "number" ? v : undefined);
+
 export function normEvent(v: unknown): DockerEvent {
   const o = obj(v);
-  return { time: ms(o.time), type: str(o.type) || "—", action: str(o.action) || "—", id: str(o.id) || undefined, name: str(o.name) || undefined };
+  return { time: ms(o.time), type: str(o.type) || "—", action: str(o.action) || "—", id: str(o.id) || undefined, name: str(o.name) || undefined, signal: count(o.signal), exit_code: count(o.exit_code) };
 }
 
 /** True when the node answered that Docker Engine is missing or its socket is not reachable. */

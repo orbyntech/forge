@@ -2244,3 +2244,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The root helper follows Docker's `/events` and keeps the last 1000 in memory, without `exec_*`; reading a node's events answers from that list, or asks Docker directly while it is not followed. The server narrows the answer by action and container, so nodes with older agents filter too.
 **Why.** Docker remembers only 256 events and each command health check makes three, so starts and stops were gone within minutes. A filter alone cannot bring them back.
 **Notes.** The list is lost when the helper restarts, except what Docker still has. Rollout step times are stored on the deployment (`step_times`, migration 0024).
+
+## D-322 Secret fields are masked text fields
+
+**Status.** In force.
+**Decision.** In the console, a secret that is not the password of a Forge account (a variable, a registry token, a node's SSH password) uses `SecretInput`: a text field masked with `-webkit-text-security`. `type="password"` is only for account passwords; a test checks it.
+**Why.** Browsers put the saved Forge login into any password field and ignore `autocomplete="off"`, so opening a service's settings replaced a stored secret in the form, and saving would have kept it.
+**Notes.** A browser that cannot mask text gets a password field with `autocomplete="new-password"`.

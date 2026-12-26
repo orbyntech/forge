@@ -272,7 +272,8 @@ connected or disconnected here, and `forge.*` labels are reserved.
   volume was destroyed. The node keeps the last 1000 events itself, because
   Docker remembers only 256. Commands run in a container are left out: health
   checks make hundreds of them. The list starts again when the agent's helper
-  restarts, with what Docker still has.
+  restarts, with what Docker still has. A `kill` shows its signal (`15` is a
+  request to stop, `9` ends the program at once) and a `die` its exit code.
 - **Disk**: four tiles show the count and size of images, container writable
   layers, volumes and build cache, with shortcuts **Prune dangling** and
   **Prune anonymous**. Start here when a node runs low on disk.

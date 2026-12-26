@@ -25,7 +25,8 @@ the console the catalogue is the **Catalogue** section of
 - **A supported OS** on each node. See
   [Where packages come from](#where-packages-come-from); Windows nodes take
   only a few packages.
-- **Docker Engine first** for container packages (SQL Server, RustFS).
+- **Docker Engine first** for container packages (SQL Server, RustFS). A Docker
+  Engine that was on the node before Forge counts too.
 
 ## Steps
 
@@ -79,7 +80,12 @@ package's `versions` and `params` (setting keys, defaults and choices).
 3. **Choose nodes:** tick one or more nodes. A node is greyed out with
    **OS not supported**, or **needs … first** when a required package (such
    as Docker Engine) is missing; a node that already has the package says
-   **installed — reinstall**.
+   **installed — reinstall**. For Docker Engine, **Docker <version> found**
+   marks a node that already has it from elsewhere. Forge uses that engine, so
+   you do not need to install it. If you still do, the installer replaces the
+   distribution's Docker packages with Docker CE, and containers on that node can
+   restart. Nodes report their Docker version once a day and after an agent
+   update, so a new one can take a day to show.
 4. **Review:** check the package, version, settings and nodes, then select
    **Install on <n> nodes**.
 5. Follow the install: each node gets a tab with its live install log. You

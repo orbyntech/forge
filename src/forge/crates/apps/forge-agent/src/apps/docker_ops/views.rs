@@ -13,10 +13,14 @@ pub(crate) fn is_exec(event: &Value) -> bool {
 
 /// One Docker event as Forge reports it.
 pub(crate) fn event_view(e: &Value) -> Value {
+    // Docker sends both as text: the signal of a `kill`, the exit code of a `die`.
+    let number = |key: &str| e["Actor"]["Attributes"][key].as_str().and_then(|s| s.parse::<i64>().ok());
+
     json!({
         "time": e["time"], "type": e["Type"], "action": e["Action"],
         "id": e["Actor"]["ID"].as_str().map(|s| s.chars().take(12).collect::<String>()),
         "name": e["Actor"]["Attributes"]["name"],
+        "signal": number("signal"), "exit_code": number("exitCode"),
     })
 }
 

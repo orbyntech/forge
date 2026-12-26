@@ -7,7 +7,7 @@ import { type VaultItem, useVaultItems, vaultKeys } from "../../api/vault";
 import { useAllEnvironments,useServices, useClusters, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Button, Confirm, Drawer, Field, Input, RowMenu, type RowAction, Select, TextArea, ago, time } from "../ui";
+import { Button, Confirm, Drawer, Field, Input, RowMenu, type RowAction, Select, TextArea, ago, time, SecretInput } from "../ui";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, Pill } from "../ui/forge";
 import { COPY_BLOCKED, copyText } from "../../lib/clipboard";
@@ -332,9 +332,8 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
         </div>
         <Field label={item ? "New password" : "Password"} hint={item ? "Leave empty to keep the current password. Entering one rotates it." : undefined}>
           <div className="flex gap-2">
-            <Input
-              type={show ? "text" : "password"}
-              autoComplete="new-password"
+            <SecretInput
+              shown={show}
               required={!item}
               maxLength={4096}
               className="font-mono"

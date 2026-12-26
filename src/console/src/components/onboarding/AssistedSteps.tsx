@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { Fingerprint, KeyRound, Lock } from "lucide-react";
 
 import type { HostKey } from "../../api/types";
-import { Button, Field, Input, Select, TextArea } from "../ui";
+import { Button, Field, Input, Select, TextArea, SecretInput } from "../ui";
 import { StepHeading, type TerminalAccount } from "./parts";
 
 /** The assisted form's fields; the host key, its confirmation and the job are steps, not fields. */
@@ -162,12 +162,10 @@ export function LoginStep({ f, set }: FormProps) {
       <div className="mt-3 space-y-3">
         {method === "password" ? (
           <Field label="Password">
-            <Input
+            <SecretInput
               required
-              type="password"
               value={secret}
               onChange={(e) => set({ secret: e.target.value })}
-              autoComplete="new-password"
             />
           </Field>
         ) : (
@@ -183,11 +181,9 @@ export function LoginStep({ f, set }: FormProps) {
               />
             </Field>
             <Field label="Key passphrase (if any)">
-              <Input
-                type="password"
+              <SecretInput
                 value={passphrase}
                 onChange={(e) => set({ passphrase: e.target.value })}
-                autoComplete="new-password"
               />
             </Field>
           </>
@@ -200,11 +196,9 @@ export function LoginStep({ f, set }: FormProps) {
               : "Needed unless the user has passwordless sudo."
           }
         >
-          <Input
-            type="password"
+          <SecretInput
             value={sudoPassword}
             onChange={(e) => set({ sudoPassword: e.target.value })}
-            autoComplete="new-password"
           />
         </Field>
       </div>
