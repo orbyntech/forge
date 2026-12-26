@@ -67,6 +67,9 @@ pub struct AppFlags {
     /// With `--restart-policy on-failure`: give up after N restarts (0 = never).
     #[arg(long, value_name = "N")]
     pub restart_max_attempts: Option<u32>,
+    /// Seconds a container may take to stop before Docker kills it (0: Docker's 10).
+    #[arg(long, value_name = "SECS", value_parser = clap::value_parser!(u32).range(0..=i64::from(forge_catalog::apps::MAX_STOP_TIMEOUT_SECS)))]
+    pub stop_timeout: Option<u32>,
     /// Kernel capability to add, such as NET_ADMIN (deploying needs
     /// stack.privileged); repeat for more. Given at all, replaces the list.
     #[arg(long = "cap-add", value_name = "CAP")]
@@ -178,6 +181,7 @@ impl AppFlags {
             || self.restart.is_some()
             || self.restart_policy.is_some()
             || self.restart_max_attempts.is_some()
+            || self.stop_timeout.is_some()
             || !self.cap_add.is_empty()
             || !self.cap_drop.is_empty()
             || !self.dns.is_empty()

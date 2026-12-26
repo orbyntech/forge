@@ -1,7 +1,9 @@
 import { useMyCapabilities } from "./access";
 import { useAlarms } from "./alerts";
 import { usePendingApprovalCount } from "./approvals";
-import { useActiveJobs, useForgeUpdate, usePackageUpdates, useProjects, useServers } from "./hooks";
+import { useActiveJobs, useForgeUpdate, useProjects, useServers } from "./hooks";
+import { usePackageUpdates } from "./packageUpdates";
+import { pendingUpdates } from "../lib/packageUpdates";
 
 /** The live counters the sidebar can show; nav items name one in `badge`. */
 export type NavBadgeKey = "nodes" | "alerts" | "updates" | "forge" | "approvals" | "jobs" | "projects";
@@ -62,7 +64,7 @@ export function useNavBadges(): NavBadges {
     if (firing) out.alerts = { n: firing, tone: "bad", title: `${plural(firing, "alert")} firing` };
   }
   if (Array.isArray(updates)) {
-    const n = updates.filter((r) => r?.kind).length;
+    const n = pendingUpdates(updates).length;
     if (n) out.updates = { n, tone: "warn", title: `${plural(n, "update")} available` };
   }
   if (forge?.available && forge.latest) out.forge = { n: 1, tone: "accent", title: `Forge ${forge.latest.version} is available` };

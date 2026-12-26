@@ -252,6 +252,10 @@ pub const OAUTH_DEVICE_TOKEN: &str = "oauth.device.token";
 pub const PACKAGE_INSTALL: &str = "package.install";
 /// `package.update`.
 pub const PACKAGE_UPDATE: &str = "package.update";
+/// `package.update_notice`: an update was skipped, put off or shown again.
+pub const PACKAGE_UPDATE_NOTICE: &str = "package.update_notice";
+/// `package.rollback`.
+pub const PACKAGE_ROLLBACK: &str = "package.rollback";
 /// `package.update_policy`.
 pub const PACKAGE_UPDATE_POLICY: &str = "package.update_policy";
 /// `platform.init`.
@@ -304,6 +308,8 @@ pub const SERVER_SSH_ENDPOINT: &str = "server.ssh_endpoint";
 pub const SERVER_TERMINAL_ACCOUNT_CREATE: &str = "server.terminal_account.create";
 /// `service_account.create`.
 pub const SERVICE_ACCOUNT_CREATE: &str = "service_account.create";
+/// `service_account.delete`.
+pub const SERVICE_ACCOUNT_DELETE: &str = "service_account.delete";
 /// `service_account.token.create`.
 pub const SERVICE_ACCOUNT_TOKEN_CREATE: &str = "service_account.token.create";
 /// `service_account.token.revoke`.

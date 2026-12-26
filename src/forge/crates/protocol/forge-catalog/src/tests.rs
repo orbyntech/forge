@@ -77,7 +77,66 @@ fn validation_rejects_anything_unexpected() {
     assert!(validate("postgresql", "17", "upgrade", &m(&[("build", "17; id")])).is_err());
     assert!(validate("postgresql", "17", "start", &m(&[("build", "17.6")])).is_err());
     assert!(updatable(find("postgresql").unwrap()));
-    assert!(!updatable(find("go").unwrap()));
+
+    // Every package can say which version runs and which are newer.
+    assert!(CATALOG.iter().all(updatable));
+}
+
+#[test]
+fn an_exact_version_belongs_to_its_channel_and_kind() {
+    fn install(pkg: &str, channel: &str, build: &str) -> Result<Validated, String> {
+        let params: &[(&str, &str)] =
+            if pkg == "sqlserver" { &[("build", build), ("accept_eula", "true")] } else { &[("build", build)] };
+
+        validate(pkg, channel, "install", &m(params))
+    }
+
+    assert!(install("postgresql", "17", "17.10-1.pgdg24.04+1").is_ok());
+    assert!(install("postgresql", "17", "18.1-1.pgdg24.04+1").is_err(), "another line");
+    assert!(install("docker", "stable", "5:29.10.2-1~ubuntu.24.04~noble").is_ok());
+    assert!(install("sqlserver", "2022", "2022-CU21-ubuntu-22.04").is_ok());
+    assert!(install("sqlserver", "2022", "2025-CU1-ubuntu-24.04").is_err(), "another line");
+    assert!(install("sqlserver", "2022", "2022-CU21-rhel-9.1").is_err(), "another image flavour");
+    assert!(install("rustfs", "latest", "1.1.0").is_ok());
+
+    for bad in ["1.1.0; id", "1.1.0$(id)", "../1.1.0", "1.1.0@sha256:ab", "main", "", "-1", "1.1.0 --privileged"] {
+        assert!(install("rustfs", "latest", bad).is_err(), "{bad}");
+        assert!(install("docker", "stable", &format!("{bad} ")).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn only_packages_without_data_go_back() {
+    let back = |pkg, channel, build| validate(pkg, channel, "rollback", &m(&[("build", build)]));
+    assert!(back("nginx", "stable", "1.24.0-2ubuntu7.1").is_ok());
+    assert!(back("postgresql", "17", "17.6-1.pgdg24.04+1").is_err());
+    assert!(back("rustfs", "latest", "1.0.0").is_err());
+    assert!(validate("nginx", "stable", "rollback", &m(&[])).is_err(), "it names the version");
+}
+
+#[test]
+fn update_sizes_know_image_tags() {
+    let sql = find("sqlserver").unwrap();
+    assert_eq!(update_kind(sql, "2022-CU20-ubuntu-22.04", "2022-CU21-ubuntu-22.04"), Some(versions::UpdateKind::Patch));
+    assert_eq!(update_kind(sql, "2022-CU21-ubuntu-22.04", "2025-CU1-ubuntu-24.04"), Some(versions::UpdateKind::Major));
+    let rustfs = find("rustfs").unwrap();
+    assert_eq!(update_kind(rustfs, "1.0.0", "1.1.0"), Some(versions::UpdateKind::Minor));
+    assert_eq!(update_kind(rustfs, "1.1.0", "1.0.0"), None);
+    assert_eq!(update_kind(rustfs, "latest", "1.0.0"), None);
+}
+
+/// Listing versions covers every channel in one script and never installs.
+#[test]
+fn the_version_list_script_covers_every_channel() {
+    let pkg = find("postgresql").unwrap();
+    let s = script(pkg, AVAILABLE);
+
+    for channel in pkg.versions {
+        assert!(s.contains(&format!("VERSION='{channel}'")), "{channel}");
+    }
+
+    assert!(!s.contains("forge_dispatch \"$@\""));
+    assert!(READ_ONLY_ACTIONS.contains(&AVAILABLE));
 }
 
 #[test]

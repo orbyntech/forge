@@ -33,37 +33,51 @@ rpm_ext() {
     *) echo "$1" ;;
   esac
 }
+pkg_repo() {
+  case "$(os_family)" in
+    deb)
+      case "$OS_ID" in
+        *ubuntu*)
+          if [ -n "$PROBE" ]; then apt_repo ondrej-php "" "https://ppa.launchpadcontent.net/ondrej/php/ubuntu $CODENAME main"; return; fi
+          apt_install software-properties-common; add-apt-repository -y ppa:ondrej/php >/dev/null; APT_UPDATED="" ;;
+        *) apt_repo sury-php https://packages.sury.org/php/apt.gpg "https://packages.sury.org/php/ $CODENAME main" ;;
+      esac
+      ;;
+    rpm)
+      rpm -q remi-release >/dev/null 2>&1 && return 0
+      if [ -n "$PROBE" ]; then
+        rpm_repo remi-safe "https://rpms.remirepo.net/enterprise/$EL_MAJOR/safe/$RPM_ARCH/" "https://rpms.remirepo.net/enterprise/$EL_MAJOR/RPM-GPG-KEY-remi"
+        return
+      fi
+      epel_enable
+      "$DNF_BIN" install -y -q "https://rpms.remirepo.net/enterprise/remi-release-$EL_MAJOR.rpm" >/dev/null
+      ;;
+  esac
+}
 pkg_install() {
   need_supported
   case "$(os_family)" in
     deb)
       apt_update
-      if [ -z "$(os_candidate "php$VERSION-fpm")" ]; then
-        case "$OS_ID" in
-          *ubuntu*) apt_install software-properties-common; add-apt-repository -y ppa:ondrej/php >/dev/null; APT_UPDATED="" ;;
-          *) apt_repo sury-php https://packages.sury.org/php/apt.gpg "https://packages.sury.org/php/ $CODENAME main" ;;
-        esac
-      fi
+      if [ -z "$(os_candidate "$OS_PKG")" ] || { [ -n "$BUILD" ] && ! os_offers "$OS_PKG" "$BUILD"; }; then pkg_repo; fi
+      apt_update
       exts=""
       for e in $(echo "$FORGE_P_EXTENSIONS" | tr ',' ' '); do
         [ "$e" = opcache ] && continue
-        exts="$exts php$VERSION-$e"
+        exts="$exts $(pinned_if "php$VERSION-$e")"
       done
       # shellcheck disable=SC2086
-      apt_install "$(pinned "php$VERSION-fpm")" "php$VERSION-cli" "php$VERSION-opcache" $exts
+      apt_install "$(pinned "php$VERSION-fpm")" "$(pinned_if "php$VERSION-common")" "$(pinned_if "php$VERSION-cli")" "$(pinned_if "php$VERSION-opcache")" $exts
       ;;
     rpm)
-      if ! rpm -q remi-release >/dev/null 2>&1; then
-        epel_enable
-        "$DNF_BIN" install -y -q "https://rpms.remirepo.net/enterprise/remi-release-$EL_MAJOR.rpm" >/dev/null
-      fi
+      pkg_repo
       exts=""
       for e in $(echo "$FORGE_P_EXTENSIONS" | tr ',' ' '); do
         r="$(rpm_ext "$e")"
-        if [ -n "$r" ]; then exts="$exts php$V2-php-$r"; fi
+        if [ -n "$r" ]; then exts="$exts $(pinned_if "php$V2-php-$r")"; fi
       done
       # shellcheck disable=SC2086
-      os_install "$(pinned "php$V2-php-fpm")" "php$V2-php-cli" "php$V2-php-opcache" $exts
+      os_install "$(pinned "php$V2-php-fpm")" "$(pinned_if "php$V2-php-common")" "$(pinned_if "php$V2-php-cli")" "$(pinned_if "php$V2-php-opcache")" $exts
       # Socket for Nginx (or Apache when Nginx is not installed yet).
       sock_user=apache; id nginx >/dev/null 2>&1 && sock_user=nginx
       sed -i "s|^listen = .*|listen = $FPM_SOCKET|; s|^;\?listen.owner = .*|listen.owner = $sock_user|; s|^;\?listen.group = .*|listen.group = $sock_user|; s|^;\?listen.mode = .*|listen.mode = 0660|; s|^listen.acl_users|;listen.acl_users|" \

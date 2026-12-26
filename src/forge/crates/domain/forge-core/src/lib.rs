@@ -6,6 +6,7 @@
 //! abstractions, never on concrete adapters (dependency inversion).
 
 pub mod access;
+pub mod activity;
 pub mod alert_stats;
 pub mod alerts;
 pub mod allowed_hosts;
@@ -37,6 +38,7 @@ pub mod node_jobs;
 pub mod node_logs;
 pub mod notifications;
 pub mod observation;
+pub mod package_versions;
 pub mod passkey;
 pub mod permissions;
 pub mod pins;

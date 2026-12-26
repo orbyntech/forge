@@ -308,9 +308,53 @@ export interface VersionInfo {
   build?: string | null;
 }
 
-export type LiveEvent =
-  | { type: "job"; job_id: string; kind: string; status: JobStatus; step: string | null }
-  | { type: "server"; server_id: string; status: AgentStatus };
+export type EventCategory = "deploy" | "service" | "site" | "package" | "container" | "health" | "alert" | "certificate" | "config" | "release" | "update" | "node" | "network" | "other";
+export type EventSeverity = "info" | "ok" | "warning" | "failure";
+
+/** Something an event is about, with the name to show for it. */
+export interface EventRef {
+  id: string;
+  name: string;
+}
+
+interface EventBase {
+  /** A job sends the same id for every change, so its line updates in place. */
+  id: string;
+  /** Server time of this change. */
+  at: number;
+  /** When the item began; keeps its place in the list while it changes. */
+  start: number;
+  category: EventCategory;
+  severity: EventSeverity;
+  title: string;
+  /** Short reason or note. */
+  detail: string | null;
+  /** A routine check nobody started by hand. */
+  background: boolean;
+  service: EventRef | null;
+  stack: EventRef | null;
+  node: EventRef | null;
+  environment: EventRef | null;
+  /** Who caused it; null is Forge itself. */
+  actor: string | null;
+}
+
+interface JobEvent extends EventBase {
+  type: "job";
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  step: string | null;
+  /** The step in words, such as "Health check". */
+  step_label: string | null;
+  created_at: number | null;
+  started_at: number | null;
+  finished_at: number | null;
+  error: string | null;
+}
+
+/** An event of the live socket or its history, as `normEvent` completes it. */
+export type LiveEvent = JobEvent | (EventBase & { type: "server"; server_id: string; status: AgentStatus }) | (EventBase & { type: "activity" });
 
 // ------------------------------------------------------------------ App Store
 
@@ -393,17 +437,8 @@ export interface PackageVersions {
   candidate: string;
   running: string;
   checked_at: number;
-}
-
-export interface PackageRelease {
-  product: string;
-  line: string;
-  latest: string;
-  lts: boolean;
-  released_at: string | null;
-  latest_at: string | null;
-  eol: string | null;
-  support_until: string | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held?: boolean;
 }
 
 export interface UpdateRow {
@@ -421,6 +456,16 @@ export interface UpdateRow {
   running: string;
   checked_at: number | null;
   kind: UpdateKind | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held: boolean;
+  /** Somebody skipped the offered update or put it off. */
+  quiet: boolean;
+  skipped: string | null;
+  snoozed_until: number | null;
+  /** The build to go back to; only set where going back is safe. */
+  previous: string | null;
+  /** The update converts data: it has to be accepted explicitly. */
+  needs_migration: boolean;
   update_policy: UpdatePolicy;
   release_notes: string;
   upstream: {

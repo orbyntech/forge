@@ -88,7 +88,7 @@ pub async fn install(
 /// Validates and starts an install on each node (`package.manage` on each,
 /// checked before anything starts). Also used for service runtimes.
 pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: InstallRequest) -> ApiResult<Vec<Started>> {
-    let v = Packages::validate_install(&req.package, &req.version, &req.params, req.server_ids.len())?;
+    let (pkg, choice) = Packages::validate_install(&req.package, &req.version, &req.params, req.server_ids.len())?;
 
     // Check every node before starting anything, so a request either starts
     // everywhere or nowhere.
@@ -96,23 +96,22 @@ pub(crate) async fn start_install(state: &NodesArea, caller: &Caller, req: Insta
 
     for &id in &req.server_ids {
         caller.authorize(Action::PackageManage, EntityRef::server(id)).await?;
-        targets.push(state.packages.check_target(&v, id).await?);
+        targets.push(state.packages.check_target(pkg, &choice, &req.params, id).await?);
     }
 
-    let plan = state.packages.plan(v);
     let who = run_as(caller);
     let mut started = Vec::new();
 
     for target in targets {
         let (server_id, workspace_id) = (target.server.id, target.server.workspace_id);
-        let s = state.packages.start(&plan, target, &who).await?;
+        let s = state.packages.start(target, &who).await?;
         let inst = &s.installation;
         caller
             .audit(
                 forge_core::audit_actions::PACKAGE_INSTALL,
                 &EntityRef::server(server_id),
                 Some(workspace_id),
-                json!({ "package": inst.package, "version": inst.version, "params": inst.params, "job_id": s.job.id }),
+                json!({ "package": inst.package, "version": inst.version, "build": s.build, "params": inst.params, "job_id": s.job.id }),
             )
             .await;
         started.push(s);

@@ -159,6 +159,18 @@ async fn people_are_disabled_and_deleted_with_what_only_they_hold() {
     assert!(matches!(s.delete_user(u.id).await, Err(DomainError::NotFound(_))));
 }
 
+#[tokio::test]
+async fn deleting_a_service_account_never_touches_a_person() {
+    let (s, _d) = store().await;
+    let u = person("dave");
+    s.create_user(&u).await.unwrap();
+    s.create_session(&session(u.id, "h1", 10)).await.unwrap();
+
+    assert!(matches!(s.delete_service_account(u.id).await, Err(DomainError::NotFound(_))));
+    assert!(s.get_user(u.id).await.is_ok());
+    assert!(s.get_session("h1").await.unwrap().is_some(), "the refused delete took nothing");
+}
+
 /// Every foreign key to `users(id)` in the schema is either cascading or
 /// handled by the person delete (blocked with a clear conflict, or deleted
 /// with the account), so a delete never fails with a foreign-key error.

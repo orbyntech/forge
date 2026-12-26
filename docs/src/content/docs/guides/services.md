@@ -510,7 +510,7 @@ What happens:
   redeploys.
 - With a window, a change found outside it waits and deploys at the first
   check inside the window.
-- Forge asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored
+- Forge asks only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored
   in Forge (see [Add a container registry](/docs/guides/registries/)), over
   HTTPS, with the stored credential. It checks this at every check, so a
   service whose image later moves to another registry is held, with the
@@ -909,7 +909,7 @@ logging, tags and the danger zone) at once.
 | Container section | Contents |
 | --- | --- |
 | **Basics** | Project, environment, name, placement |
-| **Image** | The image, command and entrypoint |
+| **Image** | The image, command and entrypoint. **Choose version** lists the image's tags, newest first, read with the registry login stored in Forge; saving pins the tag you chose |
 | **Runtime** | **Restart policy** (**Unless stopped**, **Always**, **On failure** with **Max restart attempts**, **Never**), stop timeout, user, host name, **Run an init process** |
 | **Network** | Published ports, **Cluster network**, extra Docker networks, extra `/etc/hosts` entries, DNS servers |
 | **Storage** | Volumes and tmpfs mounts (target and size in MiB), **Log files** |

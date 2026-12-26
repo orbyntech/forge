@@ -7,7 +7,7 @@ pkg_running() { nginx -v 2>&1 | sed -n 's|.*nginx/\([^ ]*\).*|\1|p'; }
 pkg_after_upgrade() { nginx -t >/dev/null 2>&1 && svc reload nginx 2>/dev/null || svc restart nginx; }
 pkg_install() {
   need_supported
-  os_install "$(pinned nginx)"
+  os_install "$(pinned nginx)" $(siblings)
   install -d -m 0755 /etc/nginx/forge/sites /etc/nginx/forge/custom
   if ! grep -qs 'include /etc/nginx/forge/sites/\*.conf;' /etc/nginx/nginx.conf; then
     if grep -qs 'include /etc/nginx/sites-enabled/\*;' /etc/nginx/nginx.conf; then

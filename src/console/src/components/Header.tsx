@@ -1,11 +1,10 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, Bell, BookOpen, ChevronDown, ChevronLeft, KeyRound, LogOut, Menu as MenuIcon, Moon, Plus, Search, Settings, ShieldCheck, Sun, UserRound, Users } from "lucide-react";
+import { Activity, BookOpen, ChevronDown, ChevronLeft, KeyRound, LogOut, Menu as MenuIcon, Moon, Plus, Search, Settings, ShieldCheck, Sun, UserRound, Users } from "lucide-react";
 import { Fragment } from "react";
 
 import { useMyCapabilities } from "../api/access";
-import { useAlarms } from "../api/alerts";
 import { post } from "../api/client";
 import { useActiveJobs, useMe } from "../api/hooks";
 import { loginOf } from "../api/users";
@@ -13,6 +12,8 @@ import { usePageCrumbs } from "../app/crumbs";
 import { ALL_ITEMS } from "../app/nav";
 import { usePrefs } from "../app/prefs";
 import { routeCrumbs } from "../app/routeCrumbs";
+import { EventsButton } from "./events/EventsButton";
+import { NotificationBell } from "./NotificationBell";
 import { UpdateBadge } from "./UpdateBadge";
 
 const initials = (name: string) =>
@@ -26,7 +27,7 @@ const initials = (name: string) =>
 
 /**
  * Top bar (redesign `header.top`): phone menu and back buttons, breadcrumbs,
- * the Ctrl+K search, new service, jobs, alerts and the account menu.
+ * the Ctrl+K search, new service, jobs, notifications and the account menu.
  */
 export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; onMobileNav: () => void; onSearch: () => void }) {
   const { theme, toggleTheme } = usePrefs();
@@ -38,8 +39,6 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
   const back = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
   const caps = useMyCapabilities().data;
   const running = useActiveJobs(caps?.jobs_view === true).data?.length ?? 0;
-  const alarms = useAlarms(true, caps?.alerts_view === true).data;
-  const firing = Array.isArray(alarms) ? alarms.length : 0;
   const name = me.data?.user.display_name ?? "";
   const role = String(me.data?.bindings?.[0]?.role ?? "");
 
@@ -91,12 +90,8 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
           {running > 0 && <span className="pip" style={{ background: "var(--color-accent)" }} />}
         </button>
       )}
-      {caps?.alerts_view && (
-        <Link className="iconbtn" to="/alerts" title={firing ? `${firing} firing alerts` : "Alerts"}>
-          <Bell className="i" />
-          {firing > 0 && <span className="pip" />}
-        </Link>
-      )}
+      <EventsButton icon />
+      <NotificationBell />
       <Menu.Root>
         <Menu.Trigger className="acct" aria-label="Account menu">
           <span className="avatar">{initials(name)}</span>

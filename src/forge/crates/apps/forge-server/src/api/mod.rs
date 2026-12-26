@@ -50,6 +50,7 @@ mod observations;
 pub(crate) mod onboarding;
 pub(crate) mod openapi;
 pub(crate) mod package_updates;
+pub(crate) mod package_versions;
 mod packages;
 mod passkeys;
 mod password_reset;
@@ -416,7 +417,7 @@ pub fn router(state: AppState) -> Router {
         .route("/access/groups/{id}/members/{user_id}", put(access::add_member).delete(access::remove_member))
         .route("/access/effective", get(access::effective))
         .route("/service-accounts", get(service_accounts::list).post(service_accounts::create))
-        .route("/service-accounts/{id}", patch(service_accounts::update))
+        .route("/service-accounts/{id}", patch(service_accounts::update).delete(service_accounts::delete))
         .route("/service-accounts/{id}/tokens", get(service_accounts::tokens).post(service_accounts::issue_token))
         .route("/service-accounts/{id}/tokens/{token}", delete(service_accounts::revoke_token))
         .route("/api-keys", get(settings::list_keys).post(settings::create_key))
@@ -454,6 +455,11 @@ pub fn router(state: AppState) -> Router {
         .route("/installations", get(packages::list))
         .route("/installations/{id}/actions", post(packages::action))
         .route("/installations/{id}/update", post(package_updates::update))
+        .route("/environments/{id}/image-versions", get(package_versions::image_versions))
+        .route("/packages/{id}/versions", get(package_versions::list))
+        .route("/packages/{id}/versions/refresh", post(package_versions::refresh))
+        .route("/installations/{id}/update-notice", put(package_versions::set_notice))
+        .route("/installations/{id}/rollback", post(package_versions::rollback))
         .route("/installations/{id}/policy", put(package_updates::set_policy))
         .route("/package-updates", get(package_updates::list))
         .route("/package-releases", get(package_updates::releases))
@@ -483,6 +489,7 @@ pub fn router(state: AppState) -> Router {
         .route("/plugins/{id}/invoke", post(plugins::invoke))
         // live events
         .route("/events", get(events::subscribe))
+        .route("/events/recent", get(events::recent))
         // file explorer (api/files.rs)
         .merge(files::routes())
         .merge(onboarding::routes())

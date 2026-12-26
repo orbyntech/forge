@@ -289,7 +289,7 @@ const updates = createRoute({
   component: lazyRouteComponent(() => import("../pages/Updates"), "Updates"),
 });
 const ingressEndpoint = createRoute({ getParentRoute: parent, path: "/ingress/endpoints/$siteId", component: lazyRouteComponent(() => import("../pages/IngressEndpoint"), "IngressEndpoint") });
-const jobs = createRoute({ getParentRoute: parent, path: "/jobs", component: lazyRouteComponent(() => import("../pages/Jobs"), "Jobs") });
+const jobs = createRoute({ getParentRoute: parent, path: "/jobs", validateSearch: (s: Record<string, unknown>): { id?: string } => ({ id: optStr(s.id) }), component: lazyRouteComponent(() => import("../pages/Jobs"), "Jobs") });
 /** `/audit` filters; parsed into an `AuditFilter` by `parseAuditSearch`. */
 export interface AuditSearch {
   q?: string;
@@ -362,9 +362,10 @@ const stacks = createRoute({
 const newStack = createRoute({
   getParentRoute: parent,
   path: "/stacks/new",
-  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string; template?: string } => ({
     node: typeof s.node === "string" && s.node ? s.node : undefined,
     environment: typeof s.environment === "string" && s.environment ? s.environment : undefined,
+    template: optStr(s.template),
   }),
   component: lazyRouteComponent(() => import("../pages/NewStack"), "NewStack"),
 });

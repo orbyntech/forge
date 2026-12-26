@@ -118,6 +118,11 @@ pub enum HelperRequest {
     /// The node's native service containers (`crate::apps::app_states`):
     /// read-only, so the agent may ask without a signed command (D-177).
     AppStates {},
+    /// Containers that ended by themselves after `after_ms` (D-324):
+    /// read-only, so the agent may ask without a signed command.
+    ContainerExits {
+        after_ms: i64,
+    },
     /// What this helper can do, for the agent's facts: `container_exec`
     /// is true only when the helper verifies commands with a pin (D-114).
     /// Read-only, so the agent may ask without a signed command.

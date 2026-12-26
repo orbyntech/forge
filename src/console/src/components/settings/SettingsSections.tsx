@@ -21,6 +21,7 @@ import { ApiError } from "../../api/client";
 import {
   settingsKeys,
   useCreateServiceAccount,
+  useDeleteServiceAccount,
   useDeleteSetting,
   usePutSetting,
   useRevokeServiceAccountToken,
@@ -51,6 +52,7 @@ import {
   Skeleton,
   Table,
   Td,
+  TypedConfirm,
   ago,
   time,
   useRowMenu,
@@ -736,10 +738,16 @@ export function ServiceAccountsPanel() {
     },
     onError: (e) => toast(errorText(e), "error"),
   });
+  const [deleting, setDeleting] = useState<ServiceAccount>();
+  const remove = useDeleteServiceAccount({
+    onSuccess: (_r, a) => toast(`${a.name} deleted`),
+    onError: (e) => toast(errorText(e), "error"),
+  });
   if (q.data === null) return null;
   const list = q.data ?? [];
   const actions = (a: ServiceAccount): RowAction[] => [
     { label: "Tokens", icon: ListChecks, onSelect: () => setOpen(a) },
+    { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(a) },
   ];
 
   return (
@@ -893,6 +901,16 @@ export function ServiceAccountsPanel() {
       >
         {open && <ServiceAccountTokens account={open} />}
       </Modal>
+
+      <TypedConfirm
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(undefined)}
+        title={`Delete ${deleting?.name ?? "service account"}?`}
+        body="Its tokens stop working at once, and its sessions and access are removed. The audit log keeps its history. This cannot be undone."
+        word={deleting?.name}
+        confirmLabel="Delete account"
+        onConfirm={() => (deleting ? remove.mutateAsync(deleting).then(() => true, () => false) : Promise.resolve(false))}
+      />
     </Panel>
   );
 }

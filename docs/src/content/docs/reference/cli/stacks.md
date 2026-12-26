@@ -595,7 +595,7 @@ deploys the stack again with pull when one moves. Images written
 shows the watch. Needs `stack.manage` on the environment (`view` to show it).
 Calls `/api/v1/stacks/{id}/watch`.
 
-Only Docker Hub, `ghcr.io`, `quay.io` and registries stored in Forge are
+Only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored in Forge are
 asked. A stack with privileged settings is held until an administrator
 deploys it by hand. Stacks in a Swarm cluster cannot be watched.
 

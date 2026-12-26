@@ -4,10 +4,11 @@ OS_PKG=mosquitto
 SERVICE=mosquitto
 PROC=/usr/sbin/mosquitto
 pkg_running() { mosquitto -h 2>/dev/null | sed -n 's/^mosquitto version \([0-9.]*\).*/\1/p'; }
+pkg_repo() { if [ "$(os_family)" = rpm ]; then epel_enable; fi; }
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  if [ "$(os_family)" = rpm ]; then epel_enable; fi
+  pkg_repo
   case "$(os_family)" in
     deb) os_install "$(pinned mosquitto)" mosquitto-clients ;;
     rpm) os_install "$(pinned mosquitto)" ;;

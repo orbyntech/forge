@@ -283,6 +283,7 @@ impl HelperRequest {
                 | Self::ContainerTelemetry { .. }
                 | Self::StackStates {}
                 | Self::AppStates {}
+                | Self::ContainerExits { .. }
         )
     }
 }

@@ -8,6 +8,8 @@ import { nodeName, type Job } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { useEnvironmentChoices } from "../components/stacks/CreateStack";
 import { useMfaRetry } from "../components/stacks/parts";
+import { FormField } from "../components/service-editor/parts";
+import { ImageInput } from "../components/versions/ImageInput";
 import { NAME, blankDraft, type KV, type PortRow, type VolRow, draftProblems, toContainerForm } from "../components/stacks/containerDraft";
 import { Created, Crumb, Line, Rows, Section, small } from "../components/stacks/NewContainerParts";
 import { useForm } from "../lib/useForm";
@@ -102,9 +104,11 @@ export function NewContainer() {
               <Field label="Name" hint="Also the stack name (lower-cased).">
                 <Input value={name} onChange={(e) => set({ name: e.target.value })} placeholder="web" maxLength={63} required />
               </Field>
-              <Field label="Image">
-                <Input value={image} onChange={(e) => set({ image: e.target.value })} placeholder="nginx:1.27 or ghcr.io/org/app:tag" className="font-mono text-xs" required />
-              </Field>
+              <div className="sm:col-span-2">
+                <FormField label="Image" hint="registry/name:tag, for example nginx:1.27-alpine.">
+                  {(id) => <ImageInput id={id} image={image} onChange={(image) => set({ image })} environment={ns || undefined} />}
+                </FormField>
+              </div>
             </div>
           </Section>
 

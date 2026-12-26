@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -14,6 +14,7 @@ repository = "https://github.com/orbyntech/forge"
 # internal
 forge-core = { path = "crates/domain/forge-core" }
 forge-authz = { path = "crates/services/forge-authz" }
+forge-registry = { path = "crates/adapters/forge-registry" }
 forge-ssh = { path = "crates/adapters/forge-ssh" }
 forge-store = { path = "crates/adapters/forge-store" }
 forge-analytics = { path = "crates/adapters/forge-analytics" }
@@ -23,6 +24,7 @@ forge-audit = { path = "crates/services/forge-audit" }
 forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
+forge-activity = { path = "crates/services/forge-activity" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }

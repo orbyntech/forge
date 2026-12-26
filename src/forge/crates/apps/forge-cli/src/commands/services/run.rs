@@ -130,7 +130,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             }
 
             let secrets = secrets_for(&flags, file.as_deref())?;
-            let base = file.as_deref().map(crate::support::input::read_json).transpose()?;
+            let base = file.as_deref().map(crate::support::input::read_json).transpose()?.map(appspec::from_file);
 
             let ns = match &environment {
                 Some(ns) => Some(resolve_environment(&mut api, ns).await?),
@@ -157,9 +157,10 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             // definition that was just read.
             let mut body = match &file {
                 Some(f) if merge => {
-                    appspec::merge_definition(appspec::definition(&a), crate::support::input::read_json(f)?)?
+                    let patch = appspec::from_file(crate::support::input::read_json(f)?);
+                    appspec::merge_definition(appspec::definition(&a), patch)?
                 }
-                Some(f) => crate::support::input::read_json(f)?,
+                Some(f) => appspec::from_file(crate::support::input::read_json(f)?),
                 None => appspec::definition(&a),
             };
 

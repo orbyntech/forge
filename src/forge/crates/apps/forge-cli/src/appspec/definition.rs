@@ -45,6 +45,28 @@ pub fn definition(app: &Value) -> Value {
     Value::Object(d)
 }
 
+/// The definition in a `--file`. A file made with `forge -o json services
+/// show` holds the stored service, with its settings under `spec` and
+/// perhaps inside the CLI's `result`: it becomes the flat definition, with
+/// its name and environment. Any other file is returned as it is.
+pub fn from_file(file: Value) -> Value {
+    let stored = if file["schema"].is_string() && file["result"].is_object() { &file["result"] } else { &file };
+
+    if !stored["spec"].is_object() {
+        return file;
+    }
+
+    let mut out = definition(stored);
+
+    for key in ["name", "environment_id"] {
+        if stored[key].is_string() {
+            out[key] = stored[key].clone();
+        }
+    }
+
+    out
+}
+
 /// Whether the definition already holds `key` as a sealed variable.
 /// Whether the stored variable `key` is sealed; `None` when there is none.
 pub(super) fn env_secret(body: &Map<String, Value>, key: &str) -> Option<bool> {

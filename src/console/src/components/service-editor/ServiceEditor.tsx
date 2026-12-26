@@ -48,7 +48,7 @@ export interface ServiceEditorProps {
   serviceId?: string;
   /** The environment's cluster runs Docker Swarm: containers only, with the Swarm section. */
   swarm?: boolean;
-  /** The service's environment; the Swarm section lists its cluster's secrets and configs. */
+  /** The service's environment; its cluster's secrets and configs, and the registry logins the image versions are read with. */
   environmentId?: string;
   /** Sections after the form's, in the rail and the page. They are not part of the form. */
   extras?: ExtraSection[];
@@ -87,7 +87,7 @@ export function ServiceEditor({ value, onChange, mode, basics, basicsState, fact
       case "start":
         return { node: <StartSection value={value} set={set} home={facts.home} /> };
       case "image":
-        return { node: <ImageSection value={value} set={set} /> };
+        return { node: <ImageSection value={value} set={set} environmentId={environmentId} /> };
       case "network":
         return { node: <NetworkSection value={value} set={set} /> };
       case "run":

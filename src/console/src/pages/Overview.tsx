@@ -15,6 +15,7 @@ import { RecentDeployments } from "../components/deploy/RecentDeployments";
 import { liveState } from "../components/InstanceState";
 import { MiniArea, MiniBars, type MiniPoint, dayLabel, hourLabel } from "../components/charts/Mini";
 import { Skeleton } from "../components/ui";
+import { PackageUpdatesCard } from "../components/updates/PackageUpdatesCard";
 import { Card, FEmpty, Hint, Kpi, PageHead, Pill, StatusBadge } from "../components/ui/forge";
 
 const HOUR = 3_600_000;
@@ -217,6 +218,7 @@ export function Overview() {
               </Link>
             </div>
           </Card>
+          <PackageUpdatesCard />
           <RecentDeployments />
         </div>
       </div>

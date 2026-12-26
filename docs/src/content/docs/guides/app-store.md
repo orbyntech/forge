@@ -72,23 +72,27 @@ package's `versions` and `params` (setting keys, defaults and choices).
 **In the console**
 
 1. Select **Install** on the package's page, or **Deploy** on its card. The
-   installer has three steps: **Configure**, **Choose nodes** and **Review**.
-2. **Configure:** choose the **Version** and fill in the settings. Packages
-   with a **Listen on** setting default it to `localhost`, so a database is
-   not reachable from the network until you choose `all`. Licences that need
-   acceptance, such as the SQL Server EULA, must be ticked.
-3. **Choose nodes:** tick one or more nodes. A node is greyed out with
+   installer has four steps: **Nodes**, **Version**, **Settings** and
+   **Review**.
+2. **Nodes:** tick one or more nodes. A node is greyed out with
    **OS not supported**, or **needs … first** when a required package (such
    as Docker Engine) is missing; a node that already has the package says
-   **installed — reinstall**. For Docker Engine, **Docker <version> found**
+   **<version> installed — reinstall**. For Docker Engine, **Docker <version> found**
    marks a node that already has it from elsewhere. Forge uses that engine, so
    you do not need to install it. If you still do, the installer replaces the
    distribution's Docker packages with Docker CE, and containers on that node can
    restart. Nodes report their Docker version once a day and after an agent
    update, so a new one can take a day to show.
-4. **Review:** check the package, version, settings and nodes, then select
+3. **Version:** choose the version. The list shows what your nodes can install,
+   newest first, and starts on the recommended one; see
+   [Choose a version](#choose-a-version).
+4. **Settings:** packages with a **Listen on** setting default it to
+   `localhost`, so a database is not reachable from the network until you choose
+   `all`. Licences that need acceptance, such as the SQL Server EULA, must be
+   ticked.
+5. **Review:** check the package, version, settings and nodes, then select
    **Install on <n> nodes**.
-5. Follow the install: each node gets a tab with its live install log. You
+6. Follow the install: each node gets a tab with its live install log. You
    can close the window; the installs continue and the output stays in
    **Observe → Jobs**.
 
@@ -104,16 +108,52 @@ free on the node, and stops with the name of the program using it.
 # Docker Engine on two nodes, default version
 forge packages install --package docker --node lab-b --node lab-c
 
-# PostgreSQL 16 on one node, listening on every interface
-forge packages install --package postgresql --version 16 --node lab-c \
+# The versions of PostgreSQL 17 that lab-c offers
+forge packages versions postgresql --node lab-c --search 17.
+
+# Exactly PostgreSQL 17.10 on one node, listening on every interface
+forge packages install postgresql --version 17.10 --node lab-c \
   --param port=5432 --param bind=all
 ```
 
-Without `--version`, the CLI takes the package's first catalog version (the
-default). Missing `--param` keys take their defaults. The command returns once
+`--version` takes an exact version, or a channel such as `17` for the newest
+version the node knows. Without it, the CLI takes the package's first channel. Missing `--param` keys take their defaults. The command returns once
 the `package.action` jobs are queued, one per node; with `-o json` each
 element holds the `installation` and its `job`. Wait for a job with
 `forge jobs wait <job-id>`.
+
+#### Choose a version
+
+The list is what the package repositories of the chosen nodes offer, including
+the vendor's repository that the install would add. For container packages it
+is the tags of the image. Forge reads it again once a day; **Refresh** reads it
+now, for this package only and at most every five minutes. The time of the last
+read is shown next to it.
+
+- **Recommended** marks the newest version with long-term support, or the
+  newest release where the vendor has none. **End of life** marks a line that
+  gets no more fixes.
+- Previews, betas and release candidates are hidden until you turn on
+  **Show pre-releases**.
+- Nodes with different systems can offer different versions. The installer
+  names the nodes that cannot install the one you chose.
+- When a node or registry cannot be reached, the last list stays, marked as
+  old. Without any list you can still install the newest version of a channel,
+  such as **Newest of 17**.
+
+An exact version stays where it is: Forge holds the package, so an
+`apt upgrade` or `dnf upgrade` on the node does not move it, and only an update
+from Forge does. A channel install is not held. Container packages always run
+the exact tag, never `latest`.
+
+![The version list of the PostgreSQL installer: versions grouped by release line, newest first, with recommended, latest and end of life badges, light theme](../../../assets/screenshots/app-store-version-picker.webp)
+
+![The version list of the PostgreSQL installer: versions grouped by release line, newest first, with recommended, latest and end of life badges, dark theme](../../../assets/screenshots/app-store-version-picker-dark.webp)
+
+:::note
+Listing versions needs a current agent on the node. Older agents install
+channels only.
+:::
 
 ### 3. Check what is installed
 
@@ -129,10 +169,13 @@ forge packages installed --node lab-c
 ```
 
 ```text
-ID                                    PACKAGE     NODE   VERSION  STATUS      STATE    POLICY
-01900000-0000-7000-8000-000000000041  docker      lab-c  stable   installed   running  notify
-01900000-0000-7000-8000-000000000045  postgresql  lab-c  16       installing  -        notify
+ID                                    PACKAGE     NODE   VERSION           STATUS      STATE    POLICY
+01900000-0000-7000-8000-000000000041  docker      lab-c  29.10.2 (stable)  installed   running  notify
+01900000-0000-7000-8000-000000000045  postgresql  lab-c  16                installing  -        notify
 ```
+
+`VERSION` is the version that runs, then the channel it was installed from. It
+is the channel alone until the node reports a version.
 
 `STATUS` is the installation's lifecycle in Forge (`installed`, `failed`, or
 a busy state such as `installing`). `STATE` is the service state the last job
@@ -193,14 +236,32 @@ on the node can load the file as an `EnvironmentFile`; see
    nodes do not all refresh their package lists at once.
 4. Select **Update**. The dialog lists the services on that node that use the
    package, because the service restarts and there is a short outage.
-5. Optional: set the row's update policy to **Notify me** (the default) or
+   A new major version of a package with data, such as a database, also needs
+   you to confirm that you made a backup: Forge takes none, and there is no way
+   back.
+5. Not now? **Skip this version** hides it until a newer one is out, and
+   **Remind me in 7 days** hides the installation's updates for a week.
+6. Optional: set the row's update policy to **Notify me** (the default) or
    **Auto-apply patches**. With auto-apply, security, packaging and patch
    updates are applied on the next six-hourly check; minor and major updates
    still wait for you.
 
 Forge installs exactly the build shown, keeps your configuration files, and
 checks that the service reports the new version. If it does not, the update
-is marked failed and tells you to restart the service.
+is marked failed and tells you what to do. For packages without data (runtimes,
+web servers, tools), **Go back** installs the version from before the last
+update. Databases and storage never go back over existing data. When the new
+image of a container package does not stay up, the container from before the
+update runs again.
+
+A newer version also shows on the dashboard, on the package and node pages, and
+once per version under the bell. To get it by email, Slack or webhook, create an
+alert from the template **Package update available**; see
+[Alert templates](/docs/guides/alert-templates/).
+
+![The dashboard card listing three package updates with their size, light theme](../../../assets/screenshots/dashboard-updates-card.webp)
+
+![The dashboard card listing three package updates with their size, dark theme](../../../assets/screenshots/dashboard-updates-card-dark.webp)
 
 **With the CLI**
 
@@ -208,6 +269,9 @@ is marked failed and tells you to restart the service.
 forge packages check                                     # ask the nodes now
 forge packages updates                                   # INSTALLATION, PACKAGE, INSTALLED, CANDIDATE, STATE
 forge packages update <installation-id>                  # install the candidate build
+forge packages skip <installation-id>                    # hide this version
+forge packages remind <installation-id> --days 7         # hide its updates for a week
+forge packages rollback <installation-id>                # back to the version before
 forge packages policy <installation-id> auto_patch --yes # or notify
 forge packages releases                                  # vendor release lines and end-of-life dates
 ```
@@ -215,10 +279,8 @@ forge packages releases                                  # vendor release lines 
 Packages that move together (for example `postgresql-17` and
 `postgresql-client-17`, or every `php8.3-*` package) update to the same
 build in one step. Because packages come from the distribution's package
-manager, you can still update by hand on the node (`apt-get upgrade`); Forge
-picks up the new build on its next check. Packages installed from a vendor
-tarball or script (Go, RustFS) and container packages (SQL Server) are not
-tracked; reinstall a newer version to update them.
+manager, you can still update a package that is not held by hand on the node
+(`apt-get upgrade`); Forge picks up the new build on its next check.
 
 ## Catalog
 
@@ -267,8 +329,7 @@ package:
 On RHEL, Forge also sets the SELinux port label or boolean a package needs
 (for example `httpd_can_network_connect` for Nginx).
 
-Go and RustFS have no package repository: reinstall a newer version to
-update. SQL Server and RustFS run as containers and need **Docker Engine** on
+Go comes from go.dev, in one folder per release line. SQL Server and RustFS run as containers and need **Docker Engine** on
 the same node; Forge refuses to start them otherwise. Deploying a container
 service is different: it installs Docker Engine on a node that has none (see
 [`forge services deploy`](/docs/reference/cli/services/#forge-services-deploy)).
@@ -345,7 +406,9 @@ Every Linux node uses the same layout:
 | An update is marked failed | The service did not report the new version | Restart the service on the node, then **Check now** |
 | ``no update candidate for installation …: run `forge packages check` first`` | Forge has no candidate build yet | Run `forge packages check`, then try again |
 | A Prometheus install fails on RHEL | It depends on EPEL | Enable EPEL on the node |
-| Go or RustFS shows no updates | They have no package repository | Reinstall a newer version |
+| `… is not offered on <node>` | That node's repositories do not have the version | Choose a version the node lists, or refresh the list |
+| `the agent on … is too old to install an exact version` | The agent predates version lists | [Update the agent](/docs/guides/update-agents/), or install a channel |
+| `… is installed; use Update to move it to …` | The package is on the node at another version | Update it instead of installing it |
 | CLI exit `7` | A required package is missing on a node, or the installation is busy | Install the requirement first, or wait for the running action |
 
 ## Next steps

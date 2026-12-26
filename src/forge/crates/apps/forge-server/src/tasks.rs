@@ -6,8 +6,8 @@ use forge_core::model::AgentStatus;
 use forge_core::ports::{SecretRepository, ServerRepository};
 use tokio::sync::watch;
 
-use crate::events::ServerEvent;
 use crate::state::AppState;
+use forge_activity::NodeChange;
 
 /// Marks agents that stopped long-polling as offline.
 pub(crate) async fn offline_monitor(state: AppState, mut shutdown: watch::Receiver<bool>) {
@@ -25,7 +25,7 @@ pub(crate) async fn offline_monitor(state: AppState, mut shutdown: watch::Receiv
             Ok(ids) => {
                 for id in ids {
                     tracing::info!(server = %id, "agent offline");
-                    state.publish(ServerEvent::server(id, AgentStatus::Offline));
+                    state.publish(NodeChange::new(id, AgentStatus::Offline));
 
                     // Its health checks read unknown now, not after freshness runs out.
                     if let Err(e) = state.health.expire_node(id).await {

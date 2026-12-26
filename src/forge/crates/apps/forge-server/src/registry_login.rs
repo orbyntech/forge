@@ -22,7 +22,7 @@ use std::time::Duration;
 use forge_core::registries::{DOCKER_HUB, RegistryCheckStatus, RegistryLogin};
 use reqwest::StatusCode;
 
-use crate::tag_watch::token_url;
+use forge_registry::token_url;
 
 /// How long one sign-in check may take, request by request.
 const TIMEOUT: Duration = Duration::from_secs(15);

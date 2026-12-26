@@ -4,10 +4,11 @@ OS_PKG=loki
 SERVICE=loki
 PROC=/usr/bin/loki
 pkg_running() { loki --version 2>/dev/null | sed -n 's/^loki, version \([0-9.]*\).*/\1/p'; }
+pkg_repo() { repo_grafana; }
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  repo_grafana
+  pkg_repo
   os_install "$(pinned loki)"
   conf=/etc/loki/config.yml
   sed -i "s/^\( *\)http_listen_port:.*/\1http_listen_port: $FORGE_P_PORT/" "$conf"

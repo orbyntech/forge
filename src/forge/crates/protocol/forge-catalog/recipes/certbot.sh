@@ -2,11 +2,12 @@ OS_PKG=certbot
 UPGRADE_WITH="python3-certbot python3-certbot-nginx"
 pkg_running() { certbot --version 2>&1 | awk '{print $2}'; }
 pkg_after_upgrade() { :; }
+pkg_repo() { if [ "$(os_family)" = rpm ]; then epel_enable; fi; }
 pkg_install() {
   need_supported
   command -v nginx >/dev/null 2>&1 || die "install Nginx on this node first"
-  if [ "$(os_family)" = rpm ]; then epel_enable; fi
-  os_install "$(pinned certbot)" python3-certbot-nginx
+  pkg_repo
+  os_install "$(pinned certbot)" $(siblings) python3-certbot-nginx
   # Renewals: the distro timer runs `certbot renew` twice a day; Nginx must
   # reload to serve the renewed certificate.
   mkdir -p /etc/letsencrypt/renewal-hooks/deploy

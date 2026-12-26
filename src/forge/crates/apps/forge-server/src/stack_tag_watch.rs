@@ -34,12 +34,13 @@ use forge_core::ports::SettingsRepository;
 use forge_core::stacks::{Stack, StackRedeploy};
 use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, JobId, StackId, Timestamp, WorkspaceId};
 use forge_deploy_log::DeployRequest;
+use forge_registry::{ImageRef, Registry, registry_allowed};
 use futures::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 
 use crate::tag_watch::{
-    ImageRef, MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Registry, Step, TagWatchPorts, Watch, decide, due,
-    follow_deploy, registry_allowed, save_at, still_set,
+    MAX_DEPLOY_ATTEMPTS, MAX_INTERVAL, MIN_INTERVAL, Step, TagWatchPorts, Watch, decide, due, follow_deploy, save_at,
+    still_set,
 };
 
 /// Settings key prefix: `stack.tag_watch.<stack>` holds a [`Watch`].
@@ -193,12 +194,12 @@ async fn read_digest(
     // The images may have changed since the watch was set.
     let r = match ImageRef::parse(image).and_then(|r| registry_allowed(&r, known).map(|()| r)) {
         Ok(r) => r,
-        Err(e) => return Ok(Err(e)),
+        Err(e) => return Ok(Err(e.into())),
     };
 
     let creds = state.registries.basic_for(stack.workspace_id, image).await?;
 
-    Ok(http.digest(&r, creds.as_ref()).await)
+    Ok(http.digest(&r, creds.as_ref()).await.map_err(Into::into))
 }
 
 async fn check_one(

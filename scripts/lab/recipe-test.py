@@ -8,20 +8,24 @@ distribution family, the way the node helper runs them (prelude + recipe,
     wsl -d Ubuntu-24.04 -- python3 scripts/lab/recipe-test.py --keep debian12 redis
     wsl -d Ubuntu-24.04 -- python3 scripts/lab/recipe-test.py --heavy rocky9 gitlab-ce   # 4 GB RAM, slow
 
-For each package: install -> status -> versions (installed, candidate,
+    python3 scripts/lab/recipe-test.py --list                 # only list the builds each node could install
+    python3 scripts/lab/recipe-test.py --older ubuntu24 redis # install an older exact build, then update it
+
+For each package: available -> install -> status -> versions (installed, candidate,
 running) -> upgrade (to the current candidate: a no-op that must succeed)
 -> restart -> status -> uninstall. A fresh container per distro; packages run
 in order (certbot needs nginx). Results go to .lab/recipe-test.json.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
 CERTBOT_NEXT = False
 HERE = os.path.dirname(os.path.abspath(__file__))
-RECIPES = os.path.join(HERE, "..", "..", "src", "protocol", "forge-catalog", "recipes")
+RECIPES = os.path.join(HERE, "..", "..", "src", "forge", "crates", "protocol", "forge-catalog", "recipes")
 
 DISTROS = {
     "debian12": ("debian:bookworm", "apt",
@@ -80,10 +84,32 @@ def sh(*a, check=True, input=None, timeout=None):
     return r
 
 
+def catalog_versions(pkg):
+    """The channels the catalog declares for `pkg` (read from its source)."""
+    folder = os.path.join(RECIPES, "..", "src", "catalog")
+    for f in sorted(os.listdir(folder)):
+        text = open(os.path.join(folder, f), encoding="utf-8").read()
+        m = re.search(r'id: "%s",.*?versions: &\[(.*?)\]' % re.escape(pkg), text, re.S)
+        if m:
+            return re.findall(r'"([^"]+)"', m.group(1))
+    raise SystemExit(f"{pkg} is not in the catalog")
+
+
 def script(pkg):
     prelude = open(os.path.join(RECIPES, "_prelude.sh"), encoding="utf-8").read()
     recipe = open(os.path.join(RECIPES, f"{pkg}.sh"), encoding="utf-8").read()
     return f"{prelude}\n# ---- recipe: {pkg} ----\n{recipe}\nforge_dispatch \"$@\"\n"
+
+
+def available_script(pkg):
+    """The same script `forge_catalog::script(pkg, "available")` builds."""
+    prelude = open(os.path.join(RECIPES, "_prelude.sh"), encoding="utf-8").read()
+    recipe = open(os.path.join(RECIPES, f"{pkg}.sh"), encoding="utf-8").read()
+    out = f"{prelude}\nPROBE=\"$(mktemp -d)\"\ntrap 'rm -rf \"$PROBE\"' EXIT\nneed_supported\nos_refresh\n_json=\"\"\n"
+    for n, ch in enumerate(catalog_versions(pkg)):
+        out += (f"forge_channel_{n}() (\nset +e\nFORGE_PKG_VERSION='{ch}'\nVERSION='{ch}'\n{recipe}\npkg_available\n)\n"
+                f"_json=\"$_json${{_json:+,}}\\\"{ch}\\\":$(forge_channel_{n} | awk 'NF && !seen[$0]++' | sort_builds | json_list)\"\n")
+    return out + "printf '{\"manager\":\"%s\",\"channels\":{%s}}\\n' \"$(pkg_mgr)\" \"$_json\"\n"
 
 
 def image(distro):
@@ -113,7 +139,7 @@ def run(name, pkg, version, params, action, build=None):
         env.append(f"FORGE_PKG_BUILD={build}")
     cmd = ["docker", "exec", "-i", name, "env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
            "HOME=/root", "LANG=C.UTF-8", *env, "/bin/sh", "-s", "--", action]
-    r = subprocess.run(cmd, capture_output=True, text=True, input=script(pkg), timeout=2700)
+    r = subprocess.run(cmd, capture_output=True, text=True, input=available_script(pkg) if action == "available" else script(pkg), timeout=2700)
     last = next((l.strip() for l in reversed(r.stdout.splitlines()) if l.strip()), "")
     return r.returncode == 0, last, (r.stdout + r.stderr)[-1500:]
 
@@ -130,7 +156,26 @@ def check_pkg(name, distro, pkg, version, params, service):
             res["output"] = out
         return ok, last
 
-    ok, last = step("install")
+    # The builds the node could install, read without changing the node; with
+    # --older an older one is installed exactly, and must be held there.
+    older = None
+    ok, last = step("available", None)
+    try:
+        res["available"] = json.loads(last)["channels"]
+        builds = res["available"].get(version, [])
+    except (ValueError, KeyError):
+        builds = []
+    if not builds:
+        res["error"] = f"no builds listed: {last[:160]}"
+        res["ok"], res["seconds"], res["output"] = False, round(time.time() - t0), run(name, pkg, version, params, "available")[2]
+        return res
+    if "--list" in sys.argv:
+        res["ok"], res["seconds"] = True, round(time.time() - t0)
+        res["versions"] = {"manager": " ".join(f"{c}:{len(b)}[{b[0] if b else ''}]" for c, b in res["available"].items())}
+        return res
+    if "--older" in sys.argv and len(builds) > 1:
+        older = builds[1]
+    ok, last = step("install", older)
     if ok:
         ok, st = step("status")
         ok = ok and st == "running"
@@ -148,10 +193,14 @@ def check_pkg(name, distro, pkg, version, params, service):
             ok, res["error"] = False, f"manager {v.get('manager')}"
         if ok and v.get("manager") != "manual" and not v.get("installed"):
             ok, res["error"] = False, "no installed build reported"
+        if ok and older and v.get("installed") != older:
+            ok, res["error"] = False, f"installed {v.get('installed')}, not {older}"
+        if ok and older and not v.get("held") and pkg != "python":
+            ok, res["error"] = False, "the exact build is not held"
         if ok and service and v.get("manager") != "manual" and not v.get("running"):
             ok, res["error"] = False, "the service reported no running version"
     if ok and res["versions"].get("manager") != "manual":
-        cand = res["versions"].get("candidate") or res["versions"].get("installed")
+        cand = builds[0] if older else res["versions"].get("candidate") or res["versions"].get("installed")
         ok, last = step("upgrade", cand)
     if ok:
         ok, last = step("restart")

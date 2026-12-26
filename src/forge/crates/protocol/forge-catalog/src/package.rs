@@ -78,6 +78,12 @@ pub struct Package {
     pub notes: &'static str,
     /// Product slug on endoflife.date (vendor release lines, LTS, EOL), or "".
     pub upstream: &'static str,
+    /// Container packages: the image repository, whose tags are the versions
+    /// (`rustfs/rustfs`). Empty for every other package.
+    pub image: &'static str,
+    /// The image flavour installed (`ubuntu` of `2022-CU21-ubuntu-22.04`),
+    /// or empty for the plain image.
+    pub image_variant: &'static str,
     /// Vendor release notes / changelog.
     pub release_notes: &'static str,
     /// Windows: winget package ids to try, `|`-separated; `{line}`, `{major}`

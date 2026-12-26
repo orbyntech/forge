@@ -7,15 +7,18 @@ pkg_running() {
   curl -sk -m 5 -u "admin:$(pkg_env_get FORGE_PKG_OPENSEARCH_PASSWORD)" "https://127.0.0.1:$FORGE_P_PORT" \
     | sed -n 's/.*"number" *: *"\([^"]*\)".*/\1/p'
 }
-pkg_install() {
-  need_supported
-  need_systemd
-  port_free "$FORGE_P_PORT"
+pkg_repo() {
   key=https://artifacts.opensearch.org/publickeys/opensearch-release.pgp
   case "$(os_family)" in
     deb) apt_repo opensearch "$key" "https://artifacts.opensearch.org/releases/bundle/opensearch/$VERSION.x/apt stable main" ;;
     rpm) rpm_repo opensearch "https://artifacts.opensearch.org/releases/bundle/opensearch/$VERSION.x/yum" "$key" ;;
   esac
+}
+pkg_install() {
+  need_supported
+  need_systemd
+  port_free "$FORGE_P_PORT"
+  pkg_repo
   # The package's install script needs a strong initial admin password.
   pw="$(pkg_env_get FORGE_PKG_OPENSEARCH_PASSWORD)"
   [ -n "$pw" ] || pw="Fg1!$(gen_secret)"

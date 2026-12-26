@@ -178,6 +178,9 @@ pub(crate) async fn handle(
         HelperRequest::StackStates {} => HelperResponse::failed("compose stacks need a Linux node"),
         #[cfg(unix)]
         HelperRequest::AppStates {} => data(forge_agent::apps::app_states().await),
+        HelperRequest::ContainerExits { after_ms } => {
+            data(serde_json::to_value(ctx.docker_events.exits_after(after_ms)).map_err(AgentError::from))
+        }
         #[cfg(not(unix))]
         HelperRequest::AppStates {} => HelperResponse::failed("service containers need a Linux node"),
         #[cfg(not(unix))]

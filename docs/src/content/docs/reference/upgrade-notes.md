@@ -11,6 +11,28 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Live events are described by the server
+
+Messages on `GET /api/v1/events` have a new shape: each is an
+[event with a title and names](/docs/reference/rest-api/#live-events), and one
+job keeps one `id`. `type`, `job_id`, `kind`, `status` and `step` are still
+there. A script that read them keeps working if it ignores other fields and
+the new type `activity`. Update the agents to see container exits.
+
+## Packages have exact versions
+
+Installations you already have keep working. Each one gets its real version from
+its node at the next check, without a reinstall or restart, and is **not** held:
+an `apt upgrade` on the node can still move it. Only an exact version you
+choose from now on is held.
+
+- **Update the agents** to list versions and install exact ones. An older agent
+  installs channels only.
+- **SQL Server and RustFS** are tracked now and can be updated in place.
+  Installing one again keeps its version, where it used to pull the newest
+  image.
+- Installing another version over a package answers an error. Use **Update**.
+
 ## Containers are stopped before they are replaced
 
 Deploys and removals used to kill the old container at once. It now gets its

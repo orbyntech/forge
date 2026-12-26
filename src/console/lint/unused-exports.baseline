@@ -10,7 +10,6 @@ src/api/accessControl.ts PublishImpact
 src/api/accessControl.ts SCOPE_KINDS
 src/api/accessControl.ts ScopeKind
 src/api/accessControl.ts TokenRestriction
-src/api/accessControl.ts acKeys
 src/api/accessControl.ts useCreateAssignment
 src/api/accessControl.ts useDeleteAssignment
 src/api/accessControl.ts useGroupMember
@@ -243,7 +242,6 @@ src/components/FormPage.tsx FormSectionMeta
 src/components/FormPage.tsx SectionState
 src/components/FormPage.tsx SummaryPanel
 src/components/FormPage.tsx SummaryRow
-src/components/InstallWizard.tsx lineLabel
 src/components/InstanceState.tsx LiveKind
 src/components/JobVisuals.tsx Tone
 src/components/JobVisuals.tsx toneSoft

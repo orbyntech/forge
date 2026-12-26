@@ -5,10 +5,11 @@ PROC=grafana
 pkg_running() {
   { grafana --version 2>/dev/null || grafana-server -v 2>/dev/null; } | sed -n 's/.*[Vv]ersion \([0-9][0-9.]*\).*/\1/p' | head -1
 }
+pkg_repo() { repo_grafana; }
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  repo_grafana
+  pkg_repo
   os_install "$(pinned grafana)"
   ini=/etc/grafana/grafana.ini
   sed -i "s/^;\{0,1\}http_port = .*/http_port = $FORGE_P_PORT/; s/^;\{0,1\}http_addr =.*/http_addr = $(bind_addr)/" "$ini"

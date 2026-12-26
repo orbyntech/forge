@@ -1,4 +1,5 @@
 OS_PKG=python3
+NO_HOLD=1  # the OS itself runs on it
 pkg_running() { python3 -c 'import platform; print(platform.python_version())'; }
 pkg_after_upgrade() { log "running Python services pick up the new interpreter on their next restart"; }
 pkg_install() {

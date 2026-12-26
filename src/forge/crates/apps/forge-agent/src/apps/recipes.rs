@@ -138,7 +138,7 @@ fn launch(v: &forge_catalog::Validated) -> AppsResult<Launch> {
         cmd.env(k, val);
     }
 
-    Ok((cmd, Some(forge_catalog::script(v.package).into_bytes()), None))
+    Ok((cmd, Some(forge_catalog::script(v.package, v.action).into_bytes()), None))
 }
 
 #[cfg(windows)]

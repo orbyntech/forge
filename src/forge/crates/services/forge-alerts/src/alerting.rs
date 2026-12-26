@@ -5,7 +5,8 @@
 //! (`node.agent.status`) and agent certificate (`node.cert.expires_in_days`),
 //! each service instance's state and deployment status
 //! (`app.instance.state`, `app.deploy.status`), each package installation's
-//! state and status (`package.state`, `package.status`) and each ingress
+//! state, status and offered update (`package.state`, `package.status`,
+//! `package.update`) and each ingress
 //! certificate's expiry (`tls.cert.expires_in_days`). Every other subject
 //! comes from observations (D-085): health states and node measurements
 //! such as `node.cpu.percent`.
@@ -14,14 +15,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::catalog::{
-    APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, SERVICE_INSTANCE_STATE,
-    TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
+    APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, PACKAGE_UPDATE,
+    SERVICE_INSTANCE_STATE, TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
 };
 use crate::{Evaluator, SeriesSample, SeriesSource};
 use async_trait::async_trait;
+use forge_catalog::versions::UpdateKind;
 use forge_core::alerts::TagWatchFailures;
 use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, ServiceInstance, TlsCertificate};
 use forge_core::observation::ObservationQuery;
+use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
 use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
 use forge_core::{Clock, DomainResult, EntityKind, EntityRef, Timestamp};
 use forge_rules::{Sample, Value};
@@ -35,6 +38,8 @@ pub struct ControlPlaneSource {
     pub servers: Arc<dyn ServerRepository>,
     pub services: Arc<dyn ServiceRepository>,
     pub installations: Arc<dyn InstallationRepository>,
+    /// Which updates somebody skipped or put off.
+    pub update_notices: Arc<dyn PackageVersionRepository>,
     pub certificates: Arc<dyn CertificateRepository>,
     pub observations: Arc<dyn ObservationQuery>,
     pub tag_watch: Arc<dyn TagWatchFailures>,
@@ -119,6 +124,21 @@ fn installation_samples(installs: &[Installation], subject: &str, p: Pass) -> Ve
         .collect()
 }
 
+/// `package.update`: one series per installation whose versions are known.
+fn update_samples(installs: &[Installation], notices: &[UpdateNotice], p: Pass) -> Vec<SeriesSample> {
+    installs
+        .iter()
+        .filter_map(|i| {
+            let (pkg, v) = (forge_catalog::find(&i.package)?, i.versions.as_ref()?);
+            let quiet = notices.iter().any(|n| n.installation_id == i.id && n.is_quiet(&v.candidate, Timestamp(p.now)));
+            let kind = forge_catalog::update_kind(pkg, &v.installed, &v.candidate).filter(|_| !quiet);
+            let state = state_value(Some(kind.map_or("none", UpdateKind::as_str)));
+
+            Some(p.sample(EntityRef::new(EntityKind::Installation, i.id), Some(i.server_id), state))
+        })
+        .collect()
+}
+
 /// `tls.cert.expires_in_days`: one series per uploaded certificate.
 fn certificate_samples(certs: &[TlsCertificate], p: Pass) -> Vec<SeriesSample> {
     certs
@@ -145,6 +165,11 @@ impl SeriesSource for ControlPlaneSource {
             PACKAGE_STATE | PACKAGE_STATUS => {
                 Ok(installation_samples(&self.installations.list_installations(None).await?, subject, p))
             }
+            PACKAGE_UPDATE => Ok(update_samples(
+                &self.installations.list_installations(None).await?,
+                &self.update_notices.update_notices().await?,
+                p,
+            )),
             TLS_CERT_EXPIRES => Ok(certificate_samples(&self.certificates.list_certificates(None).await?, p)),
             TAG_WATCH_FAILURES => Ok(self
                 .tag_watch
@@ -223,6 +248,8 @@ pub async fn run(l: AlertLoop, mut shutdown: watch::Receiver<bool>) {
 mod tests {
     use forge_core::model::NodeRole;
     use forge_core::{CertificateId, InstallationId, Principal, ServerId, ServiceId, UserId, WorkspaceId};
+
+    use forge_core::model::PackageVersions;
 
     use super::*;
 
@@ -318,9 +345,8 @@ mod tests {
         assert_eq!(values(&instance_samples(&all, SERVICE_INSTANCE_STATE, P)), want);
     }
 
-    #[test]
-    fn installations_give_state_and_status() {
-        let i = Installation {
+    fn installation() -> Installation {
+        Installation {
             id: InstallationId::new(),
             workspace_id: WorkspaceId::new(),
             server_id: ServerId::new(),
@@ -336,7 +362,12 @@ mod tests {
             update_policy: forge_core::model::UpdatePolicy::Notify,
             created_at: Timestamp(1),
             updated_at: Timestamp(1),
-        };
+        }
+    }
+
+    #[test]
+    fn installations_give_state_and_status() {
+        let i = installation();
         let st = installation_samples(std::slice::from_ref(&i), PACKAGE_STATE, P);
         assert_eq!(values(&st), vec![Some(Value::State("stopped".into()))]);
         assert_eq!(st[0].resource, EntityRef::new(EntityKind::Installation, i.id));
@@ -345,6 +376,23 @@ mod tests {
             values(&installation_samples(&[i], PACKAGE_STATUS, P)),
             vec![Some(Value::State("installed".into()))]
         );
+    }
+
+    #[test]
+    fn an_offered_update_is_a_state_until_it_is_skipped() {
+        let mut i = installation();
+        assert!(update_samples(std::slice::from_ref(&i), &[], P).is_empty(), "no report yet");
+
+        i.versions = Some(PackageVersions {
+            installed: "17.6-1".into(),
+            candidate: "17.7-1".into(),
+            ..PackageVersions::unknown()
+        });
+        let offered = |n: &[UpdateNotice]| values(&update_samples(std::slice::from_ref(&i), n, P));
+        assert_eq!(offered(&[]), vec![Some(Value::State("patch".into()))]);
+
+        let skipped = UpdateNotice { skipped: Some("17.7-1".into()), ..UpdateNotice::new(i.id) };
+        assert_eq!(offered(&[skipped]), vec![Some(Value::State("none".into()))]);
     }
 
     #[test]

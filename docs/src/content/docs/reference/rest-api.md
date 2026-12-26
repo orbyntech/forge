@@ -777,6 +777,7 @@ request is queued; the audit log keeps the record.
 | GET | `/service-accounts` | `view` on the workspace — `{id, name, description, disabled, owner_id, owner, owner_inactive, tokens, last_used_at, created_by, created_at}` |
 | POST | `/service-accounts` | `access.manage` (MFA), not with an API key — `{name, description?, owner?}`: user `svc-<name>`, no sign-in factors. Audited (`service_account.create`) |
 | PATCH | `/service-accounts/{id}` | `access.manage` (MFA) — `{disabled}`: disabling revokes all its tokens and ends its sessions and streams at once; enabling does not restore tokens. `404` for people. Audited (`service_account.disable` / `.enable`) |
+| DELETE | `/service-accounts/{id}` | `access.manage` (MFA) → `204`. Deletes the account with its tokens, sessions, role bindings, access profile assignments and group memberships in one transaction, ends its terminals and event streams, cancels its queued and running jobs and revokes the SFTP grants it owns. Its audit entries stay. `409` while deploy webhooks run as it (the message names them), for the caller's own account and for the last enabled platform administrator; `404` for people. Audited (`service_account.delete`, also when refused) |
 | GET | `/service-accounts/{id}/tokens` | `view` on the workspace — tokens (no secrets) |
 | POST | `/service-accounts/{id}/tokens` | `access.manage` (MFA), not with an API key — the same body as `POST /api-keys`, `restrictions` included: the token is a personal access token of the service account; the `secret` is in this answer only. `elevated` and `restrictions` follow the same rules as for `/api-keys`, measured against what the account holds. At most 10 tokens per account (`409`) and 20 per hour (`429`). Audited (`service_account.token.create`) |
 | DELETE | `/service-accounts/{id}/tokens/{token}` | `user.manage` on the workspace; no MFA — revokes it and ends terminals opened with it. Audited (`service_account.token.revoke`) |
@@ -2084,7 +2085,7 @@ operation; nothing needs the Docker TLS endpoint.
 | GET | `/servers/{id}/docker/volumes` | `server.manage`: `[{name, driver, mountpoint, scope, created, labels, managed}]` |
 | GET | `/servers/{id}/docker/networks` | `server.manage`: `[{id, name, driver, scope, internal, attachable, subnets, containers, protected}]` |
 | GET | `/servers/{id}/docker/disk-usage` | `server.manage`: `{images, containers, volumes, build_cache}`, each `{count, bytes}` |
-| GET | `/servers/{id}/docker/events?since_secs=&event=&container=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300), without `exec_*`. `event`: only these actions, comma-separated (`start,die,health_status`). `container`: only this container, by name or the start of its id. Each is `{time, type, action, id, name, signal, exit_code}`; `signal` is set for a `kill`, `exit_code` for a `die` |
+| GET | `/servers/{id}/docker/events?since_secs=&event=&container=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300), without `exec_*`. `event`: only these actions, comma-separated (`start,die,health_status`). `container`: only this container, by name, by the name of its service, or by the start of its id. Each is `{time, type, action, id, name, signal, exit_code}`; `signal` is set for a `kill`, `exit_code` for a `die` |
 | POST | `/servers/{id}/docker/ops` | By operation (below). `200` with the node's answer, or `202` with a `docker.op` job for pulls, pushes and prunes |
 
 **Operations** (`{"op": "<name>", …}`):
@@ -2233,7 +2234,7 @@ signature:
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/stack-templates` | `view` on the workspace: `[{id, title, description, category, compose, variables: [{name, label, default, secret}]}]` |
-| POST | `/stacks/from-template` | As `POST /stacks`: `{template, environment_id, server_id, name, values}` → `201 {stack, preview}`. Empty secret variables are generated; unknown variables and values with a newline or `'` give `400` |
+| POST | `/stacks/from-template` | As `POST /stacks`: `{template, environment_id, server_id, name, values, content?}` → `201 {stack, preview}`. `content` replaces the template's compose file, for other image versions. Empty secret variables are generated; unknown variables and values with a newline or `'` give `400` |
 
 ### Docker Swarm
 
@@ -2437,15 +2438,56 @@ rm -f report-header
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/catalog` | signed in — packages (no recipes) and roadmap |
-| POST | `/packages/install` | `package.manage` (MFA) on every node — `{package, version, params, server_ids}`; one `package.action` job per node |
+| POST | `/packages/install` | `package.manage` (MFA) on every node — `{package, version, params, server_ids}`; one `package.action` job per node. `version` is an exact version from the package's list or a catalog channel. `409` when a node does not offer it; then nothing starts. Each element answers the `build` its node installs |
 | GET | `/installations?server_id=` | `view` (filtered) |
 | POST | `/installations/{id}/actions` | `{action}`: `start`, `stop`, `restart`, `uninstall`, `install` (repair) — `package.manage`; `status` — `server.manage` |
-| POST | `/installations/{id}/update` | `{build}`: update to exactly this build, which must be the node's reported candidate — `package.manage` |
+| GET | `/packages/{id}/versions` | The versions of a package that can be installed, newest first; see [Package versions](#package-versions) — signed in; only nodes the caller may `view` |
+| POST | `/packages/{id}/versions/refresh` | `{server_ids}` (empty: every node you manage): read the versions again → `202` `{started, fresh, skipped}` — `server.manage` on the nodes. A list read in the last five minutes is not read again (`fresh`); offline nodes and older agents are `skipped` |
+| GET | `/environments/{id}/image-versions` | The versions of a container image; see [Package versions](#package-versions) — `deploy` on the environment |
+| POST | `/installations/{id}/update` | `{build, accept_major?}`: update to exactly this build, which must be the node's reported candidate or a newer one of its version list — `package.manage`. A new major version of a package with data needs `accept_major: true`, else `409` |
+| POST | `/installations/{id}/rollback` | Back to the build before the last update → `202` with the job — `package.manage`. `409` when there is none, or the package keeps data |
+| PUT | `/installations/{id}/update-notice` | `{action: "skip", build}`, `{action: "remind_later", days}` (1–90) or `{action: "show"}` — `server.manage` |
 | PUT | `/installations/{id}/policy` | `{update_policy}`: `notify` or `auto_patch` — `package.manage` (MFA). Automatic patches run as the person who last set `auto_patch`, with their current roles |
-| GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`) |
+| GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`). `held`: kept at this build outside Forge; `quiet`: skipped (`skipped`) or put off (`snoozed_until`); `previous`: the build a rollback installs; `needs_migration`: the update needs `accept_major` |
 | GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node) |
 | GET | `/package-releases` | Vendor release lines per product: latest, LTS, EOL (any signed-in user) |
 | POST | `/package-updates/check` | Ask every node you manage for fresh build facts (`server.manage` per node) |
+
+### Package versions
+
+`GET /packages/{id}/versions` answers from stored lists; it contacts no node
+and no registry. Query parameters:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `q` | none | Only versions or release lines that match, such as `17.` |
+| `nodes` | every node you may view | Comma-separated node ids |
+| `prerelease` | `false` | Also previews, betas and release candidates |
+| `offset`, `limit` | `0`, `50` | Paging; `limit` is 1 to 200 |
+
+The answer:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `package` | string | The package id |
+| `source` | string | `node_repositories` or `registry` |
+| `image` | string or null | The image whose tags these are |
+| `channels` | list of strings | The versions built into Forge. They install without a list |
+| `checked_at` | epoch ms or null | The oldest good read among the sources |
+| `stale` | boolean | The list is older than 30 hours, or the last read failed |
+| `error` | string or null | Why the last read failed |
+| `nodes` | list | Per node: `server_id`, `checked_at`, `error`, and `unsupported`, the reason the package cannot be installed there, and `exact`, whether the node's agent can install an exact version (older ones install channels only) |
+| `total` | integer | Matches before paging |
+| `versions` | list | `version`, `channel`, `line`, `latest`, `recommended`, `lts`, `prerelease`, `end_of_life`, `eol`, `released_at`, and `nodes`, the ids of the nodes that offer it (empty for images) |
+
+`GET /environments/{id}/image-versions` lists the version tags of the image of
+a container service, read with the workspace's registry login. It takes
+`image` (required), `variant` (such as `alpine`; empty for the plain image;
+without it the flavour of the image's own tag), `q`, `prerelease`, `refresh`,
+`offset` and `limit`. The answer has `image`, `tag`, `checked_at`, `stale`,
+`error`, `variants`, `variant`, `total` and `versions` (`version`, `line`,
+`latest`, `prerelease`, `released_at`). A registry that cannot be read is told
+in `error`, not as a failed request.
 
 ## Ingress, sites and DNS
 
@@ -2624,7 +2666,7 @@ How a watch behaves:
   image that names a tag. Native services, Swarm services and compose stacks
   answer `400` (`only a single-container service (not a Swarm service) can watch its tag`).
   An image pinned to a digest (`…@sha256:…`) answers `400`.
-- **Which registries.** Docker Hub, `ghcr.io`, `quay.io`, and registries
+- **Which registries.** Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com`, and registries
   stored in Forge for the workspace, with their credential. Any other host
   answers `400` (`… add <host> under Registries first`). Requests are HTTPS
   `HEAD` on `/v2/<repository>/manifests/<tag>`; a bearer token is fetched
@@ -4109,12 +4151,53 @@ sorted by action:
 
 ## Live events
 
-`GET /events` upgrades to a WebSocket. Messages:
+| Method | Path | Requires |
+| --- | --- | --- |
+| GET | `/events` | Signed in — upgrades to a WebSocket that sends each event as it happens. The `Origin` header must match `public_url` |
+| GET | `/events/recent?limit=&before=&background=` | Signed in — `{"events": […]}`, newest first. `limit`: 1 to 500, default 200. `before`: only events before this time, epoch ms. `background=true` also returns routine checks |
+
+You receive an event only when you may `view` every resource it names. Both
+send the same object:
 
 ```json
-{"type": "job", "job_id": "…", "kind": "agent.command", "status": "running", "step": "dispatch"}
-{"type": "server", "server_id": "…", "status": "online"}
+{
+  "id": "job:<job-id>",
+  "at": 1767225642000,
+  "category": "deploy",
+  "severity": "ok",
+  "title": "Deploy shop",
+  "detail": "release 12",
+  "background": false,
+  "service": {"id": "<service-id>", "name": "shop"},
+  "stack": null,
+  "node": {"id": "<node-id>", "name": "lab-a"},
+  "environment": {"id": "<environment-id>", "name": "staging"},
+  "actor": "ci",
+  "type": "job",
+  "job_id": "<job-id>",
+  "kind": "deploy.rollout",
+  "status": "succeeded",
+  "step": "finalize",
+  "step_label": "Finishing",
+  "created_at": 1767225600000,
+  "started_at": 1767225600000,
+  "finished_at": 1767225642000,
+  "error": null
+}
 ```
 
-Each event is authorized for the subscriber (`view`) before it is sent. The
-`Origin` header must match `public_url`.
+- An event with an `id` you already have replaces the earlier one. A job is
+  one event from start to result.
+- `at` is the server's time of the change.
+- `severity` is `info`, `ok`, `warning` or `failure`.
+- `category` is `deploy`, `service`, `site`, `package`, `container`, `health`,
+  `alert`, `certificate`, `config`, `release`, `update`, `node`, `network` or
+  `other`.
+- `background` marks a routine check that only reads. A failed one has
+  `false`.
+- `error` is one short line. Payloads and output are never sent; open the job
+  for those.
+- `type` is `job` (fields above), `server` (`server_id` and the node's
+  `status`) or `activity` (`count`, for events that are counted).
+
+History is kept for 14 days, routine checks for one day.

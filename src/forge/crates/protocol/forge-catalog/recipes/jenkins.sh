@@ -3,19 +3,26 @@ OS_PKG=jenkins
 SERVICE=jenkins
 PROC=jenkins.war
 pkg_running() { jenkins --version 2>/dev/null | head -1; }
+pkg_repo() {
+  case "$(os_family)" in
+    deb) apt_repo jenkins https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key "https://pkg.jenkins.io/debian-stable binary/" ;;
+    rpm) rpm_repo jenkins https://pkg.jenkins.io/redhat-stable https://pkg.jenkins.io/redhat-stable/jenkins.io-2026.key ;;
+  esac
+}
 pkg_install() {
   need_supported
   need_systemd
   port_free "$FORGE_P_PORT"
+  pkg_repo
   case "$(os_family)" in
     deb)
-      apt_repo jenkins https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key "https://pkg.jenkins.io/debian-stable binary/"
       apt_update
       if [ -n "$(os_candidate openjdk-21-jre-headless)" ]; then jre=openjdk-21-jre-headless; else jre=openjdk-17-jre-headless; fi
-      os_install fontconfig "$jre"
+      # Jenkins draws text: it needs a font and HarfBuzz, which a minimal
+      # system lacks.
+      os_install fontconfig fonts-dejavu-core libharfbuzz0b "$jre"
       ;;
     rpm)
-      rpm_repo jenkins https://pkg.jenkins.io/redhat-stable https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key
       os_install fontconfig java-21-openjdk-headless
       ;;
   esac

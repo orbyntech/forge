@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   Moon,
   Plus,
+  ScrollText,
   Search,
   Server,
   SquareTerminal,
@@ -23,6 +24,7 @@ import { useMyCapabilities } from "../api/access";
 import { allowed, paletteItems } from "../app/nav";
 import { pinTarget, usePins } from "../api/pins";
 import { PIN_ICON } from "./Pins";
+import { useEvents } from "../app/events";
 import { usePrefs } from "../app/prefs";
 import { useTerminals } from "../app/terminals";
 import { readJsonPref, writeJsonPref } from "../app/prefs";
@@ -76,6 +78,7 @@ function score(text: string, needle: string): number {
 export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; onOpenChange: (o: boolean) => void; onJobs: () => void }) {
   const navigate = useNavigate();
   const terminals = useTerminals();
+  const { setOpen: showEvents } = useEvents();
   const { toggleTheme } = usePrefs();
   const servers = useServers();
   const clusters = useClusters();
@@ -136,6 +139,7 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
       ...(caps?.terminal ? [{ id: "new-session", group: "Actions", label: "New terminal session", icon: SquareTerminal, keywords: "ssh shell", run: go("/terminal") }] : []),
       ...(caps?.package_install ? [{ id: "install", group: "Actions", label: "Install a package", icon: Zap, keywords: "app store database", run: go("/app-store") }] : []),
       ...(caps?.jobs_view ? [{ id: "jobs", group: "Actions", label: "Show recent jobs", icon: ListChecks, run: onJobs }] : []),
+      { id: "events", group: "Actions", label: "Show live events", icon: ScrollText, keywords: "log activity console", run: () => showEvents(true) },
       { id: "theme", group: "Actions", label: "Toggle dark mode", icon: Moon, keywords: "theme light", run: toggleTheme },
       ...(pinsData?.items ?? []).map((p) => {
         const t = pinTarget(p);
@@ -198,7 +202,7 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
         };
       }),
     ];
-  }, [serverList, clusterList, appList, nsById, groupById, projects.data, pinsData, nodeDns, svcDns, navigate, onJobs, toggleTheme, terminals, caps]);
+  }, [serverList, clusterList, appList, nsById, groupById, projects.data, pinsData, nodeDns, svcDns, navigate, onJobs, showEvents, toggleTheme, terminals, caps]);
 
   const items = useMemo(() => {
     const needle = q.trim().toLowerCase();

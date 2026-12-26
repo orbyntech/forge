@@ -9,4 +9,5 @@ pub mod docker_endpoint;
 pub mod node_bootstrap;
 pub mod node_op;
 pub mod package;
+pub mod package_versions;
 pub mod swarm;

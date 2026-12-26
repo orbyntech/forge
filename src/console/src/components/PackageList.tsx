@@ -3,11 +3,15 @@ import { BellPlus, ChevronDown, ChevronRight, Play, RefreshCw, RotateCw, Square,
 import { Fragment, useState } from "react";
 
 import { useCatalog, usePackageAction, useServers } from "../api/hooks";
+import { useUpdateRows } from "../api/packageUpdates";
 import type { Installation } from "../api/types";
 import { errorText, useToast } from "../app/toast";
+import { versionLabel } from "../lib/packageVersion";
 import { categoryIcon } from "./packageCategories";
 import { JobDetail } from "./JobsDrawer";
 import { RuleDialog } from "./alerts/RuleDialog";
+import { PackageUpdateBadge } from "./updates/PackageUpdateBadge";
+import { usePackageUpdateMenu } from "./updates/usePackageUpdateMenu";
 import { Confirm, CopyButton, RowMenu, type RowAction, Mono, Status, Table, Td, ago, useRowMenu } from "./ui";
 
 /** Slimmer rows than the default table cell. */
@@ -26,6 +30,8 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
   /** The installation an "Add alert" dialog is open for (D-118). */
   const [alerting, setAlerting] = useState<Installation>();
   const rm = useRowMenu();
+  const updates = useUpdateRows();
+  const updateMenu = usePackageUpdateMenu();
 
   const run = (i: Installation, action: Act) =>
     act.mutate(
@@ -44,7 +50,9 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
           const node = nodes.find((n) => n.id === i.server_id);
           const expanded = open === i.id;
           const wait = busy ? `Wait: ${i.status}` : undefined;
+          const update = updates.find((r) => r.installation_id === i.id);
           const actions: RowAction[] = [
+            ...updateMenu.actions(update),
             { label: "Refresh status", icon: RefreshCw, disabled: act.isPending, hint: act.isPending ? "Another action is being queued" : undefined, onSelect: () => run(i, "status") },
             i.status === "failed"
               ? { label: "Retry install", icon: RotateCw, disabled: busy, hint: wait, onSelect: () => run(i, "install") }
@@ -63,8 +71,13 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
                     {expanded ? <ChevronDown className="size-3.5 text-faint" /> : <ChevronRight className="size-3.5 text-faint" />}
                     <Icon className="size-4 text-accent" />
                     <span className="font-medium">{pkg?.name ?? i.package}</span>
-                    <Mono>{i.version}</Mono>
+                    <Mono>{versionLabel(i)}</Mono>
                   </button>
+                  {update && (
+                    <div className="pl-5.5">
+                      <PackageUpdateBadge rows={[update]} onOpen={updateMenu.review} />
+                    </div>
+                  )}
                 </Td>
                 {showNode && (
                   <Td className={dense}>
@@ -124,10 +137,11 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
         })}
       </Table>
       {rm.menu}
+      {updateMenu.dialogs}
       <Confirm
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(undefined)}
-        title={`Uninstall ${removing?.package} ${removing?.version}?`}
+        title={removing ? `Uninstall ${removing.package} ${versionLabel(removing)}?` : ""}
         body="Removes the package from the node. Data under /var/lib/forge/pkgs is kept unless the recipe purges it."
         confirmLabel="Uninstall"
         onConfirm={() => {

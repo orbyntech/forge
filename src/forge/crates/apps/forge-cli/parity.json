@@ -28,6 +28,7 @@
     "GET /api/v1/service-accounts": "forge service-accounts list",
     "POST /api/v1/service-accounts": "forge service-accounts create",
     "PATCH /api/v1/service-accounts/{id}": "forge service-accounts disable",
+    "DELETE /api/v1/service-accounts/{id}": "forge service-accounts delete",
     "GET /api/v1/service-accounts/{id}/tokens": "forge service-accounts tokens",
     "POST /api/v1/service-accounts/{id}/tokens": "forge service-accounts token-create",
     "DELETE /api/v1/service-accounts/{id}/tokens/{token}": "forge service-accounts token-revoke",
@@ -74,6 +75,8 @@
     "GET /api/v1/installations": "forge packages installed",
     "POST /api/v1/installations/{id}/actions": "forge packages action",
     "PUT /api/v1/installations/{id}/policy": "forge packages policy",
+    "POST /api/v1/installations/{id}/rollback": "forge packages rollback",
+    "PUT /api/v1/installations/{id}/update-notice": "forge packages skip / remind / unskip",
     "POST /api/v1/installations/{id}/update": "forge packages update",
     "GET /api/v1/jobs": "forge jobs list",
     "GET /api/v1/jobs/{id}": "forge jobs get / wait",
@@ -99,6 +102,8 @@
     "GET /api/v1/package-updates": "forge packages updates",
     "POST /api/v1/package-updates/check": "forge packages check",
     "POST /api/v1/packages/install": "forge packages install",
+    "GET /api/v1/packages/{id}/versions": "forge packages versions",
+    "POST /api/v1/packages/{id}/versions/refresh": "forge packages versions --refresh",
     "GET /api/v1/plugins": "forge plugins list",
     "POST /api/v1/plugins": "forge plugins install",
     "POST /api/v1/plugins/upgrade": "forge plugins install --upgrade",
@@ -393,6 +398,7 @@
   },
   "api": {
     "POST /api/v1/sites/{id}/cache/clear": "the endpoint editor (Performance → Clear cache); `forge api call` for scripts",
+    "GET /api/v1/environments/{id}/image-versions": "the version list of a container service's image field; `forge api call` for scripts",
     "PUT /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts set` on the host; `forge api call` for scripts",
     "DELETE /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts clear` on the host; `forge api call` for scripts",
     "PUT /api/v1/server/branding": "Settings → Branding; `forge api call` for scripts",
@@ -426,6 +432,7 @@
     "POST /api/v1/services/{id}/health/validate": "used by the console's health check editor; `forge api call`",
     "GET /api/v1/services/health-summary": "per-node health of many services for the console's Service Explorer; `forge api call`",
     "GET /api/v1/events": "server-sent event stream for the console; `forge jobs watch` follows jobs",
+    "GET /api/v1/events/recent": "history behind the console's Live events panel; `forge api call`",
     "POST /api/v1/fabric/suggest": "fabric design helper for the console editor",
     "POST /api/v1/jobs": "generic job submission; typed commands start their own jobs",
     "POST /api/v1/nodes/onboard": "SSH-based onboarding wizard (console)",
@@ -545,6 +552,11 @@
     "GET /api/v1/stacks/{id}/logs": {
       "server_id": "--node",
       "service": "positional <service> argument"
+    },
+    "GET /api/v1/packages/{id}/versions": {
+      "nodes": "--node",
+      "offset": "the command reads every page itself",
+      "q": "--search"
     },
     "GET /api/v1/installations": {
       "server_id": "--node"

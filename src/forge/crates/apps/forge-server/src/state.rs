@@ -22,7 +22,6 @@ use tokio::sync::broadcast;
 
 use crate::agent_hub::CommandQueue;
 use crate::config::ServerConfig;
-use crate::events::ServerEvent;
 use forge_nodes::agent_dist::AgentDist;
 use forge_nodes::jobs::agent_command::AgentCommandJob;
 use forge_nodes::jobs::diagnostics::DiagnosticsJob;
@@ -54,7 +53,8 @@ pub struct Services {
     pub ca: Arc<CertificateAuthority>,
     /// The control-plane key agents pin and its rotation (D-167).
     pub agent_keys: Arc<forge_nodes::agent_keys::AgentKeys>,
-    pub events: broadcast::Sender<ServerEvent>,
+    /// Live events of the console and their history (D-324).
+    pub activity: Arc<forge_activity::ActivityFeed>,
     pub envelope: Envelope,
     pub ssh: Arc<dyn forge_core::remote::RemoteConnector>,
     /// Signs short-lived user certificates for browser terminal sessions.
@@ -432,6 +432,7 @@ impl Services {
         let docker_resources = Arc::new(crate::docker_resources::DockerResources {
             rpc: node_rpc.clone(),
             servers: Arc::new(store.clone()),
+            services: Arc::new(store.clone()),
         });
         let service_adopt = Arc::new(crate::service_adopt::AdoptService {
             rpc: node_rpc.clone(),
@@ -600,6 +601,13 @@ impl Services {
             signer: signer.clone(),
             servers: Arc::new(store.clone()),
             installations: Arc::new(store.clone()),
+            versions: Arc::new(store.clone()),
+            clock: clock.clone(),
+        }));
+        registry.register(Arc::new(forge_nodes::jobs::package_versions::PackageVersionsJob {
+            hub: hub.clone(),
+            signer: signer.clone(),
+            versions: Arc::new(store.clone()),
             clock: clock.clone(),
         }));
         let ssh: Arc<dyn forge_core::remote::RemoteConnector> = Arc::new(forge_ssh::SshConnector::default());
@@ -790,7 +798,6 @@ impl Services {
             public_address.clone(),
             signed_out.clone(),
         );
-        let (events, _) = broadcast::channel(1024);
         let agent_updates = Arc::new(forge_nodes::agent_update_overview::AgentUpdateOverview::new(
             Arc::new(store.clone()),
             Arc::new(store.clone()),
@@ -807,6 +814,7 @@ impl Services {
             public_address,
             allowed_hosts,
         });
+        let activity = crate::live_events::feed(&platform);
         let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
             config: platform.config.clone(),
             clock: platform.clock.clone(),
@@ -905,7 +913,19 @@ impl Services {
             health_secrets: health_secrets.clone(),
         });
         let downloads = Arc::new(tokio::sync::Semaphore::new(16));
+        let image_registry: Arc<dyn forge_core::package_versions::ImageTagSource> =
+            Arc::new(forge_registry::Registry::new().context("no HTTP client for container registries")?);
+        let package_versions = Arc::new(forge_nodes::package_versions::VersionCatalog {
+            versions: Arc::new(platform.store.clone()),
+            registry: image_registry.clone(),
+            servers: Arc::new(platform.store.clone()),
+            installations: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            jobs: platform.jobs.clone(),
+            clock: platform.clock.clone(),
+        });
         let packages = Arc::new(forge_nodes::packages::Packages {
+            versions: package_versions.clone(),
             servers: Arc::new(platform.store.clone()),
             installations: Arc::new(platform.store.clone()),
             facts: Arc::new(platform.store.clone()),
@@ -1036,12 +1056,20 @@ impl Services {
                 clock: platform.clock.clone(),
             }),
             packages: packages.clone(),
+            package_versions: package_versions.clone(),
+            image_versions: Arc::new(forge_nodes::package_versions::images::ImageVersions {
+                versions: Arc::new(platform.store.clone()),
+                registry: image_registry.clone(),
+                logins: registries.clone(),
+                clock: platform.clock.clone(),
+            }),
             package_updates: Arc::new(forge_nodes::package_updates::PackageUpdates {
                 installations: Arc::new(platform.store.clone()),
                 settings: Arc::new(platform.store.clone()),
                 users: Arc::new(platform.store.clone()),
                 job_records: Arc::new(platform.store.clone()),
                 packages: packages.clone(),
+                versions: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
                 clock: platform.clock.clone(),
                 error_message: |e| crate::error::ApiError::from(e).message,
@@ -1078,7 +1106,7 @@ impl Services {
             ssh_ca: ssh_ca.clone(),
             telemetry: telemetry.clone(),
             swarm: swarm.clone(),
-            events: events.clone(),
+            activity: activity.clone(),
             analytics_maps: analytics_maps.clone(),
             reconciler: reconciler.clone(),
             deploy_log: deploy_log.clone(),
@@ -1245,6 +1273,7 @@ impl Services {
                 sessions: Arc::new(platform.store.clone()),
                 service_accounts: Arc::new(platform.store.clone()),
                 liveness: policy.clone(),
+                access: policy.clone(),
             },
             environments,
         });
@@ -1253,7 +1282,7 @@ impl Services {
             audit: audit.clone(),
             identity: identity.clone(),
             envelope: envelope.clone(),
-            events: events.clone(),
+            activity: activity.clone(),
             plugins,
             pins,
             system_email,
@@ -1342,7 +1371,7 @@ impl Services {
             reconciler,
             ca,
             agent_keys,
-            events,
+            activity,
             envelope,
             ssh,
             ssh_ca,
@@ -1412,8 +1441,9 @@ impl Services {
         crate::system_audit::record(&self.audit, action, outcome, details).await;
     }
 
-    pub fn publish(&self, event: ServerEvent) {
-        let _ = self.events.send(event);
+    /// Tells the console that a node changed.
+    pub fn publish(&self, change: forge_activity::NodeChange) {
+        self.activity.node_changed(change);
     }
 }
 

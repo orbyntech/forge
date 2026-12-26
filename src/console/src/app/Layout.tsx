@@ -1,19 +1,18 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Folder, Home, Logs, Plus, ScrollText, Server, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Folder, Home, Logs, Plus, Server, ShieldCheck, SquareTerminal } from "lucide-react";
 import { Suspense, lazy, useCallback, useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useVersion, useWorkspace } from "../api/hooks";
-import { useLiveEvents } from "../api/liveEvents";
-import type { LiveEvent } from "../api/types";
-import { BottomDrawer, eventLine, type StreamLine } from "../components/BottomDrawer";
 import { Boundary } from "../components/Boundary";
 import { CommandPalette } from "../components/CommandPalette";
+import { EventsButton } from "../components/events/EventsButton";
 import { Header } from "../components/Header";
 import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
 import { Sidebar, navActive } from "../components/Sidebar";
 import { CrumbsProvider } from "./crumbs";
+import { EventsProvider, useEvents } from "./events";
 import { capAllowed } from "./nav";
 import { RouteGate } from "./RouteGate";
 import { StepUpProvider } from "./stepUp";
@@ -21,6 +20,7 @@ import { TerminalsProvider, useTerminals } from "./terminals";
 
 // xterm.js is only loaded once a terminal is opened.
 const TerminalDock = lazy(() => import("../components/terminal/TerminalDock"));
+const EventsDock = lazy(() => import("../components/events/EventsDock"));
 
 /** Root layout: pop-out windows and the connector consent page render bare; everything else gets the shell. */
 export function Layout() {
@@ -35,7 +35,9 @@ export function Layout() {
   return (
     <StepUpProvider>
       <TerminalsProvider>
-        <Shell />
+        <EventsProvider>
+          <Shell />
+        </EventsProvider>
       </TerminalsProvider>
     </StepUpProvider>
   );
@@ -50,6 +52,19 @@ const BNAV = [
   { to: "/logs", label: "Logs", icon: Logs, cap: "logs_view" },
 ] as const;
 
+/** The live events panel, loaded when it is first opened. */
+function EventsPanel() {
+  const { open } = useEvents();
+  if (!open) return null;
+  return (
+    <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
+      <Boundary label="the events panel">
+        <EventsDock />
+      </Boundary>
+    </Suspense>
+  );
+}
+
 /** Authenticated shell (redesign `.app`): sidebar, top bar, page, terminal dock and status bar. */
 function Shell() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -59,16 +74,11 @@ function Shell() {
   const terminals = useTerminals();
   const [palette, setPalette] = useState(false);
   const [jobs, setJobs] = useState(false);
-  const [consoleOpen, setConsoleOpen] = useState(false);
   const [dockWanted, setDockWanted] = useState(false);
   // The phone menu is open for the page it was opened on, so following a
   // link in it closes it without an effect.
   const [mobileNavAt, setMobileNavAt] = useState<string | null>(null);
   const mobileNav = mobileNavAt === path;
-  const [lines, setLines] = useState<StreamLine[]>([]);
-
-  const onEvent = useCallback((ev: LiveEvent) => setLines((l) => [...l.slice(-499), eventLine(ev)]), []);
-  useLiveEvents(true, onEvent);
   const openJobs = useCallback(() => setJobs(true), []);
   const showDock = dockWanted || terminals.sessions.length > 0;
 
@@ -93,7 +103,7 @@ function Shell() {
               )}
             </div>
           </main>
-          <BottomDrawer open={consoleOpen} onClose={() => setConsoleOpen(false)} lines={lines} onClear={() => setLines([])} />
+          <EventsPanel />
           {showDock && (
             <Suspense fallback={<div className="h-9 border-t border-line bg-panel" />}>
               <Boundary label="the terminal dock">
@@ -115,9 +125,7 @@ function Shell() {
             >
               <SquareTerminal className="size-3.5" /> Terminal {terminals.sessions.length > 0 && `(${terminals.sessions.length})`}
             </button>
-            <button className="flex items-center gap-1.5 hover:text-fg" onClick={() => setConsoleOpen((o) => !o)}>
-              <ScrollText className="size-3.5" /> Events {lines.length > 0 && `(${lines.length})`}
-            </button>
+            <EventsButton />
             <span className="hidden items-center gap-1 lg:flex">
               <ShieldCheck className="size-3.5 text-ok" /> Every change is recorded in the hash-chained audit log
             </span>

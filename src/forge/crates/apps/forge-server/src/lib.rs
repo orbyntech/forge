@@ -27,8 +27,8 @@ pub mod deploy;
 pub mod docker_resources;
 pub mod error;
 pub mod error_codes;
-pub mod events;
 pub mod jobs;
+mod live_events;
 pub mod names;
 pub mod net_access;
 pub mod perms;
@@ -146,6 +146,7 @@ impl App {
             }
         }));
 
+        tasks.push(tokio::spawn(state.activity.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.jobs.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.reconciler.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
@@ -160,6 +161,7 @@ impl App {
                     servers: store.clone(),
                     services: store.clone(),
                     installations: store.clone(),
+                    update_notices: store.clone(),
                     certificates: store.clone(),
                     observations: store.clone(),
                     tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
@@ -205,6 +207,9 @@ impl App {
         let updates = state.nodes.package_updates.clone();
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));
+        let versions = state.nodes.package_versions.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { versions.run(stop).await }));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
         let agent_updates = state.nodes.agent_updates.clone();
         let stop = rx.clone();

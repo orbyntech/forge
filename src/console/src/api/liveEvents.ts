@@ -2,16 +2,18 @@
 import { useEffect, useRef } from "react";
 import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
 
-import type { LiveEvent } from "./types";
+import { normEvent } from "../lib/liveEvent";
 import { keys } from "./keys";
+import type { LiveEvent } from "./types";
 
 /**
  * Opens the events socket and keeps it open: after a drop it reconnects with
  * exponential backoff and full jitter, like the agents. Returns `close`,
- * which also cancels a pending reconnect. A message that is not valid JSON
- * is ignored.
+ * which also cancels a pending reconnect. A message that is not an event is
+ * ignored. `onStatus` hears every open and drop, so a caller can load what it
+ * missed in between.
  */
-export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void): () => void {
+export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void, onStatus?: (open: boolean) => void): () => void {
   let socket: WebSocket | undefined;
   let retry = 0;
   let closed = false;
@@ -20,18 +22,23 @@ export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void)
     timer = undefined;
     if (closed) return;
     socket = new WebSocket(url);
-    socket.onopen = () => (retry = 0);
+    socket.onopen = () => {
+      retry = 0;
+      if (!closed) onStatus?.(true);
+    };
     socket.onmessage = (m) => {
-      let ev: LiveEvent;
+      let raw: unknown;
       try {
-        ev = JSON.parse(m.data as string) as LiveEvent;
+        raw = JSON.parse(m.data as string);
       } catch {
         return;
       }
-      onEvent(ev);
+      const ev = normEvent(raw);
+      if (ev) onEvent(ev);
     };
     socket.onclose = () => {
       if (closed) return;
+      onStatus?.(false);
       timer = setTimeout(connect, Math.random() * Math.min(30_000, 500 * 2 ** retry++));
     };
   };
@@ -45,10 +52,13 @@ export function connectLiveEvents(url: string, onEvent: (ev: LiveEvent) => void)
 
 /** The queries a live event makes stale: an open job's own at once, the rest with the next flush. */
 function staleKeys(ev: LiveEvent): { now: QueryKey[]; batched: QueryKey[] } {
-  if (ev.type !== "job") return { now: [], batched: [keys.servers, keys.server(ev.server_id), keys.clusters, keys.clusterRoutingAll] };
+  // An activity only tells what happened; the job or node event beside it refreshes the lists.
+  if (ev.type === "activity") return { now: [], batched: [] };
+  if (ev.type === "server") return { now: [], batched: [keys.servers, keys.server(ev.server_id), keys.clusters, keys.clusterRoutingAll] };
   const batched: QueryKey[] = [keys.jobs, keys.installationsAll, keys.services, keys.serviceAny];
   if (ev.kind === "app.action") batched.push(keys.clusterRoutingAll);
-  if (typeof ev.kind === "string" && ev.kind.startsWith("stack.")) batched.push(keys.stacks, keys.stack);
+  if (ev.kind.startsWith("stack.")) batched.push(keys.stacks, keys.stack);
+  if (ev.kind === "package.versions") batched.push(keys.packageVersionsAll);
   if (ev.kind === "node.bootstrap") batched.push(keys.onboardingNodes, keys.onboardingConsoleAll);
   return { now: [keys.job(ev.job_id), keys.steps(ev.job_id)], batched };
 }
@@ -87,18 +97,22 @@ export function createInvalidator(qc: Pick<QueryClient, "invalidateQueries">) {
 }
 
 /** One WebSocket per tab; events invalidate the affected queries. */
-export function useLiveEvents(enabled: boolean, onEvent?: (ev: LiveEvent) => void) {
+export function useLiveEvents(enabled: boolean, onEvent?: (ev: LiveEvent) => void, onStatus?: (open: boolean) => void) {
   const qc = useQueryClient();
-  const handler = useRef(onEvent);
-  handler.current = onEvent;
+  const handler = useRef({ onEvent, onStatus });
+  handler.current = { onEvent, onStatus };
   useEffect(() => {
     if (!enabled) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const invalidator = createInvalidator(qc);
-    const close = connectLiveEvents(`${proto}://${location.host}/api/v1/events`, (ev) => {
-      handler.current?.(ev);
-      invalidator.handle(ev);
-    });
+    const close = connectLiveEvents(
+      `${proto}://${location.host}/api/v1/events`,
+      (ev) => {
+        handler.current.onEvent?.(ev);
+        invalidator.handle(ev);
+      },
+      (open) => handler.current.onStatus?.(open),
+    );
     return () => {
       close();
       invalidator.stop();

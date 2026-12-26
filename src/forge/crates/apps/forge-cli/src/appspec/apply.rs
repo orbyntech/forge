@@ -68,6 +68,10 @@ pub fn apply(body: &mut Value, changes: Changes<'_>) -> Result<()> {
         b.insert("restart_max_attempts".into(), json!(n));
     }
 
+    if let Some(secs) = f.stop_timeout {
+        b.insert("stop_timeout_secs".into(), Value::from(secs));
+    }
+
     // Attempts apply to on-failure only. A count the user asked for is an
     // error under another policy; a stored one is dropped, since the server
     // would otherwise refuse the policy the user just changed.
@@ -210,6 +214,27 @@ pub fn create_body(
         if body[field].as_str().is_none_or(str::is_empty) {
             return Err(CliError::usage(format!("pass {flag} (or `{field}` in --file)")));
         }
+    }
+
+    // A definition made from a stored service has its sealed variables
+    // without their values, and a new service has nothing to keep.
+    let missing: Vec<&str> = body["env"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["secret"] == true && e["value"].is_null())
+        .filter_map(|e| e["key"].as_str())
+        .collect();
+
+    if !missing.is_empty() {
+        return Err(CliError::usage(format!(
+            "the file has no value for the sealed variables {}; pass each with --secret-env KEY=@FILE",
+            missing.join(", ")
+        )));
+    }
+
+    if let Some(b) = body.as_object_mut() {
+        b.remove("version");
     }
 
     Ok(body)

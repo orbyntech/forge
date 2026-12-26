@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use forge_core::model::{RoleBinding, User};
-use forge_core::permissions::{PermissionRepository, PrincipalLiveness};
+use forge_core::permissions::{AccessPolicy, PermissionRepository, PrincipalLiveness};
 use forge_core::ports::{ApiKeyRepository, RoleBindingRepository, SessionRepository, UserRepository};
 use forge_core::{DomainError, DomainResult, Role, Timestamp, UserId};
 use serde::Serialize;
@@ -123,6 +123,22 @@ pub struct UserAccounts {
     /// The policy engine's disabled-user set, kept in step with the flag
     /// (D-284): a disabled or deleted person is denied every action.
     pub liveness: Arc<dyn PrincipalLiveness>,
+    /// The policy engine's access profile links, dropped with a deleted
+    /// service account.
+    pub access: Arc<dyn AccessPolicy>,
+}
+
+/// What a deleted service account held.
+#[derive(Debug)]
+pub struct DeletedServiceAccount {
+    /// Its `svc-<name>`.
+    pub name: String,
+    /// Its role bindings, which the caller unlinks from the policy.
+    pub bindings: Vec<RoleBinding>,
+    /// How many access profile assignments it had.
+    pub assignments: usize,
+    /// How many tokens it had.
+    pub tokens: usize,
 }
 
 /// A disable that failed part-way. When `disabled` is true the account was
@@ -219,6 +235,40 @@ impl UserAccounts {
         self.liveness.deactivate(id);
 
         Ok(bindings)
+    }
+
+    /// Deletes a service account with its tokens, sessions and access, in
+    /// one transaction, and denies it every action from now on. The caller
+    /// holds the access lock, so no assignment is added meanwhile.
+    pub async fn delete_service_account(&self, id: UserId) -> DomainResult<DeletedServiceAccount> {
+        if self.service_accounts.get_service_account(id).await?.is_none() {
+            return Err(DomainError::NotFound("service account not found".into()));
+        }
+
+        let user = self.users.get_user(id).await?;
+        let tokens = self.api_keys.list_api_keys(id).await?.len();
+        let bindings = self.bindings.list_bindings_for_user(id).await?;
+        let assignments: Vec<_> =
+            self.service_accounts.list_assignments().await?.into_iter().filter(|a| a.user_id == Some(id)).collect();
+        let groups: Vec<_> =
+            self.service_accounts.list_memberships().await?.into_iter().filter(|(_, u)| *u == id).collect();
+
+        self.users.delete_service_account(id).await?;
+        self.liveness.deactivate(id);
+
+        for (group, _) in groups {
+            self.access.remove_member(group, id);
+        }
+
+        // The account is gone and denied already: a link that stays behind
+        // grants nothing, so it is logged, not returned.
+        for a in &assignments {
+            if let Err(e) = self.access.unlink_assignment(a.id) {
+                tracing::warn!(assignment = %a.id, error = %e, "could not unlink a deleted service account's access");
+            }
+        }
+
+        Ok(DeletedServiceAccount { name: user.display_name, bindings, assignments: assignments.len(), tokens })
     }
 
     async fn set_disabled(&self, id: UserId, disabled: bool) -> DomainResult<()> {
