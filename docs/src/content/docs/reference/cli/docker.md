@@ -481,7 +481,7 @@ forge docker events [OPTIONS] <NODE>
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `--since-secs` | integer | `300` | no | How far back (seconds, at most one day) | - |
 | `--event` | list | - | no | Only these actions. Repeat the flag or separate them with commas. `health_status` matches every health result | `--event start,die,health_status` |
-| `--container` | string | - | no | Only this container: its full name, or at least the first 4 characters of its id | `--container forge-app-prod-shop` |
+| `--container` | string | - | no | Only this container: its full name, the name of its service, or at least the first 4 characters of its id. A service name matches every copy of the service on the node. When nothing matches, the command says so on stderr | `--container shop` |
 
 ```sh
 # Docker events from the last ten minutes

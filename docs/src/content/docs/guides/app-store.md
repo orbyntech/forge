@@ -80,7 +80,7 @@ package's `versions` and `params` (setting keys, defaults and choices).
 3. **Choose nodes:** tick one or more nodes. A node is greyed out with
    **OS not supported**, or **needs … first** when a required package (such
    as Docker Engine) is missing; a node that already has the package says
-   **installed — reinstall**. For Docker Engine, **Docker <version> found**
+   **<version> installed — reinstall**. For Docker Engine, **Docker <version> found**
    marks a node that already has it from elsewhere. Forge uses that engine, so
    you do not need to install it. If you still do, the installer replaces the
    distribution's Docker packages with Docker CE, and containers on that node can
@@ -129,10 +129,13 @@ forge packages installed --node lab-c
 ```
 
 ```text
-ID                                    PACKAGE     NODE   VERSION  STATUS      STATE    POLICY
-01900000-0000-7000-8000-000000000041  docker      lab-c  stable   installed   running  notify
-01900000-0000-7000-8000-000000000045  postgresql  lab-c  16       installing  -        notify
+ID                                    PACKAGE     NODE   VERSION           STATUS      STATE    POLICY
+01900000-0000-7000-8000-000000000041  docker      lab-c  29.10.2 (stable)  installed   running  notify
+01900000-0000-7000-8000-000000000045  postgresql  lab-c  16                installing  -        notify
 ```
+
+`VERSION` is the version that runs, then the channel it was installed from. It
+is the channel alone until the node reports a version.
 
 `STATUS` is the installation's lifecycle in Forge (`installed`, `failed`, or
 a busy state such as `installing`). `STATE` is the service state the last job

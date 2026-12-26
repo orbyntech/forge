@@ -12,8 +12,15 @@ mod package_tests {
     /// Issue #64: the lifecycle status has its own column next to the service state.
     #[test]
     fn installed_packages_show_status_and_state() {
-        let rows = vec![json!({ "id": "i1", "package": "docker", "node": "lab-c", "version": "stable",
-                                "status": "installed", "state": "running", "update_policy": "notify" })];
+        let mut row = json!({ "id": "i1", "package": "docker", "node": "lab-c", "version": "stable",
+                              "status": "installed", "state": "running", "update_policy": "notify" });
+        show_exact_version(&mut row);
+        assert_eq!(row["version"], "stable", "until the node reports one");
+        row["versions"] = json!({ "running": "29.10.2", "installed": "5:29.10.2-1~ubuntu.24.04~noble" });
+        show_exact_version(&mut row);
+        assert_eq!(row["version"], "29.10.2 (stable)");
+        row["version"] = json!("stable");
+        let rows = vec![row];
         let text = out::table(&rows, INSTALLED_COLS);
         let mut lines = text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>());
         assert_eq!(lines.next(), Some(vec!["ID", "PACKAGE", "NODE", "VERSION", "STATUS", "STATE", "POLICY"]));

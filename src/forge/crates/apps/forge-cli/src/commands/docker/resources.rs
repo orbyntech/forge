@@ -30,7 +30,8 @@ pub enum DockerResCmd {
         /// separate with commas).
         #[arg(long, value_delimiter = ',')]
         event: Vec<String>,
-        /// Only this container: its name, or the start of its id.
+        /// Only this container: its name, its service's name, or the start
+        /// of its id.
         #[arg(long)]
         container: Option<String>,
     },

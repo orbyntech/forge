@@ -616,6 +616,12 @@ schema before sending it. The command does not ask first; `--yes` is
 accepted, so scripts can pass it to `create`, `update` and `deploy` alike.
 Needs `deploy` on the environment.
 
+The file may also be what
+`forge -o json services show` prints, to copy a service. Its settings,
+name and environment are used; its health check is not. Sealed variables
+come without a value: pass each one with `--secret-env`, or the command
+exits with `2` and names them.
+
 Creating does not run anything. Next, pick the nodes with
 [`forge services place`](#forge-services-place) and run
 [`forge services deploy`](#forge-services-deploy).
@@ -649,6 +655,7 @@ missing one exits with `2` and names the flag.
 | `--restart <BOOL>` | `true` or `false` | the server's default, `true` | no | Restart it when it stops. Sets the restart policy to `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | none | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | none | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
+| `--stop-timeout <SECS>` | integer, 0 to 3600 | none | no | How long a container may take to stop before Docker kills it. `0` means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) | `--stop-timeout 30` |
 | `--cap-add <CAP>` | capability name; repeatable | none | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list | `--cap-add NET_ADMIN` |
 | `--cap-drop <CAP>` | capability name or `ALL`; repeatable | none | no | A Linux capability to drop (container only) | `--cap-drop ALL` |
 | `--dns <IP>` | IP address; repeatable | none | no | A DNS server for the container, at most 8 | `--dns 192.0.2.53` |
@@ -859,6 +866,7 @@ forge services update [OPTIONS] <SERVICE>
 | `--restart <BOOL>` | `true` or `false` | keep | no | Restart it when it stops. Replaces a stored restart policy with `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | keep | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | keep | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
+| `--stop-timeout <SECS>` | integer, 0 to 3600 | keep | no | How long a container may take to stop before Docker kills it. `0` means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) | `--stop-timeout 30` |
 | `--cap-add <CAP>` | capability name; repeatable | keep | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list; `--cap-add ''` clears it | `--cap-add NET_ADMIN` |
 | `--cap-drop <CAP>` | capability name or `ALL`; repeatable | keep | no | A Linux capability to drop (container only). Given at all, the flags replace the whole list; `--cap-drop ''` clears it | `--cap-drop ALL` |
 | `--dns <IP>` | IP address; repeatable | keep | no | A DNS server for the container, at most 8. Given at all, the flags replace the whole list; `--dns ''` clears it | `--dns 192.0.2.53` |
@@ -1927,7 +1935,7 @@ mismatch.
 | `labels` | list of `[key, value]` pairs | `[]` | none | Container only, at most 50. `forge.*` is reserved |
 | `extra_hosts` | list of `name:ipv4` or `name:host-gateway` | `[]` | `--add-host` | Container only: extra `/etc/hosts` entries. `host-gateway` is the node itself (Docker's bridge gateway). Every container also gets `forge-node:host-gateway` unless it sets `forge-node` itself |
 | `healthcheck` | `{command, interval_secs, timeout_secs, retries, start_period_secs, start_interval_secs}` or `null` | `null` | none | Container only: Docker `HEALTHCHECK`. Defaults: every 30 s, timeout 5 s, 3 retries, start period 0. `start_interval_secs`: time between checks until the first passes, 2 s when it is absent; a node with an older agent refuses it |
-| `stop_timeout_secs` | integer, seconds | `0` (not set) | none | Container only: how long the app may take to stop before Docker kills it, at most 3600; not set means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) |
+| `stop_timeout_secs` | integer, seconds | `0` (not set) | `--stop-timeout` | Container only: how long the app may take to stop before Docker kills it, at most 3600; not set means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) |
 | `read_only` | bool | `false` | none | Container only: read-only root filesystem |
 | `log_max_mb` | integer, MB | `0` (not set) | none | Container only: log rotation size |
 | `mesh` | bool | `true` | none | Container only: `false` keeps the container off the node's [cluster container network](/docs/guides/cluster-network/#container-network) |

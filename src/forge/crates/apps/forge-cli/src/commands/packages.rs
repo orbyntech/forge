@@ -104,6 +104,16 @@ pub(crate) const INSTALLED_COLS: &[Col] = &[
     ("POLICY", "/update_policy"),
 ];
 
+/// The table's `VERSION`: the exact version, then the channel. Machine
+/// formats keep the API's `version` (the channel) and `versions`.
+pub(super) fn show_exact_version(row: &mut Value) {
+    let of = |v: &Value| v.as_str().unwrap_or("").to_owned();
+    let (running, installed) = (of(&row["versions"]["running"]), of(&row["versions"]["installed"]));
+    let label = forge_catalog::versions::label(&running, &installed, &of(&row["version"]));
+
+    row["version"] = Value::String(label);
+}
+
 pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -140,6 +150,11 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
             }
 
             add_node_names(&mut api, &mut rows, "server_id").await;
+
+            if !g.output.is_machine() {
+                rows.iter_mut().for_each(show_exact_version);
+            }
+
             out::list(g.output, rows, Some(INSTALLED_COLS), paging.into(), out::Total::Rows);
             Ok(())
         }

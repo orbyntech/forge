@@ -54,9 +54,16 @@ async fn list(g: &Global, api: &mut Api, node: &str, what: &str, cols: Option<&[
 }
 
 /// A node's events; the table shows Docker's Unix seconds as a date.
-async fn events(g: &Global, api: &mut Api, node: &str, what: &str) -> Result<()> {
+/// `container` is the one asked for, named when nothing matched it.
+async fn events(g: &Global, api: &mut Api, node: &str, what: &str, container: Option<&str>) -> Result<()> {
     let id = node_id(api, node).await?;
     let mut v = api.get(&format!("/api/v1/servers/{}/docker/{what}", enc(&id))).await?;
+
+    if let Some(c) = container.filter(|_| v.as_array().is_some_and(Vec::is_empty)) {
+        crate::errln!(
+            "No events of a container or service called `{c}` on {node}. `forge docker ps` lists the names; --since-secs looks further back."
+        );
+    }
 
     if g.output == Format::Table {
         for e in v.as_array_mut().into_iter().flatten() {
@@ -86,11 +93,11 @@ pub async fn docker_resources(g: &Global, cmd: DockerResCmd) -> Result<()> {
                 what += &format!("&event={}", enc(&event.join(",")));
             }
 
-            if let Some(c) = container {
-                what += &format!("&container={}", enc(&c));
+            if let Some(c) = &container {
+                what += &format!("&container={}", enc(c));
             }
 
-            events(g, api, &node, &what).await
+            events(g, api, &node, &what, container.as_deref()).await
         }
         DockerResCmd::Image(c) => image(g, api, c).await,
         DockerResCmd::Volume(c) => volume(g, api, c).await,

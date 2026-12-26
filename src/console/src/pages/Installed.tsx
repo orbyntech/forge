@@ -4,6 +4,7 @@ import { PackageOpen, Server, Store } from "lucide-react";
 import { useInstallations, useServers } from "../api/hooks";
 import type { Installation } from "../api/types";
 import type { InstalledSearch } from "../app/router";
+import { versionLabel } from "../lib/packageVersion";
 import { one } from "../lib/search";
 import { FilterBar } from "../components/filters/FilterBar";
 import { PackageList } from "../components/PackageList";
@@ -28,7 +29,7 @@ export function Installed() {
   const nodes = useServers().data ?? [];
   const hostname = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
   const all = inst.data ?? [];
-  const base = all.filter((i) => (!node || i.server_id === node) && `${i.package} ${i.version}`.toLowerCase().includes(q.toLowerCase()));
+  const base = all.filter((i) => (!node || i.server_id === node) && `${i.package} ${versionLabel(i)}`.toLowerCase().includes(q.toLowerCase()));
   const rows = base.filter((i) => matches(i, status));
   const groups = new Map<string, Installation[]>();
   for (const r of rows) groups.set(r.server_id, [...(groups.get(r.server_id) ?? []), r]);
