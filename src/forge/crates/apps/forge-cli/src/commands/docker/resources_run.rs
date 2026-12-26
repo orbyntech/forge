@@ -1,11 +1,12 @@
 //! Runs the `forge docker resources` subcommands against a node.
 
 use forge_catalog::docker_ops::{DockerOp, NetworkDriver, VolumeRemote};
+use serde_json::Value;
 
 use crate::Global;
 use crate::api::Api;
 use crate::error::{CliError, Result};
-use crate::out::Col;
+use crate::out::{Col, Format, local_datetime};
 use crate::support::lookup::{enc, node_id};
 use crate::support::{DeletePrompt, confirm_delete};
 use crate::{connect, target};
@@ -16,6 +17,8 @@ use crate::support::container::{WaitFlags, job_or_wait, pairs, show};
 const IMAGE_COLS: &[Col] = &[("ID", "/id"), ("TAGS", "/tags"), ("SIZE", "/size"), ("CREATED", "/created")];
 const VOLUME_COLS: &[Col] =
     &[("NAME", "/name"), ("DRIVER", "/driver"), ("SCOPE", "/scope"), ("MANAGED", "/managed"), ("CREATED", "/created")];
+const EVENT_COLS: &[Col] =
+    &[("TIME", "/time"), ("TYPE", "/type"), ("ACTION", "/action"), ("NAME", "/name"), ("ID", "/id")];
 const NETWORK_COLS: &[Col] = &[
     ("ID", "/id"),
     ("NAME", "/name"),
@@ -43,6 +46,22 @@ async fn list(g: &Global, api: &mut Api, node: &str, what: &str, cols: Option<&[
     show(g, &v, cols)
 }
 
+/// A node's events; the table shows Docker's Unix seconds as a date.
+async fn events(g: &Global, api: &mut Api, node: &str, what: &str) -> Result<()> {
+    let id = node_id(api, node).await?;
+    let mut v = api.get(&format!("/api/v1/servers/{}/docker/{what}", enc(&id))).await?;
+
+    if g.output == Format::Table {
+        for e in v.as_array_mut().into_iter().flatten() {
+            if let Some(secs) = e["time"].as_i64() {
+                e["time"] = Value::from(local_datetime(secs * 1000));
+            }
+        }
+    }
+
+    show(g, &v, Some(EVENT_COLS))
+}
+
 pub async fn docker_resources(g: &Global, cmd: DockerResCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -53,8 +72,18 @@ pub async fn docker_resources(g: &Global, cmd: DockerResCmd) -> Result<()> {
         DockerResCmd::Volumes { node } => list(g, api, &node, "volumes", Some(VOLUME_COLS)).await,
         DockerResCmd::Networks { node } => list(g, api, &node, "networks", Some(NETWORK_COLS)).await,
         DockerResCmd::DiskUsage { node } => list(g, api, &node, "disk-usage", None).await,
-        DockerResCmd::Events { node, since_secs } => {
-            list(g, api, &node, &format!("events?since_secs={since_secs}"), None).await
+        DockerResCmd::Events { node, since_secs, event, container } => {
+            let mut what = format!("events?since_secs={since_secs}");
+
+            if !event.is_empty() {
+                what += &format!("&event={}", enc(&event.join(",")));
+            }
+
+            if let Some(c) = container {
+                what += &format!("&container={}", enc(&c));
+            }
+
+            events(g, api, &node, &what).await
         }
         DockerResCmd::Image(c) => image(g, api, c).await,
         DockerResCmd::Volume(c) => volume(g, api, c).await,

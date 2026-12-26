@@ -269,7 +269,10 @@ connected or disconnected here, and `forge.*` labels are reserved.
 - **Events**: choose **5m**, **1h** or **24h**. Events are listed newest
   first and refresh every 15 seconds; **Refresh** reads them now. Use it to
   see what happened on the node, for example which image was pulled or which
-  volume was destroyed.
+  volume was destroyed. The node keeps the last 1000 events itself, because
+  Docker remembers only 256. Commands run in a container are left out: health
+  checks make hundreds of them. The list starts again when the agent's helper
+  restarts, with what Docker still has.
 - **Disk**: four tiles show the count and size of images, container writable
   layers, volumes and build cache, with shortcuts **Prune dangling** and
   **Prune anonymous**. Start here when a node runs low on disk.
@@ -278,6 +281,7 @@ With the CLI:
 
 ```sh
 forge docker events <node-name> --since-secs 3600   # at most one day
+forge docker events <node-name> --event start,die,health_status --container <container-name>
 forge docker disk-usage <node-name>
 ```
 

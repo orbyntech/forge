@@ -2237,3 +2237,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Before the agent replaces, retires or removes a service's container, it calls Docker's `stop`, which honours the container's own `StopTimeout`; the removal stays forced, so a failed stop never blocks a deploy. The agent's and the server's waits grow by the stop timeout. The server takes the longest of the settings and the releases on that node, because a running copy keeps the timeout it was created with.
 **Why.** The forced removal sent `SIGKILL` at once: apps lost work in progress and `stop_timeout_secs` had no effect on deploys. **Stop** and **Restart** gave up after 90 seconds, whatever the timeout.
 **Notes.** An app that ignores the signal adds its stop timeout to an in-place deploy. **Remove** on a node's Docker page still removes at once.
+
+## D-321 The agent's helper keeps the node's Docker events
+
+**Status.** In force.
+**Decision.** The root helper follows Docker's `/events` and keeps the last 1000 in memory, without `exec_*`; reading a node's events answers from that list, or asks Docker directly while it is not followed. The server narrows the answer by action and container, so nodes with older agents filter too.
+**Why.** Docker remembers only 256 events and each command health check makes three, so starts and stops were gone within minutes. A filter alone cannot bring them back.
+**Notes.** The list is lost when the helper restarts, except what Docker still has. Rollout step times are stored on the deployment (`step_times`, migration 0024).

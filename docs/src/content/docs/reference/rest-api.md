@@ -2084,7 +2084,7 @@ operation; nothing needs the Docker TLS endpoint.
 | GET | `/servers/{id}/docker/volumes` | `server.manage`: `[{name, driver, mountpoint, scope, created, labels, managed}]` |
 | GET | `/servers/{id}/docker/networks` | `server.manage`: `[{id, name, driver, scope, internal, attachable, subnets, containers, protected}]` |
 | GET | `/servers/{id}/docker/disk-usage` | `server.manage`: `{images, containers, volumes, build_cache}`, each `{count, bytes}` |
-| GET | `/servers/{id}/docker/events?since_secs=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300) |
+| GET | `/servers/{id}/docker/events?since_secs=&event=&container=` | `server.manage`: up to 1000 recent events, newest first (`since_secs` at most 86400, default 300), without `exec_*`. `event`: only these actions, comma-separated (`start,die,health_status`). `container`: only this container, by name or the start of its id |
 | POST | `/servers/{id}/docker/ops` | By operation (below). `200` with the node's answer, or `202` with a `docker.op` job for pulls, pushes and prunes |
 
 **Operations** (`{"op": "<name>", …}`):
@@ -2729,7 +2729,7 @@ under `/services` is the service's id.
 | POST | `/services/{id}/deployments` | `deploy` on the service, plus the node and volume rules of `POST /deployments` — `{release, allow_name_change?}` (`release` required) → `202` `{deployment, plan, installs: []}`. Rolls an existing release out again on the service's current nodes with its own policy. Audited as `deployment.redeploy` |
 | POST | `/services/{id}/rollback` | `deploy` — `{release?, allow_name_change?}` → `202` `{deployment, plan, installs: []}`. Without `release`, the newest release of a succeeded deployment that is not the current one. `422` when there is none, or `release` is the current one. Audited as `deployment.rollback` |
 | GET | `/services/{id}/slots` | `view` — `{current_release, slots}`. `current_release` is `0` before the first release |
-| GET | `/deployments/{id}` | `view` on the service — the deployment with `service`, `steps` (one line per plan step), `events` (up to 1000), `can_control` and `can_approve` |
+| GET | `/deployments/{id}` | `view` on the service — the deployment with `service`, `steps` (one line per plan step), `step_times` (`[{started_at, finished_at}]` of the steps reached so far, epoch ms; `finished_at` is `null` while a step runs and for the step a rollout failed on), `events` (up to 1000), `can_control` and `can_approve` |
 | GET | `/deployments/{id}/events?after=` | `view` — events with `seq` greater than `after` (default 0), up to 1000 |
 | POST | `/deployments/{id}/pause` · `/resume` · `/abort` | `deploy` on the service — `{}` → the deployment. Audited as `deployment.request` |
 | POST | `/deployments/{id}/approve` · `/reject` | `deploy.approve` on the service — `{}` → the deployment. `403` for the deployment's author; `409` when it is not `awaiting_approval`. Audited as `deployment.request` |
@@ -2840,6 +2840,7 @@ to go on.
 | `job_id` | string or null | The `deploy.rollout` job |
 | `plan` | object | The planner's plan: `{strategy, slotted, steps, downtime, notes, targets}`. Each step has `op`: `start`, `gate`, `route`, `wait`, `approve` or `stop` |
 | `step` | integer | Steps done |
+| `step_times` | array | `{started_at, finished_at}` (epoch ms) of each step reached so far; `finished_at` is `null` for a step that runs or failed. Empty for older deployments |
 | `error` | string or null | Why it failed |
 | `created_by` | string | Principal that started it |
 | `created_at`, `updated_at`, `finished_at` | epoch ms | `finished_at` is null while it runs |

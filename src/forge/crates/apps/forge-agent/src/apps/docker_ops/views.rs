@@ -5,18 +5,28 @@ use serde_json::{Value, json};
 
 use super::MAX_EVENTS;
 
+/// Whether `event` is a step of a command run in a container: health checks
+/// make three each time, which would hide everything else.
+pub(crate) fn is_exec(event: &Value) -> bool {
+    event["Action"].as_str().is_some_and(|a| a.starts_with("exec_"))
+}
+
+/// One Docker event as Forge reports it.
+pub(crate) fn event_view(e: &Value) -> Value {
+    json!({
+        "time": e["time"], "type": e["Type"], "action": e["Action"],
+        "id": e["Actor"]["ID"].as_str().map(|s| s.chars().take(12).collect::<String>()),
+        "name": e["Actor"]["Attributes"]["name"],
+    })
+}
+
 /// The newest events, compact, newest first.
 pub(crate) fn event_lines(text: &str) -> Vec<Value> {
     let mut out: Vec<Value> = text
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|e| {
-            json!({
-                "time": e["time"], "type": e["Type"], "action": e["Action"],
-                "id": e["Actor"]["ID"].as_str().map(|s| s.chars().take(12).collect::<String>()),
-                "name": e["Actor"]["Attributes"]["name"],
-            })
-        })
+        .filter(|e| !is_exec(e))
+        .map(|e| event_view(&e))
         .collect();
     out.reverse();
     out.truncate(MAX_EVENTS);

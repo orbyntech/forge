@@ -46,6 +46,7 @@ fn deployment(app: ServiceId, rel: &Release) -> Deployment {
         job_id: None,
         plan: json!({ "steps": [] }),
         step: 0,
+        step_times: Vec::new(),
         error: None,
         created_by: rel.created_by.clone(),
         created_at: Timestamp(2),

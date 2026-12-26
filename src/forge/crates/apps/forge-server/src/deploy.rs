@@ -620,6 +620,7 @@ impl DeployService {
             }
             .map_err(DomainError::internal)?,
             step: 0,
+            step_times: Vec::new(),
             error: None,
             created_by: who.principal.clone(),
             created_at: now,

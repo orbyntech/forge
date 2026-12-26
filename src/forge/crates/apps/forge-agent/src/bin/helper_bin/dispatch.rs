@@ -21,6 +21,9 @@ pub(crate) struct Ctx {
     /// Container logs and samples (`serve` only).
     #[cfg(unix)]
     pub(crate) containers: Option<forge_agent::telemetry::container_telemetry::Collector>,
+    /// Recent Docker events; filled by `serve` only.
+    #[cfg(unix)]
+    pub(crate) docker_events: forge_agent::apps::docker_ops::EventLog,
 }
 
 pub(crate) async fn handle(
@@ -132,7 +135,7 @@ pub(crate) async fn handle(
         #[cfg(not(unix))]
         HelperRequest::DockerTls { .. } => HelperResponse::failed("the Docker TLS endpoint needs a Linux node"),
         #[cfg(unix)]
-        HelperRequest::Docker { docker } => data(forge_agent::apps::docker_ops::run(&docker).await),
+        HelperRequest::Docker { docker } => data(forge_agent::apps::docker_ops::run(&docker, &ctx.docker_events).await),
         #[cfg(not(unix))]
         HelperRequest::Docker { .. } => HelperResponse::failed("Docker resources need a Linux node"),
         #[cfg(unix)]

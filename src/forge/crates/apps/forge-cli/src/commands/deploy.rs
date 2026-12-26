@@ -14,6 +14,7 @@
 //! rolled back.
 
 mod follow;
+mod step_time;
 mod strategy;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ use clap::{Args, Subcommand};
 use follow::{follow, started};
 use forge_api_types::deployment::{DocInput, ReleaseInput, StrategyInput};
 use serde_json::{Value, json};
+use step_time::step_time;
 
 use crate::error::{CliError, Result};
 use crate::out::{self, Col, Format};
@@ -331,14 +333,15 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
 
             for (i, s) in v["steps"].as_array().into_iter().flatten().enumerate() {
                 let mark = if (i as i64) < done { "✓" } else { " " };
-                crate::outln!("  {mark} {:>2}. {}", i + 1, s.as_str().unwrap_or_default());
+                crate::outln!("  {mark} {:>2}. {}{}", i + 1, s.as_str().unwrap_or_default(), step_time(&v, i));
             }
 
             crate::outln!("\nEvents");
 
             for e in v["events"].as_array().into_iter().flatten() {
                 crate::outln!(
-                    "  {} {}",
+                    "  {} {} {}",
+                    e["at"].as_i64().map_or_else(String::new, out::local_datetime),
                     e["level"].as_str().unwrap_or_default(),
                     e["message"].as_str().unwrap_or_default()
                 );
