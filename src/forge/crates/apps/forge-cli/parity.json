@@ -28,6 +28,7 @@
     "GET /api/v1/service-accounts": "forge service-accounts list",
     "POST /api/v1/service-accounts": "forge service-accounts create",
     "PATCH /api/v1/service-accounts/{id}": "forge service-accounts disable",
+    "DELETE /api/v1/service-accounts/{id}": "forge service-accounts delete",
     "GET /api/v1/service-accounts/{id}/tokens": "forge service-accounts tokens",
     "POST /api/v1/service-accounts/{id}/tokens": "forge service-accounts token-create",
     "DELETE /api/v1/service-accounts/{id}/tokens/{token}": "forge service-accounts token-revoke",

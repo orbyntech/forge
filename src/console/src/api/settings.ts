@@ -3,7 +3,7 @@
 // `onError` so toasts and form resets stay with the panel that shows them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiKeyList, serviceAccountTokensKey } from "./accessControl";
+import { acKeys, apiKeyList, serviceAccountTokensKey } from "./accessControl";
 import { ApiError, api, get, post } from "./client";
 import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
@@ -140,6 +140,21 @@ export function useCreateServiceAccount(cb?: MutationCallbacks<{ name: string; d
       void qc.invalidateQueries({ queryKey: settingsKeys.serviceAccounts });
     },
     onError: (e, b) => cb?.onError?.(e, b),
+  });
+}
+
+/** Deletes a service account with its tokens and access; the list refreshes after the caller's `onSuccess`. */
+export function useDeleteServiceAccount(cb?: MutationCallbacks<ServiceAccount>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: ServiceAccount) => api<void>("DELETE", `/api/v1/service-accounts/${enc(a.id)}`),
+    onSuccess: (r, a) => {
+      cb?.onSuccess?.(r, a);
+      void qc.invalidateQueries({ queryKey: settingsKeys.serviceAccounts });
+      void qc.invalidateQueries({ queryKey: keys.users });
+      void qc.invalidateQueries({ queryKey: acKeys.all });
+    },
+    onError: (e, a) => cb?.onError?.(e, a),
   });
 }
 

@@ -159,6 +159,11 @@ pub trait UserRepository: Send + Sync + std::fmt::Debug {
     /// owns service accounts, holds access profile assignments or is in an
     /// access group; `NotFound` when there is no such person.
     async fn delete_user(&self, id: UserId) -> DomainResult<()>;
+    /// Deletes a service account with its tokens, sessions, role bindings,
+    /// access profile assignments and group memberships, in one
+    /// transaction. `Conflict`, naming them, while deploy webhooks run as
+    /// it; `NotFound` when there is no such service account.
+    async fn delete_service_account(&self, id: UserId) -> DomainResult<()>;
 }
 
 #[async_trait]

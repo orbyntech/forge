@@ -479,7 +479,11 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
 
   return (
     <>
-      <div ref={host} className="h-full w-full overflow-hidden px-2 py-1.5" style={{ background: colors.background }} />
+      {/* The fit addon counts its parent's padding as room for text, so the
+          padding sits one element further out: otherwise the last row is cut. */}
+      <div className="h-full w-full overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>
+        <div ref={host} className="h-full w-full overflow-hidden" />
+      </div>
       <PointerMenu menu={menu} onClose={() => setMenu(null)} />
     </>
   );

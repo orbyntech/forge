@@ -324,8 +324,8 @@ member.
    `USED` shows `-` until the pipeline makes its first call.
 
 In the console, open **Team & access → Service accounts**: **New service
-account** creates one, and **Tokens** in its row menu issues and revokes
-tokens. Disabling and enabling an account is CLI and API only
+account** creates one, **Tokens** in its row menu issues and revokes
+tokens, and **Delete** removes the account after you type its name. Disabling and enabling an account is CLI and API only
 (`PATCH /api/v1/service-accounts/{id}`).
 
 :::caution
@@ -385,7 +385,8 @@ and **Apply changes**. With the CLI:
 | A whole group | `forge access groups delete uat-oncall` | Type the group name as you gave it |
 | A whole profile | `forge access profiles archive "UAT support"` | `yes`, or pass `--yes` |
 | One token | `forge service-accounts token-revoke ci-deploy <token-id>` | Type the token id |
-| A service account | `forge service-accounts disable ci-deploy` | `yes`, or pass `--yes` |
+| A service account, for now | `forge service-accounts disable ci-deploy` | `yes`, or pass `--yes` |
+| A service account, for good | `forge service-accounts delete ci-deploy` | Type the account's name, `svc-ci-deploy` |
 
 Deletes, removes and revokes ask you to retype the name or id at a
 terminal. `--yes` cannot skip that question: the CLI prints a note and asks
@@ -449,7 +450,8 @@ What each removal does:
   `access.group.member.add`, `service_account.create` and
   `service_account.token.create`. Removals show as `access.unassign`,
   `access.group.member.remove`, `access.group.delete`,
-  `access.profile.archive` and `service_account.token.revoke`.
+  `access.profile.archive`, `service_account.token.revoke` and
+  `service_account.delete`.
 
 ## Common mistakes
 

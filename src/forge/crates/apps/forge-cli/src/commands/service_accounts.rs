@@ -3,6 +3,7 @@
 use clap::Subcommand;
 use forge_api_types::service_account::{Change, NewServiceAccount};
 use reqwest::Method;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Global;
@@ -38,6 +39,15 @@ pub enum ServiceAccountsCmd {
     Enable {
         /// Service account id or `svc-<name>`.
         account: String,
+    },
+    /// Delete the account with its tokens, sessions and access; its audit
+    /// history stays. Needs MFA.
+    Delete {
+        /// Service account id or `svc-<name>`.
+        account: String,
+        /// Accepted and ignored: a delete always asks for the name (`--yes` cannot skip it).
+        #[arg(long, hide = true)]
+        yes: bool,
     },
     /// The account's tokens (no secrets).
     Tokens {
@@ -94,13 +104,32 @@ pub(super) fn change_body(disabled: bool) -> Result<Value> {
 
 /// The id of a service account named by id, `svc-<name>` or `<name>`.
 pub(crate) async fn account_id(api: &mut Api, a: &str) -> Result<String> {
+    Ok(account(api, a).await?.id)
+}
+
+/// A service account as the list names it.
+#[derive(Deserialize)]
+struct Account {
+    id: String,
+    name: String,
+}
+
+/// The service account named by id, `svc-<name>` or `<name>`.
+async fn account(api: &mut Api, a: &str) -> Result<Account> {
     let list = api.get("/api/v1/service-accounts").await?;
     let want = if a.starts_with("svc-") || looks_like_id(a) { a.to_owned() } else { format!("svc-{a}") };
     let found = list.as_array().into_iter().flatten().find(|x| x["id"] == want.as_str() || x["name"] == want.as_str());
-    match found.and_then(|x| x["id"].as_str()) {
-        Some(id) => Ok(id.to_owned()),
+    match found {
+        Some(x) => Ok(Account::deserialize(x)?),
         None => Err(crate::error::CliError::new(crate::error::Exit::NotFound, format!("no service account `{a}`"))),
     }
+}
+
+/// What `forge service-accounts delete` prints.
+#[derive(Serialize)]
+struct Deleted<'a> {
+    deleted: &'a str,
+    name: &'a str,
 }
 
 pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()> {
@@ -142,6 +171,19 @@ pub async fn service_accounts(g: &Global, cmd: ServiceAccountsCmd) -> Result<()>
                 .call(Method::PATCH, &format!("/api/v1/service-accounts/{}", enc(&id)), Some(&change_body(false)?))
                 .await?;
             show(g, &v, None)
+        }
+        ServiceAccountsCmd::Delete { account: named, yes } => {
+            let Account { id, name } = account(api, &named).await?;
+            confirm_delete(
+                g,
+                &DeletePrompt {
+                    what: &format!("Delete {name} on {}? Its tokens stop working and its access is removed.", t.server),
+                    expected: &name,
+                    yes,
+                },
+            )?;
+            api.call(Method::DELETE, &format!("/api/v1/service-accounts/{}", enc(&id)), None).await?;
+            show(g, &serde_json::to_value(Deleted { deleted: &id, name: &name })?, None)
         }
         ServiceAccountsCmd::Tokens { account } => {
             let id = account_id(api, &account).await?;

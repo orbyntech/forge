@@ -1273,6 +1273,7 @@ impl Services {
                 sessions: Arc::new(platform.store.clone()),
                 service_accounts: Arc::new(platform.store.clone()),
                 liveness: policy.clone(),
+                access: policy.clone(),
             },
             environments,
         });

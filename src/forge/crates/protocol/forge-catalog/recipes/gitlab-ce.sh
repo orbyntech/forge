@@ -31,7 +31,7 @@ pkg_install() {
   mem_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
   [ "$mem_mb" -ge 3800 ] || die "GitLab needs at least 4 GB of RAM (this node has ${mem_mb} MB)"
   pkg_repo
-  host="${FORGE_P_HOST:-$(hostname -f 2>/dev/null || hostname)}"
+  host="${FORGE_P_HOST:-$(hostname -f 2>/dev/null || uname -n)}"
   url="http://$host:$FORGE_P_PORT"
   pw="$(pkg_env_get FORGE_PKG_GITLAB_CE_ROOT_PASSWORD)"
   [ -n "$pw" ] || pw="Fg1!$(gen_secret)"
