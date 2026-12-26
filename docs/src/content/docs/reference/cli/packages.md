@@ -109,7 +109,10 @@ Exit codes: `0` success; `3` not signed in; `9` server unreachable.
 ### forge packages installed
 
 Lists the installations on the nodes you can see: package, node, version,
-lifecycle status, service state and update policy. Needs `view` on each node; other
+lifecycle status, service state and update policy. `VERSION` is the version
+that runs, then the channel it was installed from (`29.10.2 (stable)`); it is
+the channel alone until the node reports a version. With `-o json`, `version`
+is the channel and `versions.running` the version. Needs `view` on each node; other
 nodes' installations are left out. `forge packages list` is an alias.
 
 **Synopsis**
@@ -141,12 +144,12 @@ forge -o json packages installed | jq -r '.result[] | select(.state != "running"
 
 ```text
 $ forge packages installed
-ID                                    PACKAGE     NODE   VERSION  STATUS      STATE    POLICY
-01900000-0000-7000-8000-000000000041  docker      lab-c  stable   installed   running  notify
-01900000-0000-7000-8000-000000000042  docker      lab-b  stable   installed   running  notify
-01900000-0000-7000-8000-000000000043  nginx       lab-b  stable   installed   stopped  notify
-01900000-0000-7000-8000-000000000045  postgresql  lab-c  17       installing  -        notify
-01900000-0000-7000-8000-000000000046  redis       lab-c  stable   failed      -        notify
+ID                                    PACKAGE     NODE   VERSION           STATUS      STATE    POLICY
+01900000-0000-7000-8000-000000000041  docker      lab-c  29.10.2 (stable)  installed   running  notify
+01900000-0000-7000-8000-000000000042  docker      lab-b  29.10.2 (stable)  installed   running  notify
+01900000-0000-7000-8000-000000000043  nginx       lab-b  1.28.0 (stable)   installed   stopped  notify
+01900000-0000-7000-8000-000000000045  postgresql  lab-c  17                installing  -        notify
+01900000-0000-7000-8000-000000000046  redis       lab-c  distro            failed      -        notify
 ```
 
 | Column | JSON field | Meaning |

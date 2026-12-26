@@ -347,3 +347,44 @@ fn a_false_flag_turns_the_stored_setting_off() {
         assert_eq!(body[key], json!(false), "{key}");
     }
 }
+
+/// What `forge -o json services show` prints works as a `--file`.
+#[test]
+fn a_shown_service_is_accepted_as_a_file() {
+    let shown = json!({
+        "schema": "forge.cli/v1",
+        "result": {
+            "id": "s-1", "name": "web", "environment_id": "ns-1", "runtime": "container", "version": 7,
+            "spec": { "image": "nginx:1.27", "stop_timeout_secs": 15, "environment": "prod", "command": null },
+            "env": [{ "key": "MODE", "value": "prod", "secret": false }],
+        },
+    });
+    let flags = AppFlags { stop_timeout: Some(30), ..AppFlags::default() };
+    let body = create_body(Some(from_file(shown.clone())), None, None, Changes::of(&flags)).unwrap_or_default();
+    assert_eq!(
+        body,
+        json!({
+            "environment_id": "ns-1", "name": "web", "runtime": "container", "image": "nginx:1.27",
+            "stop_timeout_secs": 30, "env": [{ "key": "MODE", "value": "prod" }],
+        })
+    );
+
+    let bare = from_file(shown["result"].clone());
+    assert_eq!(bare["image"], "nginx:1.27", "without the CLI's envelope too");
+    let flat = json!({ "name": "web", "image": "nginx:1.27" });
+    assert_eq!(from_file(flat.clone()), flat, "a flat definition is not touched");
+}
+
+#[test]
+fn a_shown_service_names_the_secrets_it_lacks() {
+    let shown = json!({
+        "name": "web", "environment_id": "ns-1", "runtime": "container", "spec": { "image": "nginx:1.27" },
+        "env": [{ "key": "API_TOKEN", "secret": true }],
+    });
+    let flags = AppFlags::default();
+    let e = create_body(Some(from_file(shown.clone())), None, None, Changes::of(&flags));
+    assert!(e.is_err_and(|e| e.to_string().contains("API_TOKEN")));
+
+    let given = Changes { flags: &flags, secrets: vec![("API_TOKEN".into(), "x".into())], unset_env: &[] };
+    assert!(create_body(Some(from_file(shown)), None, None, given).is_ok());
+}

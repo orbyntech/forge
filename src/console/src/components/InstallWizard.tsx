@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useClusters, useInstallations, useInstallPackage, useMe, usePackageReleases, useServers } from "../api/hooks";
 import { type CatalogPackage, nodeFacts, nodeName, type PackageParam, type PackageRelease } from "../api/types";
 import { errorText, useToast } from "../app/toast";
+import { versionLabel } from "../lib/packageVersion";
 import { Badge, Button, Field, Input, Modal, Mono, Select, Status } from "./ui";
 
 const STEPS = ["Configure", "Choose nodes", "Review"] as const;
@@ -219,7 +220,7 @@ export function InstallWizard({
                       <span className="font-medium">{n.hostname}</span>
                       <Badge tone={n.role === "control" ? "accent" : "muted"}>{n.role}</Badge>
                       {n.cluster_id && <Badge tone="accent">{clusters.find((c) => c.id === n.cluster_id)?.name}</Badge>}
-                      {existing && <Badge tone="ok">{existing.status === "installed" ? "installed — reinstall" : existing.status}</Badge>}
+                      {existing && <Badge tone="ok">{existing.status === "installed" ? `${versionLabel(existing)} installed — reinstall` : existing.status}</Badge>}
                       {foundDocker && <Badge tone="ok">Docker {foundDocker} found</Badge>}
                     </div>
                     <div className="text-xs text-muted">

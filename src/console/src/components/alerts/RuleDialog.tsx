@@ -20,6 +20,7 @@ import { serviceWithContext, useEnvPaths } from "../../api/envPaths";
 import { useServices, useInstallations, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
+import { versionLabel } from "../../lib/packageVersion";
 import { Button, Field, Input, Modal, Select, Skeleton, Switch, short } from "../ui";
 import { useCertificates } from "../../api/ingress";
 import { FormError } from "./parts";
@@ -790,7 +791,7 @@ function ScopePicker({
       : kind === "services"
         ? (apps.data ?? []).map((a) => ({ id: a.id, label: serviceWithContext(a.name, envPaths.of(a.environment_id)) }))
         : kind === "installations"
-          ? (installs.data ?? []).map((i) => ({ id: i.id, label: `${i.package} ${i.version} on ${host(i.server_id)}` }))
+          ? (installs.data ?? []).map((i) => ({ id: i.id, label: `${i.package} ${versionLabel(i)} on ${host(i.server_id)}` }))
           : (certs.data ?? []).map((c) => ({ id: c.id, label: c.name }));
   const q = kind === "servers" ? nodes : kind === "services" ? apps : kind === "installations" ? installs : certs;
   const scope = SCOPES.find((s) => s.id === kind);

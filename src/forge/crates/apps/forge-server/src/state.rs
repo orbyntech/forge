@@ -432,6 +432,7 @@ impl Services {
         let docker_resources = Arc::new(crate::docker_resources::DockerResources {
             rpc: node_rpc.clone(),
             servers: Arc::new(store.clone()),
+            services: Arc::new(store.clone()),
         });
         let service_adopt = Arc::new(crate::service_adopt::AdoptService {
             rpc: node_rpc.clone(),

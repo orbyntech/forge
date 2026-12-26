@@ -61,7 +61,8 @@ pub struct EventsQuery {
     pub since_secs: u32,
     /// Only these actions, comma-separated: `start,die,health_status`.
     pub event: Option<String>,
-    /// Only this container: its name, or the start of its id.
+    /// Only this container: its name, its service's name, or the start of
+    /// its id.
     pub container: Option<String>,
 }
 
@@ -77,6 +78,12 @@ pub async fn events(
 ) -> ApiResult<Json<Value>> {
     let filter = EventFilter::new(q.event.as_deref(), q.container.as_deref());
     let Json(mut events) = read(&state, &caller, id, DockerOp::Events { since_secs: q.since_secs.min(86_400) }).await?;
+
+    // A person names the service; the node knows its container.
+    let filter = match filter.container.clone() {
+        Some(c) => filter.with_service_containers(state.docker_resources.service_containers(id, &c).await?),
+        None => filter,
+    };
 
     if let Some(list) = events.as_array_mut() {
         list.retain(|e| filter.keeps(e));

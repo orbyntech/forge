@@ -108,6 +108,24 @@ pub fn numbers(build: &str) -> Vec<u64> {
     upstream.split(|c: char| !c.is_ascii_digit()).take_while(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).collect()
 }
 
+/// What people read as the version of an installation: the exact version
+/// first, then the channel it follows (`29.10.2 (stable)`). A channel the
+/// version already starts with (`17` of `17.7`) is left out. Without a
+/// known version it is the channel alone.
+#[must_use]
+pub fn label(running: &str, installed: &str, channel: &str) -> String {
+    let running = running.split_whitespace().next().unwrap_or("");
+    let exact = if running.is_empty() { split(installed).1 } else { running };
+
+    if exact.is_empty() {
+        channel.to_owned()
+    } else if exact.strip_prefix(channel).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())) {
+        exact.to_owned()
+    } else {
+        format!("{exact} ({channel})")
+    }
+}
+
 /// How big an update is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -201,6 +219,15 @@ mod tests {
         assert_eq!(classify("1.24.0-2", "1.24.0-2ubuntu0.1"), Some(UpdateKind::Revision));
         assert_eq!(classify("16.4-1", "17.0-1"), Some(UpdateKind::Major));
         assert_eq!(classify("17.7-1", "17.6-1"), None);
+    }
+
+    #[test]
+    fn a_label_shows_the_exact_version_first() {
+        assert_eq!(label("29.10.2", "5:29.10.2-1~ubuntu.24.04~noble", "stable"), "29.10.2 (stable)");
+        assert_eq!(label("", "5:29.10.2-1~ubuntu.24.04~noble", "stable"), "29.10.2 (stable)");
+        assert_eq!(label("17.7 (Ubuntu 17.7-1.pgdg24.04+1)", "17.7-1.pgdg24.04+1", "17"), "17.7");
+        assert_eq!(label("80.1", "", "8"), "80.1 (8)");
+        assert_eq!(label("", "", "stable"), "stable");
     }
 
     #[test]

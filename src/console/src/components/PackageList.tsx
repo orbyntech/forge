@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { useCatalog, usePackageAction, useServers } from "../api/hooks";
 import type { Installation } from "../api/types";
 import { errorText, useToast } from "../app/toast";
+import { versionLabel } from "../lib/packageVersion";
 import { categoryIcon } from "./packageCategories";
 import { JobDetail } from "./JobsDrawer";
 import { RuleDialog } from "./alerts/RuleDialog";
@@ -63,7 +64,7 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
                     {expanded ? <ChevronDown className="size-3.5 text-faint" /> : <ChevronRight className="size-3.5 text-faint" />}
                     <Icon className="size-4 text-accent" />
                     <span className="font-medium">{pkg?.name ?? i.package}</span>
-                    <Mono>{i.version}</Mono>
+                    <Mono>{versionLabel(i)}</Mono>
                   </button>
                 </Td>
                 {showNode && (
@@ -127,7 +128,7 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
       <Confirm
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(undefined)}
-        title={`Uninstall ${removing?.package} ${removing?.version}?`}
+        title={removing ? `Uninstall ${removing.package} ${versionLabel(removing)}?` : ""}
         body="Removes the package from the node. Data under /var/lib/forge/pkgs is kept unless the recipe purges it."
         confirmLabel="Uninstall"
         onConfirm={() => {
