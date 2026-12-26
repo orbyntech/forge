@@ -1,6 +1,8 @@
 //! The version catalog and update notices (D-323): lists come from storage,
 //! installs name a listed version per node, and updates wait for a person.
 
+use std::time::Duration;
+
 use forge_core::model::{AgentStatus, InstallationStatus, NodeRole, PackageVersions, Server};
 use forge_core::package_versions::{ImageTag, ImageTags, ListState, NodeBuilds, PackageVersionRepository};
 use forge_core::ports::{InstallationRepository, ServerRepository};
@@ -9,7 +11,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::api_authz::nodes::test_node;
-use crate::common::{ADMIN_EMAIL, Client, Harness, PASSWORD, start};
+use crate::common::{ADMIN_EMAIL, Client, Harness, PASSWORD, start, wait_job};
 use crate::packages::{installation, step_up};
 
 /// A node whose agent lists versions, with a stored list for one package.
@@ -149,10 +151,14 @@ async fn updates_are_skipped_put_off_and_undone() {
     // Nothing to go back to before the first update.
     let (s, e) = admin.post(&path("rollback"), json!({})).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
-    let (s, e) = admin.post(&path("update"), json!({"build": "1.26.0-1"})).await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{e}");
+    let (s, job) = admin.post(&path("update"), json!({"build": "1.26.0-1"})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{job}");
 
-    // The update is done.
+    // It waits for the offline node; end it before the test writes the
+    // installation as the update would have left it.
+    let id = job["id"].as_str().unwrap();
+    admin.post(&format!("/api/v1/jobs/{id}/cancel"), json!({})).await;
+    wait_job(&admin, id, Duration::from_secs(30)).await;
     inst.versions.as_mut().unwrap().installed = "1.26.0-1".into();
     store.put_installation(&inst).await.unwrap();
     let (s, job) = admin.post(&path("rollback"), json!({})).await;
