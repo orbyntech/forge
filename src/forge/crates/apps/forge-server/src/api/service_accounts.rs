@@ -2,7 +2,8 @@
 //! other automation.
 //!
 //! * `GET  /api/v1/service-accounts` (`view`), `POST` (`access.manage`).
-//! * `PATCH /api/v1/service-accounts/{id}`: description, disable/enable.
+//! * `PATCH /api/v1/service-accounts/{id}`: disable/enable; `DELETE`:
+//!   remove it with its tokens, sessions and access.
 //! * `GET/POST /api/v1/service-accounts/{id}/tokens`,
 //!   `DELETE /api/v1/service-accounts/{id}/tokens/{token}`.
 //!
@@ -17,14 +18,18 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use forge_core::audit_actions::SERVICE_ACCOUNT_DELETE;
 use forge_core::model::User;
 use forge_core::permissions::{PermissionRepository, PrincipalLiveness, ServiceAccount};
 use forge_core::ports::{ApiKeyRepository, UserRepository};
-use forge_core::{Action, EntityKind, EntityRef, UserId};
+use forge_core::{Action, DomainError, EntityKind, EntityRef, UserId};
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::users::{EndedWork, end_streams, end_work, guard};
 use super::views::CreatedToken;
-use crate::api::areas::TenancyState;
+use crate::api::areas::{AccessState, FilesState, TenancyState};
+use crate::api::audit_value::audit_value;
 use crate::auth::{Caller, Ws};
 use crate::error::{ApiError, ApiResult};
 
@@ -222,6 +227,63 @@ pub async fn update(
     let user = state.store.get_user(id).await?;
 
     Ok(Json(view(&state, &sa, &user).await?))
+}
+
+/// Audit details of a deletion.
+#[derive(Serialize)]
+struct DeleteDetails<'a> {
+    name: &'a str,
+    tokens_revoked: usize,
+    assignments_removed: usize,
+    bindings_removed: usize,
+    #[serde(flatten)]
+    ended: EndedWork,
+}
+
+/// `DELETE /service-accounts/{id}`: the account with its tokens, sessions
+/// and access. Its audit entries stay: they name it by id, and the entry of
+/// this delete holds its name. `409` while deploy webhooks run as it, for
+/// the caller's own account and for the last platform administrator.
+pub async fn delete(
+    State(state): State<TenancyState>,
+    State(access): State<AccessState>,
+    State(files): State<FilesState>,
+    caller: Caller,
+    Ws(ws): Ws,
+    Path(id): Path<UserId>,
+) -> ApiResult<StatusCode> {
+    caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
+    guard(&state, &caller, SERVICE_ACCOUNT_DELETE, id).await?;
+
+    let deleted = {
+        let _serial = access.access_lock.lock().await;
+        state.accounts.delete_service_account(id).await
+    };
+
+    let gone = match deleted {
+        Ok(gone) => gone,
+        Err(DomainError::Conflict(reason)) => {
+            caller.audit_denied(SERVICE_ACCOUNT_DELETE, &user_ref(id), Some(ws), &reason).await;
+
+            return Err(ApiError::conflict(reason));
+        }
+        Err(e) => return Err(e.into()),
+    };
+
+    state.forget_bindings(&gone.bindings);
+    end_streams(&state, id);
+    let ended = end_work(&state, &files, &caller, id).await;
+
+    let details = DeleteDetails {
+        name: &gone.name,
+        tokens_revoked: gone.tokens,
+        assignments_removed: gone.assignments,
+        bindings_removed: gone.bindings.len(),
+        ended,
+    };
+    caller.audit(SERVICE_ACCOUNT_DELETE, &user_ref(id), Some(ws), audit_value(&details)).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /service-accounts/{id}/tokens`: names, prefixes, expiry and last use.

@@ -308,6 +308,8 @@ pub const SERVER_SSH_ENDPOINT: &str = "server.ssh_endpoint";
 pub const SERVER_TERMINAL_ACCOUNT_CREATE: &str = "server.terminal_account.create";
 /// `service_account.create`.
 pub const SERVICE_ACCOUNT_CREATE: &str = "service_account.create";
+/// `service_account.delete`.
+pub const SERVICE_ACCOUNT_DELETE: &str = "service_account.delete";
 /// `service_account.token.create`.
 pub const SERVICE_ACCOUNT_TOKEN_CREATE: &str = "service_account.token.create";
 /// `service_account.token.revoke`.

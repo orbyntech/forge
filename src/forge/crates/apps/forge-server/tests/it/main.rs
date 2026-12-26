@@ -86,6 +86,7 @@ mod rollout_slots;
 mod scale;
 mod server_settings;
 mod servers;
+mod service_account_delete;
 mod service_adopt;
 mod service_files;
 mod service_registry_auth;

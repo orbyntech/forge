@@ -10,7 +10,6 @@ src/api/accessControl.ts PublishImpact
 src/api/accessControl.ts SCOPE_KINDS
 src/api/accessControl.ts ScopeKind
 src/api/accessControl.ts TokenRestriction
-src/api/accessControl.ts acKeys
 src/api/accessControl.ts useCreateAssignment
 src/api/accessControl.ts useDeleteAssignment
 src/api/accessControl.ts useGroupMember

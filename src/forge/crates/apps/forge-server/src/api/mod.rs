@@ -417,7 +417,7 @@ pub fn router(state: AppState) -> Router {
         .route("/access/groups/{id}/members/{user_id}", put(access::add_member).delete(access::remove_member))
         .route("/access/effective", get(access::effective))
         .route("/service-accounts", get(service_accounts::list).post(service_accounts::create))
-        .route("/service-accounts/{id}", patch(service_accounts::update))
+        .route("/service-accounts/{id}", patch(service_accounts::update).delete(service_accounts::delete))
         .route("/service-accounts/{id}/tokens", get(service_accounts::tokens).post(service_accounts::issue_token))
         .route("/service-accounts/{id}/tokens/{token}", delete(service_accounts::revoke_token))
         .route("/api-keys", get(settings::list_keys).post(settings::create_key))

@@ -1,4 +1,5 @@
-//! Deleting a person account and the rows only it holds.
+//! Deleting an account (a person or a service account) and the rows only it
+//! holds.
 //!
 //! Every foreign key to `users(id)` is handled here: a blocker refuses the
 //! delete with a clear `Conflict`, an owned row goes with the account, or
@@ -6,7 +7,7 @@
 //! reads the schema and fails when a new key is in none of these lists, so
 //! a delete never ends in a foreign-key error (a 500).
 
-use forge_core::{DomainError, DomainResult, UserId};
+use forge_core::{DomainError, DomainResult, Principal, UserId};
 
 use crate::{Store, db_err};
 
@@ -33,6 +34,10 @@ const OWNED: [&str; 12] = [
     "password_resets",
     "role_bindings",
 ];
+
+/// Tables whose `user_id` rows go with a service account besides [`OWNED`]:
+/// its access, and last the record that makes it one.
+const SERVICE_OWNED: [&str; 3] = ["profile_assignments", "access_group_members", "service_accounts"];
 
 /// `(table, column)` keys a person's delete never meets: a service
 /// account's own user row is not a person.
@@ -65,10 +70,7 @@ pub(crate) async fn delete_user(store: &Store, id: UserId) -> DomainResult<()> {
         }
     }
 
-    for table in OWNED {
-        let sql = format!("DELETE FROM {table} WHERE user_id = $1");
-        sqlx::query(&sql).bind(&uid).execute(&mut *tx).await.map_err(db_err)?;
-    }
+    delete_rows(&mut tx, &OWNED, &uid).await?;
 
     let r = sqlx::query("DELETE FROM users WHERE id = $1 AND kind = 'person'")
         .bind(&uid)
@@ -81,4 +83,57 @@ pub(crate) async fn delete_user(store: &Store, id: UserId) -> DomainResult<()> {
     }
 
     tx.commit().await.map_err(db_err)
+}
+
+/// Deletes service account `id` in one transaction (see
+/// `UserRepository::delete_service_account`).
+pub(crate) async fn delete_service_account(store: &Store, id: UserId) -> DomainResult<()> {
+    let uid = id.to_string();
+    let mut tx = store.pool().begin().await.map_err(db_err)?;
+
+    // A webhook runs as the account it names, else as its creator. Without
+    // the account it would refuse every delivery.
+    let webhooks: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM webhooks WHERE run_as = $1 OR (run_as IS NULL AND created_by = $2) ORDER BY name",
+    )
+    .bind(&uid)
+    .bind(Principal::User(id).to_string())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_err)?;
+
+    if !webhooks.is_empty() {
+        return Err(DomainError::Conflict(format!(
+            "deploy webhooks run as this account: {}; delete them or let them run as another account first",
+            webhooks.join(", ")
+        )));
+    }
+
+    delete_rows(&mut tx, &OWNED, &uid).await?;
+    delete_rows(&mut tx, &SERVICE_OWNED, &uid).await?;
+
+    let r = sqlx::query("DELETE FROM users WHERE id = $1 AND kind = 'service'")
+        .bind(&uid)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+    // Dropping the transaction takes the deletes back: a person's id must
+    // not lose anything here.
+    if r.rows_affected() == 0 {
+        return Err(DomainError::NotFound("service account not found".into()));
+    }
+
+    tx.commit().await.map_err(db_err)
+}
+
+/// Deletes the `user_id` rows of `uid` from `tables`, in order. The table
+/// names are this file's constants, never input.
+async fn delete_rows(tx: &mut sqlx::Transaction<'_, sqlx::Any>, tables: &[&str], uid: &str) -> DomainResult<()> {
+    for table in tables {
+        let sql = format!("DELETE FROM {table} WHERE user_id = $1");
+        sqlx::query(&sql).bind(uid).execute(&mut **tx).await.map_err(db_err)?;
+    }
+
+    Ok(())
 }

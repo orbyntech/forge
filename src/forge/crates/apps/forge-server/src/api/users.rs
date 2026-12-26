@@ -52,10 +52,18 @@ struct DeleteDetails<'a> {
     bindings_removed: usize,
 }
 
-/// Audit details of what disabling an account ended besides its sign-ins.
+/// Audit details of a disable.
 #[derive(Serialize)]
 struct DisableDetails<'a> {
     login: &'a str,
+    #[serde(flatten)]
+    ended: EndedWork,
+}
+
+/// What disabling or deleting an account ended besides its sign-ins, for
+/// the audit log.
+#[derive(Serialize)]
+pub(super) struct EndedWork {
     jobs_cancelled: usize,
     grants_revoked: usize,
     /// Why cancelling the jobs failed, if it did.
@@ -133,9 +141,18 @@ async fn disable(state: &TenancyState, files: &FilesState, caller: &Caller, user
 
     end_streams(state, id);
 
-    // Each job and grant is audited on its own. A failure here does not undo
-    // the disable (the policy already refuses the jobs' steps and the
-    // grants' use); it is recorded with the disable.
+    let ended = end_work(state, files, caller, id).await;
+    let details = DisableDetails { login: user.login(), ended };
+    caller.audit(USER_DISABLE, &user_ref(id), None, audit_value(&details)).await;
+
+    Ok(())
+}
+
+/// Cancels the queued and running jobs of a disabled or deleted account and
+/// revokes the SFTP grants it owns; each is audited on its own. A failure
+/// does not undo the change (the policy already refuses the jobs' steps and
+/// the grants' use): the caller records it with the change.
+pub(super) async fn end_work(state: &TenancyState, files: &FilesState, caller: &Caller, id: UserId) -> EndedWork {
     let me = Principal::User(id);
     let (jobs_cancelled, jobs_error) = match state.jobs.cancel_jobs_of(&me, &caller.principal().to_string()).await {
         Ok(ids) => (ids.len(), None),
@@ -148,10 +165,7 @@ async fn disable(state: &TenancyState, files: &FilesState, caller: &Caller, user
         Err(e) => (0, Some(e.to_string())),
     };
 
-    let details = DisableDetails { login: user.login(), jobs_cancelled, grants_revoked, jobs_error, grants_error };
-    caller.audit(USER_DISABLE, &user_ref(id), None, audit_value(&details)).await;
-
-    Ok(())
+    EndedWork { jobs_cancelled, grants_revoked, jobs_error, grants_error }
 }
 
 /// Deletes a person account. The account's rows go in one transaction;
@@ -179,7 +193,7 @@ pub async fn delete(
 
 /// Refuses acting on yourself and on the last enabled platform
 /// administrator, and audits the refusal.
-async fn guard(state: &TenancyState, caller: &Caller, action: &str, target: UserId) -> ApiResult<()> {
+pub(super) async fn guard(state: &TenancyState, caller: &Caller, action: &str, target: UserId) -> ApiResult<()> {
     let Principal::User(me) = caller.principal();
 
     if let Some(block) = state.accounts.removal_block(me, target).await? {
@@ -192,7 +206,7 @@ async fn guard(state: &TenancyState, caller: &Caller, action: &str, target: User
 }
 
 /// Ends a user's open terminals, exec sessions and event streams.
-fn end_streams(state: &TenancyState, id: UserId) {
+pub(super) fn end_streams(state: &TenancyState, id: UserId) {
     state.remote_sessions.end_matching(|_, u| u == id);
 
     // No receiver means no open stream to end.
