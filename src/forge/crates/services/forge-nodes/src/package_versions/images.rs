@@ -129,7 +129,7 @@ impl ImageVersions {
 }
 
 /// A registry failure as people read it, without the error's kind.
-fn reason(e: &DomainError) -> String {
+pub(super) fn reason(e: &DomainError) -> String {
     match e {
         DomainError::Internal(m) | DomainError::Invalid(m) => m.clone(),
         e => e.to_string(),

@@ -402,8 +402,8 @@ forge -o json packages updates | jq -r '.result[] | select(.kind != null) | "\(.
 ```text
 $ forge packages updates
 INSTALLATION                          PACKAGE  INSTALLED                    CANDIDATE                     SIZE   HIDDEN  STATE
-01900000-0000-7000-8000-000000000041  docker   5:29.9.3-1~debian.13~trixie  5:29.10.2-1~debian.13~trixie  minor  -       running
-01900000-0000-7000-8000-000000000043  nginx    1.26.3-3+deb13u10            1.26.3-3+deb13u10             -      -       running
+01900000-0000-7000-8000-000000000041  docker   5:29.9.3-1~debian.13~trixie  5:29.10.2-1~debian.13~trixie  minor  no      running
+01900000-0000-7000-8000-000000000043  nginx    1.26.3-3+deb13u10            1.26.3-3+deb13u10             -      no      running
 ```
 
 ```json

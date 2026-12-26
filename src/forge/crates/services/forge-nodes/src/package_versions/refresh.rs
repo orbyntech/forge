@@ -141,7 +141,7 @@ impl VersionCatalog {
                 tracing::warn!(image = pkg.image, error = %e, "cannot read the image's tags");
                 let (tags, state) = known.map_or_else(|| (Vec::new(), ListState::default()), |k| (k.tags, k.state));
 
-                ImageTags { image: pkg.image.to_owned(), tags, state: state.failed(now, e.to_string()) }
+                ImageTags { image: pkg.image.to_owned(), tags, state: state.failed(now, super::images::reason(&e)) }
             }
         };
 

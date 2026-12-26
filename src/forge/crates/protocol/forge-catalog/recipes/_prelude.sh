@@ -123,7 +123,7 @@ pinned_if() {
   if [ -n "$BUILD" ]; then
     _b="$(os_installed "$1")"
     if [ -n "$_b" ] && [ "$(no_epoch "$_b")" = "$(no_epoch "$BUILD")" ]; then ( BUILD="$_b"; pinned "$1" ); return; fi
-    _b="$(os_builds "$1" | while read -r _o; do [ "$(no_epoch "$_o")" = "$(no_epoch "$BUILD")" ] && { echo "$_o"; break; }; done)"
+    _b="$(os_builds "$1" | while read -r _o; do [ "$(no_epoch "$_o")" = "$(no_epoch "$BUILD")" ] || continue; echo "$_o"; break; done)"
     if [ -n "$_b" ]; then ( BUILD="$_b"; pinned "$1" ); return; fi
   fi
   echo "$1"
