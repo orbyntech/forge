@@ -322,7 +322,7 @@ pub(super) fn install_body(
 
 /// The body of `POST /api/v1/installations/{id}/update`.
 pub(super) fn update_body(build: String) -> Result<Value> {
-    Ok(serde_json::to_value(UpdateRequest { build })?)
+    Ok(serde_json::to_value(UpdateRequest { build, accept_major: false })?)
 }
 
 /// The body of `PUT /api/v1/installations/{id}/policy`.

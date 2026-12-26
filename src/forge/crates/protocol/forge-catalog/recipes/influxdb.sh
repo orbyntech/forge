@@ -5,14 +5,17 @@ UPGRADE_WITH=influxdb2-cli
 SERVICE=influxdb
 PROC=influxd
 pkg_running() { influxd version 2>/dev/null | sed -n 's/^InfluxDB v\([0-9.]*\).*/\1/p'; }
-pkg_install() {
-  need_supported
-  port_free "$FORGE_P_PORT"
+pkg_repo() {
   case "$(os_family)" in
     deb) apt_repo influxdata https://repos.influxdata.com/influxdata-archive.key "https://repos.influxdata.com/debian stable main" ;;
     rpm) rpm_repo influxdata "https://repos.influxdata.com/stable/$RPM_ARCH/main" https://repos.influxdata.com/influxdata-archive.key ;;
   esac
-  os_install "$(pinned influxdb2)" influxdb2-cli
+}
+pkg_install() {
+  need_supported
+  port_free "$FORGE_P_PORT"
+  pkg_repo
+  os_install "$(pinned influxdb2)" $(siblings) influxdb2-cli
   addr=127.0.0.1; [ "$FORGE_P_BIND" = all ] && addr=""
   conf=/etc/influxdb/config.toml
   touch "$conf"

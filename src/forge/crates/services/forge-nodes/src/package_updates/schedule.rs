@@ -26,7 +26,7 @@ pub struct PlannedCheck {
 
 /// The node's delay within a pass: FNV-1a over its id, modulo [`SPREAD`].
 /// Written out because it must not change between builds.
-fn node_delay(server: ServerId) -> Duration {
+pub fn node_delay(server: ServerId) -> Duration {
     let hash = server
         .to_string()
         .bytes()

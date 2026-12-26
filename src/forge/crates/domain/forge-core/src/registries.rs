@@ -215,6 +215,20 @@ pub trait RegistryAccess: Send + Sync + std::fmt::Debug {
     async fn auth_header(&self, ws: WorkspaceId, image: &str) -> DomainResult<Option<RegistryAuthHeader>>;
 }
 
+/// A registry's user name and secret, opened for one request. Its `Debug`
+/// hides the secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RegistryLoginSecret {
+    pub username: String,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for RegistryLoginSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RegistryLoginSecret(***)")
+    }
+}
+
 /// An `X-Registry-Auth` value: base64 JSON holding a registry user name and
 /// secret. Its `Debug` hides the value.
 #[derive(Clone, PartialEq, Eq)]

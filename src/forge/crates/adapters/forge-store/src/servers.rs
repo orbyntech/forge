@@ -189,7 +189,11 @@ impl ServerRepository for Store {
                 .into(),
             "DELETE FROM alarms WHERE server_id = $1".into(),
             "DELETE FROM node_ssh WHERE server_id = $1".into(),
+            "DELETE FROM package_update_notices WHERE installation_id IN
+                (SELECT id FROM installations WHERE server_id = $1)"
+                .into(),
             "DELETE FROM installations WHERE server_id = $1".into(),
+            "DELETE FROM node_package_builds WHERE server_id = $1".into(),
             "DELETE FROM service_instances WHERE server_id = $1".into(),
             "DELETE FROM file_uploads WHERE server_id = $1".into(),
             "DELETE FROM file_grants WHERE server_id = $1".into(),

@@ -22,7 +22,7 @@ fn problem(status: StatusCode, code: &str, detail: &str) -> Value {
     })
 }
 
-async fn step_up(c: &mut Client) {
+pub(crate) async fn step_up(c: &mut Client) {
     use forge_identity::totp;
     let (_, t) = c.post("/api/v1/auth/totp", json!({})).await;
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();
@@ -39,7 +39,11 @@ async fn step_up(c: &mut Client) {
     c.csrf = r["csrf_token"].as_str().map(str::to_owned);
 }
 
-fn installation(server: &forge_core::model::Server, package: &str, status: InstallationStatus) -> Installation {
+pub(crate) fn installation(
+    server: &forge_core::model::Server,
+    package: &str,
+    status: InstallationStatus,
+) -> Installation {
     Installation {
         id: forge_core::InstallationId::new(),
         workspace_id: server.workspace_id,
@@ -162,7 +166,7 @@ async fn package_update_refusals_answer_as_before() {
     assert_eq!(e, problem(StatusCode::NOT_FOUND, "not_found", "installation not found"));
     let (s, e) = admin.post(&update(inst.id), json!({ "build": "1.0; rm" })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
-    assert_eq!(e, bad("invalid build"));
+    assert_eq!(e, bad("`1.0; rm` is not a version of Redis distro"));
     let (s, e) = admin.post(&update(inst.id), json!({ "build": "5:7.2.5-1" })).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
     assert_eq!(e, conflict("check for updates first"));
@@ -172,8 +176,8 @@ async fn package_update_refusals_answer_as_before() {
         package: "redis-server".into(),
         installed: "5:7.2.4-1".into(),
         candidate: "5:7.2.5-1".into(),
-        running: String::new(),
         checked_at: forge_core::Timestamp(1),
+        ..PackageVersions::unknown()
     });
     store.put_installation(&inst).await.unwrap();
     let (s, e) = admin.post(&update(inst.id), json!({ "build": "5:7.2.6-1" })).await;

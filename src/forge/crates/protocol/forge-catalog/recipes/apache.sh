@@ -16,7 +16,7 @@ pkg_after_upgrade() { "$BIN" -t >/dev/null 2>&1 && svc reload "$SERVICE" 2>/dev/
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  os_install "$(pinned "$OS_PKG")"
+  os_install "$(pinned "$OS_PKG")" $(siblings)
   listen="$(bind_addr):$FORGE_P_PORT"; [ "$FORGE_P_BIND" = all ] && listen="$FORGE_P_PORT"
   case "$(os_family)" in
     rpm)

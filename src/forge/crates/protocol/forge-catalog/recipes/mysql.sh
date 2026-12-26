@@ -9,10 +9,7 @@ esac
 PROC=mysqld
 TRACK="mysql-$VERSION"; [ "$VERSION" = 8.4 ] && TRACK="mysql-8.4-lts"
 pkg_running() { mysqld --version 2>/dev/null | sed -n 's/.*Ver \([0-9.]*\).*/\1/p'; }
-pkg_install() {
-  need_supported
-  port_free "$FORGE_P_PORT"
-  if [ -n "$(os_installed mariadb-server)" ]; then die "MariaDB is installed on this node; MySQL and MariaDB cannot share a node"; fi
+pkg_repo() {
   case "$(os_family)" in
     deb)
       case "$OS_ID" in *ubuntu*) dist=ubuntu ;; *) dist=debian ;; esac
@@ -21,10 +18,16 @@ pkg_install() {
     rpm)
       rpm_repo mysql "https://repo.mysql.com/yum/$(echo "$TRACK" | sed 's/^mysql-8.4-lts$/mysql-8.4-community/; s/^mysql-8.0$/mysql-8.0-community/')/el/$EL_MAJOR/$RPM_ARCH/" \
         https://repo.mysql.com/RPM-GPG-KEY-mysql-2025
-      "$DNF_BIN" -qy module disable mysql >/dev/null 2>&1 || true
+      module_off mysql
       ;;
   esac
-  os_install "$(pinned mysql-community-server)"
+}
+pkg_install() {
+  need_supported
+  port_free "$FORGE_P_PORT"
+  if [ -n "$(os_installed mariadb-server)" ]; then die "MariaDB is installed on this node; MySQL and MariaDB cannot share a node"; fi
+  pkg_repo
+  os_install "$(pinned mysql-community-server)" $(siblings)
   install -d -m 0755 "$(dirname "$CNF")"
   printf '[mysqld]\nport = %s\nbind-address = %s\n' "$FORGE_P_PORT" "$(bind_addr)" > "$CNF"
   if [ "$(os_family)" = rpm ] && ! grep -q '^!includedir /etc/my.cnf.d' /etc/my.cnf 2>/dev/null; then

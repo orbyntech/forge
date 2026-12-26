@@ -160,6 +160,7 @@ impl App {
                     servers: store.clone(),
                     services: store.clone(),
                     installations: store.clone(),
+                    update_notices: store.clone(),
                     certificates: store.clone(),
                     observations: store.clone(),
                     tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
@@ -205,6 +206,9 @@ impl App {
         let updates = state.nodes.package_updates.clone();
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));
+        let versions = state.nodes.package_versions.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { versions.run(stop).await }));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
         let agent_updates = state.nodes.agent_updates.clone();
         let stop = rx.clone();

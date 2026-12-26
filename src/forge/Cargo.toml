@@ -14,6 +14,7 @@ repository = "https://github.com/orbyntech/forge"
 # internal
 forge-core = { path = "crates/domain/forge-core" }
 forge-authz = { path = "crates/services/forge-authz" }
+forge-registry = { path = "crates/adapters/forge-registry" }
 forge-ssh = { path = "crates/adapters/forge-ssh" }
 forge-store = { path = "crates/adapters/forge-store" }
 forge-analytics = { path = "crates/adapters/forge-analytics" }

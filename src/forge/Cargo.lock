@@ -2666,6 +2666,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-registry"
+version = "0.1.3"
+dependencies = [
+ "async-trait",
+ "forge-core",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "forge-remote"
 version = "0.1.3"
 dependencies = [
@@ -2754,6 +2767,7 @@ dependencies = [
  "forge-pki",
  "forge-plugin-host",
  "forge-proto",
+ "forge-registry",
  "forge-remote",
  "forge-rules",
  "forge-sdk",

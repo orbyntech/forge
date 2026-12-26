@@ -4,9 +4,16 @@ OS_PKG=zabbix-agent2
 SERVICE=zabbix-agent2
 PROC=/usr/sbin/zabbix_agent2
 pkg_running() { zabbix_agent2 -V 2>/dev/null | sed -n 's/.*(Zabbix) \([0-9.]*\).*/\1/p' | head -1; }
-pkg_install() {
-  need_supported
-  [ -n "$FORGE_P_SERVER" ] || die "the Zabbix server address is required"
+pkg_repo() {
+  if [ -n "$PROBE" ]; then
+    case "$(os_family)" in
+      deb)
+        case "$OS_ID" in *ubuntu*) path=ubuntu ;; *) path=debian ;; esac
+        apt_repo zabbix "" "https://repo.zabbix.com/zabbix/$VERSION/$path $CODENAME main" ;;
+      rpm) rpm_repo zabbix "https://repo.zabbix.com/zabbix/$VERSION/rhel/$EL_MAJOR/$RPM_ARCH/" https://repo.zabbix.com/RPM-GPG-KEY-ZABBIX-B5333005 ;;
+    esac
+    return
+  fi
   if [ -z "$(os_installed zabbix-release)" ]; then
     case "$(os_family)" in
       deb)
@@ -27,6 +34,11 @@ pkg_install() {
         ;;
     esac
   fi
+}
+pkg_install() {
+  need_supported
+  [ -n "$FORGE_P_SERVER" ] || die "the Zabbix server address is required"
+  pkg_repo
   os_install "$(pinned zabbix-agent2)"
   conf=/etc/zabbix/zabbix_agent2.conf
   host="$(hostname)"

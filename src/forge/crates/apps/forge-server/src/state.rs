@@ -601,6 +601,13 @@ impl Services {
             signer: signer.clone(),
             servers: Arc::new(store.clone()),
             installations: Arc::new(store.clone()),
+            versions: Arc::new(store.clone()),
+            clock: clock.clone(),
+        }));
+        registry.register(Arc::new(forge_nodes::jobs::package_versions::PackageVersionsJob {
+            hub: hub.clone(),
+            signer: signer.clone(),
+            versions: Arc::new(store.clone()),
             clock: clock.clone(),
         }));
         let ssh: Arc<dyn forge_core::remote::RemoteConnector> = Arc::new(forge_ssh::SshConnector::default());
@@ -906,7 +913,19 @@ impl Services {
             health_secrets: health_secrets.clone(),
         });
         let downloads = Arc::new(tokio::sync::Semaphore::new(16));
+        let image_registry: Arc<dyn forge_core::package_versions::ImageTagSource> =
+            Arc::new(forge_registry::Registry::new().context("no HTTP client for container registries")?);
+        let package_versions = Arc::new(forge_nodes::package_versions::VersionCatalog {
+            versions: Arc::new(platform.store.clone()),
+            registry: image_registry.clone(),
+            servers: Arc::new(platform.store.clone()),
+            installations: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
+            jobs: platform.jobs.clone(),
+            clock: platform.clock.clone(),
+        });
         let packages = Arc::new(forge_nodes::packages::Packages {
+            versions: package_versions.clone(),
             servers: Arc::new(platform.store.clone()),
             installations: Arc::new(platform.store.clone()),
             facts: Arc::new(platform.store.clone()),
@@ -1037,12 +1056,14 @@ impl Services {
                 clock: platform.clock.clone(),
             }),
             packages: packages.clone(),
+            package_versions: package_versions.clone(),
             package_updates: Arc::new(forge_nodes::package_updates::PackageUpdates {
                 installations: Arc::new(platform.store.clone()),
                 settings: Arc::new(platform.store.clone()),
                 users: Arc::new(platform.store.clone()),
                 job_records: Arc::new(platform.store.clone()),
                 packages: packages.clone(),
+                versions: Arc::new(platform.store.clone()),
                 audit: audit.clone(),
                 clock: platform.clock.clone(),
                 error_message: |e| crate::error::ApiError::from(e).message,

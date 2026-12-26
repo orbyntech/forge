@@ -252,6 +252,10 @@ pub const OAUTH_DEVICE_TOKEN: &str = "oauth.device.token";
 pub const PACKAGE_INSTALL: &str = "package.install";
 /// `package.update`.
 pub const PACKAGE_UPDATE: &str = "package.update";
+/// `package.update_notice`: an update was skipped, put off or shown again.
+pub const PACKAGE_UPDATE_NOTICE: &str = "package.update_notice";
+/// `package.rollback`.
+pub const PACKAGE_ROLLBACK: &str = "package.rollback";
 /// `package.update_policy`.
 pub const PACKAGE_UPDATE_POLICY: &str = "package.update_policy";
 /// `platform.init`.

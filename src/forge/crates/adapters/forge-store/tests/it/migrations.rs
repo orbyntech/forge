@@ -161,8 +161,9 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // time and resource, deployments by workspace and time); 0020 adds
     // columns only (console fields); 0021 adds 2 tables and 3 indexes
     // (deploy runs and their jobs); 0022 adds a column only (webhook run-as);
-    // 0023 adds 1 table and 1 index (saved analytics queries, D-297).
-    assert_eq!(objects, 171, "tables and indexes after all migrations");
+    // 0023 adds 1 table and 1 index (saved analytics queries, D-297); 0025
+    // adds 3 tables and 1 index (package versions and update notices, D-323).
+    assert_eq!(objects, 175, "tables and indexes after all migrations");
 }
 
 /// `object_store_adoptions` columns the test reads.

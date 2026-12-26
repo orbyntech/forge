@@ -107,12 +107,15 @@ impl InstallationRepository for Store {
     }
 
     async fn delete_installation(&self, id: InstallationId) -> DomainResult<()> {
-        sqlx::query("DELETE FROM installations WHERE id = $1")
-            .bind(id.to_string())
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
-        Ok(())
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        for sql in
+            ["DELETE FROM package_update_notices WHERE installation_id = $1", "DELETE FROM installations WHERE id = $1"]
+        {
+            sqlx::query(sql).bind(id.to_string()).execute(&mut *tx).await.map_err(db_err)?;
+        }
+
+        tx.commit().await.map_err(db_err)
     }
 
     async fn put_releases(&self, product: &str, releases: &[PackageRelease]) -> DomainResult<()> {

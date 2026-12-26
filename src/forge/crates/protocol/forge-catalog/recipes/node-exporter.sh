@@ -8,10 +8,11 @@ pkg_running() {
   { prometheus-node-exporter --version 2>&1 || node_exporter --version 2>&1; } \
     | sed -n 's/^node_exporter, version \([0-9.]*\).*/\1/p' | head -1
 }
+pkg_repo() { if [ "$(os_family)" = rpm ]; then epel_enable; fi; }
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  if [ "$(os_family)" = rpm ]; then epel_enable; fi
+  pkg_repo
   if [ "$(os_family)" = deb ]; then apt_update; fi
   [ -n "$(os_candidate "$OS_PKG")" ] || die "the node exporter is not packaged for ${PRETTY_NAME:-this distribution}"
   os_install "$(pinned "$OS_PKG")"

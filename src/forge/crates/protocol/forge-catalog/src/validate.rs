@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::{ACTIONS, BUILD_PARAM, Package, Param, ParamKind, find, versions};
+use crate::tag_versions::TagVersion;
+use crate::{ACTIONS, BUILD_PARAM, Package, Param, ParamKind, ROLLBACK, can_go_back, find, versions};
 
 /// A request that passed validation: what the helper will run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +53,35 @@ impl Param {
     }
 }
 
+/// Whether `build` can be a version of `channel`: the strict format of its
+/// kind (an image tag or a package build), and on a numbered channel (`17`,
+/// `2022`) a version of that line.
+pub fn check_build(pkg: &Package, channel: &str, build: &str) -> Result<(), String> {
+    let of_line = if pkg.image.is_empty() {
+        let line = versions::numbers(channel);
+
+        versions::valid_build(build) && versions::numbers(build).starts_with(&line)
+    } else {
+        // `latest` is what an install without an exact version runs.
+        let moving = build == channel || build.strip_prefix(channel) == Some("-latest");
+
+        valid_tag(build)
+            && (moving
+                || TagVersion::parse(build).is_some_and(|t| {
+                    t.variant == pkg.image_variant && (versions::numbers(channel).is_empty() || t.is_of_line(channel))
+                }))
+    };
+
+    if of_line { Ok(()) } else { Err(format!("`{build}` is not a version of {} {channel}", pkg.name)) }
+}
+
+/// The tag format of the registry protocol.
+fn valid_tag(tag: &str) -> bool {
+    tag.len() <= 128
+        && tag.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        && tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 /// Validates a request against the catalog. Unknown packages, versions,
 /// actions and parameters are rejected; missing parameters take defaults.
 pub fn validate(
@@ -69,13 +99,15 @@ pub fn validate(
     let action = *ACTIONS.iter().find(|a| **a == action).ok_or_else(|| format!("unknown action `{action}`"))?;
     let build = params.get(BUILD_PARAM);
     if let Some(b) = build {
-        if !matches!(action, "install" | "upgrade") {
-            return Err(format!("`{BUILD_PARAM}` only applies to install and upgrade"));
+        if !matches!(action, "install" | "upgrade" | ROLLBACK) {
+            return Err(format!("`{BUILD_PARAM}` only applies to install, upgrade and rollback"));
         }
 
-        if !versions::valid_build(b) {
-            return Err(format!("invalid build `{b}`"));
-        }
+        check_build(pkg, version, b)?;
+    }
+
+    if action == ROLLBACK && (build.is_none() || !can_go_back(pkg)) {
+        return Err(format!("{} cannot go back to an older version", pkg.name));
     }
 
     if let Some(k) =
@@ -119,6 +151,7 @@ pub fn winget_env(v: &Validated) -> Option<BTreeMap<String, String>> {
     let mut env = v.env.clone();
     env.insert("FORGE_WINGET".to_owned(), v.package.winget.to_owned());
     env.insert("FORGE_WINGET_SERVICE".to_owned(), v.package.winget_service.to_owned());
+    env.insert("FORGE_PKG_CHANNELS".to_owned(), v.package.versions.join(","));
     env.insert("FORGE_ACTION".to_owned(), v.action.to_owned());
 
     Some(env)
