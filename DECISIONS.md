@@ -2258,3 +2258,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A package's versions are what each node's repositories offer, including the vendor's repository the recipe would add (read from a scratch folder; the node is not changed), or the tags of its image. Lists are stored, read again daily and on demand, and kept when a read fails. An install names a listed version; each node gets its own build of it. The catalog channel (`17`, `stable`) stays the installation's key. An exactly installed OS package is held (`apt-mark hold`, `dnf versionlock`); Forge's own update moves it. Only packages without data go back a version.
 **Why.** The release feed knows only each line's newest version, not what a node can install. Holding was chosen over reporting because an unrelated upgrade would otherwise move a database.
 **Notes.** Packages installed from a channel, and every earlier installation, are not held. Agents say they can do this with the `package_versions` fact.
+
+## D-324 The server puts events in words, once, and stores them
+
+**Status.** In force.
+**Decision.** The new crate `forge-activity` turns jobs, health changes, alarms, container exits, node changes and a list of audit actions into events with a title, target, environment, actor and short error. Events are stored for 14 days (routine checks one day) in `activity`, and one job stays one event. An event names the resources a reader must be able to view; the socket and the history check each of them. Payloads and output are never copied. Failed checks are shown like any other failure.
+**Why.** The console got job kinds, ids and steps, so it could not say what happened, and a refresh lost everything.
+**Notes.** Audit actions appear only when they are on the list. Agents report container exits, so nodes with older agents send none.

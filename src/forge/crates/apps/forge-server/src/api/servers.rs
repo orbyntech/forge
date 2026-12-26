@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_activity::NodeChange;
 use forge_api_types::node::RevokeRequest;
 use forge_core::model::{AgentStatus, Job, Server};
 use forge_core::*;
@@ -16,7 +17,6 @@ use crate::api::areas::{NodesArea, NodesState};
 use crate::auth::Caller;
 use crate::auth::Ws;
 use crate::error::ApiResult;
-use crate::events::ServerEvent;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ServerQuery {
@@ -172,7 +172,7 @@ pub async fn revoke(
         .await?;
     state.revocation.revoke(&server).await?;
 
-    state.publish(ServerEvent::server(id, AgentStatus::Revoked));
+    state.publish(NodeChange::new(id, AgentStatus::Revoked));
 
     // The analytics worker stops taking its uploads now (D-145).
     state.analytics_maps.nudge();
@@ -210,7 +210,7 @@ pub async fn remove(
     confirm(&state, &caller, &server, forge_core::audit_actions::SERVER_REMOVE, body.map(|b| b.0).unwrap_or_default())
         .await?;
     state.revocation.remove(&server).await?;
-    state.publish(ServerEvent::server(id, AgentStatus::Revoked));
+    state.publish(NodeChange::new(id, AgentStatus::Revoked));
     state.analytics_maps.nudge();
 
     if let Some(c) = server.cluster_id {

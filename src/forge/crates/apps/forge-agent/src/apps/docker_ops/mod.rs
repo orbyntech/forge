@@ -6,6 +6,7 @@
 
 mod engine;
 mod event_log;
+mod exits;
 mod guards;
 mod run;
 mod views;

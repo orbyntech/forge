@@ -13,8 +13,8 @@ use forge_proto::messages::{
 use prost::Message;
 
 use super::{AgentPeer, PeerAddr};
-use crate::events::ServerEvent;
 use crate::state::AppState;
+use forge_activity::NodeChange;
 
 const MAX_COMMANDS_PER_RESPONSE: usize = 16;
 
@@ -166,7 +166,7 @@ pub(super) async fn enroll(
         .await;
     }
 
-    state.publish(ServerEvent::server(server_id, AgentStatus::Pending));
+    state.publish(NodeChange::new(server_id, AgentStatus::Pending));
 
     proto(&EnrollResponse {
         server_id: server_id.to_string(),
@@ -246,7 +246,7 @@ pub(super) async fn heartbeat(
     }
 
     if server.status != AgentStatus::Online {
-        state.publish(ServerEvent::server(server.id, AgentStatus::Online));
+        state.publish(NodeChange::new(server.id, AgentStatus::Online));
     }
 
     forge_nodes::facts::note_address(server.id, peer_addr.0.ip());
@@ -283,6 +283,12 @@ pub(super) async fn heartbeat(
     if let Some(st) = &hb.app_states {
         let (reconciler, id, json, names) = (state.reconciler.clone(), server.id, st.states_json.clone(), st.names);
         tokio::spawn(async move { reconciler.observe_node(id, &json, names).await });
+    }
+
+    // Containers that ended by themselves, for the console's live events (D-324).
+    if !hb.container_exits.is_empty() {
+        let (feed, id, exits) = (state.activity.clone(), server.id, crate::live_events::exits(&hb.container_exits));
+        tokio::spawn(async move { feed.container_exits(id, exits, now).await });
     }
 
     // Adopted systemd units: their state, and checks for new ones (D-298).

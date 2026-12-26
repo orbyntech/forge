@@ -19,6 +19,8 @@ impl Agent {
         let containers = self.poll_containers().await;
         let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
         let (app_states, app_hash) = self.poll_app_states().await.unzip();
+        let container_exits = self.poll_container_exits().await;
+        let last_exit = container_exits.last().map(|e| e.at_ms);
         let (unit_states, unit_hash) = crate::health::units::poll(self.unit_push).await.unzip();
         let mut metrics = self.sampler.sample().await;
         let now = crate::telemetry::node_analytics::now_ms();
@@ -56,6 +58,7 @@ impl Agent {
             stack_states,
             app_states,
             unit_states,
+            container_exits,
         };
 
         let body = match self.link.request(http::Method::POST, paths::HEARTBEAT, hb.encode_to_vec()).await {
@@ -78,6 +81,10 @@ impl Agent {
 
         if let Some(h) = app_hash {
             self.app_push = (h, Some(sent_at));
+        }
+
+        if let Some(at) = last_exit {
+            self.exits_after = at;
         }
 
         if let Some(h) = unit_hash {
@@ -138,6 +145,27 @@ impl Agent {
         let (states_json, h) = poll_states(crate::helper::HelperRequest::AppStates {}, self.app_push).await?;
 
         Some((forge_proto::messages::AppStates { states_json, names: true }, h))
+    }
+
+    /// Containers that ended by themselves since the last delivered push.
+    /// Nothing without a helper: this is best effort.
+    async fn poll_container_exits(&self) -> Vec<forge_proto::messages::ContainerExit> {
+        if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
+            return Vec::new();
+        }
+
+        let req = crate::helper::HelperRequest::ContainerExits { after_ms: self.exits_after };
+        let r = crate::helper::call(&req, CONTAINER_POLL).await;
+
+        let Some(data) = r.data.filter(|_| r.ok) else {
+            tracing::debug!(error = ?r.error, "container exits unavailable");
+            return Vec::new();
+        };
+
+        serde_json::from_value(data).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "unreadable container exits from the helper");
+            Vec::new()
+        })
     }
 
     /// Asks the helper for container lines and samples, acknowledging the

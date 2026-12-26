@@ -8,6 +8,7 @@
     reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
 )]
 
+mod activity;
 mod alerts;
 mod analytics_queries;
 mod audit;

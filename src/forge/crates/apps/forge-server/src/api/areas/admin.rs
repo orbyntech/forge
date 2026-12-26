@@ -11,10 +11,8 @@ use forge_audit::AuditLog;
 use forge_identity::IdentityService;
 use forge_plugin_host::PluginHost;
 use forge_secrets::Envelope;
-use tokio::sync::broadcast;
 
 use crate::api::areas::{NodesState, SignInState, TenancyState};
-use crate::events::ServerEvent;
 use crate::platform::Platform;
 use crate::state::AppState;
 use forge_remote::remote_sessions::RemoteSessions;
@@ -34,8 +32,8 @@ pub struct AdminArea {
     pub identity: IdentityService,
     /// Seals vault items and settings secrets.
     pub envelope: Envelope,
-    /// Server events the event stream forwards.
-    pub events: broadcast::Sender<ServerEvent>,
+    /// Live events: the event stream and its history.
+    pub activity: Arc<forge_activity::ActivityFeed>,
     /// Signed WASM plugins.
     pub plugins: Arc<PluginHost>,
     /// Per-user pins in the console sidebar.

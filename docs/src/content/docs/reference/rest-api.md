@@ -4151,12 +4151,53 @@ sorted by action:
 
 ## Live events
 
-`GET /events` upgrades to a WebSocket. Messages:
+| Method | Path | Requires |
+| --- | --- | --- |
+| GET | `/events` | Signed in — upgrades to a WebSocket that sends each event as it happens. The `Origin` header must match `public_url` |
+| GET | `/events/recent?limit=&before=&background=` | Signed in — `{"events": […]}`, newest first. `limit`: 1 to 500, default 200. `before`: only events before this time, epoch ms. `background=true` also returns routine checks |
+
+You receive an event only when you may `view` every resource it names. Both
+send the same object:
 
 ```json
-{"type": "job", "job_id": "…", "kind": "agent.command", "status": "running", "step": "dispatch"}
-{"type": "server", "server_id": "…", "status": "online"}
+{
+  "id": "job:<job-id>",
+  "at": 1767225642000,
+  "category": "deploy",
+  "severity": "ok",
+  "title": "Deploy shop",
+  "detail": "release 12",
+  "background": false,
+  "service": {"id": "<service-id>", "name": "shop"},
+  "stack": null,
+  "node": {"id": "<node-id>", "name": "lab-a"},
+  "environment": {"id": "<environment-id>", "name": "staging"},
+  "actor": "ci",
+  "type": "job",
+  "job_id": "<job-id>",
+  "kind": "deploy.rollout",
+  "status": "succeeded",
+  "step": "finalize",
+  "step_label": "Finishing",
+  "created_at": 1767225600000,
+  "started_at": 1767225600000,
+  "finished_at": 1767225642000,
+  "error": null
+}
 ```
 
-Each event is authorized for the subscriber (`view`) before it is sent. The
-`Origin` header must match `public_url`.
+- An event with an `id` you already have replaces the earlier one. A job is
+  one event from start to result.
+- `at` is the server's time of the change.
+- `severity` is `info`, `ok`, `warning` or `failure`.
+- `category` is `deploy`, `service`, `site`, `package`, `container`, `health`,
+  `alert`, `certificate`, `config`, `release`, `update`, `node`, `network` or
+  `other`.
+- `background` marks a routine check that only reads. A failed one has
+  `false`.
+- `error` is one short line. Payloads and output are never sent; open the job
+  for those.
+- `type` is `job` (fields above), `server` (`server_id` and the node's
+  `status`) or `activity` (`count`, for events that are counted).
+
+History is kept for 14 days, routine checks for one day.

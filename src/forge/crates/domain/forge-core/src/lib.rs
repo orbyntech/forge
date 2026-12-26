@@ -6,6 +6,7 @@
 //! abstractions, never on concrete adapters (dependency inversion).
 
 pub mod access;
+pub mod activity;
 pub mod alert_stats;
 pub mod alerts;
 pub mod allowed_hosts;

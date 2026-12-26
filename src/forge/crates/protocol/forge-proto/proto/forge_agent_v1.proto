@@ -72,6 +72,20 @@ message Heartbeat {
   // pinned (its acknowledgement of an announced next key). Empty: none, or
   // an agent before D-167.
   repeated string pinned_server_keys = 11;
+  // D-324: containers that ended although nobody stopped them, at most 64.
+  // Empty from agents before it.
+  repeated ContainerExit container_exits = 15;
+}
+
+message ContainerExit {
+  string container_id = 1;
+  string name = 2;
+  string app = 3;        // label forge.app: <environment>/<service>
+  string stack = 4;      // label forge.stack: <environment>/<stack>
+  int64 exit_code = 5;
+  bool out_of_memory = 6;
+  bool restarted = 7;    // Docker started it again
+  int64 at_ms = 8;       // Docker's time
 }
 
 enum ContainerStream {

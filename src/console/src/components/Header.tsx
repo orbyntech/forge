@@ -12,6 +12,7 @@ import { usePageCrumbs } from "../app/crumbs";
 import { ALL_ITEMS } from "../app/nav";
 import { usePrefs } from "../app/prefs";
 import { routeCrumbs } from "../app/routeCrumbs";
+import { EventsButton } from "./events/EventsButton";
 import { NotificationBell } from "./NotificationBell";
 import { UpdateBadge } from "./UpdateBadge";
 
@@ -89,6 +90,7 @@ export function Header({ onJobs, onMobileNav, onSearch }: { onJobs: () => void; 
           {running > 0 && <span className="pip" style={{ background: "var(--color-accent)" }} />}
         </button>
       )}
+      <EventsButton icon />
       <NotificationBell />
       <Menu.Root>
         <Menu.Trigger className="acct" aria-label="Account menu">

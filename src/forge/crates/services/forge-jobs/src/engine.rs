@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use forge_core::model::{AuditEvent, AuditOutcome, Job, JobStatus, NewJob};
 use forge_core::ports::{AuditRecorder, Authorizer, JobRepository};
-use forge_core::{AccessRequest, Action, AuthzContext, Backoff, Clock, DomainError, DomainResult, EntityRef, JobId};
+use forge_core::{
+    AccessRequest, Action, AuthzContext, Backoff, Clock, DomainError, DomainResult, EntityRef, JobId, Timestamp,
+};
 use serde::Serialize;
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 
@@ -39,13 +41,18 @@ impl Default for EngineConfig {
     }
 }
 
-/// Live job progress, fanned out to WebSocket subscribers.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Live job progress inside the server. It holds the whole job, payload
+/// included: never send it to a client as it is (`forge-activity` puts it
+/// in words).
+#[derive(Debug, Clone)]
 pub struct JobEvent {
-    pub job_id: JobId,
-    pub kind: String,
-    pub status: JobStatus,
-    pub step: Option<String>,
+    /// The job as of this event, with its status and error.
+    pub job: Arc<Job>,
+    /// The step that starts or is retried.
+    pub step: Option<&'static str>,
+    /// What the job's handler needs; `None` for an unknown kind.
+    pub action: Option<Action>,
+    pub at: Timestamp,
 }
 
 /// Audit details of a job event.
@@ -98,6 +105,12 @@ impl JobEngine {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<JobEvent> {
         self.events.subscribe()
+    }
+
+    /// The action `job`'s handler needs; `None` for an unknown kind.
+    #[must_use]
+    pub fn required_action(&self, job: &Job) -> Option<Action> {
+        self.registry.get(&job.kind).map(|h| h.required_action(&job.payload))
     }
 
     /// The registered job handlers.
@@ -391,13 +404,13 @@ impl JobEngine {
         }
     }
 
-    fn emit(&self, job: &Job, step: Option<&str>) {
+    fn emit(&self, job: &Job, step: Option<&'static str>) {
         // No subscribers is fine.
         let _ = self.events.send(JobEvent {
-            job_id: job.id,
-            kind: job.kind.clone(),
-            status: job.status,
-            step: step.map(str::to_owned),
+            job: Arc::new(job.clone()),
+            step,
+            action: self.required_action(job),
+            at: self.clock.now(),
         });
     }
 

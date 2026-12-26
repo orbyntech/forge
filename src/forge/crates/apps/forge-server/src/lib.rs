@@ -27,8 +27,8 @@ pub mod deploy;
 pub mod docker_resources;
 pub mod error;
 pub mod error_codes;
-pub mod events;
 pub mod jobs;
+mod live_events;
 pub mod names;
 pub mod net_access;
 pub mod perms;
@@ -146,6 +146,7 @@ impl App {
             }
         }));
 
+        tasks.push(tokio::spawn(state.activity.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.jobs.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.reconciler.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
