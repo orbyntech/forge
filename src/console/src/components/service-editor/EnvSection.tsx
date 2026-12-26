@@ -5,7 +5,7 @@ import { revealServiceEnv } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 
 import type { CatalogPackage, ServiceInput } from "../../api/types";
-import { Badge, Button, IconButton, Input, Modal, Mono } from "../ui";
+import { Badge, Button, IconButton, Input, Modal, Mono, SecretInput } from "../ui";
 import { KEY_RE, SEALED, looksSecret, parseDotenv } from "./sections";
 import { CodeField } from "../CodeField";
 
@@ -168,14 +168,12 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
                       />
                     </td>
                     <td className="px-2 py-1">
-                      <Input
+                      <SecretInput
                         aria-label={`Value of ${e.key || `variable ${i + 1}`}`}
                         className="h-7 py-0 font-mono text-xs"
-                        type={e.secret && !shown.has(i) && !(stored && e.key in revealed) ? "password" : "text"}
-                        autoComplete="off"
+                        shown={!e.secret || shown.has(i) || (stored && e.key in revealed)}
                         value={e.value ?? (stored ? (revealed[e.key] ?? "") : "")}
                         placeholder={stored ? "•••••• stored; type to replace" : "value"}
-                        spellCheck={false}
                         onChange={(ev) => setRow(i, { value: ev.target.value })}
                       />
                     </td>

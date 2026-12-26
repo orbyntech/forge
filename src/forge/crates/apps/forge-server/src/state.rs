@@ -908,6 +908,7 @@ impl Services {
         let packages = Arc::new(forge_nodes::packages::Packages {
             servers: Arc::new(platform.store.clone()),
             installations: Arc::new(platform.store.clone()),
+            facts: Arc::new(platform.store.clone()),
             jobs: platform.jobs.clone(),
             clock: platform.clock.clone(),
         });

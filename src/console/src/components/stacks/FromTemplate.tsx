@@ -29,6 +29,7 @@ import {
   Input,
   Select,
   Skeleton,
+  SecretInput,
 } from "../ui";
 import { useEnvironmentChoices } from "./CreateStack";
 import { CodeView } from "../CodeField";
@@ -260,9 +261,8 @@ function TemplateForm({
                   )
                 }
               >
-                <Input
-                  type={v.secret ? "password" : "text"}
-                  autoComplete={v.secret ? "new-password" : "off"}
+                <SecretInput
+                  shown={!v.secret}
                   value={form.values[v.name] ?? ""}
                   placeholder={v.secret ? "Generated" : v.default || "—"}
                   onChange={(e) =>

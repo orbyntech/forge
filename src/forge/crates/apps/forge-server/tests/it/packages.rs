@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use forge_core::model::{AgentStatus, Installation, InstallationStatus, NodeRole, UpdatePolicy};
 use forge_core::ports::{InstallationRepository, ServerRepository};
+use forge_core::tags::FactsRepository as _;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -103,6 +104,11 @@ async fn package_refusals_answer_as_before() {
         assert_eq!(s, *status, "{e}");
         assert_eq!(&e, want);
     }
+
+    // Docker the App Store did not install counts too: the node reports it.
+    store.put_facts(linux.id, &json!({ "docker_version": "29.1.0" }), forge_core::Timestamp(1)).await.unwrap();
+    let (s, e) = admin.post("/api/v1/packages/install", install("rustfs", json!([linux.id]))).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{e}");
 
     // A package already busy on the node.
     let busy = installation(&linux, "redis", InstallationStatus::Installing);

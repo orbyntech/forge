@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use forge_catalog::Validated;
+use forge_catalog::apps::DOCKER_PACKAGE;
 use forge_core::model::{Installation, InstallationStatus, Job, NewJob, Server, UpdatePolicy};
 use forge_core::ports::{InstallationRepository, ServerRepository};
+use forge_core::tags::FactsRepository;
 use forge_core::{AuthzContext, DomainError, EntityRef, InstallationId, Principal, ServerId, Timestamp};
 use forge_jobs::JobEngine;
 use serde::Serialize;
@@ -54,6 +56,7 @@ pub struct InstallPlan {
 pub struct Packages {
     pub servers: Arc<dyn ServerRepository>,
     pub installations: Arc<dyn InstallationRepository>,
+    pub facts: Arc<dyn FactsRepository>,
     pub jobs: Arc<JobEngine>,
     pub clock: Arc<dyn forge_core::Clock>,
 }
@@ -91,7 +94,9 @@ impl Packages {
         let installed = self.installations.list_installations(Some(id)).await?;
 
         for dep in v.package.requires {
-            if !installed.iter().any(|i| i.package == *dep && i.status == InstallationStatus::Installed) {
+            let ours = installed.iter().any(|i| i.package == *dep && i.status == InstallationStatus::Installed);
+
+            if !ours && !self.found_on_node(dep, id).await? {
                 let dep_name = forge_catalog::find(dep).map_or(*dep, |p| p.name);
 
                 return Err(DomainError::Conflict(format!(
@@ -114,6 +119,18 @@ impl Packages {
         }
 
         Ok(InstallTarget { server, installed })
+    }
+
+    /// Whether node `id` reports `package` although the App Store did not
+    /// install it there. Only Docker Engine is reported.
+    async fn found_on_node(&self, package: &str, id: ServerId) -> NodesResult<bool> {
+        if package != DOCKER_PACKAGE {
+            return Ok(false);
+        }
+
+        let facts = self.facts.facts_of(id).await?;
+
+        Ok(facts.is_some_and(|(f, _)| f.get("docker_version").is_some_and(|v| !v.is_null())))
     }
 
     /// The parameters and time shared by every node of the install.
