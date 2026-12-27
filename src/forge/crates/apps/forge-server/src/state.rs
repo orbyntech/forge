@@ -406,6 +406,8 @@ impl Services {
             login: Arc::new(crate::registry_login::HttpRegistryLogin::new()),
             test_cooldown: forge_identity::once_per_window::OncePerWindow::new(crate::registries::TEST_COOLDOWN),
         });
+        let rollout_effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>> =
+            Arc::new(std::sync::OnceLock::new());
         let app_job = Arc::new(crate::jobs::AppJob {
             hub: hub.clone(),
             signer: signer.clone(),
@@ -424,6 +426,7 @@ impl Services {
             facts: Arc::new(store.clone()),
             registries: registries.clone(),
             logs: logs.clone(),
+            effects: rollout_effects.clone(),
         });
         registry.register(app_job.clone());
         let node_rpc =
@@ -502,8 +505,6 @@ impl Services {
             swarm: swarm.clone(),
             clock: clock.clone(),
         });
-        let rollout_effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>> =
-            Arc::new(std::sync::OnceLock::new());
         registry.register(Arc::new(crate::jobs::deploy::DeployJob {
             apps: Arc::new(store.clone()),
             releases: Arc::new(store.clone()),

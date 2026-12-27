@@ -138,6 +138,11 @@ retries it later; a replica that answers but is unhealthy keeps receiving
 requests until you stop it or change its role.
 :::
 
+When you remove a service from a node, Forge applies its endpoints again, so
+the edges stop sending requests there. If an edge cannot be reached, the
+removal still succeeds and that edge keeps the old copy until you apply the
+endpoint again.
+
 ## Do it from the command line
 
 The [`forge` CLI](/docs/reference/cli/) covers the whole path with typed

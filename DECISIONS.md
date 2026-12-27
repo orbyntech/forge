@@ -2286,3 +2286,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The console's router shows `/nodes/lab-a` and `/services/shop/production/api` instead of ids, in the address bar, links and filters. It translates in one place (`src/console/src/lib/entityUrls.ts`), from lists the console already reads; pages and the API still use ids. Services and stacks carry their project and environment, because names repeat between environments. Of two equal names the oldest keeps the plain one. An address with an id always works.
 **Why.** Ids cannot be read, typed or recognised in a chat. A slug column would need rules for renames and clashes in every table.
 **Notes.** A rename breaks saved links that use the former name.
+
+## D-328 A removed copy leaves the endpoints, and site logs are rotated
+
+**Status.** In force.
+**Decision.** Removing a service from a node re-applies its endpoints, unless a release drained the node first (D-309). The removal succeeds even when an edge cannot be reached. A copy that was placed but never deployed gets no local name. The helper writes a logrotate rule for `/var/log/nginx/forge` once, when it applies a site, and never changes an existing one.
+**Why.** Edges kept a removed copy until the next deploy and hid it by retrying. The nginx package rotates the files in `/var/log/nginx`, not in its folders, so site logs grew without limit.
+**Notes.** The endpoint keeps its last configuration when the only copy is removed. Rotation reaches a node when a site is next applied there with a current agent.

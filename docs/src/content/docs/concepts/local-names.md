@@ -16,7 +16,7 @@ node, whether the node is in a cluster or not.
 | What | Name in a cluster | Name outside a cluster | Addresses |
 | --- | --- | --- | --- |
 | A node | `<node>.<cluster>.local` | `<node>.local` | One |
-| A service (a service with an active instance) | `<app>.<environment>.<cluster>.local` | `<app>.<environment>.local` | One per node it runs on |
+| A service (a service with an active instance) | `<app>.<environment>.<cluster>.local` | `<app>.<environment>.local` | One per node it is deployed on; a node it was only placed on has none |
 | A compose stack service | `<svc>.<stack>.<environment>.<cluster>.local` | none | One per running container that is healthy or has no health check |
 | One replica of a compose stack service | `<svc>-<n>.<stack>.<environment>.<cluster>.local` | none | The address of container number `<n>`, whatever its health |
 
