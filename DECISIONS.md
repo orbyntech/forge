@@ -2272,3 +2272,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The root helper follows the processes of terminals opened through Forge with the kernel's process events, masks secrets and sends the command lines. They are stored apart from the audit log for `[audit] command_days` (90) and read with `audit.read`. Alert rules on terminals and commands hold regular expressions and are compared when the event happens; messages leave out the command unless the rule includes it.
 **Why.** Audit rules would clash with a node's own `auditd` and fill its system log; shell history is easy to turn off; eBPF needs a new toolchain.
 **Notes.** Built-ins, input to programs and Windows are not seen. Root can get around it: this is a record, not a barrier.
+
+## D-326 The agent uses zbus 6.9; the CLI's keyring stays on zbus 5
+
+**Status.** In force.
+**Decision.** The agent moves to `zbus` 6.9, which fixes RUSTSEC-2026-0724: one message with an unknown header field stops a program from reading its bus connection. The CLI's credential store (`keyring`, through `secret-service` 5) still needs `zbus` 5, so the advisory is ignored with a reason, and a ban in `deny.toml` allows the old version there only.
+**Why.** The agent talks to systemd over the system bus, which every local user can reach. The CLI uses the user's own session bus for one lookup. A second major version in the tree was accepted for this.
+**Notes.** Drop the exception when `keyring` ships a store on `secret-service` 6.
