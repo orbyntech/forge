@@ -66,17 +66,21 @@ pub struct ExecStreams {
 }
 
 impl ExecStreams {
-    /// A new session id and token, and the receiver of the node's stream.
+    /// A new token for `session`, and the receiver of the node's stream.
     #[must_use]
-    pub fn expect(&self, server_id: ServerId, now: Timestamp) -> (String, String, oneshot::Receiver<NodeStream>) {
-        let session = hex::encode(forge_secrets::crypto::random_bytes::<16>());
+    pub fn expect(
+        &self,
+        session: &str,
+        server_id: ServerId,
+        now: Timestamp,
+    ) -> (String, oneshot::Receiver<NodeStream>) {
         let token = hex::encode(forge_secrets::crypto::random_bytes::<32>());
         let (tx, rx) = oneshot::channel();
 
         if let Ok(mut m) = self.inner.lock() {
             m.retain(|_, p| now.0 - p.created_ms < PENDING_MS);
             m.insert(
-                session.clone(),
+                session.to_owned(),
                 Pending {
                     server_id,
                     token_hash: forge_secrets::crypto::sha256_hex(token.as_bytes()),
@@ -86,7 +90,7 @@ impl ExecStreams {
             );
         }
 
-        (session, token, rx)
+        (token, rx)
     }
 
     /// Drops a pending stream nobody dialled.
@@ -249,6 +253,8 @@ pub enum OpenError {
 /// What to open.
 #[derive(Debug, Clone)]
 pub struct OpenRequest {
+    /// The terminal session: 32 hex digits, as `RemoteSessions` makes them.
+    pub session: String,
     pub server_id: ServerId,
     pub container: String,
     pub size: TermSize,
@@ -287,7 +293,8 @@ impl ContainerShells {
     /// shell, or reported why not.
     pub async fn open(&self, r: &OpenRequest) -> Result<NodeShell, OpenError> {
         let now = self.clock.now();
-        let (session, token, node_rx) = self.streams.expect(r.server_id, now);
+        let session = r.session.clone();
+        let (token, node_rx) = self.streams.expect(&session, r.server_id, now);
         let size = r.size.clamped();
         let cmd = forge_proto::Command::ContainerExecOpen(ContainerExecOpen {
             session_id: session.clone(),
@@ -357,21 +364,21 @@ mod tests {
     fn the_node_must_present_its_own_token_once() {
         let s = ExecStreams::default();
         let node = ServerId::new();
-        let (id, token, _rx) = s.expect(node, Timestamp(1_000));
-        assert!(s.accept(&id, Some(ServerId::new()), &token).is_none(), "another node");
-        assert!(s.accept(&id, Some(node), &token).is_none(), "taken by the failed attempt");
-        let (id, _token, _rx) = s.expect(node, Timestamp(1_000));
-        assert!(s.accept(&id, Some(node), &"0".repeat(64)).is_none(), "wrong token");
-        let (id, token, _rx) = s.expect(node, Timestamp(1_000));
-        assert!(s.accept(&id, None, &token).is_none(), "no client certificate");
-        let (id, token, _rx) = s.expect(node, Timestamp(1_000));
-        assert!(s.accept(&id, Some(node), &token).is_some());
-        assert!(s.accept(&id, Some(node), &token).is_none(), "single use");
+        let (token, _rx) = s.expect("a", node, Timestamp(1_000));
+        assert!(s.accept("a", Some(ServerId::new()), &token).is_none(), "another node");
+        assert!(s.accept("a", Some(node), &token).is_none(), "taken by the failed attempt");
+        let (_token, _rx) = s.expect("b", node, Timestamp(1_000));
+        assert!(s.accept("b", Some(node), &"0".repeat(64)).is_none(), "wrong token");
+        let (token, _rx) = s.expect("c", node, Timestamp(1_000));
+        assert!(s.accept("c", None, &token).is_none(), "no client certificate");
+        let (token, _rx) = s.expect("d", node, Timestamp(1_000));
+        assert!(s.accept("d", Some(node), &token).is_some());
+        assert!(s.accept("d", Some(node), &token).is_none(), "single use");
 
         // Expired entries are swept by the next expect.
-        let (old, token, _rx) = s.expect(node, Timestamp(1_000));
-        let _ = s.expect(node, Timestamp(1_000 + PENDING_MS));
-        assert!(s.accept(&old, Some(node), &token).is_none(), "expired");
+        let (token, _rx) = s.expect("old", node, Timestamp(1_000));
+        let _ = s.expect("new", node, Timestamp(1_000 + PENDING_MS));
+        assert!(s.accept("old", Some(node), &token).is_none(), "expired");
     }
 
     #[tokio::test]

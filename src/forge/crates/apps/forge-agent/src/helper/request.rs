@@ -123,6 +123,13 @@ pub enum HelperRequest {
     ContainerExits {
         after_ms: i64,
     },
+    /// The commands of terminals Forge opened (D-325), after `after` of
+    /// recorder run `run`: read-only and masked, and the agent only carries
+    /// them to Forge, so it may ask without a signed command.
+    SessionCommands {
+        run: String,
+        after: u64,
+    },
     /// What this helper can do, for the agent's facts: `container_exec`
     /// is true only when the helper verifies commands with a pin (D-114).
     /// Read-only, so the agent may ask without a signed command.

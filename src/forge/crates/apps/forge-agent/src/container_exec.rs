@@ -33,6 +33,8 @@ pub const SHELL: [&str; 3] = ["/bin/sh", "-c", "command -v bash >/dev/null 2>&1 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecSpec {
+    /// The terminal session, for the command log.
+    pub session: String,
     pub container: String,
     pub cols: u16,
     pub rows: u16,
@@ -57,6 +59,7 @@ impl ExecSpec {
     #[must_use]
     pub fn from_wire(x: &ContainerExecOpen) -> Self {
         Self {
+            session: x.session_id.clone(),
             container: x.container.clone(),
             cols: dim(x.cols),
             rows: dim(x.rows),
@@ -222,6 +225,7 @@ mod docker_exec {
     use tokio::net::UnixStream;
 
     use super::{ExecSpec, MAX_EXEC, SHELL, ShellCount, Slot};
+    use crate::command_log::CommandLog;
     use crate::docker::{call_at, docker_error};
     use crate::error::{AgentError, AgentResult};
     use crate::helper::HelperResponse;
@@ -344,8 +348,13 @@ mod docker_exec {
 
     /// Runs one container shell for the agent: answers one JSON line, then
     /// relays frames until the shell exits or the agent hangs up.
-    pub async fn serve<R, W>(spec: ExecSpec, socket: &Path, shells: &ShellCount, mut from_agent: R, mut to_agent: W)
-    where
+    pub async fn serve<R, W>(
+        spec: ExecSpec,
+        socket: &Path,
+        (shells, commands): (&ShellCount, &CommandLog),
+        mut from_agent: R,
+        mut to_agent: W,
+    ) where
         R: AsyncRead + Unpin,
         W: AsyncWrite + Unpin,
     {
@@ -354,6 +363,7 @@ mod docker_exec {
             let slot = Slot::take(shells, MAX_EXEC)?;
             let id = create(socket, &spec).await?;
             let started = start(socket, &spec, &id).await?;
+            commands.follow_exec(socket, &id, &spec.session).await;
 
             // Docker sizes the TTY only once the exec runs.
             if let Err(e) = resize(socket, &id, spec.cols, spec.rows).await {
@@ -588,6 +598,7 @@ mod docker_exec {
 
         fn spec() -> ExecSpec {
             ExecSpec {
+                session: "a".repeat(32),
                 container: "web-1".into(),
                 cols: 120,
                 rows: 32,
@@ -605,7 +616,8 @@ mod docker_exec {
             let (agent, helper) = tokio::io::duplex(64 * 1024);
             let (h_rd, h_wr) = tokio::io::split(helper);
             let shells = ShellCount::default();
-            let task = tokio::spawn(async move { serve(spec, &sock, &shells, h_rd, h_wr).await });
+            let task =
+                tokio::spawn(async move { serve(spec, &sock, (&shells, &CommandLog::default()), h_rd, h_wr).await });
             let (a_rd, a_wr) = tokio::io::split(agent);
 
             (BufReader::new(a_rd), a_wr, task)

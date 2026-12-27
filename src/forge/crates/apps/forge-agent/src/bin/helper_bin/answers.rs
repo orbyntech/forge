@@ -3,21 +3,21 @@
 use std::io::Write;
 
 use forge_agent::error::AgentError;
-use forge_agent::helper::HelperResponse;
+use forge_agent::helper::{HelperCapabilities, HelperResponse};
 
 pub(crate) fn respond(r: &HelperResponse) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{}", serde_json::to_string(r).unwrap_or_else(|_| "{\"ok\":false}".into()));
 }
 
-/// The `Capabilities` answer: container shells (pinned helpers only) and
-/// whether this host can update its own agent.
-pub(super) async fn capabilities(container_exec: bool) -> HelperResponse {
-    let caps = forge_agent::helper::HelperCapabilities {
-        container_exec,
+/// The `Capabilities` answer: what `serve` can do as it runs now (`own`:
+/// container shells, recording commands) and what this host can.
+pub(super) async fn capabilities(own: HelperCapabilities) -> HelperResponse {
+    let caps = HelperCapabilities {
         self_update: forge_agent::updates::self_update::capability().await,
         docker_version: docker_version().await,
         log_listener_blocked: listener_blocked().await,
+        ..own
     };
     data(serde_json::to_value(caps).map_err(AgentError::from))
 }

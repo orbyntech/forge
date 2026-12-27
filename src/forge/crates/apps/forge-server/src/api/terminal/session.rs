@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
-use forge_core::model::SessionKind;
+use forge_core::command_log::SessionKind;
+use forge_core::model::SessionKind as SignInKind;
 use forge_core::model::SshEndpoint;
 use forge_core::remote::{RemoteAuth, RemoteTarget, ShellReader, ShellWriter, TermSize};
 use forge_core::{Action, ServerId};
@@ -39,7 +40,7 @@ pub(crate) async fn send_status(socket: &mut WebSocket, v: serde_json::Value) ->
 /// (cookies alone must not open a shell). Bearer sessions (the CLI) sent
 /// their token in the `Authorization` header and skip it.
 pub(crate) async fn authenticate(caller: &Caller, socket: &mut WebSocket) -> bool {
-    if caller.session.session.kind == SessionKind::Bearer {
+    if caller.session.session.kind == SignInKind::Bearer {
         return true;
     }
 
@@ -121,6 +122,24 @@ impl Session {
         register(&self.state, &self.caller, &n)
     }
 
+    fn session_kind(&self) -> SessionKind {
+        if self.container.is_some() { SessionKind::Container } else { SessionKind::Terminal }
+    }
+
+    async fn recording(&self, id: &str, kind: SessionKind) -> Recording {
+        let opened = Opened {
+            id,
+            workspace: self.workspace,
+            server_id: self.server_id,
+            kind,
+            client: self.client,
+            login: &self.login,
+            container: self.container.as_deref(),
+        };
+
+        Recording::start(&self.state, &self.caller, opened).await
+    }
+
     pub(crate) async fn run(self, mut socket: WebSocket) {
         if !self.authenticate(&mut socket).await {
             return;
@@ -132,6 +151,7 @@ impl Session {
         };
 
         let mut reg = self.register(kind);
+        let recording = self.recording(&reg.id, self.session_kind()).await;
 
         let started = Instant::now();
         let resource = EntityRef::server(self.server_id);
@@ -146,10 +166,10 @@ impl Session {
 
         self.caller.audit(opened, &resource, Some(self.workspace), details.clone()).await;
 
-        let (bytes_in, bytes_out, reason) = match self.connect().await {
+        let (bytes_in, bytes_out, reason) = match self.connect(&reg.id).await {
             Ok((reader, writer)) => {
-                let ready =
-                    json!({"type": "ready", "login": self.login, "host": self.endpoint.host, "session": reg.id});
+                let ready = json!({"type": "ready", "login": self.login, "host": self.endpoint.host, "session": reg.id,
+                           "recorded": recording.commands});
 
                 if !send_status(&mut socket, ready).await {
                     writer.close().await;
@@ -173,8 +193,11 @@ impl Session {
         self.caller.audit(closed, &resource, Some(self.workspace), end).await;
     }
 
-    pub(crate) async fn connect(&self) -> forge_core::DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
-        let remote = self.remote().await?;
+    pub(crate) async fn connect(
+        &self,
+        session: &str,
+    ) -> forge_core::DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
+        let remote = self.remote(session).await?;
 
         // The shell keeps its channel; the session handle is moved into a
         // background holder so the connection lives as long as the shell.
@@ -187,8 +210,13 @@ impl Session {
     }
 
     /// An SSH connection to the node as `login`, with a fresh short-lived certificate.
-    pub(crate) async fn remote(&self) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
-        let key_id = format!("forge:{}:{}", self.caller.principal(), self.server_id);
+    /// The certificate names the terminal session, which is how the node
+    /// knows whose commands it records (D-325).
+    pub(crate) async fn remote(
+        &self,
+        session: &str,
+    ) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
+        let key_id = format!("forge:{}:{}:{session}", self.caller.principal(), self.server_id);
 
         // A node that reports node-bound certificates gets one only it
         // accepts (D-069); older nodes still take the bare login, never root.
@@ -233,6 +261,7 @@ impl Session {
         };
 
         let mut reg = self.register("exec");
+        let _recording = self.recording(&reg.id, SessionKind::Exec).await;
         let started = Instant::now();
         let resource = EntityRef::server(self.server_id);
 
@@ -246,7 +275,7 @@ impl Session {
             .audit(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
             .await;
 
-        let opened = match self.remote().await {
+        let opened = match self.remote(&reg.id).await {
             Ok(remote) => match remote.exec_stream(&command).await {
                 Ok((reader, writer)) => Ok((remote, reader, writer)),
                 Err(e) => Err(e),

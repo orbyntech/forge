@@ -2,15 +2,18 @@
 // route alarms to channels; silences mute; delivery history shows every
 // message. KPIs come from `GET /alarms/stats`. The tab and the open alarm live
 // in the URL: `?alarm=<id>` is the link in notification messages.
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Activity, Bell, BellOff, Check, Clock, Link2, Pencil, Plus, Send, Siren, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 
 import {
   type Alarm,
+  type AlarmEvent,
   type AlarmState,
   type AlertRule,
   type Severity,
+  isTerminalSubject,
+  subjectName,
   useAcknowledge,
   useAddNote,
   useAlarm,
@@ -20,6 +23,7 @@ import {
   useDeleteRule,
   useSaveRule,
 } from "../api/alerts";
+import { useMyCapabilities } from "../api/access";
 import { useServers } from "../api/hooks";
 import { useChannels, useDeliveries, usePolicies } from "../api/notifications";
 import { nodeName } from "../api/types";
@@ -32,6 +36,7 @@ import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
 import { DeliveryBadge, POLICY_ROLE_HINT, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
+import { terminalRuleText, valueText } from "../components/alerts/terminalRule";
 import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel } from "../components/charts/Mini";
 import { Confirm, Drawer, ErrorNote, Field, Mono, Skeleton, Switch, TextArea, ago, duration, short, time } from "../components/ui";
 import { type Column, DataTable } from "../components/ui/datatable";
@@ -43,6 +48,8 @@ const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, 
 const SEV_FTONE: Record<Severity, FTone> = { critical: "bad", major: "or", warning: "warn", info: "acc" };
 const STATE_FTONE: Record<AlarmState, FTone> = { firing: "bad", resolved: "ok", ended: "" };
 const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
+/** Terminal subjects (D-325) by name, measured ones by id. */
+const subjectLabel = (subject: string) => (isTerminalSubject(subject) ? subjectName(subject) : subject);
 
 const SevBadge = ({ s }: { s: Severity }) => <StatusBadge status={s} tone={SEV_FTONE[s]} />;
 
@@ -209,12 +216,20 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
           <b className="trunc" style={{ display: "block", maxWidth: 360 }} title={a.title}>
             {a.title}
           </b>
-          <span className="mono xs faint">{a.subject}</span>
+          <span className={isTerminalSubject(a.subject) ? "xs faint" : "mono xs faint"}>{subjectLabel(a.subject)}</span>
         </span>
       ),
     },
     { id: "target", header: "Target", sort: (a) => name(a), cell: (a) => <span className="sm">{name(a)}</span> },
-    { id: "value", header: "Value", cell: (a) => <Mono>{value(a)}</Mono> },
+    {
+      id: "value",
+      header: "Value",
+      cell: (a) => (
+        <span className="trunc" style={{ display: "block", maxWidth: 260 }} title={value(a)}>
+          <Mono>{value(a)}</Mono>
+        </span>
+      ),
+    },
     {
       id: "state",
       header: "State",
@@ -260,7 +275,7 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
       sort="sev"
       loading={q.isLoading}
       error={q.error}
-      text={(a) => `${a.title} ${a.subject} ${name(a)}`}
+      text={(a) => `${a.title} ${a.subject} ${subjectLabel(a.subject)} ${name(a)} ${isTerminalSubject(a.subject) ? value(a) : ""}`}
       placeholder="Search alarms, subjects, targets…"
       quick={{ get: (a) => a.state, tone: (s) => STATE_FTONE[s as AlarmState] ?? "" }}
       facets={[
@@ -311,7 +326,24 @@ function AlarmNotifications({ alarmId }: { alarmId: string }) {
   );
 }
 
-const EVENT_TONE: Record<string, string> = { fired: "bad", acknowledged: "warn", unacknowledged: "", resolved: "ok", ended: "", note: "" };
+const EVENT_TONE: Record<string, string> = { fired: "bad", matched: "warn", acknowledged: "warn", unacknowledged: "", resolved: "ok", ended: "", note: "" };
+
+/** An event's name; `matched` is another match of a terminal rule while its alarm fires. */
+const eventName = (kind: string) => (kind === "matched" ? "matched again" : kind);
+
+/** The commands of the terminal a terminal rule's alarm is about. */
+function TerminalLink({ alarm }: { alarm: { subject: string; events: AlarmEvent[] } }) {
+  const allowed = useMyCapabilities().data?.audit_view;
+  const session = (Array.isArray(alarm.events) ? alarm.events : []).find((e) => e.detail?.session)?.detail.session;
+  if (!allowed || !session || !isTerminalSubject(alarm.subject)) return null;
+  return (
+    <p className="sm mb">
+      <Link to="/audit" search={{ tab: "commands", session }} className="text-accent hover:underline">
+        Show the commands of this terminal
+      </Link>
+    </p>
+  );
+}
 
 function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; onClose: () => void; onSilence: (a: Alarm) => void; onOpenSilence: (id: string) => void }) {
   const can = useNotificationRights().policies;
@@ -371,9 +403,9 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
           )}
           <dl className="dl mb">
             <dt>Subject</dt>
-            <dd className="mono">{a.subject}</dd>
+            <dd className={isTerminalSubject(a.subject) ? undefined : "mono"}>{subjectLabel(a.subject)}</dd>
             <dt>Value</dt>
-            <dd className="mono">{value(a)}</dd>
+            <dd className="mono" style={{ overflowWrap: "anywhere" }}>{value(a)}</dd>
             <dt>Fired</dt>
             <dd title={time(a.fired_at)}>{ago(a.fired_at)}</dd>
             {a.resolved_at && (
@@ -386,11 +418,12 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
               </>
             )}
           </dl>
+          <TerminalLink alarm={a} />
           <h3 className="mb">Timeline</h3>
           <div className="timeline">
             {(Array.isArray(a.events) ? a.events : []).map((e, i) => (
               <div key={i} className={`ev2 ${EVENT_TONE[e.kind] ?? ""}`}>
-                <b>{e.kind}</b>
+                <b>{eventName(e.kind)}</b>
                 <div className="sm muted">
                   <span title={time(e.at)}>{ago(e.at)}</span>
                   {e.actor && (
@@ -400,6 +433,11 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
                     </>
                   )}
                 </div>
+                {e.kind === "matched" && valueText(e.detail?.value) && (
+                  <p className="mono xs select-text" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "2px 0 0" }}>
+                    {valueText(e.detail.value)}
+                  </p>
+                )}
                 {e.detail?.note && <p className="sm" style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>{e.detail.note}</p>}
                 {e.detail?.reason && <p className="sm muted" style={{ margin: "2px 0 0" }}>{e.detail.reason}</p>}
               </div>
@@ -415,6 +453,20 @@ function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; on
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** What a rule watches; a terminal rule also says its condition in words. */
+function RuleSubject({ r }: { r: AlertRule }) {
+  const text = terminalRuleText(r);
+  if (text === undefined) return <span className="mono sm">{r.subject}</span>;
+  return (
+    <span style={{ display: "block", minWidth: 0 }}>
+      <span className="sm">{subjectName(r.subject)}</span>
+      <span className="xs faint trunc" style={{ display: "block", maxWidth: 320 }} title={text}>
+        {text}
+      </span>
+    </span>
   );
 }
 
@@ -460,7 +512,7 @@ function RulesTab() {
         </span>
       ),
     },
-    { id: "subject", header: "Subject", sort: (r) => r.subject, cell: (r) => <span className="mono sm">{r.subject}</span> },
+    { id: "subject", header: "Subject", sort: (r) => r.subject, cell: (r) => <RuleSubject r={r} /> },
     { id: "scope", header: "Applies to", cell: (r) => <span className="sm">{r.scope?.kind ?? "—"}{r.scope?.ids?.length ? ` · ${r.scope.ids.length}` : " · all"}</span> },
     { id: "sev", header: "Severity", sort: (r) => SEV_RANK[r.severity] ?? 9, cell: (r) => <SevBadge s={r.severity} /> },
     { id: "rev", header: "Revision", hidden: true, right: true, cell: (r) => <span className="mono xs">{r.revision}</span> },
@@ -491,7 +543,7 @@ function RulesTab() {
         storageKey="alert-rules"
         loading={q.isLoading}
         error={q.error}
-        text={(r) => `${r.name} ${r.subject} ${r.description}`}
+        text={(r) => `${r.name} ${r.subject} ${r.description} ${terminalRuleText(r) ?? ""}`}
         placeholder="Search rules and subjects…"
         quick={{ get: (r) => r.severity, tone: (s) => SEV_FTONE[s as Severity] ?? "" }}
         facets={[

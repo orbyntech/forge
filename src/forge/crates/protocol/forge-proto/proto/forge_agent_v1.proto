@@ -75,8 +75,22 @@ message Heartbeat {
   // D-324: containers that ended although nobody stopped them, at most 64.
   // Empty from agents before it.
   repeated ContainerExit container_exits = 15;
+  // Commands run in terminals Forge opened (D-325); secrets are masked on the node.
+  repeated SessionCommand session_commands = 16;
 }
 
+message SessionCommand {
+  string run = 1;
+  uint64 seq = 2;
+  string session = 3;
+  int64 at_ms = 4;
+  string command = 5;
+  string directory = 6;
+  string account = 7;
+  bool typed = 8;
+  bool truncated = 9;
+  uint32 skipped = 10;
+}
 message ContainerExit {
   string container_id = 1;
   string name = 2;

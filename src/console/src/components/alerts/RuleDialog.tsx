@@ -9,7 +9,10 @@ import {
   type Place,
   type RuleInput,
   type RuleScopeKind,
+  type RuleSpec,
   type Severity,
+  TERMINAL_OPEN,
+  isTerminalSubject,
   subjectInfo,
   subjectName,
   useAlertSubjects,
@@ -23,7 +26,9 @@ import { errorText, useToast } from "../../app/toast";
 import { versionLabel } from "../../lib/packageVersion";
 import { Button, Field, Input, Modal, Select, Skeleton, Switch, short } from "../ui";
 import { useCertificates } from "../../api/ingress";
+import { TerminalConditions } from "./TerminalConditions";
 import { FormError } from "./parts";
+import { type TerminalForm, conditionsFor, terminalFields, terminalSummary, toTerminalSpec } from "./terminalRule";
 
 type ModeKind = "at_once" | "sustained" | "window_average" | "repeated" | "any_in_window";
 type Cmp = "gt" | "ge" | "lt" | "le" | "eq" | "ne";
@@ -80,7 +85,9 @@ interface Form {
   severity: Severity;
   subject: string;
   enabled: boolean;
-  kind: "state" | "threshold";
+  /** `event`: a rule about terminals; `terminal` is its condition, and the measured fields are unused. */
+  kind: "state" | "threshold" | "event";
+  terminal: TerminalForm;
   /** `state_not_in` instead of `state_in`. */
   negate: boolean;
   states: string[];
@@ -142,11 +149,38 @@ function modeFields(m: Mode): Pick<Form, "mode" | "window" | "count" | "spacing"
   }
 }
 
-function specFields(spec: RuleInput["spec"]): Omit<Form, "name" | "description" | "severity" | "subject" | "enabled" | "scopeKind" | "scopeIds"> {
+type SpecFields = Omit<Form, "name" | "description" | "severity" | "subject" | "enabled" | "scopeKind" | "scopeIds">;
+
+/** The condition a blank rule starts with. */
+const blankSpec = (): SpecFields => ({
+  kind: "state",
+  terminal: terminalFields(undefined),
+  negate: false,
+  states: ["offline"],
+  cmp: "gt",
+  threshold: "85",
+  mode: "sustained",
+  window: toDur(120_000),
+  count: "3",
+  spacing: toDur(0),
+  coverage: 80,
+  recover: [],
+  recoverAt: "",
+  hold: toDur(0),
+});
+
+function specFields(subject: string, spec: RuleInput["spec"]): SpecFields {
+  // A terminal rule's spec has no trigger, whatever the subject.
+  if (isTerminalSubject(subject) || !("trigger" in spec)) return { ...blankSpec(), kind: "event", states: [], terminal: terminalFields(spec) };
+  return measuredFields(spec);
+}
+
+function measuredFields(spec: RuleSpec): SpecFields {
   const t = spec.trigger;
   const r = spec.recovery?.condition;
   return {
     kind: t.kind === "threshold" ? "threshold" : "state",
+    terminal: terminalFields(undefined),
     negate: t.kind === "state_not_in",
     states: t.kind === "threshold" ? [] : (t.states ?? []),
     cmp: t.kind === "threshold" ? t.cmp : "gt",
@@ -165,7 +199,7 @@ function fromRule(rule: AlertRule): Form {
     severity: rule.severity,
     subject: rule.subject,
     enabled: rule.enabled,
-    ...specFields(rule.spec),
+    ...specFields(rule.subject, rule.spec),
     scopeKind: rule.scope.kind,
     scopeIds: rule.scope.ids ?? [],
   };
@@ -179,7 +213,7 @@ function fromTemplate(t: AlertTemplate, prefill: RulePrefill | undefined): Form 
     severity: t.severity,
     subject: check ? t.subject.replace("{check}", check) : t.subject,
     enabled: true,
-    ...specFields(t.spec),
+    ...specFields(t.subject, t.spec),
     scopeKind: t.scope,
     scopeIds: prefill?.targets?.[t.scope] ?? [],
   };
@@ -193,19 +227,7 @@ function blank(prefill: RulePrefill | undefined): Form {
     severity: "warning",
     subject: scopeKind === "servers" ? "node.agent.status" : "",
     enabled: true,
-    kind: "state",
-    negate: false,
-    states: ["offline"],
-    cmp: "gt",
-    threshold: "85",
-    mode: "sustained",
-    window: toDur(120_000),
-    count: "3",
-    spacing: toDur(0),
-    coverage: 80,
-    recover: [],
-    recoverAt: "",
-    hold: toDur(0),
+    ...blankSpec(),
     scopeKind,
     scopeIds: ids,
   };
@@ -220,6 +242,18 @@ function toInput(f: Form): RuleInput | string {
   if (!f.name.trim()) return "Name the rule.";
   if (!f.subject.trim()) return "Pick a subject.";
   if (f.subject.includes("{check}")) return "Replace {check} in the subject with the health check's name.";
+  const common = {
+    name: f.name.trim(),
+    description: f.description,
+    enabled: f.enabled,
+    severity: f.severity,
+    subject: f.subject.trim(),
+    scope: { kind: f.scopeKind, ids: f.scopeIds },
+  };
+  if (f.kind === "event") {
+    const spec = toTerminalSpec(common.subject, f.terminal);
+    return typeof spec === "string" ? spec : { ...common, spec };
+  }
   if (!Number.isFinite(hold)) return "The hold is a duration of 0 or more.";
   let trigger: Condition;
   let recovery: Condition | null = null;
@@ -252,12 +286,7 @@ function toInput(f: Form): RuleInput | string {
             ? { mode: "any_in_window", window_ms: win }
             : { mode: "immediate" };
   return {
-    name: f.name.trim(),
-    description: f.description,
-    enabled: f.enabled,
-    severity: f.severity,
-    subject: f.subject.trim(),
-    scope: { kind: f.scopeKind, ids: f.scopeIds },
+    ...common,
     spec: { trigger, mode, recovery: { condition: recovery, hold_ms: hold } },
   };
 }
@@ -269,6 +298,7 @@ function summary(f: Form, unit: string | undefined): string {
   const plural = scope?.label.toLowerCase() ?? "resources";
   const singular = (scope?.one ?? "a resource").replace(/^an? /, "");
   const who = n === 0 ? `any ${singular}` : n === 1 ? `the chosen ${singular}` : `any of ${n} chosen ${plural}`;
+  if (f.kind === "event") return terminalSummary(f.subject, f.terminal, who);
   const sfx = unitSuffix(unit);
   const val = (v: string) => (sfx === "%" ? `${v} %` : sfx ? `${v} ${sfx}` : v);
   const what =
@@ -494,27 +524,34 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
     const out = new Map<string, string[]>();
     for (const s of fixed) {
       const i = subjectInfo(catalogue, s);
-      const fam = i?.scopes?.[0] ? FAMILY[i.scopes[0]] : s.startsWith("health.") ? "Service" : "Other";
+      const fam = i?.kind === "event" ? "Terminal" : i?.scopes?.[0] ? FAMILY[i.scopes[0]] : s.startsWith("health.") ? "Service" : "Other";
       out.set(fam, [...(out.get(fam) ?? []), s]);
     }
-    return [...out.entries()].sort(([a], [b]) => ["Node", "Service", "Database", "Certificate", "Other"].indexOf(a) - ["Node", "Service", "Database", "Certificate", "Other"].indexOf(b));
+    const order = ["Node", "Service", "Database", "Certificate", "Terminal", "Other"];
+    return [...out.entries()].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
   }, [fixed, catalogue]);
   const pickSubject = (subject: string) => {
     const i = subjectInfo(catalogue, subject);
-    const kind: Form["kind"] | undefined = i ? (i.kind === "number" ? "threshold" : "state") : undefined;
+    const event = i?.kind === "event" || isTerminalSubject(subject);
+    // Away from a terminal subject, the condition is a measured one again.
+    const unlisted = f.kind === "event" ? "state" : undefined;
+    const kind: Form["kind"] | undefined = event ? "event" : i ? (i.kind === "number" ? "threshold" : "state") : unlisted;
     set({
       subject,
       ...(kind ? { kind } : {}),
       ...(kind && kind !== f.kind ? { states: [], recover: [] } : {}),
+      ...(event ? { terminal: { ...f.terminal, conditions: conditionsFor(subject, f.terminal.conditions) } } : {}),
       ...(i && !i.scopes.includes(f.scopeKind) && i.scopes[0] ? { scopeKind: i.scopes[0], scopeIds: [] } : {}),
+      ...(event && !i && f.scopeKind !== "servers" ? { scopeKind: "servers" as const, scopeIds: [] } : {}),
     });
   };
   const sfx = unitSuffix(info?.unit);
   const err = typeof input === "string" ? input : undefined;
   const trig = f.kind === "state" ? f.states.length > 0 : !!f.threshold.trim() && Number.isFinite(Number(f.threshold));
+  const event = f.kind === "event";
   const done = {
     what: !!f.name.trim(),
-    cond: !!f.subject.trim() && !f.subject.includes("{check}") && trig && (f.mode === "at_once" || durMs(f.window) > 0),
+    cond: event ? typeof toTerminalSpec(f.subject, f.terminal) !== "string" : !!f.subject.trim() && !f.subject.includes("{check}") && trig && (f.mode === "at_once" || durMs(f.window) > 0),
     rec: Number.isFinite(durMs(f.hold)) && (f.kind === "state" || !f.recoverAt.trim() || Number.isFinite(Number(f.recoverAt))),
   };
 
@@ -630,109 +667,127 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
                 />
               )}
             </Field>
-            <div className="space-y-1">
-              <span className="block text-xs font-medium text-muted">Trigger</span>
-              {f.kind === "state" ? (
-                <div className="space-y-1.5">
-                  <div className="w-32">
-                    <Select aria-label="State comparison" value={f.negate ? "not" : "is"} onChange={(e) => set({ negate: e.target.value === "not" })}>
-                      <option value="is">is one of</option>
-                      <option value="not">is not one of</option>
-                    </Select>
-                  </div>
-                  <StateChips label="Trigger states" options={info?.states} value={f.states} onChange={(states) => set({ states })} />
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <div className="w-20">
-                    <Select aria-label="Compare" value={f.cmp} onChange={(e) => set({ cmp: e.target.value as Cmp })}>
-                      {(Object.keys(CMP_TEXT) as Cmp[]).map((c) => (
-                        <option key={c} value={c}>
-                          {CMP_TEXT[c]}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <Input aria-label="Threshold" inputMode="decimal" className="w-24 tabular-nums" value={f.threshold} onChange={(e) => set({ threshold: e.target.value })} />
-                  {sfx && <span className="text-xs text-muted">{sfx}</span>}
-                </div>
-              )}
-              {!info && (
-                <div className="w-32 pt-1">
-                  <Select aria-label="Condition kind" value={f.kind} onChange={(e) => set({ kind: e.target.value as Form["kind"] })}>
-                    <option value="state">State</option>
-                    <option value="threshold">Number</option>
-                  </Select>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="When">
-              <Select value={f.mode} onChange={(e) => set({ mode: e.target.value as ModeKind })}>
-                <option value="at_once">At once</option>
-                <option value="sustained">For a duration</option>
-                <option value="window_average" disabled={f.kind !== "threshold"}>
-                  Average over a window
-                </option>
-                <option value="repeated">Repeatedly in a window</option>
-                <option value="any_in_window">Any spike in a window</option>
-              </Select>
-            </Field>
-            {f.mode !== "at_once" && (
+            {!event && (
               <div className="space-y-1">
-                <span className="block text-xs font-medium text-muted">{f.mode === "sustained" ? "Duration" : "Window"}</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <DurationInput label={f.mode === "sustained" ? "Duration" : "Window"} value={f.window} onChange={(window) => set({ window })} />
-                  {f.mode === "repeated" && (
-                    <>
-                      <Input aria-label="Times" inputMode="numeric" className="w-16 tabular-nums" value={f.count} onChange={(e) => set({ count: e.target.value })} />
-                      <span className="text-xs text-muted">times</span>
-                    </>
-                  )}
-                </div>
-                <span className="block text-xs text-faint">
-                  {f.mode === "sustained"
-                    ? "Every sample for this long."
-                    : f.mode === "window_average"
-                      ? `Time-weighted; needs ${f.coverage} % coverage.`
-                      : f.mode === "repeated"
-                        ? "Separate breaches counted in the window."
-                        : "Clears once the spike leaves the window."}
-                </span>
+                <span className="block text-xs font-medium text-muted">Trigger</span>
+                {f.kind === "state" ? (
+                  <div className="space-y-1.5">
+                    <div className="w-32">
+                      <Select aria-label="State comparison" value={f.negate ? "not" : "is"} onChange={(e) => set({ negate: e.target.value === "not" })}>
+                        <option value="is">is one of</option>
+                        <option value="not">is not one of</option>
+                      </Select>
+                    </div>
+                    <StateChips label="Trigger states" options={info?.states} value={f.states} onChange={(states) => set({ states })} />
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-20">
+                      <Select aria-label="Compare" value={f.cmp} onChange={(e) => set({ cmp: e.target.value as Cmp })}>
+                        {(Object.keys(CMP_TEXT) as Cmp[]).map((c) => (
+                          <option key={c} value={c}>
+                            {CMP_TEXT[c]}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <Input aria-label="Threshold" inputMode="decimal" className="w-24 tabular-nums" value={f.threshold} onChange={(e) => set({ threshold: e.target.value })} />
+                    {sfx && <span className="text-xs text-muted">{sfx}</span>}
+                  </div>
+                )}
+                {!info && (
+                  <div className="w-32 pt-1">
+                    <Select aria-label="Condition kind" value={f.kind} onChange={(e) => set({ kind: e.target.value as Form["kind"] })}>
+                      <option value="state">State</option>
+                      <option value="threshold">Number</option>
+                    </Select>
+                  </div>
+                )}
               </div>
             )}
           </div>
-          {f.mode === "repeated" && (
-            <Field label="Minimum spacing" hint="Breaches closer together than this count once. 0: no spacing.">
-              <DurationInput label="Minimum spacing" value={f.spacing} onChange={(spacing) => set({ spacing })} />
-            </Field>
+          {event ? (
+            <TerminalConditions subject={f.subject} value={f.terminal} limited={f.scopeIds.length > 0} onChange={(p) => set({ terminal: { ...f.terminal, ...p } })} />
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="When">
+                  <Select value={f.mode} onChange={(e) => set({ mode: e.target.value as ModeKind })}>
+                    <option value="at_once">At once</option>
+                    <option value="sustained">For a duration</option>
+                    <option value="window_average" disabled={f.kind !== "threshold"}>
+                      Average over a window
+                    </option>
+                    <option value="repeated">Repeatedly in a window</option>
+                    <option value="any_in_window">Any spike in a window</option>
+                  </Select>
+                </Field>
+                {f.mode !== "at_once" && (
+                  <div className="space-y-1">
+                    <span className="block text-xs font-medium text-muted">{f.mode === "sustained" ? "Duration" : "Window"}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <DurationInput label={f.mode === "sustained" ? "Duration" : "Window"} value={f.window} onChange={(window) => set({ window })} />
+                      {f.mode === "repeated" && (
+                        <>
+                          <Input aria-label="Times" inputMode="numeric" className="w-16 tabular-nums" value={f.count} onChange={(e) => set({ count: e.target.value })} />
+                          <span className="text-xs text-muted">times</span>
+                        </>
+                      )}
+                    </div>
+                    <span className="block text-xs text-faint">
+                      {f.mode === "sustained"
+                        ? "Every sample for this long."
+                        : f.mode === "window_average"
+                          ? `Time-weighted; needs ${f.coverage} % coverage.`
+                          : f.mode === "repeated"
+                            ? "Separate breaches counted in the window."
+                            : "Clears once the spike leaves the window."}
+                    </span>
+                  </div>
+                )}
+              </div>
+              {f.mode === "repeated" && (
+                <Field label="Minimum spacing" hint="Breaches closer together than this count once. 0: no spacing.">
+                  <DurationInput label="Minimum spacing" value={f.spacing} onChange={(spacing) => set({ spacing })} />
+                </Field>
+              )}
+            </>
           )}
         </Step>
 
         <Step n={3} title="Watches" hint="Which resources the rule covers" icon={Crosshair} tone="teal" done>
-          <ScopePicker kind={f.scopeKind} ids={f.scopeIds} allowed={info?.scopes} onChange={(scopeKind, scopeIds) => set({ scopeKind, scopeIds })} />
+          <ScopePicker kind={f.scopeKind} ids={f.scopeIds} allowed={info?.scopes ?? (event ? ["servers"] : undefined)} onChange={(scopeKind, scopeIds) => set({ scopeKind, scopeIds })} />
         </Step>
 
         <Step n={4} title="Recovery" hint="When the alarm clears" icon={LifeBuoy} tone="ok" done={done.rec}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <span className="block text-xs font-medium text-muted">{f.kind === "state" ? "Recovers when" : "Recovers past"}</span>
-              {f.kind === "state" ? (
-                <StateChips label="Recovery states" options={info?.states} value={f.recover} onChange={(recover) => set({ recover })} />
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <span className="w-6 text-center text-xs text-muted">{f.cmp === "gt" || f.cmp === "ge" ? "<" : ">"}</span>
-                  <Input aria-label="Recovery threshold" inputMode="decimal" className="w-24 tabular-nums" placeholder="optional" value={f.recoverAt} onChange={(e) => set({ recoverAt: e.target.value })} />
-                  {sfx && <span className="text-xs text-muted">{sfx}</span>}
-                </div>
-              )}
-              <span className="block text-xs text-faint">{f.kind === "state" ? "None chosen: when the condition no longer holds." : "Optional hysteresis; empty: when the condition no longer holds."}</span>
+          {event ? (
+            f.subject === TERMINAL_OPEN ? (
+              <p className="text-xs text-muted">The alarm resolves when the terminal ends.</p>
+            ) : (
+              <Field label="Resolve after this many quiet minutes" hint="The alarm resolves when this many minutes pass without another match in the same terminal; 1 to 1440.">
+                <Input inputMode="numeric" className="w-24 tabular-nums" value={f.terminal.quiet} onChange={(e) => set({ terminal: { ...f.terminal, quiet: e.target.value } })} />
+              </Field>
+            )
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <span className="block text-xs font-medium text-muted">{f.kind === "state" ? "Recovers when" : "Recovers past"}</span>
+                {f.kind === "state" ? (
+                  <StateChips label="Recovery states" options={info?.states} value={f.recover} onChange={(recover) => set({ recover })} />
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-6 text-center text-xs text-muted">{f.cmp === "gt" || f.cmp === "ge" ? "<" : ">"}</span>
+                    <Input aria-label="Recovery threshold" inputMode="decimal" className="w-24 tabular-nums" placeholder="optional" value={f.recoverAt} onChange={(e) => set({ recoverAt: e.target.value })} />
+                    {sfx && <span className="text-xs text-muted">{sfx}</span>}
+                  </div>
+                )}
+                <span className="block text-xs text-faint">{f.kind === "state" ? "None chosen: when the condition no longer holds." : "Optional hysteresis; empty: when the condition no longer holds."}</span>
+              </div>
+              <Field label="Hold" hint="Recovery must last this long. 0: at once.">
+                <DurationInput label="Hold" value={f.hold} onChange={(hold) => set({ hold })} />
+              </Field>
             </div>
-            <Field label="Hold" hint="Recovery must last this long. 0: at once.">
-              <DurationInput label="Hold" value={f.hold} onChange={(hold) => set({ hold })} />
-            </Field>
-          </div>
+          )}
         </Step>
 
         <Step n={5} title="Enabled" icon={Power} tone={f.enabled ? "ok" : "warn"} done>
@@ -749,7 +804,7 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
           </p>
         </div>
         {err && <p className="text-xs text-bad">{err}</p>}
-        {save.isError && <FormError>{errorText(save.error)}</FormError>}
+        {save.isError && <FormError>{event ? <span className="font-mono text-2xs whitespace-pre-wrap">{errorText(save.error)}</span> : errorText(save.error)}</FormError>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel

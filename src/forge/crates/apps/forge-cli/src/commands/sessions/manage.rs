@@ -1,8 +1,10 @@
-//! `forge sessions`: open terminal and exec sessions.
+//! `forge sessions`: open terminal and exec sessions, and the record of past
+//! ones.
 
 use clap::Subcommand;
 use serde_json::json;
 
+use super::history::{self, CommandArgs, HistoryArgs};
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::lookup::enc;
@@ -19,6 +21,12 @@ pub enum SessionsCmd {
         #[command(flatten)]
         paging: out::PageArgs,
     },
+    /// Terminals that were opened, newest first (needs audit.read, or
+    /// `--mine`).
+    History(HistoryArgs),
+    /// Commands run in terminals, newest first (needs audit.read, or
+    /// `--mine`).
+    Commands(CommandArgs),
     /// End an open session within a second.
     Revoke {
         id: String,
@@ -48,6 +56,8 @@ pub async fn sessions(g: &Global, cmd: SessionsCmd) -> Result<()> {
             out::list_value(g.output, v, "/sessions", Some(cols), paging);
             Ok(())
         }
+        SessionsCmd::History(a) => history::sessions(g, &mut api, a).await,
+        SessionsCmd::Commands(a) => history::commands(g, &mut api, a).await,
         SessionsCmd::Revoke { id, yes } => {
             confirm_delete(g, &DeletePrompt { what: &format!("End session {id}?"), expected: &id, yes })?;
             let v = api.post(&format!("/api/v1/terminal-sessions/{}/revoke", enc(&id)), &json!({})).await?;

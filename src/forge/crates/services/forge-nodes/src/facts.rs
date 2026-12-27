@@ -117,6 +117,7 @@ pub fn keep(v: &Value) -> Value {
         "refused_commands",
         "address",
         "ssh_principals",
+        "command_log",
         // Direct port tunnels over the node's SSH (#35 phase 2).
         "ssh_tunnel",
         // Accounts the terminal can log in as (D-078).

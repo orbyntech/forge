@@ -82,6 +82,8 @@ fn listed(action: &str) -> Option<(Cat, Severity, &'static str)> {
         "service.tag_watch.failing" | "stack.tag_watch.failing" => {
             (Cat::Release, Warning, "Forge cannot check for new images of {}")
         }
+        "terminal.open" => (Cat::Node, Info, "A terminal was opened on {}"),
+        "container.exec" => (Cat::Node, Info, "A container shell was opened on {}"),
         "server.drain" => (Cat::Node, Warning, "Node {} is drained"),
         "server.undrain" => (Cat::Node, Info, "Node {} takes services again"),
         "service.reconcile.restart" => (Cat::Service, Warning, "Forge restarted {}, which had stopped"),

@@ -1,6 +1,6 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
+import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
 import { useApiKeys } from "../api/accessControl";
 import {
@@ -28,10 +28,12 @@ import { Meta, MetaGrid } from "../components/feed/Feed";
 import { CheckDropdown, type CheckOption } from "../components/filters/CheckDropdown";
 import { QueryInput } from "../components/filters/QueryInput";
 import { TimeRange } from "../components/filters/TimeRange";
-import { CopyIcon, Drawer, ago, short, stamp, time } from "../components/ui";
+import { CopyIcon, Drawer, Skeleton, ago, short, stamp, time } from "../components/ui";
 import { type Column, DataTable } from "../components/ui/datatable";
-import { FEmpty, PageHead, Pop, StatusBadge } from "../components/ui/forge";
+import { FEmpty, PageHead, Pop, StatusBadge, TabBar } from "../components/ui/forge";
 import { useCrumbs } from "../app/crumbs";
+
+const CommandLog = lazy(() => import("../components/commandlog/CommandLog"));
 
 const nf = new Intl.NumberFormat();
 
@@ -189,7 +191,46 @@ function signatureStatus(e: AuditEntry, v: Verified | undefined): { tone: string
 
 // ------------------------------------------------------------------ page
 
+/** The audit log, and the command log's two tabs beside it (D-325). */
 export function Audit() {
+  const search = useSearch({ from: "/audit" });
+  const navigate = useNavigate();
+  const { tab, range, since, until, person, node, env, kind, session, started } = search;
+  // The time window goes along to every tab, the terminal filters between Commands and Terminals.
+  const tabs = (
+    <TabBar
+      label="Audit sections"
+      value={tab ?? "audit"}
+      onChange={(t) =>
+        void navigate({
+          to: "/audit",
+          search: t === "audit" ? { range, since, until } : { tab: t, range: session ? undefined : range, since, until, person, node, env, kind, started },
+        })
+      }
+      tabs={[
+        { id: "audit", label: "Audit log", icon: <ScrollText className="i" /> },
+        { id: "commands", label: "Commands", icon: <SquareChevronRight className="i" /> },
+        { id: "terminals", label: "Terminals", icon: <SquareTerminal className="i" /> },
+      ]}
+    />
+  );
+  if (!tab) return <AuditLog tabs={tabs} />;
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHead title="Audit log" />
+          {tabs}
+          <Skeleton />
+        </>
+      }
+    >
+      <CommandLog key={tab} tab={tab} tabs={tabs} />
+    </Suspense>
+  );
+}
+
+function AuditLog({ tabs }: { tabs: ReactNode }) {
   const search = useSearch({ from: "/audit" });
   const navigate = useNavigate();
   const filter = useMemo(() => parseAuditSearch(search), [search]);
@@ -288,8 +329,9 @@ export function Audit() {
         }
       />
       {verify.data && <VerifyResult v={verify.data} />}
+      {tabs}
 
-      <div className="mb-3 space-y-2">
+      <div className="mt mb-3 space-y-2">
         <QueryInput
           key={filter.q ?? ""}
           value={filter.q ?? ""}

@@ -233,6 +233,10 @@ impl ServerConfig {
             anyhow::bail!("container_shell_open_secs must be 1 to 300");
         }
 
+        if !(1..=3650).contains(&self.audit.command_days) {
+            anyhow::bail!("[audit] command_days must be 1 to 3650");
+        }
+
         let k = &self.agent_tls;
         if k.rotate_days > 3650 || k.grace_days > 365 || (k.rotate_days > 0 && k.grace_days >= k.rotate_days) {
             anyhow::bail!(

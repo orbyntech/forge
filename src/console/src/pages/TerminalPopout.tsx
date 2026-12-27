@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { loadTermPrefs } from "../app/terminals";
 import { stateDot } from "../components/terminal/TerminalDock";
+import { RecordedMark } from "../components/terminal/RecordedMark";
 import { TerminalPane, relayName, type PaneStatus, type RelayMsg } from "../components/terminal/TerminalPane";
 import { Badge, Button } from "../components/ui";
 
@@ -103,6 +104,7 @@ export function TerminalPopout() {
           </span>
         )}
         {status.latencyMs !== undefined && <span>{status.latencyMs} ms</span>}
+        <RecordedMark status={status} />
         <span className="ml-auto">Closing this window moves the session back to the panel</span>
       </div>
     </div>

@@ -2228,6 +2228,7 @@ dependencies = [
  "futures",
  "hex",
  "lettre",
+ "regex",
  "reqwest",
  "ring",
  "rustls",
@@ -2409,6 +2410,18 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "url",
+]
+
+[[package]]
+name = "forge-command-log"
+version = "0.1.4"
+dependencies = [
+ "async-trait",
+ "forge-core",
+ "forge-store",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2768,6 +2781,7 @@ dependencies = [
  "forge-audit",
  "forge-authz",
  "forge-catalog",
+ "forge-command-log",
  "forge-core",
  "forge-deploy-log",
  "forge-docker",

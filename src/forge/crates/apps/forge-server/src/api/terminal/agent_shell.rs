@@ -87,10 +87,26 @@ impl AgentShell {
             return;
         }
 
+        let recording = Recording::start(
+            &self.state,
+            &self.caller,
+            Opened {
+                id: &reg.id,
+                workspace: self.target.workspace,
+                server_id: self.server_id,
+                kind: forge_core::command_log::SessionKind::Container,
+                client: self.client,
+                login: "",
+                container: Some(&self.container),
+            },
+        )
+        .await;
+
         let started = Instant::now();
         let opened = ExecOpened { container: &self.container, client: self.client, session: &reg.id, path: "agent" };
         self.caller.audit(EXEC_OPEN, &resource, workspace, audit_value(&opened)).await;
         let request = OpenRequest {
+            session: reg.id.clone(),
             server_id: self.server_id,
             container: self.container.clone(),
             size: self.size,
@@ -106,7 +122,8 @@ impl AgentShell {
 
         let (bytes_in, bytes_out, reason, end) = match self.state.container_shells.open(&request).await {
             Ok(shell) => {
-                let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent"});
+                let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent",
+                                   "recorded": recording.commands});
 
                 if !send_status(&mut socket, ready).await {
                     shell.writer.close().await;

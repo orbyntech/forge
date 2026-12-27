@@ -56,7 +56,7 @@ pub async fn get_rule(
 ) -> ApiResult<Json<RuleView>> {
     let rule = state.rules.get(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
     caller.authorize(Action::AlertView, EntityRef::workspace(rule.workspace_id)).await?;
-    let condition = forge_alerts::parse_spec(&rule.spec).map(|s| s.describe()).ok();
+    let condition = forge_alerts::describe_spec(&rule.subject, &rule.spec).ok();
 
     Ok(Json(RuleView { rule, condition }))
 }

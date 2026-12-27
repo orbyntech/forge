@@ -189,6 +189,8 @@ impl LocalExecutor {
                 // Container shells through the helper, no terminal account
                 // (D-114), and whether the node can update its own agent.
                 "container_exec": caps.container_exec,
+                // Records the commands of terminals Forge opens (D-325).
+                "command_log": caps.command_log,
                 "self_update": caps.self_update,
                 // Understands the cluster container network: stack parts
                 // with `mesh_network`, `NetworkEnsure`/`NetworkRemove`

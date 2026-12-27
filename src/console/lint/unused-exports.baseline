@@ -19,8 +19,6 @@ src/api/accessControl.ts usePublishProfile
 src/api/agentUpdates.ts AgentVersions
 src/api/agentUpdates.ts UpdateVerdict
 src/api/agentUpdates.ts normAgentVersions
-src/api/alerts.ts AlarmEvent
-src/api/alerts.ts RuleSpec
 src/api/alerts.ts SubjectInfo
 src/api/alerts.ts SubjectList
 src/api/alerts.ts alertKeys

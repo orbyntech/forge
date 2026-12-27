@@ -2266,6 +2266,13 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Why.** The console got job kinds, ids and steps, so it could not say what happened, and a refresh lost everything.
 **Notes.** Audit actions appear only when they are on the list. Agents report container exits, so nodes with older agents send none.
 
+## D-325 Terminal commands are read from the kernel's process events
+
+**Status.** In force.
+**Decision.** The root helper follows the processes of terminals opened through Forge with the kernel's process events, masks secrets and sends the command lines. They are stored apart from the audit log for `[audit] command_days` (90) and read with `audit.read`. Alert rules on terminals and commands hold regular expressions and are compared when the event happens; messages leave out the command unless the rule includes it.
+**Why.** Audit rules would clash with a node's own `auditd` and fill its system log; shell history is easy to turn off; eBPF needs a new toolchain.
+**Notes.** Built-ins, input to programs and Windows are not seen. Root can get around it: this is a record, not a barrier.
+
 ## D-326 The agent uses zbus 6.9; the CLI's keyring stays on zbus 5
 
 **Status.** In force.

@@ -121,6 +121,11 @@ that never fires.
 | `health.readiness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.liveness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.startup.<check>` | `waiting`, `succeeded`, `exhausted` | services | Health probes, per instance |
+| `terminal.open` | event | nodes | Control plane: somebody opened a terminal. See [See and watch terminal commands](/docs/guides/watch-terminals/) |
+| `terminal.command` | event | nodes | The node's agent: somebody ran a command in a terminal |
+
+An `event` has no value to compare over time. Its rule has a list of conditions
+instead, and is compared when the event happens, not every 15 seconds.
 
 An unknown value (`unknown`, a missing report, a stale measurement) is never
 one of these values: it is no evidence.
