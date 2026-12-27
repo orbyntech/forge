@@ -149,7 +149,6 @@ src/api/stacks.ts flat
 src/api/stacks.ts normNode
 src/api/stacks.ts normPreview
 src/api/stacks.ts normStack
-src/api/stacks.ts stackKeys
 src/api/swarm.ts AddressSource
 src/api/swarm.ts ConvertCheck
 src/api/swarm.ts ConvertReport

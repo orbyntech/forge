@@ -1,12 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { useBrandedPage } from "./api/branding";
 import { useCapabilities, useMe } from "./api/hooks";
 import { PrefsProvider } from "./app/prefs";
-import { router } from "./app/router";
+import { NamedRouter } from "./app/NamedRouter";
 import { ToastProvider } from "./app/toast";
 import { Login } from "./pages/Login";
 import { ResetPassword } from "./pages/PasswordRecovery";
@@ -36,7 +35,7 @@ function Gate() {
     const on = (id: string) => caps.data?.capabilities.some((c) => c.id === id && c.enabled) ?? false;
     return <Login ssoEnabled={on("auth.oidc")} passwordReset={on("auth.password_reset")} />;
   }
-  return <RouterProvider router={router} />;
+  return <NamedRouter />;
 }
 
 const root = document.getElementById("root");
