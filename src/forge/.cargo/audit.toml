@@ -3,4 +3,5 @@
 # RSA Marvin attack affects private-key operations only; openidconnect uses
 # `rsa` solely to verify IdP ID-token signatures. See DECISIONS.md D-012.
 # Bundled SQLite WAL issue: only Forge's own 0700 data dir is opened; no patched sqlx yet. See D-032.
-ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0459"]
+# `zbus` 5 is used by the CLI's credential store only; deny.toml keeps it out of the agent. See D-326.
+ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0459", "RUSTSEC-2026-0724"]

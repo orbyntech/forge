@@ -1,7 +1,7 @@
 //! systemd over the system D-Bus (`org.freedesktop.systemd1`).
 
 use async_trait::async_trait;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::wire::OwnedObjectPath;
 
 use super::{ServiceManager, ServiceState, valid_service_name};
 use crate::error::{AgentError, AgentResult};
