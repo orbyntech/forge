@@ -5,22 +5,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use forge_proto::messages::SessionCommand;
 
-use super::buffer::Buffer;
-#[cfg(target_os = "linux")]
 use super::{
+    buffer::Buffer,
     events::{ProcEvent, ProcEvents},
     procfs::ProcFs,
     tracker::Tracker,
 };
 
 /// How often, and how far apart, Docker is asked for a shell's process.
-#[cfg(target_os = "linux")]
 const PROCESS_TRIES: u32 = 40;
-#[cfg(target_os = "linux")]
 const PROCESS_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The process of a Docker exec, once it has one.
-#[cfg(target_os = "linux")]
 async fn exec_process(docker: &Path, exec: &str) -> Option<u32> {
     let path = format!("/exec/{exec}/json");
     let (_, body) = crate::docker::call_at(docker, "GET", &path, None, std::time::Duration::from_secs(5)).await.ok()?;
@@ -31,7 +27,6 @@ async fn exec_process(docker: &Path, exec: &str) -> Option<u32> {
 
 #[derive(Debug)]
 struct State {
-    #[cfg(target_os = "linux")]
     tracker: Tracker<ProcFs>,
     buffer: Buffer,
     /// Whether the kernel reports process events.
@@ -46,12 +41,7 @@ impl Default for CommandLog {
     fn default() -> Self {
         let run = hex::encode(forge_secrets::crypto::random_bytes::<8>());
 
-        Self(Arc::new(Mutex::new(State {
-            #[cfg(target_os = "linux")]
-            tracker: Tracker::new(ProcFs),
-            buffer: Buffer::new(run),
-            active: false,
-        })))
+        Self(Arc::new(Mutex::new(State { tracker: Tracker::new(ProcFs), buffer: Buffer::new(run), active: false })))
     }
 }
 
@@ -74,7 +64,6 @@ impl CommandLog {
 
     /// Starts recording on a thread of its own. A node that cannot (no
     /// root, an unusual kernel) goes on without a command log.
-    #[cfg(target_os = "linux")]
     pub fn start(&self) {
         let events = match ProcEvents::listen() {
             Ok(e) => e,
@@ -96,7 +85,6 @@ impl CommandLog {
     }
 
     /// Reads events until that fails; returns why.
-    #[cfg(target_os = "linux")]
     fn record(&self, events: &ProcEvents) -> std::io::Error {
         loop {
             let event = match events.next() {
@@ -119,7 +107,6 @@ impl CommandLog {
 
     /// Follows the shell of a Docker exec for `session`. Docker knows the
     /// shell's process on the node.
-    #[cfg(target_os = "linux")]
     pub(crate) async fn follow_exec(&self, docker: &Path, exec: &str, session: &str) {
         if !self.active() {
             return;
@@ -135,10 +122,5 @@ impl CommandLog {
         }
 
         eprintln!("forge-agent-helper: the commands of a container shell are not recorded: no process");
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) fn follow_exec(&self, _: &Path, _: &str, _: &str) -> std::future::Ready<()> {
-        std::future::ready(())
     }
 }

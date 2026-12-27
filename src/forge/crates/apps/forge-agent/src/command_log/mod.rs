@@ -17,13 +17,19 @@
 //!
 //! Secrets are masked here ([`redact`]), before a command leaves the node.
 
+#[cfg(target_os = "linux")]
 mod buffer;
 #[cfg(target_os = "linux")]
 mod events;
 #[cfg(target_os = "linux")]
 mod procfs;
+#[cfg(target_os = "linux")]
+mod recorder;
+#[cfg(not(target_os = "linux"))]
+#[path = "unsupported.rs"]
 mod recorder;
 pub mod redact;
+#[cfg(target_os = "linux")]
 mod tracker;
 
 pub use recorder::CommandLog;
