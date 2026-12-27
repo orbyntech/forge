@@ -28,6 +28,13 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "unmaintained only; CLI keyring via secret-service 5; zbus 6 successor not released for it yet" },
     { id = "RUSTSEC-2026-0371", reason = "unmaintained only; CLI keyring via secret-service 5; zbus 6 successor not released for it yet" },
     { id = "RUSTSEC-2026-0372", reason = "unmaintained only; CLI keyring via secret-service 5; zbus 6 successor not released for it yet" },
+    # `zbus` before 6.9: a message with an unknown header field stops the
+    # program from reading its bus connection. The agent uses a fixed version.
+    # The CLI's credential store still needs `zbus` 5; it connects to the
+    # user's own session bus for one lookup, so the worst case is a command
+    # that fails. `[bans]` keeps the old version out of everything else.
+    # Revisit with the three above. (DECISIONS.md D-326)
+    { id = "RUSTSEC-2026-0724", reason = "CLI keyring only, on the user's own session bus; the agent uses the patched zbus 6.9" },
 ]
 
 [licenses]
@@ -71,6 +78,9 @@ deny = [
     { crate = "openssl-sys" },
     { crate = "openssl" },
     { crate = "native-tls" },
+    # Only the CLI's credential store may use a `zbus` without the fix for
+    # RUSTSEC-2026-0724 (DECISIONS.md D-326).
+    { name = "zbus", version = "<6.9.0", wrappers = ["secret-service", "zbus-secret-service-keyring-store"] },
 ]
 
 [sources]

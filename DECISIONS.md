@@ -2265,3 +2265,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The new crate `forge-activity` turns jobs, health changes, alarms, container exits, node changes and a list of audit actions into events with a title, target, environment, actor and short error. Events are stored for 14 days (routine checks one day) in `activity`, and one job stays one event. An event names the resources a reader must be able to view; the socket and the history check each of them. Payloads and output are never copied. Failed checks are shown like any other failure.
 **Why.** The console got job kinds, ids and steps, so it could not say what happened, and a refresh lost everything.
 **Notes.** Audit actions appear only when they are on the list. Agents report container exits, so nodes with older agents send none.
+
+## D-326 The agent uses zbus 6.9; the CLI's keyring stays on zbus 5
+
+**Status.** In force.
+**Decision.** The agent moves to `zbus` 6.9, which fixes RUSTSEC-2026-0724: one message with an unknown header field stops a program from reading its bus connection. The CLI's credential store (`keyring`, through `secret-service` 5) still needs `zbus` 5, so the advisory is ignored with a reason, and a ban in `deny.toml` allows the old version there only.
+**Why.** The agent talks to systemd over the system bus, which every local user can reach. The CLI uses the user's own session bus for one lookup. A second major version in the tree was accepted for this.
+**Notes.** Drop the exception when `keyring` ships a store on `secret-service` 6.
