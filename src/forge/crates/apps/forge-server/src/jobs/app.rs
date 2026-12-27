@@ -216,6 +216,8 @@ pub struct AppJob {
     pub registries: Arc<crate::registries::RegistryService>,
     /// Managed log keys of services that inject theirs (D-187).
     pub logs: Arc<forge_telemetry::logs::Logs>,
+    /// Re-applies endpoints when a copy goes; set once the API exists.
+    pub effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>>,
 }
 
 /// Whether `action` on a node pulls the image of `spec`: only a container
@@ -862,7 +864,14 @@ impl AppJob {
 
         if p.action == "remove" {
             self.sync_app_root(ctx, &p, false).await?;
-            return self.apps.delete_instance(p.service_id, p.server_id).await.map_err(retry);
+            let served = self.served_there(p.service_id, p.server_id).await?;
+            self.apps.delete_instance(p.service_id, p.server_id).await.map_err(retry)?;
+
+            if served {
+                self.leave_endpoints(ctx, p.service_id).await;
+            }
+
+            return Ok(());
         }
 
         if matches!(p.action.as_str(), "deploy" | "prepare") {

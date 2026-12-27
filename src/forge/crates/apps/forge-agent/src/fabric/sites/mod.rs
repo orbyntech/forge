@@ -1,6 +1,7 @@
 //! Nginx sites and PowerDNS (root, inside `forge-agent-helper`).
 
 mod dns;
+mod log_rotation;
 mod nginx;
 mod outside_certs;
 mod site;
