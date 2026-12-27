@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -25,6 +25,7 @@ forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
 forge-activity = { path = "crates/services/forge-activity" }
+forge-command-log = { path = "crates/services/forge-command-log" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
@@ -103,7 +104,7 @@ openidconnect = { version = "4", default-features = false, features = ["reqwest"
 wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
 
 # platform
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Services", "Win32_Foundation"] }
 # Directory-relative, no-follow file access for the agent file explorer.
 # SFTP subsystem for the Forge-managed file gateway (Apache-2.0; D-051).
@@ -115,7 +116,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 zstd = { version = "0.14", default-features = false }
 # File search patterns in the agent (already in the tree through other crates).
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process", "thread"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process", "thread"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk", "network", "user"] }
 
 # errors / logs / cli

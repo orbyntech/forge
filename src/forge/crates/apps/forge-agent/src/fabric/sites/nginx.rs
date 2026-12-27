@@ -94,7 +94,14 @@ pub(super) struct Nginx<'a> {
 /// the test fails, so a bad custom configuration never takes the edge down.
 pub(super) async fn swap(files: &[(String, Option<String>)]) -> FabricResult<String> {
     let dirs = [SITES_DIR, CUSTOM_DIR, TLS_DIR, HTPASSWD_DIR, LOG_DIR, CACHE_DIR];
-    swap_with(&Nginx { bin: nginx_bin()?, dirs: &dirs, reload: true }, files).await
+    let done = swap_with(&Nginx { bin: nginx_bin()?, dirs: &dirs, reload: true }, files).await?;
+
+    // The site works without it: a node that cannot rotate only says so.
+    if let Err(e) = super::log_rotation::ensure(Path::new(super::log_rotation::RULES)) {
+        eprintln!("forge-agent-helper: the logs of sites are not rotated: {e}");
+    }
+
+    Ok(done)
 }
 
 pub(super) async fn swap_with(nginx: &Nginx<'_>, files: &[(String, Option<String>)]) -> FabricResult<String> {

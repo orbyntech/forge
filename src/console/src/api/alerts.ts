@@ -27,6 +27,31 @@ export interface RuleSpec {
   recovery: { condition?: Condition | null; hold_ms: number };
 }
 
+export const TERMINAL_OPEN = "terminal.open";
+export const TERMINAL_COMMAND = "terminal.command";
+/** Whether a rule about `subject` has a list of patterns as its condition (D-325). */
+export const isTerminalSubject = (subject: string) => subject === TERMINAL_OPEN || subject === TERMINAL_COMMAND;
+
+export type TerminalField = "command" | "account" | "person" | "login" | "node" | "environment" | "service" | "container" | "kind";
+
+export interface TerminalCondition {
+  field: TerminalField;
+  op: "matches" | "not_matches";
+  /** A regular expression in Rust's syntax. */
+  pattern: string;
+}
+
+/** The condition of a rule about terminals; every condition must hold. */
+export interface TerminalSpec {
+  conditions: TerminalCondition[];
+  /** Also look at commands that other commands started. */
+  include_started: boolean;
+  /** Put the command into the alarm and its messages. */
+  show_command: boolean;
+  /** Minutes without a match until a command alarm resolves. */
+  quiet_minutes: number;
+}
+
 /** What a rule watches: nodes, services, package installations (databases included) or ingress certificates (D-118). No ids: every one of that kind. */
 export type RuleScopeKind = "servers" | "services" | "installations" | "certificates";
 export type RuleScope = { kind: RuleScopeKind; ids?: string[] };
@@ -40,7 +65,8 @@ export interface AlertRule {
   severity: Severity;
   scope: RuleScope;
   subject: string;
-  spec: RuleSpec;
+  /** A `TerminalSpec` for the subjects of `isTerminalSubject`, else a `RuleSpec`. */
+  spec: RuleSpec | TerminalSpec;
   revision: number;
   created_at: number;
   updated_at: number;
@@ -77,7 +103,7 @@ export interface AlarmEvent {
   kind: string;
   /** Who did it; the server sends `{ type, id }`. Shown with `PrincipalName`. */
   actor?: PrincipalValue;
-  detail: { note?: string; reason?: string; value?: unknown };
+  detail: { note?: string; reason?: string; value?: unknown; /** The terminal of a terminal rule's alarm. */ session?: string };
 }
 
 export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "created_at" | "updated_at" | "condition">;
@@ -135,7 +161,8 @@ export interface SubjectInfo {
   /** The subject, or a pattern like `health.readiness.{check}`. */
   subject: string;
   pattern: boolean;
-  kind: "number" | "state";
+  /** `event`: something that happens; the condition is a `TerminalSpec`. */
+  kind: "number" | "state" | "event";
   states?: string[];
   /** `percent`, `ratio`, `seconds` or `days`. */
   unit?: string;
@@ -162,7 +189,7 @@ export interface AlertTemplate {
   /** May contain `{check}`: a health check name fills it. */
   subject: string;
   scope: RuleScopeKind;
-  spec: RuleSpec;
+  spec: RuleSpec | TerminalSpec;
 }
 
 export const useAlertSubjects = () =>
@@ -200,6 +227,8 @@ const SUBJECT_NAMES: Record<string, string> = {
   "app.deploy.status": "Deployment status",
   "app.tag_watch.failures": "Failed image tag checks",
   "tls.cert.expires_in_days": "TLS certificate expiry",
+  [TERMINAL_OPEN]: "Terminal opened",
+  [TERMINAL_COMMAND]: "Command run in a terminal",
 };
 
 /** A plain name for a rule subject; one without a name keeps its id. */

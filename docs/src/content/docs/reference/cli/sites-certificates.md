@@ -597,6 +597,12 @@ site's edges.
 The access log holds each request line, including the query string, unless
 the site sets [`access_log_query`](#site-spec) to `masked` or `off`.
 
+Both files are rotated daily and kept for 14 days, by a rule Forge writes to
+`/etc/logrotate.d/forge-nginx` when it applies a site. You can change that
+file: Forge writes it only when it is missing, and not at all when another rule
+in `/etc/logrotate.d` names `/var/log/nginx/forge` or the edge has no
+logrotate.
+
 **Synopsis**
 
 ```text

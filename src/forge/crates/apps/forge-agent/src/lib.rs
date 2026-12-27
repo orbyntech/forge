@@ -25,6 +25,7 @@
 
 pub mod agent;
 pub mod apps;
+pub mod command_log;
 pub mod config;
 pub mod container_exec;
 #[cfg(unix)]

@@ -28,6 +28,8 @@ mod agent_rollout;
 mod agent_updates;
 mod alert_templates;
 mod alerts;
+// Needs the helpers of `analytics_worker`.
+#[cfg(unix)]
 mod analytics_queries;
 mod analytics_settings;
 // Every test in this module is Unix-only; its helpers are dead code elsewhere.
@@ -44,6 +46,7 @@ mod audit;
 mod captcha;
 mod cluster_modes;
 mod clusters;
+mod command_log;
 mod compression;
 mod console_access;
 mod container_reads;

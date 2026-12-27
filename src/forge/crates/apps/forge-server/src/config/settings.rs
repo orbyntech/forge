@@ -360,10 +360,18 @@ pub struct OidcSettings {
     pub auto_provision: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct AuditSettings {
     /// An existing folder on other storage (a network share, another disk)
     /// where a copy of the audit log's signed checkpoints goes.
     pub checkpoint_dir: Option<std::path::PathBuf>,
+    /// Days the commands of terminals are kept (D-325), 1 to 3650.
+    pub command_days: u32,
+}
+
+impl Default for AuditSettings {
+    fn default() -> Self {
+        Self { checkpoint_dir: None, command_days: 90 }
+    }
 }

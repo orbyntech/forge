@@ -43,6 +43,7 @@ Library crates:
 | `forge-secrets` | Envelope encryption (AES-256-GCM via `ring`), pluggable key providers |
 | `forge-identity` | Passwords (Argon2id), TOTP, sessions, CSRF, OAuth 2.1 + PKCE, OIDC SSO, passkeys; sign-in protection (throttles, proof-of-work challenges, image CAPTCHA), password recovery and the system email, the MFA setting, access assignments, console access, and the service accounts deploy webhooks run as |
 | `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, the analytics settings changed at runtime, and SQL on the store with its saved queries (D-128, D-136, D-141, D-297) |
+| `forge-command-log` | Terminals opened through Forge and the commands run in them: who and where, filed under the container's service and environment, kept for a limited time and handed to the alert rules (D-325) |
 | `forge-remote` | Remote access: port tunnels and their grants, tunnel targets and connections (relayed or direct SSH), browser terminals' node lookups and SSH endpoints, container shells, the open remote sessions, file transport through the agent link and Docker endpoints (D-091, D-100, D-114) |
 | `forge-ingress` | Ingress: sites and their edges, upstream refresh and re-apply after a rollout, endpoint checks (static roots, basic auth), routing, cluster ingress profiles and their DNS health loop, uploaded TLS certificates and Let's Encrypt renewal (D-169, D-203) |
 | `forge-plugin-host` | Manifest, signatures, lifecycle, permissions, quarantine, runner supervision |
@@ -62,7 +63,7 @@ A crate may depend only on layers above it in this table.
 | --- | --- | --- | --- |
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
 | Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-api-types`, `forge-catalog` | Domain |
-| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-ingress` | Domain, protocol, other services |
+| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-command-log`, `forge-ingress` | Domain, protocol, other services |
 | Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-registry`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |
 
@@ -527,6 +528,13 @@ certificates are alarm resources but not Cedar entities: an alarm on one is
 visible through its node or its workspace. Tracker events open and close
 alarm episodes (one firing episode per series, enforced by a unique index);
 trackers are saved after every pass. The evaluator never sends anything.
+**Terminal rules** (`forge_alerts::terminal`, D-325) are not measured. The
+node's root helper reads the kernel's process events and follows the processes
+of each terminal; the agent sends new commands with its heartbeat, and
+`forge-command-log` stores them and hands them to the rules at once. A rule has
+one alarm per terminal. The evaluator above skips these rules; the same loop
+resolves their alarms when the terminal ends or goes quiet.
+
 `forge_alerts::catalog` is the one definition of the known subjects and the
 rule templates the API, CLI and console offer. See D-087 and D-118.
 

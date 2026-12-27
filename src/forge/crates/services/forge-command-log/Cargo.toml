@@ -1,0 +1,22 @@
+[package]
+name = "forge-command-log"
+description = "The terminals people open through Orbyn Forge and the commands they run there."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+forge-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+forge-store.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

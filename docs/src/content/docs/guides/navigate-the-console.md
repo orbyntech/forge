@@ -149,6 +149,27 @@ bar and account menu, the shared tables and drawers, the
 
 ![The console with the sidebar, the top bar and the command palette open, showing results grouped by kind](../../../assets/screenshots/navigate-the-console-command-palette.webp)
 
+## Share a page by its address
+
+Addresses use names, so you can read, type and share them:
+
+| Page | Address |
+| --- | --- |
+| Node, cluster, project | `/nodes/lab-a`, `/clusters/core`, `/projects/shop` |
+| Environment | `/projects/shop/env/production` |
+| Service, stack | `/services/shop/production/api`, `/stacks/shop/production/blog` |
+| Ingress endpoint | `/ingress/endpoints/shop.example.com` |
+| Filters | `/services?env=shop/production`, `/logs?nodes=lab-a` |
+
+- Names are lowercase, and other characters become `-`: a node named `Web 1`
+  is `/nodes/web-1`.
+- When two items would share a name, the older one keeps it and the other gets
+  the end of its id, such as `/nodes/web-1-4f2a9c`.
+- **After a rename, the old name stops working** in saved links. An address with
+  the id, such as `/nodes/<node-id>`, always works and turns into the name.
+- An item shows its id when it has no usable name, or when you may not see the
+  project or environment it is in.
+
 ## Open tools and app consoles from Applications
 
 **Applications** (`/apps`) gathers what you can open, as tiles:
@@ -240,6 +261,7 @@ appears as `customer`.
 | --- | --- | --- |
 | A page is missing from the sidebar | Your role does not allow it | Ask an administrator for the role. See [Roles and access](/docs/guides/roles-and-access/) |
 | **You don't have access to this page** | You opened a link to a page your roles don't include | Ask an administrator for a role that includes it. A new role shows after you sign in again or reload |
+| **Nothing here** | No page or item has this address: it was renamed or removed, or you have no access to it | Find it with the command palette |
 | <kbd>/</kbd> types a slash instead of focusing the search | Focus is in a text field | Click outside the field first |
 | The palette finds no services | The service list is still loading, or the server does not support it | Wait a moment and type again |
 | Local names do not match | Local names are off, or the server is older | See [Local names](/docs/guides/local-names/) |

@@ -2265,3 +2265,31 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The new crate `forge-activity` turns jobs, health changes, alarms, container exits, node changes and a list of audit actions into events with a title, target, environment, actor and short error. Events are stored for 14 days (routine checks one day) in `activity`, and one job stays one event. An event names the resources a reader must be able to view; the socket and the history check each of them. Payloads and output are never copied. Failed checks are shown like any other failure.
 **Why.** The console got job kinds, ids and steps, so it could not say what happened, and a refresh lost everything.
 **Notes.** Audit actions appear only when they are on the list. Agents report container exits, so nodes with older agents send none.
+
+## D-325 Terminal commands are read from the kernel's process events
+
+**Status.** In force.
+**Decision.** The root helper follows the processes of terminals opened through Forge with the kernel's process events, masks secrets and sends the command lines. They are stored apart from the audit log for `[audit] command_days` (90) and read with `audit.read`. Alert rules on terminals and commands hold regular expressions and are compared when the event happens; messages leave out the command unless the rule includes it.
+**Why.** Audit rules would clash with a node's own `auditd` and fill its system log; shell history is easy to turn off; eBPF needs a new toolchain.
+**Notes.** Built-ins, input to programs and Windows are not seen. Root can get around it: this is a record, not a barrier.
+
+## D-326 The agent uses zbus 6.9; the CLI's keyring stays on zbus 5
+
+**Status.** In force.
+**Decision.** The agent moves to `zbus` 6.9, which fixes RUSTSEC-2026-0724: one message with an unknown header field stops a program from reading its bus connection. The CLI's credential store (`keyring`, through `secret-service` 5) still needs `zbus` 5, so the advisory is ignored with a reason, and a ban in `deny.toml` allows the old version there only.
+**Why.** The agent talks to systemd over the system bus, which every local user can reach. The CLI uses the user's own session bus for one lookup. A second major version in the tree was accepted for this.
+**Notes.** Drop the exception when `keyring` ships a store on `secret-service` 6.
+
+## D-327 Console addresses use names; ids keep working
+
+**Status.** In force.
+**Decision.** The console's router shows `/nodes/lab-a` and `/services/shop/production/api` instead of ids, in the address bar, links and filters. It translates in one place (`src/console/src/lib/entityUrls.ts`), from lists the console already reads; pages and the API still use ids. Services and stacks carry their project and environment, because names repeat between environments. Of two equal names the oldest keeps the plain one. An address with an id always works.
+**Why.** Ids cannot be read, typed or recognised in a chat. A slug column would need rules for renames and clashes in every table.
+**Notes.** A rename breaks saved links that use the former name.
+
+## D-328 A removed copy leaves the endpoints, and site logs are rotated
+
+**Status.** In force.
+**Decision.** Removing a service from a node re-applies its endpoints, unless a release drained the node first (D-309). The removal succeeds even when an edge cannot be reached. A copy that was placed but never deployed gets no local name. The helper writes a logrotate rule for `/var/log/nginx/forge` once, when it applies a site, and never changes an existing one.
+**Why.** Edges kept a removed copy until the next deploy and hid it by retrying. The nginx package rotates the files in `/var/log/nginx`, not in its folders, so site logs grew without limit.
+**Notes.** The endpoint keeps its last configuration when the only copy is removed. Rotation reaches a node when a site is next applied there with a current agent.

@@ -11,6 +11,18 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Terminal commands are recorded
+
+Forge now records the commands run in terminals that are opened through it, on
+every environment, for 90 days. People with `audit.read` on the workspace can
+read them. Tell the people who use terminals.
+
+- **Update the agents** to record commands. Until then only the terminal itself
+  is recorded.
+- Change how long commands are kept with
+  [`audit.command_days`](/docs/reference/configuration/#audit-log).
+- No alert rules are added. [Add the ones you want](/docs/guides/watch-terminals/#get-an-alert).
+
 ## Live events are described by the server
 
 Messages on `GET /api/v1/events` have a new shape: each is an

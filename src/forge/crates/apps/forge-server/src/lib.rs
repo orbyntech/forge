@@ -21,6 +21,7 @@ pub mod app_state;
 pub mod auth;
 pub mod bootstrap;
 mod client_addr;
+mod command_log;
 pub mod config;
 pub mod container_runtime;
 pub mod deploy;
@@ -170,10 +171,12 @@ impl App {
                 }),
                 resolver: store,
             },
+            terminal: command_log::rules(&state.platform),
             clock: state.clock.clone(),
             interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
         };
         tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
+        tasks.push(tokio::spawn(state.remote.command_log.clone().run(state.clock.now(), rx.clone())));
         let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
         tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {

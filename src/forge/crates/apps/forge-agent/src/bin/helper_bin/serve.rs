@@ -59,6 +59,11 @@ pub(crate) async fn serve(agent_dir: &str) -> std::io::Result<()> {
     // Container shells of this run, counted for the per-node limit (D-114).
     let shells = forge_agent::container_exec::ShellCount::default();
 
+    // The commands of terminals Forge opens (D-325).
+    let commands = forge_agent::command_log::CommandLog::default();
+    #[cfg(target_os = "linux")]
+    commands.start();
+
     // Docker forgets its events quickly: keep the ones people look for.
     let docker_events = forge_agent::apps::docker_ops::EventLog::default();
     let recorder = docker_events.clone();
@@ -72,6 +77,7 @@ pub(crate) async fn serve(agent_dir: &str) -> std::io::Result<()> {
             &helper_trust::state_dir(),
         )),
         docker_events,
+        commands,
     };
     let _ = std::fs::remove_file(SOCKET);
     let listener = tokio::net::UnixListener::bind(SOCKET)?;
@@ -104,12 +110,20 @@ pub(crate) async fn serve(agent_dir: &str) -> std::io::Result<()> {
 
                                 let read = reader.into_inner().into_inner();
                                 let docker = std::path::Path::new(forge_agent::docker::SOCKET);
-                                forge_agent::container_exec::serve(exec, docker, &shells, read, write).await;
+                                forge_agent::container_exec::serve(exec, docker, (&shells, &ctx.commands), read, write)
+                                    .await;
 
                                 return;
                             }
                             // Shells only with a pin: `admit` refuses them otherwise.
-                            Ok(HelperRequest::Capabilities {}) => capabilities(trust.pinned().is_some()).await,
+                            Ok(HelperRequest::Capabilities {}) => {
+                                capabilities(forge_agent::helper::HelperCapabilities {
+                                    container_exec: trust.pinned().is_some(),
+                                    command_log: ctx.commands.active(),
+                                    ..Default::default()
+                                })
+                                .await
+                            }
                             // Checked against Forge's key, never the agent's word.
                             Ok(HelperRequest::ServerPins { keys }) => server_pins(trust.pinned().cloned(), keys).await,
                             Ok(req) => {

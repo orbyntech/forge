@@ -24,6 +24,8 @@ pub(crate) struct Ctx {
     /// Recent Docker events; filled by `serve` only.
     #[cfg(unix)]
     pub(crate) docker_events: forge_agent::apps::docker_ops::EventLog,
+    /// Commands of terminals Forge opened; filled by `serve` only.
+    pub(crate) commands: forge_agent::command_log::CommandLog,
 }
 
 pub(crate) async fn handle(
@@ -163,7 +165,7 @@ pub(crate) async fn handle(
         // `Trust::admit` replaces it with the request derived from the command.
         HelperRequest::Signed { .. } => HelperResponse::failed("internal: signed request not admitted"),
         // One-shot runs never serve shells.
-        HelperRequest::Capabilities {} => capabilities(false).await,
+        HelperRequest::Capabilities {} => capabilities(forge_agent::helper::HelperCapabilities::default()).await,
         HelperRequest::ServerPins { .. } => {
             HelperResponse::failed("key announcements are applied by the helper service")
         }
@@ -178,8 +180,14 @@ pub(crate) async fn handle(
         HelperRequest::StackStates {} => HelperResponse::failed("compose stacks need a Linux node"),
         #[cfg(unix)]
         HelperRequest::AppStates {} => data(forge_agent::apps::app_states().await),
+        #[cfg(not(unix))]
+        HelperRequest::ContainerExits { .. } => HelperResponse::failed("Docker events need a Linux node"),
+        #[cfg(unix)]
         HelperRequest::ContainerExits { after_ms } => {
             data(serde_json::to_value(ctx.docker_events.exits_after(after_ms)).map_err(AgentError::from))
+        }
+        HelperRequest::SessionCommands { run, after } => {
+            data(serde_json::to_value(ctx.commands.after(&run, after)).map_err(AgentError::from))
         }
         #[cfg(not(unix))]
         HelperRequest::AppStates {} => HelperResponse::failed("service containers need a Linux node"),

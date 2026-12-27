@@ -138,6 +138,7 @@ verified, fails verification, or is newer than the check.
 
 ## Next steps
 
+- [See and watch terminal commands](/docs/guides/watch-terminals/)
 - [Audit log](/docs/concepts/audit/): the entry format and how the hash chain
   detects tampering.
 - [Roles and access](/docs/guides/roles-and-access/): grant the **Auditor** role.

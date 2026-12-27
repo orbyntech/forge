@@ -2,6 +2,7 @@
 
 use forge_catalog::names::PublishedPort;
 use forge_core::deploy::{SlotRecord, port_on};
+use forge_core::model::{InstanceRole, InstanceStatus};
 
 use super::*;
 
@@ -25,7 +26,7 @@ impl Names {
         let instances = self.ports.services.list_all_instances(None).await?;
         let ids: Vec<ServiceId> = instances
             .iter()
-            .filter(|i| i.role != forge_core::model::InstanceRole::Standby)
+            .filter(|i| i.role != InstanceRole::Standby)
             .map(|i| i.service_id)
             .collect::<HashSet<_>>()
             .into_iter()
@@ -190,11 +191,14 @@ impl Names {
             }
         }
 
-        // Services: active instances of the workspace's services.
+        // Services: active instances of the workspace's services. One that
+        // was only placed runs nothing yet, so its node gets no name.
         let environments: HashMap<_, _> =
             self.ports.tenancy.list_environments(ws, None).await?.into_iter().map(|n| (n.id, n)).collect();
 
-        for i in shared.instances.iter().filter(|i| i.role != forge_core::model::InstanceRole::Standby) {
+        for i in
+            shared.instances.iter().filter(|i| i.role != InstanceRole::Standby && i.status != InstanceStatus::Pending)
+        {
             let Some(cluster_id) = cluster_of.get(&i.server_id).copied() else { continue };
             let Some(app) = shared.apps.get(&i.service_id) else { continue };
             let Some(ns) = environments.get(&app.environment_id) else { continue };

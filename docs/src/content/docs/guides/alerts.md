@@ -103,6 +103,8 @@ forge alerts ack <alarm-id> --note "Rebooting the node"
 
 ## Next steps
 
+- [See and watch terminal commands](/docs/guides/watch-terminals/): alerts with
+  regular expressions on terminals and commands.
 - [Send alarm notifications](/docs/guides/alarm-notifications/): send alarms to
   a webhook or a Slack-compatible chat.
 - [Alerts](/docs/concepts/alerts/): time conditions, unknown data and recovery.

@@ -21,6 +21,8 @@ impl Agent {
         let (app_states, app_hash) = self.poll_app_states().await.unzip();
         let container_exits = self.poll_container_exits().await;
         let last_exit = container_exits.last().map(|e| e.at_ms);
+        let session_commands = self.poll_session_commands().await;
+        let last_command = session_commands.last().map(|c| (c.run.clone(), c.seq));
         let (unit_states, unit_hash) = crate::health::units::poll(self.unit_push).await.unzip();
         let mut metrics = self.sampler.sample().await;
         let now = crate::telemetry::node_analytics::now_ms();
@@ -59,6 +61,7 @@ impl Agent {
             app_states,
             unit_states,
             container_exits,
+            session_commands,
         };
 
         let body = match self.link.request(http::Method::POST, paths::HEARTBEAT, hb.encode_to_vec()).await {
@@ -85,6 +88,10 @@ impl Agent {
 
         if let Some(at) = last_exit {
             self.exits_after = at;
+        }
+
+        if let Some(at) = last_command {
+            self.commands_after = at;
         }
 
         if let Some(h) = unit_hash {
@@ -148,24 +155,15 @@ impl Agent {
     }
 
     /// Containers that ended by themselves since the last delivered push.
-    /// Nothing without a helper: this is best effort.
     async fn poll_container_exits(&self) -> Vec<forge_proto::messages::ContainerExit> {
-        if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
-            return Vec::new();
-        }
+        ask_helper(crate::helper::HelperRequest::ContainerExits { after_ms: self.exits_after }).await
+    }
 
-        let req = crate::helper::HelperRequest::ContainerExits { after_ms: self.exits_after };
-        let r = crate::helper::call(&req, CONTAINER_POLL).await;
+    /// Commands of terminals Forge opened, not delivered yet (D-325).
+    async fn poll_session_commands(&self) -> Vec<forge_proto::messages::SessionCommand> {
+        let (run, after) = self.commands_after.clone();
 
-        let Some(data) = r.data.filter(|_| r.ok) else {
-            tracing::debug!(error = ?r.error, "container exits unavailable");
-            return Vec::new();
-        };
-
-        serde_json::from_value(data).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "unreadable container exits from the helper");
-            Vec::new()
-        })
+        ask_helper(crate::helper::HelperRequest::SessionCommands { run, after }).await
     }
 
     /// Asks the helper for container lines and samples, acknowledging the
@@ -206,6 +204,26 @@ impl Agent {
             }
         }
     }
+}
+
+/// A list from the helper. Empty without a helper or from one that does not
+/// know the request: this is best effort.
+async fn ask_helper<T: serde::de::DeserializeOwned>(req: crate::helper::HelperRequest) -> Vec<T> {
+    if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
+        return Vec::new();
+    }
+
+    let r = crate::helper::call(&req, CONTAINER_POLL).await;
+
+    let Some(data) = r.data.filter(|_| r.ok) else {
+        tracing::debug!(error = ?r.error, "the helper has no answer");
+        return Vec::new();
+    };
+
+    serde_json::from_value(data).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "unreadable answer from the helper");
+        Vec::new()
+    })
 }
 
 /// Resident set size of this process, in bytes.

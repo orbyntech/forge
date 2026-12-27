@@ -309,3 +309,29 @@ async fn an_edge_that_is_the_node_only_warns() {
     let warned = warnings(&d);
     assert!(warned.len() == 1 && warned[0].contains("on the same node"), "{warned:?}");
 }
+
+/// A copy that is removed leaves the endpoint at once, not at its next deploy.
+#[tokio::test]
+async fn a_removed_copy_leaves_the_endpoint() {
+    let lab = lab(able(), false, at_root).await;
+    let (_, one) = lab.admin.get(&format!("/api/v1/services/{}", lab.app)).await;
+    let node = one["instances"][0]["server_id"].clone();
+    let (_, servers) = lab.admin.get("/api/v1/servers").await;
+    let edge = servers.as_array().unwrap().iter().find(|s| s["hostname"] == "lab-a").unwrap()["id"].clone();
+    let both = json!([{ "server_id": node }, { "server_id": edge }]);
+    let (s, r) = lab.admin.put(&format!("/api/v1/services/{}/instances", lab.app), both).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+
+    // Only placed there: nothing runs, so the node gets no local name.
+    let (_, names) = lab.admin.get("/api/v1/names").await;
+    let of_app: Vec<_> = names["names"].as_array().unwrap().iter().filter(|n| n["kind"] == "service").collect();
+    assert!(of_app.iter().all(|n| n["server_id"] == node), "{names}");
+
+    let action = format!("/api/v1/services/{}/instances/{}/actions", lab.app, edge.as_str().unwrap());
+    let (s, done) = lab.admin.post(&action, json!({ "action": "remove" })).await;
+    assert_eq!((s, &done["status"]), (StatusCode::OK, &json!("succeeded")), "{done}");
+
+    let applied = lab.fleet.sent(|s| s.sites.clone());
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0]["upstreams"].as_array().map(Vec::len), Some(1), "{applied:?}");
+}

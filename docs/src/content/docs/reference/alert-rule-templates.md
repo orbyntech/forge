@@ -26,7 +26,7 @@ severity, scope and condition before or after you save it.
 | `severity` | `info`, `warning`, `major` or `critical` | The alarm severity it suggests |
 | `subject` | string | The subject it watches. `{check}` is replaced with a health check name |
 | `scope` | `servers`, `services`, `installations` or `certificates` | The kind of resource the rule watches |
-| `spec` | object | The condition: `{trigger, mode, recovery}`, as in the [rule body](/docs/reference/rest-api/#alerts) |
+| `spec` | object | The condition: `{trigger, mode, recovery}`, or `{conditions, …}` for a terminal template, as in the [rule body](/docs/reference/rest-api/#alerts) |
 
 Durations below are in the units the API uses: milliseconds. `1 min` is
 `60000`.
@@ -52,6 +52,23 @@ Scope `servers`. In the console: the node page, **Add alert**.
 `node.load.per_cpu` is unknown on Windows nodes, so `node-load-high` never
 fires there. `node-rebooted` resolves by itself ten minutes after the boot.
 :::
+
+## Terminal templates
+
+Scope `servers`. Each has one condition, `include_started` and `show_command`
+off, and `quiet_minutes` `15`. See
+[See and watch terminal commands](/docs/guides/watch-terminals/).
+
+| ID | Name | Severity | Subject | Condition |
+| --- | --- | --- | --- | --- |
+| `terminal-production` | Terminal in production | info | `terminal.open` | `environment` has the word `prod`, `production`, `prd` or `live` |
+| `terminal-root` | Terminal as root | warning | `terminal.open` | `login` is `root` |
+| `command-destructive` | Destructive command | major | `terminal.command` | `rm` with `-r`, `mkfs`, `wipefs`, `shred`, `blkdiscard`, `dd` to a device, `docker` `prune` or `rm` of volumes, images and containers, or `DROP DATABASE` or `DROP TABLE` |
+| `command-stops-service` | Service stopped by hand | warning | `terminal.command` | `systemctl` or `service` stops or disables a unit, `docker` stops, kills or removes a container, or the node is restarted |
+| `command-access` | Accounts or access changed | warning | `terminal.command` | Users, groups, passwords, `sudo` rules or `authorized_keys` |
+
+The patterns catch common forms, not every way to do the same thing.
+`forge alerts templates` prints them in full.
 
 ## Service templates
 

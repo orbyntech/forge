@@ -25,6 +25,8 @@ agent_hostnames = ["forge.example.com", "localhost", "127.0.0.1"]
 # other storage:
 # [audit]
 # checkpoint_dir = "/mnt/audit-vault/forge"
+# How many days terminals and the commands run in them are kept:
+# command_days = 90
 
 [update]
 # Offer new Forge releases in the console (platform administrators update
