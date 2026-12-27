@@ -92,6 +92,17 @@ impl RemoteNodes {
             .is_some_and(|(v, _)| v.get("ssh_principals").and_then(serde_json::Value::as_bool) == Some(true))
     }
 
+    /// Whether the node records the commands of terminals (D-325).
+    pub async fn records_commands(&self, server: ServerId) -> bool {
+        match self.facts.facts_of(server).await {
+            Ok(f) => f.is_some_and(|(v, _)| v.get("command_log").and_then(serde_json::Value::as_bool) == Some(true)),
+            Err(e) => {
+                tracing::warn!(error = %e, "reading whether a node records commands failed");
+                false
+            }
+        }
+    }
+
     /// Whether the node reports `ssh_tunnel`: its sshd limits tunnel logins
     /// to one destination (direct tunnels, #35 phase 2).
     pub async fn ssh_tunnel(&self, server: ServerId) -> DomainResult<bool> {

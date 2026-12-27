@@ -301,7 +301,18 @@ export interface AuditSearch {
   range?: string;
   since?: number;
   until?: number;
+  /** Absent: the audit log. The filters below are for the command log's tabs (`parseCommandLogSearch`). */
+  tab?: AuditTab;
+  person?: string;
+  node?: string;
+  env?: string;
+  kind?: string;
+  /** One terminal: only its commands. */
+  session?: string;
+  started?: boolean;
 }
+const COMMAND_LOG_TABS = ["commands", "terminals"] as const;
+export type AuditTab = (typeof COMMAND_LOG_TABS)[number];
 const audit = createRoute({
   getParentRoute: parent,
   path: "/audit",
@@ -313,6 +324,13 @@ const audit = createRoute({
     range: optStr(s.range),
     since: optPosInt(s.since),
     until: optPosInt(s.until),
+    tab: optOneOf(s.tab, COMMAND_LOG_TABS),
+    person: optStr(s.person),
+    node: optStr(s.node),
+    env: optStr(s.env),
+    kind: optStr(s.kind),
+    session: optStr(s.session),
+    started: s.started === true || undefined,
   }),
   component: lazyRouteComponent(() => import("../pages/Audit"), "Audit"),
 });

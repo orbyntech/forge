@@ -34,6 +34,8 @@ export interface PaneStatus {
   latencyMs?: number;
   cols?: number;
   rows?: number;
+  /** The node records the commands of this session (the command log, D-325). */
+  recorded?: boolean;
 }
 
 export interface TerminalHandle {
@@ -192,13 +194,13 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         relayChan.current?.postMessage({ type: "out", data: bytes } satisfies RelayMsg);
         return;
       }
-      const msg = JSON.parse(m.data as string) as { type: string; message?: string; reason?: string; t?: number };
+      const msg = JSON.parse(m.data as string) as { type: string; message?: string; reason?: string; t?: number; recorded?: boolean };
       const note = (line: string) => {
         t.writeln(line);
         relayChan.current?.postMessage({ type: "out", data: encoder.encode(`${line}\r\n`) } satisfies RelayMsg);
       };
       if (msg.type === "ready") {
-        report({ state: "ready", message: undefined, cols: t.cols, rows: t.rows });
+        report({ state: "ready", message: undefined, cols: t.cols, rows: t.rows, recorded: msg.recorded === true });
         if (!relayChan.current) t.focus();
       } else if (msg.type === "pong" && msg.t) {
         report({ latencyMs: Math.round(performance.now() - msg.t) });
@@ -230,7 +232,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       return;
     }
     socket.current?.close();
-    report({ state: "connecting", message: undefined, latencyMs: undefined });
+    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined });
     const target = container ? `container ${container.slice(0, 24)} on ${serverId.slice(0, 8)}` : `${login}@${serverId.slice(0, 8)}`;
     t.writeln(`\x1b[2m— connecting to ${target} …\x1b[0m`);
     const qs = new URLSearchParams({ ...(container ? {} : { login }), cols: String(t.cols), rows: String(t.rows) });

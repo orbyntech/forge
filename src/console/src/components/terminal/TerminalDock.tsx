@@ -31,6 +31,7 @@ import { sessionLabel, useTerminals, type TermSession } from "../../app/terminal
 import { errorText, useToast } from "../../app/toast";
 import LogPane from "../LogPane";
 import { Badge, Button, Field, IconButton, Input, Modal, Select } from "../ui";
+import { RecordedMark } from "./RecordedMark";
 import { TerminalPane, relayName, type PaneStatus, type TerminalHandle } from "./TerminalPane";
 import { recentLogins } from "./LoginPicker";
 import { TERM_THEMES, termColors } from "./themes";
@@ -364,6 +365,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
                 </span>
               )}
               {st?.latencyMs !== undefined && <span className={st.latencyMs > 250 ? "text-warn" : ""}>{st.latencyMs} ms</span>}
+              {!isLog && <RecordedMark status={st} />}
               <span className="ml-auto hidden sm:inline">{isLog ? "service logs via the node's agent · Ctrl+` toggle" : cur.kind === "container" ? "exec via the node's agent · audited · Ctrl+` toggle" : "SSH certificate (5 min) · audited · Ctrl+` toggle"}</span>
             </>
           ) : (

@@ -61,6 +61,8 @@ pub struct Agent {
     pub(super) app_push: (u64, Option<Instant>),
     /// Time of the newest container exit Forge has, epoch ms.
     pub(super) exits_after: i64,
+    /// The recorder run and the last terminal command Forge received.
+    pub(super) commands_after: (String, u64),
     /// Adopted systemd units last pushed (D-298).
     pub(super) unit_push: crate::health::units::LastPush,
     /// Spool, local log listener and uploader (D-142); `None` when the
@@ -171,6 +173,7 @@ impl Agent {
             stack_push: (0, None),
             app_push: (0, None),
             exits_after: crate::telemetry::node_analytics::now_ms(),
+            commands_after: (String::new(), 0),
             unit_push: None,
             analytics,
             pins,

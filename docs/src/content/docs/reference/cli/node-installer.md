@@ -218,7 +218,7 @@ only certificates issued for this node. A re-run keeps them:
 ```
 # Managed by Orbyn Forge (browser terminal)
 TrustedUserCAKeys /etc/ssh/forge_user_ca.pub
-AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u
+AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u %i
 AuthorizedPrincipalsCommandUser nobody
 ```
 

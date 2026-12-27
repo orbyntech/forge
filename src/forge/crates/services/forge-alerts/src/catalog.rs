@@ -62,6 +62,8 @@ const SEEN_SCAN_ROWS: u32 = 5_000;
 pub enum ValueKind {
     Number,
     State,
+    /// Something that happens; the condition is a list of patterns (D-325).
+    Event,
 }
 
 /// Where a subject's evidence comes from.
@@ -130,7 +132,16 @@ const fn state(
     Def { subject, kind: ValueKind::State, states, unit: None, scope, source: SubjectSource::ControlPlane, description }
 }
 
+const fn event(subject: &'static str, description: &'static str) -> Def {
+    Def { kind: ValueKind::Event, ..state(subject, &[], ScopeKind::Servers, description) }
+}
+
 const DEFS: &[Def] = &[
+    event(crate::terminal::TERMINAL_OPEN, "Somebody opens a terminal on a node, or a shell in a container."),
+    event(
+        crate::terminal::TERMINAL_COMMAND,
+        "Somebody runs a command in a terminal opened through Forge (Linux nodes with a current agent).",
+    ),
     state(
         NODE_AGENT_STATUS,
         &["online", "offline", "pending"],
@@ -463,7 +474,15 @@ pub struct AlertTemplate {
     pub subject: String,
     /// The scope kind a rule made from it uses.
     pub scope: ScopeKind,
-    pub spec: RuleSpec,
+    pub spec: TemplateSpec,
+}
+
+/// A template's condition: of measured values, or of terminal events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TemplateSpec {
+    Measured(RuleSpec),
+    Terminal(crate::terminal::TerminalRule),
 }
 
 impl AlertTemplate {
@@ -516,15 +535,17 @@ fn build() -> Vec<AlertTemplate> {
     use Place::{Certificate, Database, Node, Service};
     use ScopeKind::{Certificates, Installations, Servers, Services};
     use Severity::{Critical, Info, Major, Warning};
-    let t = |id: &str, place, name: &str, description: &str, severity, subject: &str, scope, spec| AlertTemplate {
-        id: id.to_owned(),
-        place,
-        name: name.to_owned(),
-        description: description.to_owned(),
-        severity,
-        subject: subject.to_owned(),
-        scope,
-        spec,
+    let t = |id: &str, place, name: &str, description: &str, severity, subject: &str, scope, spec: RuleSpec| {
+        AlertTemplate {
+            id: id.to_owned(),
+            place,
+            name: name.to_owned(),
+            description: description.to_owned(),
+            severity,
+            subject: subject.to_owned(),
+            scope,
+            spec: TemplateSpec::Measured(spec),
+        }
     };
     let disk_filling = spec(th(Cmp::Gt, 85.0), sustained(5), plain());
     let mem_pressure = spec(th(Cmp::Gt, 90.0), sustained(10), recover(th(Cmp::Lt, 85.0), 0));
@@ -791,15 +812,19 @@ fn build() -> Vec<AlertTemplate> {
     ]
 }
 
+fn all() -> impl Iterator<Item = AlertTemplate> {
+    build().into_iter().chain(crate::terminal::templates())
+}
+
 /// Every template, optionally only one place's. `Place::Any` lists all.
 #[must_use]
 pub fn templates(place: Option<Place>) -> Vec<AlertTemplate> {
-    build().into_iter().filter(|t| place.is_none_or(|p| p == Place::Any || p == t.place)).collect()
+    all().filter(|t| place.is_none_or(|p| p == Place::Any || p == t.place)).collect()
 }
 
 /// One template by id.
 pub fn template(id: &str) -> DomainResult<AlertTemplate> {
-    build().into_iter().find(|t| t.id == id).ok_or_else(|| DomainError::NotFound(format!("alert rule template `{id}`")))
+    all().find(|t| t.id == id).ok_or_else(|| DomainError::NotFound(format!("alert rule template `{id}`")))
 }
 
 #[cfg(test)]

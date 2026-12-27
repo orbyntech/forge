@@ -3336,6 +3336,23 @@ A terminal or exec request that carries both a bearer token and a session
 cookie is refused with `400`. Sessions live in the server process: a server
 restart ends them, and the list shows sessions of this server only.
 
+### Command log
+
+[Terminals and the commands run in them](/docs/guides/watch-terminals/). Paths
+are under `/api/v1`.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/command-log/sessions` | `audit.read` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, started_at, ended_at?}` |
+| GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it |
+| POST | `/command-log/preview` | `audit.read` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
+
+Query of both lists: `workspace`, `mine`, `user`, `server`, `session`,
+`environment` (ids), `kind` (`terminal`, `container` or `exec`), `since` and
+`until` (epoch ms), `before` (the `next` of the previous page) and `limit`
+(1–500, default `100`). For commands also `q` (text in the command) and
+`started=true` (also commands that other commands started).
+
 ## Port tunnels
 
 [Port tunnels](/docs/concepts/port-tunnels/) forward a local port to a service's
@@ -3440,11 +3457,11 @@ Alert rules and alarms ([concept](/docs/concepts/alerts/)). Paths are under
 | GET | `/alert-rules/{id}` | `alert.view` — the rule plus `condition`, a plain description such as `is offline` or `> 85 for 30 min` |
 | PUT | `/alert-rules/{id}` | `alert.manage` — same body. A changed `subject`, `scope`, `spec` or `enabled` starts a new `revision`; firing alarms of the old one end on the next pass. Name, description and severity keep the revision. Audited as `alert.rule.update` |
 | DELETE | `/alert-rules/{id}` | `alert.manage` → `204`. Its alarms stay; firing ones end ("the rule was deleted"). Audited as `alert.rule.delete` |
-| GET | `/alert-subjects?workspace=<id>` | `alert.view` on the workspace — `{subjects, seen_health}`: every subject a rule can watch (`{subject, pattern, kind, states?, unit?, scopes, source, description}`; `kind` is `number` or `state`, `source` `agent`, `probe` or `control_plane`, `pattern` `true` for `health.<purpose>.{check}`) and the concrete `health.*` subjects observed on the workspace's services (sorted, at most 200). See the [subjects table](/docs/concepts/alerts/#subjects) |
+| GET | `/alert-subjects?workspace=<id>` | `alert.view` on the workspace — `{subjects, seen_health}`: every subject a rule can watch (`{subject, pattern, kind, states?, unit?, scopes, source, description}`; `kind` is `number`, `state` or `event`, `source` `agent`, `probe` or `control_plane`, `pattern` `true` for `health.<purpose>.{check}`) and the concrete `health.*` subjects observed on the workspace's services (sorted, at most 200). See the [subjects table](/docs/concepts/alerts/#subjects) |
 | GET | `/alert-rule-templates?place=<place>` | `alert.view` on the workspace — the [rule templates](/docs/reference/alert-rule-templates/): `{id, place, name, description, severity, subject, scope, spec}`. `place` is `node`, `service`, `database`, `certificate` or `any` (default: all); another value answers `400` |
 | GET | `/alarms?workspace=&active=&rule=&server=&since=&until=&before=&limit=` | `alert.view` on the workspace, and `view` on each alarm's resource (others are left out): for an installation's alarm `view` on its node, for a certificate's `view` on the workspace. Newest first; `active=true` only firing; `since` and `until` (epoch ms) bound `fired_at` (`since` inclusive, `until` exclusive); `before` is a cursor, `<fired_at ms>:<alarm id>` of the last alarm of the previous page, or a plain epoch ms that acts as `until` (`400` otherwise); `limit` 1–500, default `100` |
 | GET | `/alarms/stats?workspace=&since=` | `alert.view` and `view` on the workspace — `{per_day, per_rule, mttr_ms, deliveries}` (below) |
-| GET | `/alarms/{id}` | `alert.view` + `view` on the resource (else `404`) — the alarm plus `events[]` (`{at, kind, actor?, detail}`; kinds `fired`, `resolved`, `ended`, `acknowledged`, `unacknowledged`, `note`) |
+| GET | `/alarms/{id}` | `alert.view` + `view` on the resource (else `404`) — the alarm plus `events[]` (`{at, kind, actor?, detail}`; kinds `fired`, `matched` (a terminal rule matched again), `resolved`, `ended`, `acknowledged`, `unacknowledged`, `note`) |
 | POST | `/alarms/{id}/acknowledge` | `alert.manage` — optional `{note}` (≤ 2000 characters). The alarm keeps its state. Audited as `alert.alarm.acknowledge` |
 | POST | `/alarms/{id}/unacknowledge` | `alert.manage`. Audited as `alert.alarm.unacknowledge` |
 | POST | `/alarms/{id}/notes` | `alert.manage` — `{note}` (1–2000 characters) → `204`. Audited as `alert.alarm.note` |
@@ -3483,7 +3500,7 @@ the whole workspace, whatever resources the caller can see.
 | `severity` | string | `info`, `warning`, `major` or `critical` |
 | `scope` | object | `{"kind": <kind>, "ids": [...]}`; no `ids` or `[]`: every resource of that kind in the workspace. At most 500 ids. `servers` (node ids of the workspace), `services` (service ids), `installations` (package installation ids of the workspace, databases included) or `certificates` (uploaded ingress certificate ids of the workspace) |
 | `subject` | string | A subject from [`GET /alert-subjects`](/docs/concepts/alerts/#subjects) that applies to the scope's kind, such as `node.agent.status`, `node.disk.max_used_percent`, `package.state` or `health.readiness.<check>`. An unknown subject answers `400` (with "did you mean" for a near miss), and so does one for another scope kind. An unknown `node.*` subject is accepted for a `servers` scope, for measurements of newer agents |
-| `spec` | object | `{trigger, mode, recovery}` below |
+| `spec` | object | `{trigger, mode, recovery}` below. For `terminal.open` and `terminal.command`: the terminal `spec` below |
 
 **`spec`:**
 
@@ -3492,6 +3509,15 @@ the whole workspace, whatever resources the caller can see.
 | `trigger` | `{"kind": "threshold", "cmp": "gt"\|"ge"\|"lt"\|"le"\|"eq"\|"ne", "value": <number>}`, `{"kind": "state_in", "states": [...]}` or `{"kind": "state_not_in", "states": [...]}` (1–32 states of 1–64 characters) |
 | `mode` | `{"mode": "immediate"}`; `{"mode": "sustained", "for_ms": <1000–86400000>}`; `{"mode": "window_average", "window_ms", "min_coverage_pct": <1–100>}` (numbers only); `{"mode": "repeated", "count": <1–1000>, "window_ms", "min_spacing_ms"}`; `{"mode": "any_in_window", "window_ms"}` |
 | `recovery` | `{"condition": <trigger shape> \| null, "hold_ms": <0–86400000>}`. Without a condition: the trigger no longer holds |
+
+**`spec` of `terminal.open` and `terminal.command`:**
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `conditions` | array | `[]` | At most 20 of `{field, op, pattern}`; all must hold. `field` is `command`, `account`, `person`, `login`, `node`, `environment`, `service`, `container` or `kind`; `op` is `matches` or `not_matches`; `pattern` is a regular expression of 1–500 characters. `terminal.command` needs a condition on `command`; `terminal.open` takes none on `command` or `account` |
+| `include_started` | bool | `false` | Also compare commands that other commands started |
+| `show_command` | bool | `false` | Put the command into the alarm and its messages |
+| `quiet_minutes` | integer | `15` | 1–1440. Minutes without a match until a `terminal.command` alarm resolves |
 
 **Alarm fields:** `id`, `workspace_id`, `rule_id`, `rule_revision`,
 `title` (the rule's name when it fired), `severity`, `fingerprint`,

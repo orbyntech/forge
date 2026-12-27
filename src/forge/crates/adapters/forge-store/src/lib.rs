@@ -16,6 +16,7 @@ mod audit;
 mod certificates;
 mod cluster_profiles;
 mod clusters;
+mod command_log;
 mod connectors;
 mod deploy;
 mod deploy_feed;

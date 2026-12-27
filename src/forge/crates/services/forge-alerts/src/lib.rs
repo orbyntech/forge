@@ -22,6 +22,7 @@ pub mod notifying;
 pub mod rules;
 pub mod silence;
 pub mod stats;
+pub mod terminal;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -72,6 +73,15 @@ pub fn parse_spec(spec: &serde_json::Value) -> Result<RuleSpec, String> {
     Ok(s)
 }
 
+/// Checks the condition of a rule about `subject` and puts it in words.
+pub fn describe_spec(subject: &str, spec: &serde_json::Value) -> DomainResult<String> {
+    if terminal::is_terminal(subject) {
+        return Ok(terminal::TerminalRule::parse(subject, spec)?.describe());
+    }
+
+    parse_spec(spec).map(|s| s.describe()).map_err(DomainError::Invalid)
+}
+
 /// Whether a resource is in a rule's scope.
 #[must_use]
 pub fn in_scope(scope: &RuleScope, resource: &EntityRef) -> bool {
@@ -120,6 +130,8 @@ impl Evaluator {
             .list_rules(None)
             .await?
             .into_iter()
+            // Terminal rules act on events, on their own (D-325).
+            .filter(|r| !terminal::is_terminal(&r.subject))
             .filter_map(|r| match parse_spec(&r.spec) {
                 Ok(s) => Some((r, s)),
                 Err(e) => {
@@ -131,7 +143,7 @@ impl Evaluator {
             .collect();
         let mut trackers: HashMap<String, (i64, Tracker)> = HashMap::new();
 
-        for (fp, rev, v) in self.state.trackers().await? {
+        for (fp, rev, v) in self.state.trackers().await?.into_iter().filter(|(fp, ..)| !terminal::owns(fp)) {
             if let Ok(t) = serde_json::from_value::<Tracker>(v) {
                 trackers.insert(fp, (rev, t));
             }

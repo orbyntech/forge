@@ -1,0 +1,231 @@
+// The command log (D-325): terminals opened through Forge and the commands
+// run in them, cursor-paged and newest first, and what a terminal alert rule
+// would have matched.
+
+import { type QueryKey, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+
+import type { TerminalSpec } from "./alerts";
+import { AUDIT_RANGES } from "./audit";
+import { ApiError, get, post } from "./client";
+
+export const SESSION_KINDS = ["terminal", "container", "exec"] as const;
+/** A shell on a node, a shell in a container, or one command on a node. */
+export type SessionKind = (typeof SESSION_KINDS)[number];
+
+export interface NamedRef {
+  id: string;
+  name: string;
+}
+
+/** One terminal somebody opened; names are the ones it had then. */
+export interface TerminalSession {
+  id: string;
+  user_id: string;
+  person: string;
+  kind: SessionKind;
+  /** `console` or `cli`. */
+  client: string;
+  node: NamedRef;
+  /** The account on the node; empty for a container shell through the agent. */
+  login: string;
+  container: string | null;
+  /** The service or stack the container belongs to. */
+  service: NamedRef | null;
+  /** The container's environment, or every environment that runs on the node. */
+  environments: NamedRef[];
+  /** Whether the node records the commands. */
+  recorded: boolean;
+  started_at: number;
+  ended_at: number | null;
+}
+
+/** One command, with its terminal. Secrets were masked on the node. */
+export interface CommandRow {
+  id: string;
+  session_id: string;
+  at: number;
+  command: string;
+  directory: string;
+  /** The account it ran as. */
+  account: string;
+  /** Somebody typed it; otherwise another command started it. */
+  typed: boolean;
+  truncated: boolean;
+  /** Commands left out before this one. */
+  skipped: number;
+  session: TerminalSession;
+}
+
+interface Page<T> {
+  items: T[];
+  /** Sent as `before` for the next, older page; null on the last one. */
+  next: string | null;
+}
+
+/** What the Commands and Terminals tabs filter on (also their URL search). */
+export interface CommandLogFilter {
+  /** Text in the command. Commands only. */
+  q?: string;
+  /** A user id. */
+  person?: string;
+  /** A node id. */
+  node?: string;
+  /** An environment id. */
+  env?: string;
+  kind?: SessionKind;
+  /** One terminal session. */
+  session?: string;
+  /** Also commands that other commands started. Commands only. */
+  started?: boolean;
+  /** A key of `AUDIT_RANGES`, `all`, or undefined for a custom window (`since`/`until`). */
+  range?: string;
+  since?: number;
+  until?: number;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const isKind = (v: unknown): v is SessionKind => SESSION_KINDS.some((k) => k === v);
+
+function normRef(v: unknown): NamedRef | null {
+  const r = rec(v);
+  return str(r.id) ? { id: str(r.id), name: str(r.name) || str(r.id).slice(0, 8) } : null;
+}
+
+/** Defaults every field, so a partial answer cannot break the page. */
+export function normSession(v: unknown): TerminalSession {
+  const s = rec(v);
+  return {
+    id: str(s.id),
+    user_id: str(s.user_id),
+    person: str(s.person),
+    kind: isKind(s.kind) ? s.kind : "terminal",
+    client: str(s.client),
+    node: normRef(s.node) ?? { id: "", name: "" },
+    login: str(s.login),
+    container: str(s.container) || null,
+    service: normRef(s.service),
+    environments: (Array.isArray(s.environments) ? s.environments : []).flatMap((e) => normRef(e) ?? []),
+    recorded: s.recorded === true,
+    started_at: num(s.started_at),
+    ended_at: num(s.ended_at) || null,
+  };
+}
+
+/** Defaults every field, like {@link normSession}. */
+export function normCommand(v: unknown): CommandRow {
+  const c = rec(v);
+  return {
+    id: str(c.id),
+    session_id: str(c.session_id),
+    at: num(c.at),
+    command: str(c.command),
+    directory: str(c.directory),
+    account: str(c.account),
+    typed: c.typed !== false,
+    truncated: c.truncated === true,
+    skipped: num(c.skipped),
+    session: normSession(c.session),
+  };
+}
+
+/** Parses the page's URL search; unknown values are dropped. The default window is 24 hours, or all time for one terminal. */
+export function parseCommandLogSearch(s: { q?: string; person?: string; node?: string; env?: string; kind?: string; session?: string; started?: boolean; range?: string; since?: number; until?: number }): CommandLogFilter {
+  const range = s.range === "all" || AUDIT_RANGES.some((r) => r.key === s.range) ? s.range : undefined;
+  return {
+    q: s.q || undefined,
+    person: s.person || undefined,
+    node: s.node || undefined,
+    env: s.env || undefined,
+    kind: isKind(s.kind) ? s.kind : undefined,
+    session: s.session || undefined,
+    started: s.started || undefined,
+    range: range ?? (s.since || s.until ? undefined : s.session ? "all" : "24h"),
+    since: range ? undefined : s.since,
+    until: range ? undefined : s.until,
+  };
+}
+
+/** Rows per request; the server allows 500. */
+const PAGE_SIZE = 100;
+
+/** The API's query string; a relative window counts back from `now`. */
+export function commandLogParams(what: "sessions" | "commands", f: CommandLogFilter, before?: string, now = Date.now()): string {
+  const p = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  const preset = AUDIT_RANGES.find((r) => r.key === f.range);
+  const put = (k: string, v: string | number | undefined) => v && p.set(k, String(v));
+  put("since", preset ? now - preset.ms : f.since);
+  put("until", preset ? undefined : f.until);
+  put("user", f.person);
+  put("server", f.node);
+  put("environment", f.env);
+  put("kind", f.kind);
+  put("session", f.session);
+  if (what === "commands") {
+    put("q", f.q?.trim());
+    if (f.started) p.set("started", "true");
+  }
+  put("before", before);
+  return p.toString();
+}
+
+const commandLogKeys = {
+  list: (what: "sessions" | "commands", f: CommandLogFilter) =>
+    ["command-log", what, f.q?.trim() ?? "", f.person ?? "", f.node ?? "", f.env ?? "", f.kind ?? "", f.session ?? "", !!f.started, f.range ?? "", f.since ?? 0, f.until ?? 0] as const,
+  session: (id: string | undefined) => ["command-log", "session", id ?? ""] as const,
+};
+
+const retry = (n: number, e: Error) => !(e instanceof ApiError && e.status < 500) && n < 2;
+
+function usePages<T>(what: "sessions" | "commands", queryKey: QueryKey, f: CommandLogFilter, norm: (v: unknown) => T, everyMs: number | false) {
+  return useInfiniteQuery({
+    queryKey,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }): Promise<Page<T>> => {
+      const r = rec(await get<unknown>(`/api/v1/command-log/${what}?${commandLogParams(what, f, pageParam)}`));
+      return { items: (Array.isArray(r.items) ? r.items : []).map(norm), next: str(r.next) || null };
+    },
+    getNextPageParam: (last) => last.next ?? undefined,
+    refetchInterval: everyMs,
+    staleTime: 10_000,
+    retry,
+  });
+}
+
+/** Matching commands, newest first; `live` polls every 5 s. */
+export const useCommands = (f: CommandLogFilter, live: boolean) => usePages("commands", commandLogKeys.list("commands", f), f, normCommand, live ? 5_000 : false);
+
+/** Matching terminals, newest first; refreshed so that open ones show their end. */
+export const useTerminalSessions = (f: CommandLogFilter) => usePages("sessions", commandLogKeys.list("sessions", f), f, normSession, 30_000);
+
+/** One terminal by id; null when the log does not have it. */
+export const useTerminalSession = (id: string | undefined) =>
+  useQuery({
+    queryKey: commandLogKeys.session(id),
+    enabled: !!id,
+    queryFn: async (): Promise<TerminalSession | null> => {
+      const r = rec(await get<unknown>(`/api/v1/command-log/sessions?${commandLogParams("sessions", { session: id, range: "all" })}`));
+      return Array.isArray(r.items) && r.items[0] ? normSession(r.items[0]) : null;
+    },
+    refetchInterval: (q) => (q.state.data && !q.state.data.ended_at ? 30_000 : false),
+    retry,
+  });
+
+/** What a `terminal.command` rule would have matched. */
+export interface RulePreview {
+  /** How many of the latest commands were compared. */
+  compared: number;
+  matched: number;
+  /** The latest matches, at most ten. */
+  examples: CommandRow[];
+}
+
+/** Tries a rule's condition on the latest commands; changes nothing. */
+export const usePreviewRule = () =>
+  useMutation({
+    mutationFn: async (spec: TerminalSpec): Promise<RulePreview> => {
+      const r = rec(await post<unknown>("/api/v1/command-log/preview", { spec }));
+      return { compared: num(r.compared), matched: num(r.matched), examples: (Array.isArray(r.examples) ? r.examples : []).map(normCommand) };
+    },
+  });

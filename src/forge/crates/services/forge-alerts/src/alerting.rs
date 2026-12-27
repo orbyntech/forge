@@ -220,6 +220,8 @@ async fn observed(observations: &dyn ObservationQuery, subject: &str) -> DomainR
 #[derive(Debug, Clone)]
 pub struct AlertLoop {
     pub evaluator: Evaluator,
+    /// Resolves the alarms of terminal rules.
+    pub terminal: crate::terminal::TerminalRules,
     pub clock: Arc<dyn Clock>,
     pub interval: Duration,
 }
@@ -240,6 +242,10 @@ pub async fn run(l: AlertLoop, mut shutdown: watch::Receiver<bool>) {
             }
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, "alert pass failed"),
+        }
+
+        if let Err(e) = l.terminal.settle().await {
+            tracing::warn!(error = %e, "resolving terminal alarms failed");
         }
     }
 }

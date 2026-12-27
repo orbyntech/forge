@@ -278,7 +278,7 @@ When the agent's root helper starts, it adds these lines to the same
 Forge-managed block and writes the node's id to `/etc/ssh/forge_node_id`:
 
 ```text
-AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u
+AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u %i
 AuthorizedPrincipalsCommandUser nobody
 ```
 
@@ -305,6 +305,9 @@ then on. Remove the two lines to go back, or keep your CA on other nodes.
 - Same-origin, CSRF-checked WebSocket. Cookies alone cannot open a
   shell. The CLI sends its token in the `Authorization` header, never in the
   URL, and a request with both a token and a cookie is refused.
+- Recorded. The commands run in a terminal are kept, and you can
+  [get alerts on them](/docs/guides/watch-terminals/). That page also lists
+  what is not recorded.
 - Audited. `terminal.open` and `terminal.close` (duration, bytes in and
   out, reason) are written to the audit log. Root login stays whatever the
   node's `sshd_config` allows (`PermitRootLogin no` keeps it off).
@@ -334,6 +337,7 @@ then on. Remove the two lines to go back, or keep your CA on other nodes.
 
 ## Next steps
 
+- [See and watch terminal commands](/docs/guides/watch-terminals/)
 - [Multi-factor authentication](/docs/guides/mfa/)
 - [Roles and access](/docs/guides/roles-and-access/)
 - [Add nodes](/docs/guides/add-nodes/)

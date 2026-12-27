@@ -154,6 +154,47 @@ pub struct Heartbeat {
     /// older agents.
     #[prost(message, repeated, tag = "15")]
     pub container_exits: Vec<ContainerExit>,
+    /// Commands run in terminals Forge opened (D-325), oldest first, at most
+    /// [`MAX_SESSION_COMMANDS`]. Empty from older agents.
+    #[prost(message, repeated, tag = "16")]
+    pub session_commands: Vec<SessionCommand>,
+}
+
+/// Most commands in one heartbeat; the rest waits for the next.
+pub const MAX_SESSION_COMMANDS: usize = 200;
+
+/// One command run in a terminal Forge opened. Secrets are masked on the
+/// node.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, prost::Message)]
+pub struct SessionCommand {
+    /// The run of the node's recorder, and the command's place in it.
+    #[prost(string, tag = "1")]
+    pub run: String,
+    #[prost(uint64, tag = "2")]
+    pub seq: u64,
+    /// The terminal session's id.
+    #[prost(string, tag = "3")]
+    pub session: String,
+    /// The node's time, epoch ms.
+    #[prost(int64, tag = "4")]
+    pub at_ms: i64,
+    #[prost(string, tag = "5")]
+    pub command: String,
+    /// The working directory.
+    #[prost(string, tag = "6")]
+    pub directory: String,
+    /// The account it ran as (a number in a container).
+    #[prost(string, tag = "7")]
+    pub account: String,
+    /// Somebody typed it; otherwise another command started it.
+    #[prost(bool, tag = "8")]
+    pub typed: bool,
+    #[prost(bool, tag = "9")]
+    pub truncated: bool,
+    /// Commands left out before this one: too many at once, or over before
+    /// they could be read.
+    #[prost(uint32, tag = "10")]
+    pub skipped: u32,
 }
 
 /// Most container exits in one heartbeat; the rest waits for the next.

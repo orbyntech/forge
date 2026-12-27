@@ -12,6 +12,7 @@ mod activity;
 mod alerts;
 mod analytics_queries;
 mod audit;
+mod command_log;
 mod connectors;
 mod console_fields;
 mod deploy;

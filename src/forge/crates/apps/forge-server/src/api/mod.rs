@@ -17,6 +17,7 @@ pub mod branding;
 pub(crate) mod cert_renewal;
 mod certificates;
 mod clusters;
+mod command_log;
 pub(crate) mod connectors;
 mod console;
 mod container_telemetry;
@@ -321,6 +322,9 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/containers/{container_id}/shell/check", get(terminal::container_shell_check))
         .route("/terminal-sessions", get(remote_sessions::list))
         .route("/terminal-sessions/{id}/revoke", post(remote_sessions::revoke))
+        .route("/command-log/sessions", get(command_log::sessions))
+        .route("/command-log/commands", get(command_log::commands))
+        .route("/command-log/preview", post(command_log::preview))
         .route("/ssh/ca", get(terminal::ca))
         .route("/servers/{id}/containers", post(containers::run))
         .route("/servers/{id}/metrics", get(telemetry::metrics))

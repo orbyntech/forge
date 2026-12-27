@@ -27,7 +27,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use crate::common::*;
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub(crate) type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// What the in-memory helper saw.
 #[derive(Debug, Default)]
@@ -40,7 +40,7 @@ struct Seen {
 /// resizes and exits with 3 on `exit 3`. Container `hang` never answers
 /// (an agent that does not know the command).
 #[derive(Debug, Clone, Default)]
-struct FakeHelper {
+pub(crate) struct FakeHelper {
     seen: Arc<Mutex<Seen>>,
 }
 
@@ -48,7 +48,10 @@ struct FakeHelper {
 impl CommandExecutor for FakeHelper {
     async fn execute(&self, cmd: &forge_proto::Command, _: &SignedCommand) -> Result<Value, CommandError> {
         Ok(match cmd {
-            forge_proto::Command::CollectFacts(_) => json!({ "os": "linux", "container_exec": true }),
+            forge_proto::Command::CollectFacts(_) => {
+                json!({ "os": "linux", "container_exec": true, "command_log": true })
+            }
+            forge_proto::Command::ContainerAction(c) if c.op == "inspect" => json!({ "id": c.id, "name": "/web-1" }),
             _ => json!({}),
         })
     }
@@ -102,7 +105,11 @@ impl CommandExecutor for FakeHelper {
 }
 
 /// A real agent with the in-memory helper, online, its facts collected.
-async fn node(h: &Harness, admin: &Client, helper: FakeHelper) -> (String, tokio::sync::watch::Sender<bool>) {
+pub(crate) async fn node(
+    h: &Harness,
+    admin: &Client,
+    helper: FakeHelper,
+) -> (String, tokio::sync::watch::Sender<bool>) {
     let (_, tok) = admin.post("/api/v1/enrollment-tokens", json!({"ttl_minutes": 10})).await;
     let dir = tempfile::tempdir().unwrap();
     let paths = StatePaths::new(dir.path());
@@ -131,14 +138,14 @@ async fn node(h: &Harness, admin: &Client, helper: FakeHelper) -> (String, tokio
     panic!("facts never arrived");
 }
 
-async fn api_key(c: &Client) -> String {
+pub(crate) async fn api_key(c: &Client) -> String {
     let (s, key) = c.post("/api/v1/api-keys", json!({"name": "cli", "expires_days": 1})).await;
     assert_eq!(s, StatusCode::CREATED, "{key}");
 
     key["secret"].as_str().unwrap().to_owned()
 }
 
-async fn shell(base: &str, node: &str, container: &str, token: &str) -> Socket {
+pub(crate) async fn shell(base: &str, node: &str, container: &str, token: &str) -> Socket {
     let url = format!(
         "{}/api/v1/servers/{node}/containers/{container}/shell?cols=90&rows=20",
         base.replacen("http", "ws", 1)
@@ -150,7 +157,7 @@ async fn shell(base: &str, node: &str, container: &str, token: &str) -> Socket {
 }
 
 /// The next JSON status frame (output frames are collected into `out`).
-async fn status(ws: &mut Socket, out: &mut Vec<u8>) -> Value {
+pub(crate) async fn status(ws: &mut Socket, out: &mut Vec<u8>) -> Value {
     loop {
         match tokio::time::timeout(Duration::from_secs(20), ws.next()).await.unwrap().unwrap().unwrap() {
             Message::Text(t) => return serde_json::from_str(t.as_str()).unwrap(),

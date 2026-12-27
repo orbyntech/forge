@@ -53,6 +53,7 @@ the bottom of every page.
 | Certificates | Renewed, failed to renew, uploaded or deleted |
 | Configuration | Services, stacks, environments, sites, settings, webhooks, registries and alert rules are created, changed or deleted |
 | Updates | A newer version of an installed package is available |
+| Terminals | Somebody opens a terminal on a node or a shell in a container. Commands are not shown |
 | Nodes | A node goes offline, comes back or is drained |
 
 The panel never shows a job's payload or output, because both can hold

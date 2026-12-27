@@ -56,6 +56,8 @@ pub struct Remote {
     pub links: Arc<TunnelLinks>,
     /// Open browser terminals and container shells.
     pub remote_sessions: RemoteSessions,
+    /// The record of terminals and their commands (D-325).
+    pub command_log: Arc<forge_command_log::CommandLog>,
     /// Docker endpoints on the nodes.
     pub docker: Arc<DockerEngines>,
     /// Container shells waiting for their node to dial back (D-114).

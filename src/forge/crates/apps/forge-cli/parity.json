@@ -264,6 +264,8 @@
     "GET /api/v1/system/update/releases": "forge system releases",
     "GET /api/v1/tags/{kind}/{id}": "forge nodes tags",
     "PUT /api/v1/tags/{kind}/{id}": "forge nodes tags",
+    "GET /api/v1/command-log/sessions": "forge sessions history",
+    "GET /api/v1/command-log/commands": "forge sessions commands",
     "GET /api/v1/tenants": "forge tenants list",
     "POST /api/v1/tenants": "forge tenants create",
     "GET /api/v1/terminal-sessions": "forge sessions list",
@@ -427,6 +429,7 @@
     "PUT /api/v1/environments/{id}": "renaming an environment is a console action; `forge api call`",
     "DELETE /api/v1/environments/{id}": "deleting an environment is a console action; `forge api call`",
     "PUT /api/v1/environments/{id}/project": "attaching a legacy environment to a project is a one-off console action; `forge api call`",
+    "POST /api/v1/command-log/preview": "tries a rule while it is written in the console; `forge api call`",
     "GET /api/v1/audit/actions": "action-type list for the console filter; `forge api call`",
     "GET /api/v1/audit/histogram": "entries over time by outcome for the console's audit chart; `forge api call`",
     "POST /api/v1/services/{id}/health/validate": "used by the console's health check editor; `forge api call`",
@@ -580,6 +583,17 @@
       "total": "always requested: the footer shows the total",
       "q": "the console's free-text search; `forge api call` (the CLI filters with --action, --actor and --resource)",
       "buckets": "only read by /audit/histogram"
+    },
+    "GET /api/v1/command-log/sessions": {
+      "server": "--node",
+      "q": "only read by /command-log/commands",
+      "started": "only read by /command-log/commands",
+      "before": "followed until the requested page is covered"
+    },
+    "GET /api/v1/command-log/commands": {
+      "server": "--node",
+      "q": "--search",
+      "before": "followed until the requested page is covered"
     },
     "GET /api/v1/files/grants": {
       "_command": "forge nodes files sftp list",

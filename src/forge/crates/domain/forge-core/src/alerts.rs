@@ -205,7 +205,8 @@ pub struct Alarm {
 pub struct AlarmEvent {
     pub alarm_id: AlarmId,
     pub at: Timestamp,
-    /// `fired`, `resolved`, `ended`, `acknowledged`, `unacknowledged`, `note`.
+    /// `fired`, `resolved`, `ended`, `acknowledged`, `unacknowledged`, `note`,
+    /// `matched` (another match of a terminal rule, D-325).
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<Principal>,

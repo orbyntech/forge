@@ -815,6 +815,7 @@ impl Services {
             allowed_hosts,
         });
         let activity = crate::live_events::feed(&platform);
+        let command_log = crate::command_log::log(&platform, node_rpc.clone());
         let sign_in = crate::api::areas::SignInState::new(crate::api::areas::SignInHandles {
             config: platform.config.clone(),
             clock: platform.clock.clone(),
@@ -1347,6 +1348,7 @@ impl Services {
             links,
             tunnels,
             remote_sessions: remote_sessions.clone(),
+            command_log,
             docker: docker.clone(),
             container_shells: Arc::new(forge_remote::container_exec::ContainerShells::new(
                 platform.clock.clone(),

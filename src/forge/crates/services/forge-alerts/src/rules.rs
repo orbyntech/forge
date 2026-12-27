@@ -113,7 +113,7 @@ impl AlertRules {
         // A typo would never fire: the subject must be one Forge produces,
         // for this scope (D-118).
         catalog::check_subject(&r.subject, r.scope.kind())?;
-        crate::parse_spec(&r.spec).map_err(DomainError::Invalid)?;
+        crate::describe_spec(&r.subject, &r.spec)?;
 
         self.check_scope_ids(ws, &r.scope).await
     }

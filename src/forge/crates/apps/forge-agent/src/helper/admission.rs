@@ -284,6 +284,7 @@ impl HelperRequest {
                 | Self::StackStates {}
                 | Self::AppStates {}
                 | Self::ContainerExits { .. }
+                | Self::SessionCommands { .. }
         )
     }
 }

@@ -32,6 +32,9 @@ pub struct HelperCapabilities {
     /// Container shells: only with a pinned helper (D-114).
     #[serde(default)]
     pub container_exec: bool,
+    /// Records the commands of terminals Forge opens (D-325).
+    #[serde(default)]
+    pub command_log: bool,
     /// Self-update on this host; `None` from older helpers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_update: Option<forge_proto::facts::SelfUpdateCapability>,

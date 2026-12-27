@@ -1,12 +1,13 @@
 ---
 title: forge sessions
-description: The forge sessions commands that list open terminal and exec sessions and end one.
+description: The forge sessions commands that list open terminal and exec sessions, end one, and read which terminals were opened and what was run in them.
 sidebar:
   order: 25
 ---
 
 `forge sessions` lists the terminal and exec sessions that are open right
-now, from the console and the CLI, and ends one on demand. For how sessions
+now, from the console and the CLI, and ends one on demand. It also reads the
+record of past terminals and their commands. For how sessions
 open and stay safe, see [Browser terminal (SSH)](/docs/guides/terminal/). Every
 command takes the [global flags](/docs/reference/cli/#global-flags).
 
@@ -15,6 +16,8 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 | Command | What it does |
 | --- | --- |
 | [`forge sessions list`](#forge-sessions-list) | Lists your open sessions, or everyone's with `--all` |
+| [`forge sessions history`](#forge-sessions-history) | Lists terminals that were opened |
+| [`forge sessions commands`](#forge-sessions-commands) | Lists commands run in terminals |
 | [`forge sessions revoke`](#forge-sessions-revoke) | Ends an open session within a second |
 
 ### forge sessions list
@@ -38,8 +41,7 @@ forge sessions list [--all]
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 
 The list holds sessions that are open at this moment. Ended sessions are not
-listed; their start and end are in the audit log (`terminal.open`,
-`terminal.close`, `terminal.exec`, `terminal.exec_close`).
+listed; use [`forge sessions history`](#forge-sessions-history).
 
 **Examples**
 
@@ -91,6 +93,110 @@ Exit codes:
 **See also**: [`forge sessions revoke`](#forge-sessions-revoke),
 [`forge nodes terminal`](/docs/reference/cli/nodes/#forge-nodes-terminal),
 [`forge nodes exec`](/docs/reference/cli/nodes/#forge-nodes-exec).
+
+### forge sessions history
+
+Lists terminals that were opened, newest first. Needs `audit.read` on the
+workspace, for example **Auditor**; with `--mine` any signed-in user can list
+their own.
+
+**Synopsis**
+
+```text
+forge sessions history [--mine] [--user <id>] [--node <node>] [--environment <id>] [--kind <kind>] [--since <when>] [--until <when>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--mine` | flag | off | no | Only your own terminals | `--mine` |
+| `--user <id>` | id | everyone | no | Only this person's terminals | `--user <user-id>` |
+| `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
+| `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
+| `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
+| `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
+| `--since <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
+| `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
+| `--all` | flag | off | no | Every row, on one page | `--all` |
+
+**Examples**
+
+```sh
+# Who opened a terminal in the last week
+forge sessions history --since 7d
+
+# Container shells on one node
+forge sessions history --node <node-name> --kind container
+```
+
+**Output**
+
+The table shows `STARTED`, `ENDED`, `PERSON`, `KIND`, `NODE`, `CONTAINER`,
+`LOGIN`, `RECORDED` and `ID`. `RECORDED` says whether the node records
+commands. JSON carries every field of the
+[API](/docs/reference/rest-api/#command-log).
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `4`: without `audit.read` and without `--mine`.
+
+**See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).
+
+### forge sessions commands
+
+Lists commands run in terminals, newest first, with the same permission as
+[`forge sessions history`](#forge-sessions-history).
+
+**Synopsis**
+
+```text
+forge sessions commands [--search <text>] [--started] [--mine] [--user <id>] [--node <node>] [--environment <id>] [--session <id>] [--since <when>] [--until <when>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--search <text>` | string | — | no | Only commands with this text in them, in any case | `--search systemctl` |
+| `--started` | flag | off | no | Also commands that scripts and other commands started | `--started` |
+| `--mine` | flag | off | no | Only your own terminals | `--mine` |
+| `--user <id>` | id | everyone | no | Only this person's terminals | `--user <user-id>` |
+| `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
+| `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
+| `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
+| `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
+| `--since <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
+| `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
+| `--all` | flag | off | no | Every row, on one page | `--all` |
+
+**Examples**
+
+```sh
+# What was run on a node today
+forge sessions commands --node <node-name> --since 1d
+
+# Everything one terminal did, scripts included
+forge sessions commands --session <session-id> --started --all
+```
+
+**Output**
+
+The table shows `AT`, `PERSON`, `NODE`, `CONTAINER`, `ACCOUNT`, `DIRECTORY` and
+`COMMAND`. JSON carries every field of the
+[API](/docs/reference/rest-api/#command-log).
+
+Exit codes are those of [`forge sessions history`](#forge-sessions-history).
+
+**See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).
 
 ### forge sessions revoke
 

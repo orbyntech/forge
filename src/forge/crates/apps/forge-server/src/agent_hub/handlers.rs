@@ -239,7 +239,7 @@ pub(super) async fn heartbeat(
         Err(r) => return *r,
     };
 
-    let Ok(hb) = Heartbeat::decode(body) else { return reject(StatusCode::BAD_REQUEST, "malformed heartbeat") };
+    let Ok(mut hb) = Heartbeat::decode(body) else { return reject(StatusCode::BAD_REQUEST, "malformed heartbeat") };
     let now = state.clock.now();
     if let Err(e) = state.store.record_heartbeat(server.id, now, &hb.agent_version).await {
         tracing::error!(error = %e, "heartbeat write failed");
@@ -289,6 +289,13 @@ pub(super) async fn heartbeat(
     if !hb.container_exits.is_empty() {
         let (feed, id, exits) = (state.activity.clone(), server.id, crate::live_events::exits(&hb.container_exits));
         tokio::spawn(async move { feed.container_exits(id, exits, now).await });
+    }
+
+    // Commands of terminals Forge opened (D-325).
+    if !hb.session_commands.is_empty() {
+        let commands = crate::command_log::reported(std::mem::take(&mut hb.session_commands));
+        let (log, id) = (state.remote.command_log.clone(), server.id);
+        tokio::spawn(async move { log.received(id, commands).await });
     }
 
     // Adopted systemd units: their state, and checks for new ones (D-298).

@@ -25,6 +25,7 @@ forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
 forge-activity = { path = "crates/services/forge-activity" }
+forge-command-log = { path = "crates/services/forge-command-log" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
@@ -115,7 +116,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 zstd = { version = "0.14", default-features = false }
 # File search patterns in the agent (already in the tree through other crates).
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process", "thread"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process", "thread"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk", "network", "user"] }
 
 # errors / logs / cli
