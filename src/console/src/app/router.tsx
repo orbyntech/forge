@@ -1,3 +1,4 @@
+import { NotFound } from "./NotFound";
 import { RouteError } from "./RouteError";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 
@@ -610,7 +611,7 @@ const routeTree = rootRoute.addChildren([
   stackDetail,
 ]);
 
-export const router = createRouter({ routeTree, defaultPreload: "intent", defaultErrorComponent: RouteError });
+export const router = createRouter({ routeTree, defaultPreload: "intent", defaultErrorComponent: RouteError, defaultNotFoundComponent: NotFound });
 
 declare module "@tanstack/react-router" {
   interface Register {

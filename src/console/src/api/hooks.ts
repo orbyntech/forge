@@ -126,9 +126,10 @@ function toEnvironment(x: unknown): Environment[] {
  * Every environment the caller can view, across all clusters and projects.
  * Always an array of normalized items.
  */
-export const useAllEnvironments = () =>
+export const useAllEnvironments = (enabled = true) =>
   useQuery({
     queryKey: fleetKeys.environments,
+    enabled,
     queryFn: async (): Promise<Environment[]> => {
       const r = await get<unknown>(`/api/v1/environments`);
       return Array.isArray(r) ? r.flatMap(toEnvironment) : [];
@@ -219,8 +220,8 @@ function toCluster(x: unknown): Cluster[] {
 }
 
 /** Every cluster, normalized (always an array of complete rows). */
-export const useClusters = () =>
-  useQuery({ queryKey: keys.clusters, queryFn: () => get<unknown>(`/api/v1/clusters`).then((r) => (Array.isArray(r) ? r.flatMap(toCluster) : [])) });
+export const useClusters = (enabled = true) =>
+  useQuery({ queryKey: keys.clusters, enabled, queryFn: () => get<unknown>(`/api/v1/clusters`).then((r) => (Array.isArray(r) ? r.flatMap(toCluster) : [])) });
 
 export const useServers = (enabled = true) =>
   useQuery({ queryKey: keys.servers, enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
