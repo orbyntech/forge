@@ -14,7 +14,9 @@ import { Sidebar, navActive } from "../components/Sidebar";
 import { CrumbsProvider } from "./crumbs";
 import { EventsProvider, useEvents } from "./events";
 import { capAllowed } from "./nav";
+import { NotFound } from "./NotFound";
 import { RouteGate } from "./RouteGate";
+import { isUnknownName } from "../lib/entityUrls";
 import { StepUpProvider } from "./stepUp";
 import { TerminalsProvider, useTerminals } from "./terminals";
 
@@ -97,7 +99,7 @@ function Shell() {
               ) : (
                 <div key={path}>
                   <RouteGate path={path}>
-                    <Outlet />
+                    {isUnknownName(path) ? <NotFound /> : <Outlet />}
                   </RouteGate>
                 </div>
               )}

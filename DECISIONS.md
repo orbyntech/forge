@@ -2279,3 +2279,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The agent moves to `zbus` 6.9, which fixes RUSTSEC-2026-0724: one message with an unknown header field stops a program from reading its bus connection. The CLI's credential store (`keyring`, through `secret-service` 5) still needs `zbus` 5, so the advisory is ignored with a reason, and a ban in `deny.toml` allows the old version there only.
 **Why.** The agent talks to systemd over the system bus, which every local user can reach. The CLI uses the user's own session bus for one lookup. A second major version in the tree was accepted for this.
 **Notes.** Drop the exception when `keyring` ships a store on `secret-service` 6.
+
+## D-327 Console addresses use names; ids keep working
+
+**Status.** In force.
+**Decision.** The console's router shows `/nodes/lab-a` and `/services/shop/production/api` instead of ids, in the address bar, links and filters. It translates in one place (`src/console/src/lib/entityUrls.ts`), from lists the console already reads; pages and the API still use ids. Services and stacks carry their project and environment, because names repeat between environments. Of two equal names the oldest keeps the plain one. An address with an id always works.
+**Why.** Ids cannot be read, typed or recognised in a chat. A slug column would need rules for renames and clashes in every table.
+**Notes.** A rename breaks saved links that use the former name.
