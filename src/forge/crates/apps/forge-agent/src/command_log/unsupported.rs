@@ -4,7 +4,7 @@ use forge_proto::messages::SessionCommand;
 
 /// Records nothing on this system.
 #[derive(Debug, Clone, Default)]
-pub struct CommandLog;
+pub struct CommandLog {}
 
 impl CommandLog {
     /// Whether commands are recorded on this node: never.
