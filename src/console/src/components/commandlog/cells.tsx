@@ -9,12 +9,16 @@ import { CopyIcon, ago, stamp, time } from "../ui";
 import type { Column } from "../ui/datatable";
 import { Pill } from "../ui/forge";
 import { uptime } from "../../lib/format";
+import { NotComplete, RecordingSize, type Watch, WatchButton } from "../recordings/Watch";
+import { outcomeReason } from "./outcome";
 
 const nf = new Intl.NumberFormat();
 const LINK = "text-accent hover:underline";
 
 export const KIND_LABEL: Record<SessionKind, string> = { terminal: "Node shell", container: "Container shell", exec: "Single command" };
-const CLIENT_LABEL: Record<string, string> = { console: "Console", cli: "CLI" };
+const CLIENT_LABEL: Record<string, string> = { console: "Console", cli: "CLI", docker: "Docker API" };
+/** What somebody used to open it. */
+export const clientLabel = (client: string) => (CLIENT_LABEL[client] ?? client) || "—";
 
 /** What the rows' ids belong to, for links; a missing entry shows the name only. */
 export interface LogPlaces {
@@ -24,9 +28,9 @@ export interface LogPlaces {
   stacks: Set<string>;
 }
 
-const Dash = () => <span className="faint">—</span>;
+export const Dash = () => <span className="faint">—</span>;
 
-const When = ({ at }: { at: number }) => (
+export const When = ({ at }: { at: number }) => (
   <time className="mono xs faint" title={`${time(at)} · ${ago(at)}`} dateTime={new Date(at).toISOString()}>
     {stamp(at)}
   </time>
@@ -72,7 +76,7 @@ export function Where({ s, places }: { s: TerminalSession; places: LogPlaces }) 
   );
 }
 
-function Environments({ list, places }: { list: NamedRef[]; places: LogPlaces }) {
+export function Environments({ list, places }: { list: NamedRef[]; places: LogPlaces }) {
   const first = list[0];
   if (!first) return <Dash />;
   const project = places.projects.get(first.id);
@@ -90,7 +94,7 @@ function Environments({ list, places }: { list: NamedRef[]; places: LogPlaces })
   );
 }
 
-const Person = ({ s }: { s: TerminalSession }) => (
+export const Person = ({ s }: { s: TerminalSession }) => (
   <b className="trunc" style={{ display: "inline-block", maxWidth: 130, verticalAlign: "bottom" }} title={s.person}>
     {s.person || "—"}
   </b>
@@ -135,7 +139,7 @@ function CommandText({ c }: { c: CommandRow }) {
       </span>
       {c.skipped > 0 && (
         <span className="block text-2xs whitespace-normal text-warn">
-          {nf.format(c.skipped)} {c.skipped === 1 ? "command was" : "commands were"} left out before this one
+          {nf.format(c.skipped)} {c.skipped === 1 ? "command was" : "commands were"} left out {c.command ? "before this one" : "at the end"}
         </span>
       )}
     </span>
@@ -170,34 +174,70 @@ export function OpenFor({ s, now = Date.now() }: { s: TerminalSession; now?: num
   if (!s.started_at) return <Dash />;
   if (s.ended_at)
     return (
-      <span className="mono xs" title={`Ended ${time(s.ended_at)}`}>
+      <span className="mono xs" title={`Ended ${time(s.ended_at)}${s.outcome ? `. ${outcomeReason(s.outcome.reason)}` : ""}`}>
         {seconds(s.ended_at - s.started_at)}
       </span>
     );
   return (
     <Pill tone="ok" title={`Open since ${time(s.started_at)}`}>
-      open now · {seconds(now - s.started_at)}
+      open · {seconds(now - s.started_at)}
     </Pill>
   );
 }
 
 export const NOT_RECORDED = "Commands are recorded on Linux nodes with a current agent, not on Windows, and not in container shells opened over SSH.";
 
-export function terminalColumns(places: LogPlaces): Column<TerminalSession>[] {
+/** The kind and, for a command sent to a container, the command. */
+function Kind({ s }: { s: TerminalSession }) {
+  if (!s.sent) return <span className="sm">{KIND_LABEL[s.kind]}</span>;
+  return (
+    <span className="block max-w-28 min-w-0">
+      <span className="sm block">{s.kind === "container" ? "Container command" : KIND_LABEL[s.kind]}</span>
+      <code className="block truncate font-mono text-2xs text-faint" title={s.sent.text}>
+        {s.sent.text || "—"}
+      </code>
+    </span>
+  );
+}
+
+export function terminalColumns(places: LogPlaces, watch: Watch): Column<TerminalSession>[] {
   return [
     { id: "started", header: "Started", sort: (s) => -s.started_at, cell: (s) => <When at={s.started_at} /> },
     { id: "person", header: "Person", sort: (s) => s.person, cell: (s) => <Person s={s} /> },
-    { id: "kind", header: "Kind", sort: (s) => s.kind, cell: (s) => <span className="sm">{KIND_LABEL[s.kind]}</span> },
+    { id: "kind", header: "Kind", sort: (s) => s.kind, cell: (s) => <Kind s={s} /> },
     { id: "where", header: "Where", sort: (s) => `${s.node.name} ${s.container ?? ""}`, cell: (s) => <Where s={s} places={places} /> },
     { id: "env", header: "Environment", hidden: true, cell: (s) => <Environments list={s.environments} places={places} /> },
-    { id: "login", header: "Login", sort: (s) => s.login, cell: (s) => <span className="mono xs">{s.login || "—"}</span> },
-    { id: "client", header: "Client", sort: (s) => s.client, cell: (s) => <span className="sm muted">{(CLIENT_LABEL[s.client] ?? s.client) || "—"}</span> },
+    {
+      id: "login",
+      header: "Login",
+      sort: (s) => s.login,
+      cell: (s) => (
+        <span className="block">
+          <span className="mono xs block">{s.login || "—"}</span>
+          <span className="block text-2xs whitespace-nowrap text-faint" title="What it was opened with">
+            {clientLabel(s.client)}
+          </span>
+        </span>
+      ),
+    },
     { id: "open", header: "Open for", sort: (s) => (s.ended_at ?? Date.now()) - s.started_at, cell: (s) => <OpenFor s={s} /> },
     {
       id: "recorded",
       header: "Commands",
       sort: (s) => (s.recorded ? 0 : 1),
       cell: (s) => (s.recorded ? <Pill tone="ok">recorded</Pill> : <Pill tone="line" title={NOT_RECORDED}>not recorded</Pill>),
+    },
+    {
+      id: "recording",
+      header: "Recording",
+      sort: (s) => (s.recording ? -s.recording.bytes : 1),
+      cell: (s) => (
+        <span className="flex w-28 flex-wrap items-center gap-x-2 whitespace-nowrap">
+          <RecordingSize s={s} />
+          <WatchButton s={s} watch={watch} />
+          <NotComplete s={s} />
+        </span>
+      ),
     },
   ];
 }

@@ -12,6 +12,7 @@ import { Tag } from "./AddPopover";
 import { publishKey, unassignKey, type AccessModel, type Principal, type Staging } from "./model";
 import { PermissionPicker } from "./PermissionPicker";
 import { ScopeLabel, type ScopeIndex } from "./scopes";
+import { WindowPill } from "./WindowParts";
 
 const same = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
 
@@ -114,6 +115,7 @@ export function RolePane({
                   <span className="min-w-0 flex-1">
                     <ScopeLabel idx={idx} scope={a.scope} />
                   </span>
+                  <WindowPill a={a} />
                   {a.expires_at && (
                     <span className="shrink-0 rounded-full bg-grant-narrow-soft px-1.5 text-2xs font-medium text-grant-narrow" title={time(a.expires_at)}>
                       expires {ago(a.expires_at)}

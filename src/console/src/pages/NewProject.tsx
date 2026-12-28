@@ -123,12 +123,12 @@ export function NewProject() {
             <div className="grid g2">
               <div className="field">
                 <label htmlFor="np-name">Name</label>
-                <input id="np-name" className="input mono" autoFocus required maxLength={63} value={form.name} onChange={(e) => set({ name: e.target.value.toLowerCase() })} placeholder="workpilot" spellCheck={false} aria-invalid={!!name && (!nameOk || taken)} />
+                <input id="np-name" className="input mono" autoFocus required maxLength={63} value={form.name} onChange={(e) => set({ name: e.target.value.toLowerCase() })} placeholder="shop" spellCheck={false} aria-invalid={!!name && (!nameOk || taken)} />
                 <span className="help">{taken ? <span className="text-bad">Already taken.</span> : "Lower-case letters, digits and dashes."}</span>
               </div>
               <div className="field">
                 <label htmlFor="np-owner">Owner team</label>
-                <input id="np-owner" className="input" maxLength={100} value={form.owner} onChange={(e) => set({ owner: e.target.value })} placeholder="Team WorkPilot" />
+                <input id="np-owner" className="input" maxLength={100} value={form.owner} onChange={(e) => set({ owner: e.target.value })} placeholder="Team Shop" />
               </div>
             </div>
             <div className="field">

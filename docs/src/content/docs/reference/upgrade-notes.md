@@ -11,11 +11,78 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Stopped services follow their restart policy
+
+Forge used to start every copy that stopped by itself again, whatever the
+service's restart policy said. It now leaves a copy stopped when the policy is
+`no`, and with `on-failure` starts only one that ended with an error. Services
+without a policy are restarted as before. Set the policy to `unless-stopped` on
+a service that relied on the old behaviour.
+
+## Deploys check the node first
+
+A deploy is refused with `node_lacks` when a node does not have a Docker
+network or an address the service names. It used to fail on that node, after
+other nodes had changed. Update the agents to have addresses checked too.
+
+## Login grants say who may use which account
+
+Forge now knows which accounts a person may use on a node. After this update
+grants only report, so nobody loses access: Forge lists the logins that no
+grant covers. Add the grants you want, then
+[turn enforcement on](/docs/guides/node-access/#turn-it-on-after-an-update).
+Creating a terminal account with `sudo` now needs `remote.grant` besides
+`server.command`, which leaves it to administrators.
+
+## Rules can ask for an approval before a command
+
+There are no [rules](/docs/guides/command-rules/) after the update, so scripts
+and terminals work as before. Before you add rules that ask for a reason or an
+approval, update the Forge CLI on the machines that use `forge nodes exec`: an
+older CLI cannot answer, and its command is refused.
+
+## Shells in production are recorded
+
+What a shell shows is now recorded on nodes where something of a **protected**
+environment runs, for 30 days. What people type is not. The shell says so in its
+first line. [Turn it off or record more](/docs/guides/watch-terminals/#choose-what-is-recorded)
+with `forge sessions recordings`. Tell the people who use terminals, and
+make sure that the Forge server's data folder has room: a busy shell takes up
+to about 40 MB.
+
+## The command log has its own permission
+
+Reading other people's terminals and commands now needs `remote.history`
+instead of `audit.read`. **Platform admin**, **Admin** and **Auditor** have it.
+Add it to an access profile of your own that relied on `audit.read`. Terminals
+and commands are kept for 180 days instead of 90, unless you set
+[`audit.command_days`](/docs/reference/configuration/#audit-log).
+
+## Container shells need MFA
+
+`container.exec` now needs an MFA-verified session, like a terminal on the
+node. That covers container shells, and exec, attach, archive and export calls
+through the [Docker Engine API](/docs/concepts/docker-engine-api/). A script
+that makes those calls needs an elevated API key.
+
+## System folders are read-only in the file explorer
+
+The file explorer and SFTP can no longer change `sudo`, cron, systemd and
+sign-in files on Linux nodes; the
+[full list](/docs/concepts/file-explorer/#system-folders-are-read-only) is in
+the file explorer's page. Change them in a terminal. `.ssh` folders are
+protected wherever they are. Update the agents too.
+
+## `forge packages updates` lists updates only
+
+Installations that are up to date are left out, in the JSON output too. A
+script that reads every installation needs `--current`.
+
 ## Terminal commands are recorded
 
 Forge now records the commands run in terminals that are opened through it, on
-every environment, for 90 days. People with `audit.read` on the workspace can
-read them. Tell the people who use terminals.
+every environment, for 180 days. People with `remote.history` on the workspace
+can read them. Tell the people who use terminals.
 
 - **Update the agents** to record commands. Until then only the terminal itself
   is recorded.

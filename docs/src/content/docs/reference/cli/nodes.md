@@ -43,10 +43,22 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes kill`](#forge-nodes-kill) | Ends a process, or a process and its descendants |
 | [`forge nodes priority`](#forge-nodes-priority) | Changes a process's priority |
 | [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers, or shows every link |
+| [`forge nodes access`](#forge-nodes-access) | Shows where a person may connect, and with which accounts |
+| [`forge nodes direct-logins`](#forge-nodes-direct-logins) | Lists accounts that can log in to a node without Forge |
+| [`forge nodes login-grants list`](#forge-nodes-login-grants-list) | Lists who may use which account where |
+| [`forge nodes login-grants add`](#forge-nodes-login-grants-add) | Lets a person or group use accounts on nodes |
+| [`forge nodes login-grants remove`](#forge-nodes-login-grants-remove) | Takes a login grant away |
+| [`forge nodes login-grants findings`](#forge-nodes-login-grants-findings) | Lists the logins that enforcing would refuse |
+| [`forge nodes login-grants enforce`](#forge-nodes-login-grants-enforce) | Refuses logins that no grant covers |
+| [`forge nodes login-grants report-only`](#forge-nodes-login-grants-report-only) | Goes back to only reporting them |
 | [`forge nodes logins`](#forge-nodes-logins) | Lists the OS logins Forge may use on a node |
 | [`forge nodes ssh`](#forge-nodes-ssh) | Shows a node's SSH endpoint and pinned host key |
 | [`forge nodes terminal`](#forge-nodes-terminal) | Opens an interactive shell on a node |
 | [`forge nodes exec`](#forge-nodes-exec) | Runs one command on a node without a terminal |
+| [`forge nodes exec-history`](#forge-nodes-exec-history) | Lists the commands sent to nodes, and how they ended |
+
+Rules, approvals and break-glass have
+[a page of their own](/docs/reference/cli/nodes-approvals/).
 
 ### forge nodes list
 
@@ -1851,6 +1863,275 @@ Exit codes:
 [Monitor nodes](/docs/guides/node-monitoring/#check-connectivity-between-nodes),
 [Clusters](/docs/concepts/clusters/).
 
+### forge nodes access
+
+Shows the nodes a person may connect to and the accounts their
+[login grants](/docs/guides/node-access/) give there. Your own access needs no
+permission; somebody else's needs `user.manage` on the workspace.
+
+**Synopsis**
+
+```text
+forge nodes access [--user <USER>] [--node <NODE>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--user <USER>` | user name, e-mail or id | you | no | Whose access to show | `--user alice` |
+| `--node <NODE>` | node id, host name or display name | every node | no | Only this node | `--node web-01` |
+
+**Examples**
+
+```sh
+# Where may I connect?
+forge nodes access
+
+# What may somebody else do on one node?
+forge nodes access --user <user-name> --node <node>
+```
+
+**Output**
+
+A table with the node, accounts, default account, allowed commands (`any`
+without a limit), whether a shell and SSH port tunnels are allowed, and when:
+`always`, until when, or the [access window](/docs/guides/access-windows/) that
+opens later. While grants only report, a line on stderr says that every account still works. With
+`-o json`: `{user, enforced, nodes: [{node, accounts, default_account,
+commands, shell, ssh_tunnel, ends_at?, closed?}]}`.
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `4`: you asked about somebody else without `user.manage`.
+- `6`: no such person or node.
+
+### forge nodes direct-logins
+
+Lists the accounts that can log in to a node over SSH without Forge: with a key
+in `authorized_keys`, or with a password. [Login grants](/docs/guides/node-access/),
+command rules and recordings do not cover such logins. Needs `user.manage` on
+the node; other nodes are left out.
+
+**Synopsis**
+
+```text
+forge nodes direct-logins [<NODE>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<NODE>` | node id, host name or display name | every node | no | Only this node | `web-01` |
+
+**Examples**
+
+```sh
+# Every node
+forge nodes direct-logins
+
+# One node, for a script
+forge nodes direct-logins <node> -o json
+```
+
+**Output**
+
+A table with the node, account, number of keys and whether a password works.
+A node without such accounts shows `none`. A node that does not report them,
+because it runs Windows or an older agent, shows `not known`. With `-o json`:
+`[{node, accounts}]`, with `accounts: null` for a node that does not report.
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `6`: no such node.
+
+### forge nodes login-grants list
+
+Lists the login grants at scopes where you have `user.manage`, and your own.
+
+**Synopsis**
+
+```text
+forge nodes login-grants list
+```
+
+**Examples**
+
+```sh
+forge nodes login-grants list
+```
+
+**Output**
+
+A table with the id, who it is for, where it holds, the accounts, the default
+account, the allowed commands, SSH port tunnels and the expiry.
+
+Exit codes: `0` success, `3` not signed in.
+
+### forge nodes login-grants add
+
+Lets a person, service account or access group use accounts on nodes. Needs
+`remote.grant` where the grant holds and an MFA-verified session when the
+server requires MFA. Audited as `remote.login_grant.create`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants add (--user <USER> | --group <GROUP>)
+    [--node <NODE> | --environment <ENVIRONMENT> | --cluster <CLUSTER>]
+    [-a <ACCOUNT>]... [--any-account] [--default-account <ACCOUNT>]
+    [--command <COMMAND>]... [--ssh-tunnel] [--expires-in <DURATION>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--user <USER>` | user name, e-mail or id | — | this or `--group` | The person or service account | `--user alice` |
+| `--group <GROUP>` | group name or id | — | this or `--user` | The access group | `--group web` |
+| `--node <NODE>` | node id, host name or display name | every node | no | Only on this node | `--node web-01` |
+| `--environment <ENVIRONMENT>` | environment id or name | every node | no | Only on nodes of this environment | `--environment staging` |
+| `--cluster <CLUSTER>` | cluster id, name or abbreviation | every node | no | Only on nodes of this cluster | `--cluster eu` |
+| `-a`, `--account <ACCOUNT>` | string, repeatable | — | one of `--account`, `--any-account`, `--ssh-tunnel` | An account they may use | `-a deploy` |
+| `--any-account` | flag | off | no | Every other account of the node too, except privileged ones | `--any-account` |
+| `--default-account <ACCOUNT>` | string | — | no | The account used without `--login` | `--default-account deploy` |
+| `--command <COMMAND>` | string, repeatable | any command | no | Only this exact command, and no shell | `--command uptime` |
+| `--ssh-tunnel` | flag | off | no | Tunnels to the node's SSH port too | `--ssh-tunnel` |
+| `--expires-in <DURATION>` | `30m`, `8h`, `30d` | never | no | When the grant ends | `--expires-in 8h` |
+
+**Examples**
+
+```sh
+# The ordinary accounts of an environment, for a group
+forge nodes login-grants add --group <group-name> --environment <environment-name> --any-account
+
+# root on one node until tonight
+forge nodes login-grants add --user <user-name> --node <node> --account root --expires-in 8h
+```
+
+**Output**
+
+The new grant as one row, or as the grant object with `-o json`.
+
+Exit codes:
+
+- `0`: the grant was added.
+- `2`: a wrong combination, such as `--ssh-tunnel` with `--command`.
+- `4`: you lack `remote.grant` there.
+- `5`: an MFA-verified session is needed.
+- `6`: no such person, group or place.
+
+### forge nodes login-grants remove
+
+Takes a login grant away. Needs `user.manage` where the grant holds. Sessions
+that need it end within seconds. Audited as `remote.login_grant.delete`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants remove [--yes] <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | grant id | — | yes | The grant, from `forge nodes login-grants list` | `<grant-id>` |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants remove <grant-id>
+```
+
+Exit codes: `0` removed, `4` you lack `user.manage` there, `6` no such grant.
+
+### forge nodes login-grants findings
+
+While grants only report: the logins that enforcing would refuse, with the
+person, node, account, reason and how often. Needs `user.manage` on the
+workspace.
+
+**Synopsis**
+
+```text
+forge nodes login-grants findings
+```
+
+**Examples**
+
+```sh
+forge nodes login-grants findings
+```
+
+**Output**
+
+One row for each combination. The reason is `account_not_granted`,
+`privileged_account`, `account_unknown`, `command_not_listed`, `no_shell` or
+`no_ssh_tunnel`. Nothing is collected while grants are enforced.
+
+Exit codes: `0` success, `4` you lack `user.manage`.
+
+### forge nodes login-grants enforce
+
+Refuses every login that no grant covers, from now on. Needs `remote.grant` on
+the workspace and an MFA-verified session when the server requires MFA. The
+question before it says how many kinds of login seen so far would stop
+working. Audited as `remote.login_policy.update`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants enforce [--yes]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants enforce
+```
+
+Exit codes: `0` enforced, `4` you lack `remote.grant`, `5` an MFA-verified
+session is needed.
+
+### forge nodes login-grants report-only
+
+Stops refusing logins without a grant and lists them instead. Same rights as
+[`enforce`](#forge-nodes-login-grants-enforce).
+
+**Synopsis**
+
+```text
+forge nodes login-grants report-only [--yes]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants report-only
+```
+
+Exit codes: `0` changed, `4` you lack `remote.grant`, `5` an MFA-verified
+session is needed.
+
 ### forge nodes logins
 
 Lists the OS logins saved for the node. The console offers them when you
@@ -1870,8 +2151,10 @@ forge nodes logins <NODE>
 | `<node>` | node id, host name or display name | — | yes | The node whose saved logins you want | `web-01` |
 
 :::note
-The list is a convenience, not a grant. Opening a session still needs
-`terminal.open` on the node, and the account must exist on the node. To
+The list is a convenience, not a grant. Opening a session needs
+`terminal.open` on the node and, once enforced, a
+[login grant](/docs/guides/node-access/) for the account, which must exist on
+the node. To
 change the list, see [Browser terminal (SSH)](/docs/guides/terminal/#open-a-terminal).
 :::
 
@@ -2000,7 +2283,11 @@ forge nodes terminal [-l <LOGIN>] <NODE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node to open a shell on | `web-01` |
-| `-l`, `--login <LOGIN>` | string | the node's first saved login, else `root` | no | The OS account to log in as. 1 to 32 letters, digits, `_`, `-` or `.`. The account must exist on the node | `--login deploy` |
+| `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account to log in as. 1 to 32 letters, digits, `_`, `-` or `.`. The account must exist on the node | `--login deploy` |
+| `--minutes <N>` | 1 to 480 | `60` | no | If the shell needs an approval: how long you need it. It closes then | `--minutes 30` |
+| `--reason <TEXT>` | one line | asked for on a terminal | when a rule or window asks | Why you need this. Approvers and the audit log see it | `--reason CHG-1042` |
+| `--no-wait` | flag | off | no | If it needs an approval, asks for it and ends with `5`. Once it is approved, run the same again | `--no-wait` |
+| `--break-glass` | flag | off | no | Goes past an approval in an emergency. Needs `remote.break_glass` and `--reason`; it raises an alarm and is reviewed | `--break-glass` |
 
 How it works:
 
@@ -2015,6 +2302,8 @@ How it works:
 - The CLI sends its bearer token in a header over the WebSocket, never in the
   URL. The server signs a certificate for the login that is valid for five
   minutes; the CLI never sees an SSH key.
+- A [rule](/docs/guides/command-rules/) can ask for a reason or an approval
+  first, or block it. The CLI then asks you, and waits.
 - The session ends when the shell exits. The server also ends it after
   30 minutes without input, after 12 hours, within a minute of your sign-in
   session ending or `terminal.open` being withdrawn, or when someone revokes
@@ -2063,26 +2352,35 @@ Exit codes:
 
 ### forge nodes exec
 
-Runs one command on the node without a terminal, with stdout and stderr
-kept apart. Needs `terminal.open` on the node (**Operator** or higher) and
+Runs one command on the node, with stdout and stderr kept apart. With `--tty`
+the command gets a terminal instead, for programs such as `top` or `vim`. Needs `terminal.open` on the node (**Operator** or higher) and
 an MFA-verified session when the server requires MFA. Audited as
 `terminal.exec` and `terminal.exec_close`.
 
 **Synopsis**
 
 ```text
-forge nodes exec [-l <LOGIN>] [--shell] [--propagate-exit-code] <NODE> -- <ARGV>...
+forge nodes exec [-l <LOGIN>] [--shell] [-t | -n] [--propagate-exit-code]
+    [--reason <TEXT>] [--no-wait | --break-glass]
+    (<NODE> | --nodes <NODE,…> [--keep-going]) -- <ARGV>...
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<node>` | node id, host name or display name | — | yes | The node that runs the command | `web-01` |
+| `<node>` | node id, host name or display name | — | this or `--nodes` | The node that runs the command | `web-01` |
+| `--nodes <NODE,…>` | nodes with commas | — | this or `<node>` | Runs it on each of them, one after the other. They get no piped input, and `--tty` does not work with it | `--nodes web-01,web-02` |
+| `--keep-going` | flag | off | no | With `--nodes`: goes on when the command fails on one of them | `--keep-going` |
 | `<argv>` | words after `--` | — | yes | The command and its arguments. Each word is quoted for the remote POSIX shell on its own, so it reaches the command unchanged | `-- systemctl status nginx` |
-| `-l`, `--login <LOGIN>` | string | the node's first saved login, else `root` | no | The OS account that runs the command | `--login deploy` |
+| `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account that runs the command | `--login deploy` |
 | `--shell` | flag | off | no | Joins the words with spaces and sends them as one shell command line, so pipes, `&&`, redirections and `$VARS` work | `--shell -- 'df -h \| grep /var'` |
+| `-t`, `--tty` | flag | off | no | Gives the command a terminal of your window's size. Needs a terminal on both ends and does not work with `-o json`. Output and errors arrive as one stream | `-t -- top` |
+| `-n`, `--no-stdin` | flag | off | no | Sends the command no input. For scripts and CI jobs whose own input stays open: a command that needs an approval waits for the end of its input, which is approved with it | `--no-stdin` |
 | `--propagate-exit-code` | flag | off | no | Exits with the remote command's status. Without it, `forge` exits `0` once the command ran and prints a non-zero status on stderr | `--propagate-exit-code` |
+| `--reason <TEXT>` | one line | asked for on a terminal | when a rule or window asks | Why you need this. Approvers and the audit log see it | `--reason CHG-1042` |
+| `--no-wait` | flag | off | no | If it needs an approval, asks for it and ends with `5`. Once it is approved, run the same again | `--no-wait` |
+| `--break-glass` | flag | off | no | Goes past an approval in an emergency. Needs `remote.break_glass` and `--reason`; it raises an alarm and is reviewed | `--break-glass` |
 
 How it works:
 
@@ -2093,6 +2391,9 @@ How it works:
 - With `-o json`, the CLI collects the output and prints one object at the
   end (see **Output**). Each stream keeps at most 16 MiB; `truncated` is
   `true` when one was cut.
+- A [rule](/docs/guides/command-rules/) can ask for a reason or an approval
+  first, or block it. The CLI then asks you, and waits.
+  Piped input is approved together with the command, at most 10 MB.
 - The same checks, certificate and time limits as
   [`forge nodes terminal`](#forge-nodes-terminal) apply, except the idle
   timeout.
@@ -2114,8 +2415,14 @@ forge nodes exec <node> -- uptime
 # Run a pipeline as a given login
 forge nodes exec <node> --login <login> --shell -- 'journalctl -u nginx --since -1h | tail -n 50'
 
+# Use a full-screen program
+forge nodes exec <node> --tty -- top
+
 # Pass a secret on stdin instead of the command line
 printf '%s' "$DB_PASSWORD" | forge nodes exec <node> -- sh -c 'cat > /etc/myapp/db-password'
+
+# The same on several nodes; the exit code is 1 when it failed on one
+forge nodes exec --nodes web-01,web-02 --keep-going -- systemctl is-active nginx
 
 # Fail a script when the remote command fails
 forge nodes exec <node> --propagate-exit-code -- systemctl is-active nginx
@@ -2170,6 +2477,9 @@ forge: the remote command exited with status 3
 }
 ```
 
+With `--nodes`, `result` is a list with one such object for each node, or
+`{"node", "error", "code"}` where the command did not run to its end.
+
 `node` is the node's host name and `session` is the id that
 [`forge sessions list`](/docs/reference/cli/sessions/#forge-sessions-list) shows.
 When the node reports no status, `exit_code` is `255`.
@@ -2181,13 +2491,18 @@ Exit codes:
 - `1`–`255` with `--propagate-exit-code`: the remote command's non-zero
   status.
 - `1`: the session was revoked (code `revoked`), the command did not finish
-  (code `session_ended`, `max_lifetime` and similar), or the server could
-  not connect to the node.
+  (code `session_ended`, `window_closed`, `max_lifetime` and similar), or the
+  server could not connect to the node. With code `result_unknown` the
+  connection was lost while the command ran: it may have worked. With
+  `--nodes`, the command failed on at least one of them (`failed_on_nodes`).
 - `2`: no command after `--`, an invalid login name, or an ambiguous name.
 - `3`: not signed in.
-- `4`: you lack `terminal.open` on the node.
+- `4`: you lack `terminal.open` on the node, or a rule stopped the command
+  (`blocked_by_rule`, `reason_required`, `approval_denied`,
+  `approval_expired`, `approval_used`). It did not run.
 - `5`: an MFA-verified session is needed and the CLI cannot prompt (run
-  [`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up) first).
+  [`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up) first),
+  or the command waits for an approval (`approval_pending`). It did not run.
 - `6`: no such node.
 - `7`: the node has no SSH endpoint and did not report a host key.
 - `9`: the server cannot be reached, or the connection broke.
@@ -2201,3 +2516,56 @@ them apart.
 **See also**: [Browser terminal (SSH)](/docs/guides/terminal/#open-a-session-from-the-command-line),
 [`forge sessions`](/docs/reference/cli/sessions/),
 [`forge nodes terminal`](#forge-nodes-terminal).
+
+### forge nodes exec-history
+
+Lists the commands people sent with [`forge nodes exec`](#forge-nodes-exec),
+newest first: who, from which address, on which node and account, and how each
+ended. Needs `remote.history` on the workspace, for example **Auditor**; with
+`--mine` any signed-in user can list their own.
+
+**Synopsis**
+
+```text
+forge nodes exec-history [--search <text>] [--failed] [--mine] [--user <person>] [--node <node>] [--since <when>] [--until <when>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--search <text>`, `--contains <text>` | string | — | no | Only commands with this text in them, in any case | `--search systemctl` |
+| `--failed` | flag | off | no | Only commands that did not end with exit status 0, or whose result is not known | `--failed` |
+| `--mine` | flag | off | no | Only your own | `--mine` |
+| `--user <person>` | name, email or id | everyone | no | Only this person's | `--user ann@example.com` |
+| `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
+| `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
+| `--session <id>` | id | all | no | Only one session: the `session` that `forge nodes exec -o json` prints | `--session <session-id>` |
+| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
+| `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
+| `--all` | flag | off | no | Every row, on one page | `--all` |
+
+**Examples**
+
+```sh
+# What failed on a node this week
+forge nodes exec-history --node <node> --since 7d --failed
+
+# Who restarted something
+forge nodes exec-history --search 'systemctl restart'
+```
+
+**Output**
+
+The table shows `STARTED`, `PERSON`, `FROM`, `NODE`, `LOGIN`, `EXIT`,
+`ENDED BY` and `COMMAND`. `EXIT` is empty when the result is not known, for
+example because the connection was lost; `ENDED BY` then says why. Secrets in a
+command are masked. JSON carries every field of the
+[API](/docs/reference/rest-api/#command-log).
+
+Exit codes are those of [`forge sessions history`](/docs/reference/cli/sessions/#forge-sessions-history).
+
+**See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).

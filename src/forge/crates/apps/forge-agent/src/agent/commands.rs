@@ -59,6 +59,8 @@ impl Agent {
             // File operations range from a listing to a 1 GiB copy or a 50 s
             // search: never let them hold up heartbeats or other commands.
             forge_proto::Command::FileAction(_) => true,
+            // Right after the start this waits for the helper.
+            forge_proto::Command::CollectFacts(_) => true,
             // Compose deploys pull images and wait for health checks.
             forge_proto::Command::StackAction(_) => true,
             // Restarting dockerd can take a minute.

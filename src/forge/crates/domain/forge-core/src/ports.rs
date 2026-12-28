@@ -7,7 +7,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::access::{AccessRequest, EntityRef, ResourceRef};
+use crate::access::{AccessRequest, Action, AuthzContext, EntityRef, Principal, ResourceRef};
+use crate::access_windows::AccessTimes;
 use crate::clock::Timestamp;
 use crate::error::DomainResult;
 use crate::ids::*;
@@ -47,6 +48,27 @@ pub trait Authorizer: Send + Sync + std::fmt::Debug {
     /// [`Authorizer::is_allowed_many`].
     async fn holds_over(&self, requests: &[AccessRequest]) -> Vec<bool> {
         self.is_allowed_many(requests).await
+    }
+
+    /// Which of `actions` `principal` will hold over `resource` at `at`, as
+    /// [`Authorizer::holds_over`] with MFA. Default: what it holds now.
+    async fn holds_over_at(
+        &self,
+        principal: Principal,
+        actions: &[Action],
+        resource: &EntityRef,
+        _at: Timestamp,
+    ) -> DomainResult<Vec<bool>> {
+        let mfa = AuthzContext { mfa: true };
+        let ask = |a: &Action| AccessRequest::new(principal.clone(), *a, resource.clone(), mfa);
+
+        Ok(self.holds_over(&actions.iter().map(ask).collect::<Vec<_>>()).await)
+    }
+
+    /// When the access begins and ends (D-335), as if signed in with MFA.
+    /// Default: it has no end.
+    async fn access_times(&self, request: &AccessRequest) -> DomainResult<AccessTimes> {
+        Ok(AccessTimes { standing: self.is_allowed(request).await, ..AccessTimes::default() })
     }
 }
 

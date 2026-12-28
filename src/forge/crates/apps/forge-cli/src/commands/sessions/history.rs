@@ -4,12 +4,12 @@
 use clap::{Args, ValueEnum};
 use serde_json::Value;
 
-use crate::Global;
 use crate::api::Api;
 use crate::commands::audit::{parse_since, parse_time_back};
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::lookup::{enc, node_id};
+use crate::{Global, connect, target};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Kind {
@@ -21,12 +21,44 @@ pub enum Kind {
     Exec,
 }
 
+/// `forge sessions history`.
+#[derive(Args, Debug)]
+pub struct SessionArgs {
+    #[command(flatten)]
+    sent: SentArgs,
+    #[arg(long, value_enum)]
+    kind: Option<Kind>,
+    #[command(flatten)]
+    of: HistoryArgs,
+}
+
+/// What the commands sent have to be.
+#[derive(Args, Debug)]
+pub struct SentArgs {
+    /// Only sessions that sent a command with this text in it.
+    #[arg(long, visible_alias = "contains")]
+    search: Option<String>,
+    /// Only commands sent that did not end with exit status 0, or whose
+    /// result is not known.
+    #[arg(long)]
+    failed: bool,
+}
+
+/// `forge nodes exec-history`.
+#[derive(Args, Debug)]
+pub struct ExecHistoryArgs {
+    #[command(flatten)]
+    sent: SentArgs,
+    #[command(flatten)]
+    of: HistoryArgs,
+}
+
 #[derive(Args, Debug)]
 pub struct HistoryArgs {
     /// Only your own terminals.
     #[arg(long)]
     mine: bool,
-    /// Only this person's terminals (user id).
+    /// Only this person's terminals: name, email or id.
     #[arg(long)]
     user: Option<String>,
     /// Only this node: name or id.
@@ -38,13 +70,11 @@ pub struct HistoryArgs {
     /// Only one terminal session (id).
     #[arg(long)]
     session: Option<String>,
-    #[arg(long, value_enum)]
-    kind: Option<Kind>,
     /// Only newer entries: a duration (`30m`, `12h`, `7d`) or epoch milliseconds.
-    #[arg(long)]
+    #[arg(long, visible_alias = "from")]
     since: Option<String>,
     /// Only older entries, written the same way.
-    #[arg(long)]
+    #[arg(long, visible_alias = "to")]
     until: Option<String>,
     /// Another workspace (id).
     #[arg(long)]
@@ -61,11 +91,13 @@ pub struct CommandArgs {
     /// Also commands that scripts and other commands started.
     #[arg(long)]
     started: bool,
+    #[arg(long, value_enum)]
+    kind: Option<Kind>,
     #[command(flatten)]
     of: HistoryArgs,
 }
 
-async fn query(api: &mut Api, a: HistoryArgs) -> Result<(String, out::Page)> {
+async fn query(api: &mut Api, a: HistoryArgs, kind: Option<Kind>) -> Result<(String, out::Page)> {
     let mut q = String::new();
 
     if a.mine {
@@ -77,7 +109,7 @@ async fn query(api: &mut Api, a: HistoryArgs) -> Result<(String, out::Page)> {
         q.push_str(&format!("&server={}", enc(&id)));
     }
 
-    let kind = a.kind.and_then(|k| k.to_possible_value()).map(|v| v.get_name().to_owned());
+    let kind = kind.and_then(|k| k.to_possible_value()).map(|v| v.get_name().to_owned());
 
     for (k, v) in [
         ("user", a.user),
@@ -126,8 +158,19 @@ async fn fetch(api: &mut Api, path: &str, query: &str, page: &out::Page) -> Resu
     }
 }
 
-pub(super) async fn sessions(g: &Global, api: &mut Api, a: HistoryArgs) -> Result<()> {
-    let (q, page) = query(api, a).await?;
+fn sent_query(q: &mut String, a: &SentArgs) {
+    if let Some(s) = &a.search {
+        q.push_str(&format!("&q={}", enc(s)));
+    }
+
+    if a.failed {
+        q.push_str("&failed=true");
+    }
+}
+
+pub(super) async fn sessions(g: &Global, api: &mut Api, a: SessionArgs) -> Result<()> {
+    let (mut q, page) = query(api, a.of, a.kind).await?;
+    sent_query(&mut q, &a.sent);
     let (rows, total) = fetch(api, "/api/v1/command-log/sessions", &q, &page).await?;
     let cols: &[Col] = &[
         ("STARTED", "/started_at"),
@@ -137,7 +180,10 @@ pub(super) async fn sessions(g: &Global, api: &mut Api, a: HistoryArgs) -> Resul
         ("NODE", "/node/name"),
         ("CONTAINER", "/container"),
         ("LOGIN", "/login"),
+        ("SENT", "/sent/text"),
+        ("EXIT", "/outcome/exit_status"),
         ("RECORDED", "/recorded"),
+        ("RECORDING", "/recording/bytes"),
         ("ID", "/id"),
     ];
     out::list(g.output, rows, Some(cols), page, total);
@@ -145,8 +191,30 @@ pub(super) async fn sessions(g: &Global, api: &mut Api, a: HistoryArgs) -> Resul
     Ok(())
 }
 
+/// Commands sent with `forge nodes exec`, newest first.
+pub async fn exec_history(g: &Global, a: ExecHistoryArgs) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+    let (mut q, page) = query(&mut api, a.of, Some(Kind::Exec)).await?;
+    sent_query(&mut q, &a.sent);
+    let (rows, total) = fetch(&mut api, "/api/v1/command-log/sessions", &q, &page).await?;
+    let cols: &[Col] = &[
+        ("STARTED", "/started_at"),
+        ("PERSON", "/person"),
+        ("FROM", "/source_ip"),
+        ("NODE", "/node/name"),
+        ("LOGIN", "/login"),
+        ("EXIT", "/outcome/exit_status"),
+        ("ENDED BY", "/outcome/reason"),
+        ("COMMAND", "/sent/text"),
+    ];
+    out::list(g.output, rows, Some(cols), page, total);
+
+    Ok(())
+}
+
 pub(super) async fn commands(g: &Global, api: &mut Api, a: CommandArgs) -> Result<()> {
-    let (mut q, page) = query(api, a.of).await?;
+    let (mut q, page) = query(api, a.of, a.kind).await?;
 
     if let Some(s) = a.search {
         q.push_str(&format!("&q={}", enc(&s)));
@@ -164,6 +232,7 @@ pub(super) async fn commands(g: &Global, api: &mut Api, a: CommandArgs) -> Resul
         ("CONTAINER", "/session/container"),
         ("ACCOUNT", "/account"),
         ("DIRECTORY", "/directory"),
+        ("LEFT OUT", "/skipped"),
         ("COMMAND", "/command"),
     ];
     out::list(g.output, rows, Some(cols), page, total);

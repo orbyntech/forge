@@ -129,7 +129,8 @@ pub struct ShellTarget {
 /// The nodes of `app` the caller may open a shell on: a container shell
 /// (`container.exec`) for a container service, the node terminal
 /// (`terminal.open`) for a native one. A Swarm service has none: Swarm
-/// names its containers. A hint for the console; the shell endpoints
+/// names its containers. A hint for the console: it counts what the caller
+/// may do once they verify their second factor, and the shell endpoints
 /// authorize every session.
 pub async fn shell_targets(
     state: &Platform,
@@ -145,7 +146,7 @@ pub async fn shell_targets(
 
     let action = if container { Action::ContainerExec } else { Action::TerminalOpen };
     let refs: Vec<EntityRef> = instances.iter().map(|i| EntityRef::new(EntityKind::Server, i.server_id)).collect();
-    let allowed = caller.can_many(action, refs).await;
+    let allowed = caller.can_many_once_verified(action, refs).await;
 
     let slots = if container {
         forge_core::deploy::DeploymentRepository::list_slots(&state.store, app.id).await?

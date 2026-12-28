@@ -10,5 +10,6 @@ pub mod profiles;
 pub mod routing;
 pub mod sites;
 pub mod tls_certificates;
+pub mod unhealthy;
 
 pub use error::{IngressError, IngressResult};

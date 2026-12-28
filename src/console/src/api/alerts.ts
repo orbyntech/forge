@@ -29,8 +29,16 @@ export interface RuleSpec {
 
 export const TERMINAL_OPEN = "terminal.open";
 export const TERMINAL_COMMAND = "terminal.command";
-/** Whether a rule about `subject` has a list of patterns as its condition (D-325). */
-export const isTerminalSubject = (subject: string) => subject === TERMINAL_OPEN || subject === TERMINAL_COMMAND;
+/** Somebody waits for an approval (D-336). */
+export const APPROVAL_NEEDED = "terminal.request";
+/** Somebody used break-glass (D-336). */
+export const BREAK_GLASS_USED = "terminal.break_glass";
+/** A shell that should be recorded is not (D-337). */
+export const SESSION_UNRECORDED = "terminal.unrecorded";
+/** Whether a rule about `subject` has no condition, only nodes: Forge itself says when it fires. */
+export const isAskedSubject = (subject: string) => subject === APPROVAL_NEEDED || subject === BREAK_GLASS_USED || subject === SESSION_UNRECORDED;
+/** Whether a rule about `subject` has a `TerminalSpec` as its condition (D-325). */
+export const isTerminalSubject = (subject: string) => subject === TERMINAL_OPEN || subject === TERMINAL_COMMAND || isAskedSubject(subject);
 
 export type TerminalField = "command" | "account" | "person" | "login" | "node" | "environment" | "service" | "container" | "kind";
 
@@ -229,6 +237,9 @@ const SUBJECT_NAMES: Record<string, string> = {
   "tls.cert.expires_in_days": "TLS certificate expiry",
   [TERMINAL_OPEN]: "Terminal opened",
   [TERMINAL_COMMAND]: "Command run in a terminal",
+  [APPROVAL_NEEDED]: "Approval needed",
+  [BREAK_GLASS_USED]: "Break-glass used",
+  [SESSION_UNRECORDED]: "Session not recorded",
 };
 
 /** A plain name for a rule subject; one without a name keeps its id. */

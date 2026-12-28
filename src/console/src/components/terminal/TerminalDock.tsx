@@ -18,30 +18,34 @@ import {
   ScrollText,
   Search,
   Settings2,
-  Server,
   SquareTerminal,
   Undo2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type ContainerSummary, useContainerQuery, useMe, useServerLogins, useServers } from "../../api/hooks";
-import { usePrefs } from "../../app/prefs";
 import { sessionLabel, useTerminals, type TermSession } from "../../app/terminals";
-import { errorText, useToast } from "../../app/toast";
+import { useToast } from "../../app/toast";
 import LogPane from "../LogPane";
-import { Badge, Button, Field, IconButton, Input, Modal, Select } from "../ui";
-import { RecordedMark } from "./RecordedMark";
-import { TerminalPane, relayName, type PaneStatus, type TerminalHandle } from "./TerminalPane";
-import { recentLogins } from "./LoginPicker";
-import { TERM_THEMES, termColors } from "./themes";
+import { Badge, Button, IconButton } from "../ui";
+import { NewSession } from "./NewSession";
+import { type PaneStatus, type TerminalHandle, relayName } from "./paneTypes";
+import { RecordedDot, RecordedMark } from "./RecordedMark";
+import { TerminalPane } from "./TerminalPane";
+import { TerminalSettings } from "./TerminalSettings";
 
 export const stateDot: Record<string, string> = {
   connecting: "bg-warn animate-pulse",
+  held: "bg-warn",
+  waiting: "bg-warn",
   ready: "bg-ok",
   closed: "bg-faint",
   error: "bg-bad",
 };
+
+const STATE_WORD: Record<string, string> = { held: "needs an answer", waiting: "waiting for an approval" };
+/** A session's state for the status line. */
+export const stateWord = (state: string | undefined): string => STATE_WORD[state ?? ""] ?? state ?? "connecting";
 
 const MIN_H = 160;
 
@@ -145,6 +149,10 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
         <button className="flex items-center gap-1.5 px-1 text-xs font-semibold tracking-wide text-muted uppercase hover:text-fg" onClick={() => t.setDock({ open: !expanded })}>
           <SquareTerminal className="size-4 text-accent" /> Terminal
         </button>
+        {/* On a phone the tabs have no room and the menu at the bottom covers the status line. */}
+        <span className="inline-flex shrink-0 md:hidden">
+          <RecordedDot status={st} />
+        </span>
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {t.sessions.map((s) => (
             <div
@@ -155,7 +163,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
             >
               <button
                 className="flex items-center gap-1.5"
-                title={`${sessionLabel(s)} — ${status[s.key]?.state ?? "connecting"}`}
+                title={`${sessionLabel(s)} — ${stateWord(status[s.key]?.state)}`}
                 onClick={() => {
                   t.activate(s.key);
                   t.setDock({ open: true });
@@ -167,6 +175,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
                 {s.kind === "container" && <Container className="size-3 shrink-0 text-accent" aria-label="container shell" />}
                 <span className="max-w-[220px] truncate font-mono">{sessionLabel(s)}</span>
                 {s.role === "control" && !s.kind && <Badge tone="accent">control</Badge>}
+                <RecordedDot status={status[s.key]} />
                 {s.detached && <ExternalLink className="size-3 text-accent" aria-label="in a separate window" />}
               </button>
               <button aria-label={`Close ${sessionLabel(s)}`} className="rounded text-faint opacity-60 hover:text-fg group-hover:opacity-100" onClick={() => t.close(s.key)}>
@@ -288,6 +297,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
                   handles.current[s.key] = h;
                 }}
                 serverId={s.serverId}
+                nodeName={s.hostname}
                 login={s.login}
                 container={s.kind === "container" ? s.containerId : undefined}
                 themeId={t.prefs.themeId}
@@ -337,7 +347,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
             <>
               <span className="flex items-center gap-1.5">
                 <span className={`size-2 rounded-full ${stateDot[st?.state ?? "connecting"]}`} />
-                {st?.state ?? "connecting"}
+                {stateWord(st?.state)}
                 {st?.state === "error" && st.message && <span className="truncate text-bad" title={st.message}>— {st.message}</span>}
               </span>
               {cur.kind === "logs" && cur.logs ? (
@@ -377,217 +387,5 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
       <NewSession open={newOpen} onOpenChange={setNewOpen} />
       <TerminalSettings open={settingsOpen} onOpenChange={setSettingsOpen} />
     </section>
-  );
-}
-
-export function NewSession({ open, onOpenChange, nodeId }: { open: boolean; onOpenChange(o: boolean): void; nodeId?: string }) {
-  return (
-    <Modal open={open} onOpenChange={onOpenChange} title="New session" description="A shell on a node over SSH, or inside a container on a node.">
-      {open && <NewSessionForm nodeId={nodeId} onDone={() => onOpenChange(false)} />}
-    </Modal>
-  );
-}
-
-type Target = "node" | "container";
-const LOGIN_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
-const OTHER = "\u0000other";
-
-/** Mounted only while the dialog is open, so its initial state is the reset. */
-function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void }) {
-  const t = useTerminals();
-  const me = useMe().data;
-  const all = (useServers().data ?? []).filter((n) => n.status !== "revoked");
-  const [f, setF] = useState<{ target: Target; node: string; login: string; other: string; container: string }>(() => ({
-    target: "node",
-    node: nodeId ?? "",
-    login: "",
-    other: "",
-    container: "",
-  }));
-  const set = (p: Partial<typeof f>) => setF((c) => ({ ...c, ...p }));
-
-  // Containers need the node's agent online; SSH works to any enrolled node.
-  const nodes = f.target === "container" ? all.filter((n) => n.status === "online") : all;
-  const node = nodes.find((n) => n.id === f.node) ?? nodes[0];
-
-  const logins = useServerLogins(f.target === "node" ? node?.id : undefined);
-  const recent = node ? recentLogins(node.id) : [];
-  const accounts = [...new Set([...(logins.data?.saved ?? logins.data?.logins ?? []), ...(logins.data?.discovered ?? []), ...recent])];
-  // Default account: the last one used on this node, else the first known one.
-  const login = f.login || (t.prefs.lastLogin && accounts.includes(t.prefs.lastLogin) ? t.prefs.lastLogin : accounts[0]) || OTHER;
-  const typed = login === OTHER ? f.other.trim() : login;
-
-  const list = useContainerQuery<ContainerSummary[]>(node?.id ?? "", "list", f.target === "container" && !!node);
-  const running = (list.data?.result ?? []).filter((c) => c.state === "running").sort((a, b) => a.name.localeCompare(b.name));
-  const listError = list.error ? errorText(list.error) : list.data && list.data.status !== "succeeded" ? (list.data.error ?? "Docker is not available on this node.") : undefined;
-  const container = running.find((c) => c.id === f.container) ?? running[0];
-
-  const ready = !!node && (f.target === "node" ? LOGIN_RE.test(typed) : !!container);
-
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!ready || !node) return;
-        if (f.target === "node") t.open(node, typed);
-        else if (container) t.openContainer(node, { id: container.id, name: container.name });
-        onDone();
-      }}
-    >
-      <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-panel-2 p-1" role="radiogroup" aria-label="Connect to">
-        {(
-          [
-            ["node", Server, "Node", "SSH as an account on the node"],
-            ["container", Container, "Container", "A shell inside a running container"],
-          ] as const
-        ).map(([id, Icon, label, body]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={f.target === id}
-            onClick={() => set({ target: id, container: "" })}
-            className={`flex items-start gap-2 rounded-md px-3 py-2 text-left transition ${f.target === id ? "bg-panel shadow-sm ring-1 ring-accent/40" : "text-muted hover:text-fg"}`}
-          >
-            <Icon className={`mt-0.5 size-4 shrink-0 ${f.target === id ? "text-accent" : ""}`} />
-            <span className="min-w-0">
-              <span className="block text-sm-dense font-medium">{label}</span>
-              <span className="block text-2xs text-faint">{body}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-
-      <Field label="Node" hint={f.target === "container" ? "Only nodes whose agent is online." : undefined}>
-        <Select value={node?.id ?? ""} onChange={(e) => set({ node: e.target.value, login: "", container: "" })} required>
-          {nodes.length === 0 && <option value="">No nodes available</option>}
-          {nodes.map((n) => (
-            <option key={n.id} value={n.id}>
-              {n.display_name || n.hostname} ({n.role}) — {n.status}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      {f.target === "node" ? (
-        <Field label="Account" hint="Accounts saved for this node, reported by it, or used recently. Root login stays whatever the node's sshd allows.">
-          <Select value={login} onChange={(e) => set({ login: e.target.value })} disabled={!node || logins.isLoading}>
-            {logins.isLoading && <option value={login}>Loading accounts…</option>}
-            {!logins.isLoading &&
-              accounts.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            <option value={OTHER}>Other account…</option>
-          </Select>
-          {logins.error && <p className="mt-1 text-xs text-bad">Could not list accounts: {errorText(logins.error)}</p>}
-          {login === OTHER && (
-            <Input
-              className="mt-2 font-mono"
-              aria-label="Account name"
-              placeholder="e.g. deploy"
-              value={f.other}
-              onChange={(e) => set({ other: e.target.value })}
-              pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}"
-              required
-              autoFocus
-            />
-          )}
-        </Field>
-      ) : (
-        <>
-          <Field label="Container">
-            <Select value={container?.id ?? ""} onChange={(e) => set({ container: e.target.value })} disabled={!node || list.isLoading || !running.length}>
-              {list.isLoading ? (
-                <option value="">Loading containers…</option>
-              ) : running.length === 0 ? (
-                <option value="">{listError ? "Containers unavailable" : "No running containers"}</option>
-              ) : (
-                running.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} — {c.image}
-                  </option>
-                ))
-              )}
-            </Select>
-            {listError && <p className="mt-1 text-xs text-bad">{listError}</p>}
-          </Field>
-          <Field label="Account" hint="Container shells run as the container's own user (the image's USER, often root), the same as docker exec.">
-            <Input value="Container default user" disabled readOnly />
-          </Field>
-        </>
-      )}
-
-      {f.target === "node" && me && !me.mfa && <p className="text-xs text-warn">SSH sessions require an MFA-verified sign-in.</p>}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="primary" disabled={!ready}>
-          <SquareTerminal className="size-4" /> Connect
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function TerminalSettings({ open, onOpenChange }: { open: boolean; onOpenChange(o: boolean): void }) {
-  const { prefs, setPrefs } = useTerminals();
-  const { theme, consoleTheme, setConsoleTheme } = usePrefs();
-  return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Terminal settings" description="Saved in this browser.">
-      <div className="space-y-4">
-        <Field label="Log consoles" hint="Matches the app theme when the page opens; a change here lasts until you reload. Terminals use the colour scheme below.">
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Log console colours">
-            {(
-              [
-                ["dark", "Dark", "Light text on a dark background"],
-                ["light", "Light", "Dark text on a light background"],
-              ] as const
-            ).map(([id, label, body]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={consoleTheme === id}
-                onClick={() => setConsoleTheme(id)}
-                className={`flex items-center gap-2 rounded-lg border p-2 text-left text-xs ${consoleTheme === id ? "border-accent ring-1 ring-accent/40" : "border-line hover:border-accent/50"}`}
-              >
-                <span className={`grid h-7 w-10 shrink-0 place-items-center rounded font-mono text-[10px] ${id === "dark" ? "bg-term text-term-fg" : "border border-line bg-white text-[#0f172a]"}`}>abc</span>
-                <span className="min-w-0">
-                  <span className="block font-medium">{label}</span>
-                  <span className="block text-faint">{body}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label="Colour scheme">
-          <div className="grid grid-cols-2 gap-2">
-            {TERM_THEMES.map((th) => (
-              <button
-                key={th.id}
-                onClick={() => setPrefs({ themeId: th.id })}
-                className={`rounded-lg border p-2 text-left text-xs ${prefs.themeId === th.id ? "border-accent ring-1 ring-accent/40" : "border-line hover:border-accent/50"}`}
-              >
-                <div className="mb-1.5 rounded px-2 py-1.5 font-mono" style={{ background: termColors(th.id, theme).background, color: termColors(th.id, theme).foreground }}>
-                  <span style={{ color: th.theme.green }}>forgeops</span>@node:~$ <span style={{ color: th.theme.cyan }}>ls</span>
-                </div>
-                {th.label}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label={`Font size: ${prefs.fontSize}px`}>
-          <input type="range" min={10} max={24} value={prefs.fontSize} onChange={(e) => setPrefs({ fontSize: Number(e.target.value) })} className="w-full accent-[var(--color-accent)]" />
-        </Field>
-        <label className="flex items-center gap-2 text-sm-dense">
-          <input type="checkbox" checked={prefs.copyOnSelect} onChange={(e) => setPrefs({ copyOnSelect: e.target.checked })} />
-          Copy text to the clipboard when selected (Ctrl+C with a selection and right-click also copy)
-        </label>
-      </div>
-    </Modal>
   );
 }

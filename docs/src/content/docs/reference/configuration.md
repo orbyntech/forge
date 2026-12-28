@@ -470,7 +470,7 @@ you trust on that network.
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `audit.checkpoint_dir` | path | none | A second folder for the hourly signed [checkpoints](/docs/concepts/audit/#checkpoints) of the audit log, on storage apart from the server. It must exist and be writable by the user Forge runs as; Forge does not create it. Env: `FORGE_AUDIT_CHECKPOINT_DIR` |
-| `audit.command_days` | integer, days | `90` | How long [terminals and their commands](/docs/guides/watch-terminals/) are kept, `1` to `3650`. Older ones are deleted once an hour. The audit log itself is not affected |
+| `audit.command_days` | integer, days | `180` | How long [terminals and their commands](/docs/guides/watch-terminals/) are kept, `1` to `3650`. Older ones are deleted once an hour. The audit log itself is not affected |
 
 ### Local names
 

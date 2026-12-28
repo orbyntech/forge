@@ -63,8 +63,11 @@ pub enum PackagesCmd {
         #[arg(long = "param", value_name = "KEY=VALUE")]
         params: Vec<String>,
     },
-    /// Updates available for installed packages.
+    /// Updates available for installed packages. Skipped and postponed ones are marked `HIDDEN`.
     Updates {
+        /// Also list the packages that are up to date.
+        #[arg(long)]
+        current: bool,
         #[command(flatten)]
         paging: out::Paging,
     },
@@ -142,6 +145,12 @@ pub(super) fn show_exact_version(row: &mut Value) {
     row["version"] = Value::String(label);
 }
 
+/// Whether a row of `GET /package-updates` offers a newer build: the server
+/// sends no `kind` for a package that is up to date.
+pub(super) fn has_update(row: &Value) -> bool {
+    row["kind"].is_string()
+}
+
 pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -203,12 +212,16 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
 
             show(g, &api.post(INSTALL_PATH, &body).await?, None)
         }
-        PackagesCmd::Updates { paging } => {
-            let v = api.get("/api/v1/package-updates").await?;
-            out::list_value(
+        PackagesCmd::Updates { current, paging } => {
+            let mut rows = crate::support::rows_of(api.get("/api/v1/package-updates").await?);
+
+            if !current {
+                rows.retain(has_update);
+            }
+
+            out::list(
                 g.output,
-                v,
-                "",
+                rows,
                 Some(&[
                     ("INSTALLATION", "/installation_id"),
                     ("PACKAGE", "/package"),
@@ -218,7 +231,8 @@ pub async fn packages(g: &Global, cmd: PackagesCmd) -> Result<()> {
                     ("HIDDEN", "/quiet"),
                     ("STATE", "/state"),
                 ]),
-                paging,
+                paging.into(),
+                out::Total::Rows,
             );
             Ok(())
         }

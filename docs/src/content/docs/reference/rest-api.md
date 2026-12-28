@@ -115,7 +115,7 @@ up when it acts.
 | `nodes_view` | boolean | Like `infrastructure_view`, or `view` on a node through the environment it is assigned to | **Nodes**, **Docker**, and the unlisted **Installed packages** |
 | `jobs_view` | boolean | `view` on more than single services, or on a service together with `deploy`, `job.create` or `job.retry` | **Jobs** |
 | `logs_view` | boolean | `log.read`, anywhere | **Logs** |
-| `approvals` | boolean | none: you have an AI connector that is not revoked, or a request from one | **Approvals** in the sidebar (the page itself opens for every signed-in user) |
+| `approvals` | boolean | `remote.approve` anywhere, or without any right: you have a request for a node, an AI connector that is not revoked, or a request from one | **Approvals** in the sidebar (the page itself opens for every signed-in user) |
 | `terminal` | boolean | `terminal.open`, anywhere | **Terminal** |
 | `package_install` | boolean | `package.manage`, anywhere | **Templates** (and the App Store catalogue at `/app-store`) |
 | `software_updates` | boolean | `server.manage`, anywhere | **Updates** (agents), **Package updates** (`/apps-updates`) |
@@ -125,6 +125,8 @@ up when it acts.
 | `alerts_manage` | boolean | `alert.manage` on the workspace | (actions on **Alerts**) |
 | `notifications_manage` | boolean | `notification.manage` on the workspace | (notification channels) |
 | `audit_view` | boolean | `audit.read` on the platform or on the workspace's audit log | **Audit log** |
+| `recordings_view` | boolean | `remote.replay` on the workspace | Watching recordings |
+| `history_view` | boolean | `remote.history` on the workspace | **Commands**, **Sent commands** and **Terminals** on the **Audit log** page |
 | `audit_platform` | boolean | `audit.read` on the platform | (the whole log and **Verify chain**; without it the page sends `?workspace=` and shows that workspace's entries) |
 | `users_manage` | boolean | `user.manage` on the workspace | **Team & access** (adding and managing users) |
 | `access_manage` | boolean | `access.manage` on the workspace | **Team & access** (access profiles, groups, service accounts) |
@@ -144,7 +146,7 @@ besides **Overview**, the console opens it after sign-in.
 {"fleet_view": true, "services_view": false, "projects_view": false, "infrastructure_view": true,
  "nodes_view": true, "jobs_view": true, "logs_view": true, "approvals": false, "terminal": true, "package_install": true, "software_updates": true,
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
- "notifications_manage": false, "audit_view": false, "audit_platform": false, "users_manage": false,
+ "notifications_manage": false, "audit_view": false, "audit_platform": false, "history_view": false, "recordings_view": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false,
  "analytics_query": false, "plugins": false, "platform_settings": false}
 ```
@@ -764,8 +766,8 @@ request is queued; the audit log keeps the record.
 | PUT | `/access/profiles/{id}` | `access.manage` (MFA) — `{actions, expected_revision}`: publishes the next revision; every assignment moves to it. `?dry_run=true` returns `{added, removed, assignments, users, blocked}` and changes nothing; `users` counts the people reached directly and through groups. `409` for built-in or archived profiles, a stale `expected_revision`, or `escalation` when you lack an added action at an assigned scope (listed in `blocked`). Audited (`access.profile.publish`) |
 | DELETE | `/access/profiles/{id}` | `access.manage` (MFA) — archives: its assignments stop granting at once → `{archived, assignments_unlinked}`. `409` for built-ins. Audited (`access.profile.archive`) |
 | POST | `/access/profiles/{id}/duplicate` | `access.manage` (MFA) — `{name}`: an editable copy of the current actions. Audited with the source profile and revision |
-| GET | `/access/assignments` | assignments at scopes where you hold `user.manage`, your own, and those of groups you are in. Each is `{id, user_id, group_id, profile_id, scope, expires_at, created_by, created_at}`; exactly one of `user_id` and `group_id` is set, the other is `null` |
-| POST | `/access/assignments` | `user.manage` on the scope **and** an MFA-verified session (`403` `step_up_required`) — `{user_id or login or group_id, profile_id, scope, expires_in_minutes?}`. `group_id` gives the profile to every member of the group and cannot be combined with `user_id` or `login` (`400`); `404` for an unknown user or group. `scope` is `workspace:`, `cluster:`, `project:`, `environment:`, `server:` or `service:<id>` (`422` otherwise). You must hold every action of the profile over the scope (`403` `escalation`); see [Held over a scope](/docs/concepts/authorization/#held-over-a-scope). `409` when the profile was archived or published meanwhile. Expired assignments stop granting at once and are removed within 30 s. Audited (`access.assign`, with `user` or `group`) |
+| GET | `/access/assignments` | assignments at scopes where you hold `user.manage`, your own, and those of groups you are in. Each is `{id, user_id, group_id, profile_id, scope, expires_at, window?, window_status?, created_by, created_at}`; exactly one of `user_id` and `group_id` is set, the other is `null`. `window_status` is `{open, changes_at?, openings}`, with the openings of the next seven days as `{from, until}` |
+| POST | `/access/assignments` | `user.manage` on the scope **and** an MFA-verified session (`403` `step_up_required`) — `{user_id or login or group_id, profile_id, scope, expires_in_minutes?, window?}`. `window` limits it to [certain hours](/docs/guides/access-windows/): `{name, start, end, zone, days?, first_day?, last_day?, finish_minutes?, reason_required?, skip_approval?}`, with `start` and `end` as `HH:MM`, `zone` an IANA name and `days` from `mon` to `sun`. `skip_approval` needs `remote.rules` on the scope. `group_id` gives the profile to every member of the group and cannot be combined with `user_id` or `login` (`400`); `404` for an unknown user or group. `scope` is `workspace:`, `cluster:`, `project:`, `environment:`, `server:` or `service:<id>` (`422` otherwise). You must hold every action of the profile over the scope (`403` `escalation`); see [Held over a scope](/docs/concepts/authorization/#held-over-a-scope). `409` when the profile was archived or published meanwhile. Expired assignments stop granting at once and are removed within 30 s. Audited (`access.assign`, with `user` or `group`) |
 | DELETE | `/access/assignments/{id}` | `user.manage` on its scope; no MFA. Audited (`access.unassign`) |
 | GET | `/access/groups` | `view` on the workspace — every group: `{id, name, description, created_by, created_at, members}`; `members` is an array of user ids |
 | POST | `/access/groups` | `access.manage` (MFA) on the workspace — `{name, description?}`: `name` 1–80 characters, unique ignoring case (`409` otherwise); `description` up to 500 characters, default empty. → `201` with the group and `members: []`. A new group grants nothing. Audited (`access.group.create`) |
@@ -773,7 +775,7 @@ request is queued; the audit log keeps the record.
 | DELETE | `/access/groups/{id}` | `access.manage` (MFA) on the workspace → `204`. Deletes the group, its memberships and its assignments in one transaction; every member loses access through it at once. Audited (`access.group.delete`, with `assignments_removed`) |
 | PUT | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace **and** an MFA-verified session → `204`; idempotent. You must hold every action the group holds over each scope where it is assigned (`403` `escalation`, naming the scope and the missing actions; the denial is audited). `404` for an unknown group or user. Audited (`access.group.member.add`) |
 | DELETE | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace; no MFA → `204`; idempotent. Access through the group ends at once. Audited (`access.group.member.remove`) |
-| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>`, `/access/effective?login=<username-or-email>&scope=…` | `user.manage` on the scope, unless the user is yourself. Name the user by `user_id` or by `login`, exactly one (`422` otherwise); an unknown login is `404` only for a caller who passed the check, anyone else gets `403`. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). → `{user_id, scope, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name}` with `via` `direct` or `group`. Role bindings are counted in `actions` but not listed in `sources` |
+| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>`, `/access/effective?login=<username-or-email>&scope=…` | `user.manage` on the scope, unless the user is yourself. Name the user by `user_id` or by `login`, exactly one (`422` otherwise); an unknown login is `404` only for a caller who passed the check, anyone else gets `403`. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). `at` (epoch ms) asks about another time. → `{user_id, scope, at, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name, open, window?, expires_at?}` with `via` `direct` or `group`; `open` is `false` while its window is closed. Role bindings are counted in `actions` but not listed in `sources` |
 | GET | `/service-accounts` | `view` on the workspace — `{id, name, description, disabled, owner_id, owner, owner_inactive, tokens, last_used_at, created_by, created_at}` |
 | POST | `/service-accounts` | `access.manage` (MFA), not with an API key — `{name, description?, owner?}`: user `svc-<name>`, no sign-in factors. Audited (`service_account.create`) |
 | PATCH | `/service-accounts/{id}` | `access.manage` (MFA) — `{disabled}`: disabling revokes all its tokens and ends its sessions and streams at once; enabling does not restore tokens. `404` for people. Audited (`service_account.disable` / `.enable`) |
@@ -1234,7 +1236,7 @@ adds the account to the node's saved logins. Linux nodes only.
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | string | required | 1–32 characters of `a-z`, `0-9`, `_` and `-`, starting with a letter or `_`. Not a reserved system name (`root`, `nobody`, `forge-agent`, `daemon`, `bin`, `sys`, `sync`, `games`, `man`, `lp`, `mail`, `news`, `uucp`, `proxy`, `www-data`, `backup`, `list`, `irc`, `gnats`, `sshd`, `messagebus`, `admin`, `adm`, `sudo`, `wheel`, `docker`, `polkitd`, `halt`, `shutdown`, `operator`) and not starting with `systemd-`. Leading and trailing spaces are trimmed |
-| `sudo` | boolean | `false` | `true` writes `/etc/sudoers.d/forge-<name>` with `<name> ALL=(ALL:ALL) NOPASSWD: ALL`, checked with `visudo -c`; `false` removes that file when Forge wrote it |
+| `sudo` | boolean | `false` | Needs `remote.grant` too. `true` writes `/etc/sudoers.d/forge-<name>` with `<name> ALL=(ALL:ALL) NOPASSWD: ALL`, checked with `visudo -c`; `false` removes that file when Forge wrote it |
 
 Unknown fields are refused. Example:
 
@@ -1262,7 +1264,8 @@ Unknown fields are refused. Example:
 Audited as `server.terminal_account.create` with `name`, `sudo` and
 `created`. When the node refuses, the entry has the outcome `failure` and an
 `error`. When the saved list changes, a `server.logins.update` entry with
-`from` and `to` follows. The node runs the command kind `terminal_account`,
+`from` and `to` follows. A caller with `remote.grant` also gets a login grant
+for the account on this node, unless they may use it already. The node runs the command kind `terminal_account`,
 which is in the agent's default allowlist.
 
 Forge also saves logins without this endpoint, audited as
@@ -2587,7 +2590,7 @@ stored on the service (`spec.console`) and never sent to a node.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `console_urls` | `[{server_id, hostname, url}]` | Where **Open console** goes. When an ingress endpoint of the workspace routes to the service at `console.port` (a typed `app` target, in the default rule or a path rule), one entry per such endpoint: its first non-wildcard domain, with its scheme (`https` with TLS) and port, and `server_id: null`. Otherwise one entry per node the service is placed on: the node's address (where its agent connects from, else its saved facts, else its host name) at `console.port`. Forge builds the URL only: no proxy, no sign-in |
-| `shell_targets` | `[{server_id, container}]` | Where **Open shell** goes, for each node the caller holds `container.exec` (container service) or `terminal.open` (native service) on. `container` is the container name for the existing container shell (`/servers/{id}/containers/{container_id}/shell`); `null` for a native service, which opens the node terminal. Empty for a Swarm service. A hint: the shell endpoints authorize and audit each session |
+| `shell_targets` | `[{server_id, container}]` | Where **Open shell** goes, for each node the caller holds `container.exec` (container service) or `terminal.open` (native service) on, now or once they verify their second factor. `container` is the container name for the existing container shell (`/servers/{id}/containers/{container_id}/shell`); `null` for a native service, which opens the node terminal. Empty for a Swarm service. A hint: the shell endpoints authorize and audit each session |
 
 The list endpoint leaves both out.
 
@@ -2866,6 +2869,23 @@ set here (otherwise it is the last release's, or `rolling`). While it is active,
 [container name](/docs/concepts/deployments/#the-container-name-changes-once)
 that the first side-by-side release takes away. Send `allow_name_change: true`
 to go on.
+
+### Unhealthy copies
+
+| Method | Path | Description |
+| --- | --- | --- |
+| PUT | `/services/{id}/traffic` | `deploy` on the service — `{take_out_unhealthy}` → `{take_out_unhealthy, taken_out: [{server_id, since}]}`. With `true`, a copy whose health checks fail leaves the service's endpoints until they pass again; the last healthy copy is never taken out. `false` puts every copy back. Audited as `service.traffic`; each change of the copies is audited as `service.traffic.copies` by `system:ingress` |
+
+`GET /services/{id}` returns the same object as `traffic`. `since` is in epoch ms.
+
+### What a node lacks
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/services/{id}/node-check` | `deploy` on the environment and `server.manage` on each node — `{server_ids}` (at most 100) → `[{server_id, kind, name?, message}]`: the Docker networks (`network`) and addresses (`address`) the service names and the node does not have, and `mesh_address` when a `mesh:` port needs a cluster network address the node has not got. Empty when nothing is missing. A node that does not answer is left out. Changes nothing |
+
+A deploy, rollout or rollback answers `409` with the title `node_lacks` for the same gaps, before anything
+changes on a node.
 
 ### Deployment object
 
@@ -3162,7 +3182,7 @@ grant's open sessions at once. Other changes apply to new sessions.
 | POST | `/servers/{id}/containers` with `{op: "runtime", ids}` | `server.manage` on the node — reads the network addresses, CPU and memory of 1–100 containers (`ids`: ids or names) in one call: one container list plus at most 8 stats reads at a time on the node. `result` is `[{id, running, network_ips: [{name, ip}], cpu_percent?, memory_bytes?, memory_limit?}]`; a container that is not running has `running: false` and no figures. `400` for an empty or longer list or an invalid id. Agents that predate it answer `failed` with `unknown container operation` |
 | POST | `/servers/{id}/containers` with `{op: "inspect", id}` | `server.manage` on the node — `result` describes one container: `id`, `name`, `image`, `state`, `restart_policy`, `ports`, `mounts` (`[{type, name, source, destination, mode, rw}]`; `name` is set for named volumes), `networks` (names), `network_ips` (`[{name, ip}]`), `mesh_ip`, `env_keys`, `labels`, `user` and `created`. The entrypoint and command are left out, because their arguments can hold passwords. Agents that predate it leave out `network_ips` and a mount's `type`, `name` and `rw` |
 | POST | `/servers/{id}/containers` with `{op: "inspect", id, reveal_env: true}` | `container.inspect_env` (MFA) — `inspect` normally returns `env_keys` only. With `reveal_env` the result also carries `env: [{key, value}]`. The values are not stored with the job. Audited as `container.env.reveal` with the node and container id, never the values. `409` with code `agent_update_required` when the node's agent predates this. Denials and MFA step-up come back as `403` before any job runs |
-| GET (WebSocket) | `/servers/{id}/containers/{container_id}/shell?cols=&rows=&login=` | `container.exec` (no MFA) — an interactive shell inside a running container, same frames as [`/servers/{id}/terminal`](#terminal-browser-ssh). **Without `login`** (the default) it runs through the node's agent and root helper: no terminal account is needed; the shell runs as the image's default user with `bash`, or `sh` when the image has no bash. `ready` carries `session`, `container` and `path: "agent"`; `closed` adds `exit_code` (number, or `null` when unknown); a node-side failure (for example `no container `<id>` on this node`, or Docker refusing a stopped container) arrives as `error`. `409` when the node runs Windows (`container shell is not supported on Windows nodes`), is offline, has not reported its facts yet, runs an agent without container shells (code `agent_update_required`), or when you (8) or the node (8) are at the limit; an agent that does not answer within 15 s gives `error` `the agent did not answer: update the agent …`. **With `login=<account>`** it takes the SSH path instead: Forge logs in as that account and runs `sudo -n docker exec -it <id>`; without passwordless `sudo` the shell prints the reason and exits; `ready` carries `login`, `host` and `session`. `container_id` is a Docker id or name (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, `400` otherwise). Sessions appear in `/terminal-sessions` with kind `container`. Audited as `container.exec` and `container.exec_close` |
+| GET (WebSocket) | `/servers/{id}/containers/{container_id}/shell?cols=&rows=&login=&ask=` | `container.exec` (MFA) — an interactive shell inside a running container, same frames as [`/servers/{id}/terminal`](#terminal-browser-ssh). **Without `login`** (the default) it runs through the node's agent and root helper: no terminal account is needed; the shell runs as the image's default user with `bash`, or `sh` when the image has no bash. `ready` carries `session`, `container` and `path: "agent"`; `closed` adds `exit_code` (number, or `null` when unknown); a node-side failure (for example `no container `<id>` on this node`, or Docker refusing a stopped container) arrives as `error`. `409` when the node runs Windows (`container shell is not supported on Windows nodes`), is offline, has not reported its facts yet, runs an agent without container shells (code `agent_update_required`), or when you (8) or the node (8) are at the limit; an agent that does not answer within 15 s gives `error` `the agent did not answer: update the agent …`. **With `login=<account>`** it takes the SSH path instead: Forge logs in as that account and runs `sudo -n docker exec -it <id>`; without passwordless `sudo` the shell prints the reason and exits; `ready` carries `login`, `host` and `session`. `container_id` is a Docker id or name (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, `400` otherwise). Sessions appear in `/terminal-sessions` with kind `container`. Audited as `container.exec` and `container.exec_close` |
 | GET | `/servers/{id}/containers/{container_id}/shell/check?cols=&rows=&login=` | Same checks as opening the shell, as JSON: `200 {ok, path: "agent"}` without `login`, `200 {ok, path: "ssh", host, port, login}` with it; or `400` (invalid id), `403` (denied), `409` (the agent-path reasons above, or SSH endpoint conflicts) |
 
 ## Docker Engine API
@@ -3326,15 +3346,87 @@ actions on them return `409`.
 | GET | `/servers/{id}/ssh` | `view` — endpoint, pinned host key, CA public key |
 | PUT | `/servers/{id}/ssh` | `server.manage` + `server.command` (MFA) — `{host, port, host_key_fingerprint}`; `400` when the key or `host:port` belongs to another node, the host is another node's agent address, or the node's agent reports other host keys |
 | GET | `/ssh/ca` | signed in — the SSH user-CA public key |
-| GET (WebSocket) | `/servers/{id}/terminal?login=&cols=&rows=` | `terminal.open` (MFA). Console (cookie): first frame `{"type":"auth","csrf":…}`. CLI (bearer token in the `Authorization` header, never the URL): no `auth` frame. Binary frames carry keystrokes/output; text frames `resize`, `ping` → `ready` (with `session`), `pong`, `error`, `closed` (with `reason`, `revoked` when ended through `/terminal-sessions`) |
-| GET (WebSocket) | `/servers/{id}/exec?login=` | `terminal.open` (MFA). One command without a terminal. First frame (after `auth` for cookies) `{"type":"exec","argv":[…]}` (each argument quoted for the POSIX shell) or `{"type":"exec","command":"…"}` (a shell command line), at most 64 KiB. Output: binary frames whose first byte is `1` (stdout) or `2` (stderr). Input: binary frames are stdin, `{"type":"eof"}` ends it. Status: `{"type":"exit","code":n}` (128 + signal when killed), then `closed`. Audited as `terminal.exec` with the command (first 1,000 characters) and `terminal.exec_close` with the status |
-| GET | `/servers/{id}/terminal/check?login=` | Same checks as opening a terminal, as JSON (`403 step_up_required`, `409` no SSH endpoint, …). The console and the CLI call it first because a failed upgrade hides the reason |
+| GET (WebSocket) | `/servers/{id}/terminal?login=&cols=&rows=` | `terminal.open` (MFA). Console (cookie): first frame `{"type":"auth","csrf":…}`. CLI (bearer token in the `Authorization` header, never the URL): no `auth` frame. Binary frames carry keystrokes/output; text frames `resize`, `ping` → `ready` (with `session`), `pong`, `notice` (`{message, ends_at}`: the access ends soon), `error` (`{message, code}`), `closed` (with `reason`: `revoked` when ended through `/terminal-sessions`, `window_closed` with its access window, `approval_ended` with its approval). With `ask=true` the client answers [rules](#rules-and-approvals) |
+| GET (WebSocket) | `/servers/{id}/exec?login=&ask=` | `terminal.open` (MFA). One command without a terminal. First frame (after `auth` for cookies) `{"type":"exec","argv":[…]}` (each argument quoted for the POSIX shell) or `{"type":"exec","command":"…"}` (a shell command line), at most 64 KiB. With `"tty": true` it runs on a terminal of the size in `cols` and `rows` (query): everything arrives as stdout, and `{"type":"resize","cols":…,"rows":…}` changes the size. Output: binary frames whose first byte is `1` (stdout) or `2` (stderr). Input: binary frames are stdin, `{"type":"eof"}` ends it. Status: `{"type":"exit","code":n}` (128 + signal when killed), then `closed`. Audited as `terminal.exec` with the command (first 1,000 characters) and `terminal.exec_close` with the status |
+| GET | `/servers/{id}/terminal/check?login=&exec=` | Same checks as opening a terminal, or with `exec=true` as running a command, as JSON (`403 step_up_required`, `403 login_not_granted`, `409` no SSH endpoint, …). The console and the CLI call it first because a failed upgrade hides the reason |
 | GET | `/terminal-sessions` | signed in — your open terminal and exec sessions `{sessions: [{id, user, server_id, login, kind, client, started_at}]}`; `?all=true` lists everyone's and needs `user.manage` |
 | POST | `/terminal-sessions/{id}/revoke` | the session's owner, or `user.manage` — ends it within a second (`closed`, reason `revoked`). Others get `404`. Audited as `terminal.revoke` |
 
 A terminal or exec request that carries both a bearer token and a session
 cookie is refused with `400`. Sessions live in the server process: a server
 restart ends them, and the list shows sessions of this server only.
+
+### Login grants
+
+Which accounts a person may use on a node
+([Control access to nodes](/docs/guides/node-access/)). Once enforced, a
+terminal, an exec, a container shell over SSH and a tunnel to the SSH port
+without a grant answer `403` `login_not_granted`, audited as a denial.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/remote-access/login-grants` | signed in — the grants at scopes where you have `user.manage`, and your own |
+| POST | `/remote-access/login-grants` | `remote.grant` on the scope (MFA) — `{user \| group, scope, accounts, any_account, default_account?, commands, ssh_tunnel, expires_in_minutes?}` → `201`. `user` is an id, user name or e-mail, `group` an id or name, `scope` is `workspace:<id>`, `cluster:<id>`, `environment:<id>` or `server:<id>`. At most 50 accounts and 50 commands. Audited as `remote.login_grant.create` |
+| DELETE | `/remote-access/login-grants/{id}` | `user.manage` on the scope → `204`. Audited as `remote.login_grant.delete` |
+| GET | `/remote-access/login-policy` | `user.manage` on the workspace — `{mode, findings}`. `mode` is `report` or `enforce`; `findings` are the logins that enforcing would refuse: `{user, node, account, reason, count, first_at, last_at}`, at most 500 |
+| PUT | `/remote-access/login-policy` | `remote.grant` on the workspace (MFA) — `{mode}`. Enforcing clears the findings. Audited as `remote.login_policy.update` |
+| GET | `/remote-access/access?user=&server=` | signed in for yourself, `user.manage` on the workspace for somebody else — `{user, enforced, nodes: [{node, accounts, default_account, commands, shell, ssh_tunnel, ends_at?, closed?}]}`: the nodes with `terminal.open` and what the grants give there. `ends_at` (epoch ms) is set when the access ends by itself; `closed` says when an [access window](/docs/guides/access-windows/) opens that would give it, for a node without access now |
+| GET | `/remote-access/direct-logins?server=` | `user.manage` per node (others are left out) — `[{node, accounts}]`, where `accounts` is `[{name, keys, password}]`: the accounts that can log in over SSH without Forge, with the number of keys in their `authorized_keys` files and whether a password works. `accounts` is `null` when the node does not say (not Linux, or an older agent). As of the node's last facts, at most a day old |
+
+### Rules and approvals
+
+[Rules](/docs/guides/command-rules/) for commands and shells on nodes.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/remote-access/rules` | signed in — the rules at scopes where you have `user.manage` |
+| POST | `/remote-access/rules` | `remote.rules` on the scope (MFA) — `{name, enabled?, scope?, protected_only?, users?, groups?, accounts?, privileged_accounts?, hours?, matches, result, approvers?, approver_group?}` → `201`. `matches` is `{kind}` with `any`, `unknown`, `program` (`names`, `arguments?`), `exact` (`command`), `shell` or `container`; `result` is `allow`, `reason`, `approve` or `block`; `hours` is `{days?, start, end, zone}`. Audited as `remote.rule.create` |
+| POST | `/remote-access/rules/examples` | `remote.rules` on the workspace (MFA) — adds the example rules, switched off, and returns them |
+| POST | `/remote-access/rules/test` | `user.manage` on the node — `{server_id, account, user?, argv? \| command? \| shell, container?, all_rules?}` → `{result, matched, approvers, reason_required, unknown?, programs}`. Nothing runs |
+| PUT | `/remote-access/rules/{id}` | `remote.rules` on the old and the new scope (MFA) — the whole rule. Audited as `remote.rule.update` |
+| DELETE | `/remote-access/rules/{id}` | `remote.rules` on the scope (MFA) → `204`. Audited as `remote.rule.delete` |
+| GET | `/remote-access/approval-times` | signed in — `{answer_minutes, use_minutes}` |
+| PUT | `/remote-access/approval-times` | `remote.rules` on the workspace (MFA). Audited as `remote.approval_times.update` |
+| GET | `/remote-access/requests?status=&mine=&limit=` | signed in — your own requests, and those on nodes where you have `remote.approve`; the newest first, at most 200 |
+| GET | `/remote-access/requests/{id}` | the same — who, where, the command with secrets masked and hidden characters written out, hashes of the command and its input, the reason, what it needs, the decisions, and `yours` (with `not_yours` in words) |
+| POST | `/remote-access/requests/{id}/approve` | `remote.approve` on the node (MFA) — `{note?}`. Not for your own request, and not with an API key. Audited as `remote.request.approve` |
+| POST | `/remote-access/requests/{id}/deny` | `remote.approve` on the node (MFA) — `{note?}`. Not with an API key. Audited as `remote.request.deny` |
+| POST | `/remote-access/requests/{id}/cancel` | the requester. Audited as `remote.request.cancel` |
+| POST | `/remote-access/extensions` | signed in — `{server_id, minutes, reason}` → `201` and a request; `409` without an access window that closes, or closed within the last hour. Once approved, the same profile is assigned to you on that node for the minutes |
+| GET | `/remote-access/recordings` | signed in — `{record, keep_days, required}`. `record`: `nowhere`, `protected` or `everywhere` |
+| PUT | `/remote-access/recordings` | `remote.rules` on the workspace (MFA) — the same body. `keep_days` 1 to 365. Audited as `remote.recordings.update` |
+| GET | `/remote-access/break-glass?open=&limit=` | signed in — the uses on nodes where you have `remote.approve`, and your own |
+| POST | `/remote-access/break-glass/{session}/review` | `remote.approve` on the node (MFA) — `{note}`. Not for your own use, and not with an API key. Audited as `remote.break_glass.review` |
+
+With `ask=true`, the terminal, exec and container shell WebSockets hold a
+session that a rule stops, before anything reaches the node:
+
+1. The server sends `{"type":"held","needs":"reason"|"approval","message":…,"rules":[…],"reason_required":…,"break_glass":…,"shell":…}`.
+2. The client sends `{"type":"answer","reason":…,"wait":…,"minutes":…,"break_glass":…}`.
+   `minutes` is for a shell; `wait: false` asks and ends with the code
+   `approval_pending`.
+3. For the approval of a command without a terminal, the server sends
+   `{"type":"send_input"}`. The client sends all input as binary frames, at most
+   10 MB, and `{"type":"eof"}`. The input is approved with the command. When
+   nothing comes for 60 seconds, the session ends with the code `timeout`.
+4. The server sends `{"type":"waiting","request":…,"expires_at":…,"approved":n,"needed":n}`,
+   again every 20 seconds, until somebody decides.
+5. Then `ready` follows, or `error` with the code `approval_denied`,
+   `approval_expired`, `approval_cancelled`, `approval_used` or `forbidden`.
+
+Without `ask=true` a held session ends with `approval_required` or
+`reason_required`, and a blocked one always with `blocked_by_rule`.
+
+`ready` has `recording: true` when what the session shows is recorded; a shell
+also prints that as its first line. A session that has to be recorded and
+cannot be ends with `not_recorded`.
+
+**Grant fields:** `id`, `grantee` and `scope` (`{kind, id, name}`),
+`accounts`, `any_account`, `default_account`, `commands`, `ssh_tunnel`,
+`expires_at` (epoch ms or `null`), `expired`, `created_by`, `created_at`.
+
+Adding a person to an access group also needs `remote.grant` wherever the
+group has login grants.
 
 ### Command log
 
@@ -3343,15 +3435,27 @@ are under `/api/v1`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/command-log/sessions` | `audit.read` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, started_at, ended_at?}` |
-| GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it |
-| POST | `/command-log/preview` | `audit.read` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
+| GET | `/command-log/sessions` | `remote.history` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, source_ip?, login_grant?, approval?, sent?, started_at, ended_at?, outcome?, recording?}`. `recording` is `{bytes, cut?, expires_at}`; `cut` says why it does not hold everything: `too_large`, `failed` or `server_stopped`. `client` is `console`, `cli` or `docker` (the Docker API) |
+| GET | `/command-log/sessions/{id}/recording` | `remote.replay` on the workspace (MFA) — what the session showed, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file (`application/x-asciicast`). For a session that still runs, as far as it was written. `404` without a recording, `409` when the file was changed. Audited as `terminal.replay` before anything is sent, a failed attempt too |
+| GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it. An item with an empty `command` counts those missing at the end of the terminal |
+| POST | `/command-log/preview` | `remote.history` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
 
 Query of both lists: `workspace`, `mine`, `user`, `server`, `session`,
 `environment` (ids), `kind` (`terminal`, `container` or `exec`), `since` and
 `until` (epoch ms), `before` (the `next` of the previous page) and `limit`
-(1–500, default `100`). For commands also `q` (text in the command) and
-`started=true` (also commands that other commands started).
+(1–500, default `100`), and `q`: text in the command, for sessions in the
+command that was sent. `user` takes a name or email too. For sessions also
+`failed=true` (sent commands that did not end with exit status 0, or whose
+result is not known), for commands `started=true` (also commands that other
+commands started).
+
+`sent` is the one command a session was opened for: `{text, length, sha256,
+truncated, tty}`. Secrets in `text` are masked and it is cut after 4,000
+characters; `length` is the number of bytes sent and `sha256` the hash of the
+whole masked command. `outcome` is `{reason, exit_status?, bytes_in,
+bytes_out, stdin_sha256?}`. A missing `exit_status` means that the result is
+not known. `stdin_sha256` is left out for an input under 1 KiB, because it may
+be a password.
 
 ## Port tunnels
 

@@ -76,6 +76,8 @@ pub enum AssignmentsCmd {
         /// Stop granting after this many minutes (1–525600); default never.
         #[arg(long)]
         expires_in_minutes: Option<u32>,
+        #[command(flatten)]
+        window: Box<super::WindowArgs>,
         /// The first argument names a group: every member gets the profile.
         #[arg(long)]
         group: bool,
@@ -189,15 +191,22 @@ pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Resu
                     ("KIND", "/scope/kind"),
                     ("SCOPE", "/scope/id"),
                     ("EXPIRES", "/expires_at"),
+                    ("WINDOW", "/window/name"),
+                    ("OPEN", "/window_status/open"),
                 ]),
             )
         }
-        AssignmentsCmd::Add { user, profile, scope: s, expires_in_minutes, group, yes } => {
+        AssignmentsCmd::Add { user, profile, scope: s, expires_in_minutes, window, group, yes } => {
+            let window = window.read()?;
             let pid = profile_id(api, &profile).await?;
             let s = scope(api, s).await?;
             let who = if group { format!("every member of group {user}") } else { user.clone() };
             confirm(g, yes, &format!("Give {who} the profile {profile} at {s}?"))?;
             let mut body = json!({ "profile_id": pid, "scope": s, "expires_in_minutes": expires_in_minutes });
+
+            if let Some(w) = window {
+                body["window"] = serde_json::to_value(w)?;
+            }
 
             if group {
                 body["group_id"] = json!(group_id(api, &user).await?);

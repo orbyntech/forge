@@ -29,8 +29,8 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 
 | Commands | Cedar action | Scope | MFA |
 | --- | --- | --- | --- |
-| `list`, `show`, `action … status`, `logs` | `view` | the service's environment | no |
-| `create`, `update`, `place`, `remove`, `action … start`, `stop`, `restart`, `deploy`, `delete`, `adopt` | `deploy` | the service's environment | no |
+| `list`, `show`, `action … status`, `logs`, `traffic` | `view` | the service's environment | no |
+| `create`, `update`, `place`, `remove`, `action … start`, `stop`, `restart`, `deploy`, `delete`, `adopt`, `traffic --unhealthy` | `deploy` | the service's environment | no |
 | `place` | `server.manage` | each node in `--node` | no |
 | `plan`, `apply`, `scale` | `deploy` | the environment | no |
 | `apply`, `scale` | `server.manage` | each node a service is added to | no |
@@ -70,6 +70,7 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | [`forge services create`](#forge-services-create) | Creates a service from flags, from a JSON definition, or both |
 | [`forge services update`](#forge-services-update) | Changes single fields of a service's definition, or replaces it from a file |
 | [`forge services place`](#forge-services-place) | Sets the nodes the service is placed on, each as active or standby |
+| [`forge services traffic`](#forge-services-traffic) | Shows or sets whether unhealthy copies leave the service's endpoints |
 | [`forge services adopt`](#forge-services-adopt) | Turns a running container into a service without restarting it |
 | [`forge services logs`](#forge-services-logs) | Prints or follows one instance's log lines |
 | [`forge services remove`](#forge-services-remove) | Takes the service off one node |
@@ -571,7 +572,7 @@ capabilities, devices and sysctls).
 ### forge services delete
 
 Deletes a service. Every instance must be removed from its node first;
-instances that were placed but never deployed (`pending`) do not count. Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+instances that were placed but never deployed (`pending`) do not count. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `deploy` on the environment.
 
 **Synopsis**
@@ -970,6 +971,9 @@ nothing was deployed there yet; a deployed instance must be taken off with
 deploy; run `forge services deploy` next. Asks first unless you pass `--yes`.
 Needs `deploy` on the environment and `server.manage` on each node.
 
+For each Docker network or address the service names and a node does not have,
+a warning is printed on stderr. A deploy is refused until the node has it.
+
 An ingress endpoint that targets the service sends traffic to active
 instances and uses standby instances only when every active one is down.
 See [Run on several nodes](/docs/guides/services/#run-on-several-nodes).
@@ -1032,6 +1036,63 @@ service belongs to a Compose stack.
 
 **See also**: [`forge services deploy`](#forge-services-deploy),
 [`forge services remove`](#forge-services-remove).
+
+### forge services traffic
+
+Shows or sets what the service's endpoints do with a copy whose health checks
+fail (`PUT /api/v1/services/{id}/traffic`). With `take-out` it gets no requests
+until its checks pass again; when every copy fails, all of them keep getting
+requests. See
+[Take unhealthy replicas out](/docs/guides/services/#take-unhealthy-replicas-out).
+Showing needs `view`, setting needs `deploy` on the service.
+
+**Synopsis**
+
+```text
+forge services traffic [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The service | `web` |
+| `--unhealthy <UNHEALTHY>` | `take-out` or `keep` | show the setting | no | What happens to an unhealthy copy. A new service starts with `keep` | `--unhealthy take-out` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+
+**Examples**
+
+```sh
+# Show the setting and the copies that are out
+forge services traffic web
+
+# Take unhealthy copies out from now on
+forge services traffic web --unhealthy take-out
+```
+
+**Output**
+
+```text
+$ forge services traffic web
+Unhealthy copies get no requests. Out now: lab-b
+```
+
+```json
+$ forge -o json services traffic web
+{
+  "result": {
+    "take_out_unhealthy": true,
+    "taken_out": [{ "server_id": "<node-id>", "since": 1794590549602 }]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+Exit codes: `0` success; `2` an ambiguous name; `3` not signed in; `4` no
+`deploy` on the service; `6` no such service.
+
+**See also**: [`forge services health`](#forge-services-health),
+[`forge services set-health`](#forge-services-set-health).
 
 ### forge services adopt
 
@@ -1144,7 +1205,7 @@ the logs.
 ### forge services remove
 
 Takes the service off one node: stops it there and removes its unit or
-container (the folder and data stay). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+container (the folder and data stay). Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Needs `deploy` on the environment.
 
@@ -1919,7 +1980,7 @@ mismatch.
 | `runtime` | `systemd` or `container` | — (required) | `--runtime` | What runs |
 | `command` | string | `""` | `--command` | One line. Required for a systemd service; for a container it replaces the image's command |
 | `image` | string | `""` | `--image` | Required for a container |
-| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]`. Host ports `5341/tcp`, `5514` and `12201` are reserved by the agent and refused ([why](/docs/guides/services/#host-ports-forge-reserves)) |
+| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]`. `mesh` as `IP` is [each node's own cluster network address](/docs/guides/services/#publish-on-each-nodes-own-private-address). Host ports `5341/tcp`, `5514` and `12201` are reserved by the agent and refused ([why](/docs/guides/services/#host-ports-forge-reserves)) |
 | `volumes` | list of strings | `[]` | `--volume` | Container: `HOST_PATH:CONTAINER_PATH[:ro]` (a host folder) or `VOLUME_NAME:CONTAINER_PATH[:ro]` (a named Docker volume, which never needs `stack.privileged`). A folder or file inside `/etc` is allowed only read-only, as a privileged setting. See [Configuration sections](/docs/guides/services/#configuration-sections) for which host paths need `stack.privileged` |
 | `listen_port` | integer, 1 to 65535, or `null` | `null` | `--listen-port` | Native service only: the TCP port it listens on |
 | `restart` | bool | `true` | `--restart` | Restart it when it stops |
@@ -2129,7 +2190,7 @@ forge services swarm rollback <service> --yes --wait
 
 ### forge services swarm remove
 
-Remove the Swarm service (the Forge service stays). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+Remove the Swarm service (the Forge service stays). Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**

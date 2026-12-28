@@ -68,6 +68,15 @@ pub(crate) fn read_secret(stdin: bool) -> Result<Option<String>> {
     Ok(Some(s))
 }
 
+/// The item's name for a question about it: `key` when the person gave an id
+/// the list does not name.
+pub(crate) async fn name_of(api: &mut Api, path: &str, id: &str, key: &str) -> Result<String> {
+    let all = api.get(path).await?;
+    let hit = all.as_array().into_iter().flatten().find(|r| r["id"] == id);
+
+    Ok(hit.and_then(|r| r["name"].as_str()).unwrap_or(key).to_owned())
+}
+
 pub(crate) async fn by_name(api: &mut Api, path: &str, what: &str, key: &str) -> Result<String> {
     if crate::support::lookup::looks_like_id(key) {
         return Ok(key.to_owned());

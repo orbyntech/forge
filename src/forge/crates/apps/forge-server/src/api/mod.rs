@@ -61,6 +61,7 @@ mod processes;
 mod projects;
 mod reauth;
 mod registries;
+mod remote_access;
 pub(crate) mod remote_sessions;
 mod routing;
 pub(crate) mod schema_types;
@@ -387,6 +388,8 @@ pub fn router(state: AppState) -> Router {
         .route("/services/{id}/rollback", post(deployments::rollback))
         .route("/services/{id}/slots", get(deployments::slots))
         .route("/services/{id}/deploy-strategy", put(services::set_strategy))
+        .route("/services/{id}/node-check", post(services::node_check))
+        .route("/services/{id}/traffic", put(services::set_traffic))
         .route("/services/{id}/instances/{server_id}/actions", post(services::action))
         .route("/settings", get(settings::get))
         .route("/server/settings", get(server_settings::get))
@@ -501,6 +504,7 @@ pub fn router(state: AppState) -> Router {
         // tags on nodes, clusters, environments, services (api/tags.rs)
         .merge(tags::routes())
         .merge(logins::routes())
+        .merge(remote_access::routes())
         .merge(logs::routes())
         .merge(container_telemetry::routes())
         .merge(processes::routes())

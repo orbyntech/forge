@@ -4,32 +4,24 @@
  * or another login. Searchable; Enter picks
  * the highlighted entry. "Save for this node" adds a typed login to the
  * node's list (needs server.manage; the server checks).
+ * Where login grants are enforced (D-333), only the granted accounts.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { Search, SquareTerminal, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { saveServerLogins, serverLoginsKey, useServerLogins } from "../../api/hooks";
+import { useMyNodeAccess } from "../../api/loginGrants";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Modal } from "../ui";
-import { readJsonPref, writeJsonPref } from "../../app/prefs";
+import { VALID_LOGIN, accountChoice } from "./accountChoice";
+import { AccessEnds, LoginBlocked } from "./LoginBlocked";
+import { recentLogins, rememberLogin } from "./recentLogins";
 
 export interface PickNode {
   id: string;
   hostname: string;
   display_name?: string | null;
-}
-
-const RECENT_KEY = (id: string) => `forge-term-recent:${id}`;
-const VALID = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}$/;
-
-export function recentLogins(nodeId: string): string[] {
-  const v = readJsonPref<unknown>(RECENT_KEY(nodeId), []);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 8) : [];
-}
-
-export function rememberLogin(nodeId: string, login: string) {
-  writeJsonPref(RECENT_KEY(nodeId), [login, ...recentLogins(nodeId).filter((l) => l !== login)].slice(0, 8));
 }
 
 export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; onPick: (login: string) => void; onClose: () => void }) {
@@ -39,29 +31,29 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
   const saved = logins ? (logins.saved ?? logins.logins) : undefined;
   const discovered = logins?.discovered;
   const [q, setQ] = useState("");
-  const [active, setActive] = useState(0);
+  // The highlighted row; `null` until somebody moves it.
+  const [moved, setActive] = useState<number | null>(null);
   const [save, setSave] = useState(false);
 
   useEffect(() => {
     setQ("");
-    setActive(0);
+    setActive(null);
     setSave(false);
   }, [node?.id]);
 
-  const options = useMemo(() => {
-    if (!node) return [];
-    const recent = recentLogins(node.id);
-    const all: { login: string; source: string }[] = [];
-    for (const l of saved ?? []) all.push({ login: l, source: recent.includes(l) ? "saved · recent" : "saved" });
-    for (const l of discovered ?? []) if (!all.some((o) => o.login === l)) all.push({ login: l, source: recent.includes(l) ? "on node · recent" : "on node" });
-    for (const l of recent) if (!all.some((o) => o.login === l)) all.push({ login: l, source: "recent" });
-    const needle = q.trim().toLowerCase();
-    return needle ? all.filter((o) => o.login.toLowerCase().includes(needle)) : all;
-  }, [node, saved, discovered, q]);
-
+  const access = useMyNodeAccess(node?.id);
+  const checking = !!node && access.isPending;
+  const choice = useMemo(
+    () => accountChoice(access.data, { saved: saved ?? [], discovered: discovered ?? [], recent: node ? recentLogins(node.id) : [] }),
+    [access.data, node, saved, discovered],
+  );
   const typed = q.trim();
-  const typedIsNew = typed !== "" && !options.some((o) => o.login === typed);
-  const typedValid = VALID.test(typed);
+  const needle = typed.toLowerCase();
+  const options = checking ? [] : needle ? choice.options.filter((o) => o.login.toLowerCase().includes(needle)) : choice.options;
+  const typedIsNew = !checking && !choice.limited && typed !== "" && !options.some((o) => o.login === typed);
+  const typedValid = VALID_LOGIN.test(typed);
+  // Granted accounts start on their default; the others on the first row.
+  const active = moved ?? (choice.limited ? Math.max(0, options.findIndex((o) => o.login === choice.preselect)) : 0);
 
   const choose = async (login: string, persist: boolean) => {
     if (!node) return;
@@ -78,30 +70,44 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
   };
 
   const total = options.length + (typedIsNew ? 1 : 0);
+  const name = node ? node.display_name || node.hostname : "";
+
+  if (node && choice.blocked)
+    return (
+      <Modal open onOpenChange={(o) => !o && onClose()} title="Open terminal" description={name}>
+        <div className="space-y-3">
+          <LoginBlocked reason={choice.blocked} nodeId={node.id} node={name} access={access.data?.node} onLeave={onClose} />
+          <div className="flex justify-end">
+            <Button onClick={onClose}>Close</Button>
+          </div>
+        </div>
+      </Modal>
+    );
+
   return (
-    <Modal open={!!node} onOpenChange={(o) => !o && onClose()} title="Open terminal" description={node ? `Choose the account on ${node.display_name || node.hostname}.` : undefined}>
+    <Modal open={!!node} onOpenChange={(o) => !o && onClose()} title="Open terminal" description={node ? `Choose the account on ${name}.` : undefined}>
       <div className="space-y-3">
         <div className="flex items-center gap-1.5 rounded-md border border-line px-2.5 focus-within:border-accent">
           <Search className="size-3.5 text-faint" />
           <input
             autoFocus
             value={q}
-            onChange={(e) => (setQ(e.target.value), setActive(0))}
+            onChange={(e) => (setQ(e.target.value), setActive(null))}
             onKeyDown={(e) => {
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, Math.max(total - 1, 0))); }
-              else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive(Math.min(active + 1, Math.max(total - 1, 0))); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(active - 1, 0)); }
               else if (e.key === "Enter") {
                 e.preventDefault();
                 if (active < options.length) void choose(options[active]!.login, false);
                 else if (typedIsNew && typedValid) void choose(typed, save);
               }
             }}
-            placeholder="Search or type an account, e.g. deploy"
+            placeholder={choice.limited ? "Search your accounts" : "Search or type an account, e.g. deploy"}
             aria-label="Account"
             data-bare className="h-9 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
           />
         </div>
-        <div className="max-h-64 overflow-y-auto rounded-md border border-line py-1" role="listbox">
+        <div className="max-h-64 min-h-24 overflow-y-auto rounded-md border border-line py-1" role="listbox">
           {options.map((o, i) => (
             <button
               key={o.login}
@@ -132,8 +138,15 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
               {!typedValid && <span className="text-2xs text-bad">invalid name</span>}
             </button>
           )}
-          {!total && <p className="px-3 py-2 text-sm-dense text-muted">No saved accounts yet. Type the login you want to use.</p>}
+          {!total && (
+            <p className="px-3 py-1.5 text-sm-dense text-muted">
+              {checking ? "Checking which accounts you may use…" : choice.limited ? "None of your accounts matches." : "No saved accounts yet. Type the login you want to use."}
+            </p>
+          )}
         </div>
+        {choice.limited && <p className="text-xs text-faint">These are the accounts your login grants give you on this node.</p>}
+        <AccessEnds at={access.data?.node?.ends_at} />
+        {access.isError && <p className="text-xs text-warn">Could not check your login grants: {errorText(access.error)}. The server still checks the account.</p>}
         {typedIsNew && typedValid && (
           <label className="flex items-center gap-2 text-xs text-muted">
             <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> Save <span className="font-mono">{typed}</span> for this node (admins)

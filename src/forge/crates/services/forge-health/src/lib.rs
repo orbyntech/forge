@@ -11,6 +11,7 @@
 
 pub mod adopted_units;
 pub mod app_health_status;
+pub mod copy_health;
 pub mod health_checks;
 pub mod health_ingest;
 pub mod health_secrets;

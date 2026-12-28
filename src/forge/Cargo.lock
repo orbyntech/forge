@@ -2362,6 +2362,7 @@ dependencies = [
  "async-trait",
  "cedar-policy",
  "forge-core",
+ "jiff",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -2418,7 +2419,10 @@ version = "0.1.5"
 dependencies = [
  "async-trait",
  "forge-core",
+ "forge-secrets",
  "forge-store",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",
@@ -2729,6 +2733,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-remote-policy"
+version = "0.1.5"
+dependencies = [
+ "async-trait",
+ "forge-core",
+ "forge-secrets",
+ "forge-store",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-rules"
 version = "0.1.5"
 dependencies = [
@@ -2756,6 +2776,7 @@ version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "hex",
+ "regex",
  "ring",
  "subtle",
  "tempfile",
@@ -2797,6 +2818,7 @@ dependencies = [
  "forge-proto",
  "forge-registry",
  "forge-remote",
+ "forge-remote-policy",
  "forge-rules",
  "forge-sdk",
  "forge-secrets",

@@ -41,6 +41,7 @@ pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
 pub mod registry_login;
+mod remote_policy;
 pub mod remote_ports;
 pub mod request_origin;
 pub mod service_adopt;
@@ -177,6 +178,7 @@ impl App {
         };
         tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
         tasks.push(tokio::spawn(state.remote.command_log.clone().run(state.clock.now(), rx.clone())));
+        tasks.push(tokio::spawn(state.remote.approvals.clone().run(rx.clone())));
         let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
         tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {
@@ -207,6 +209,7 @@ impl App {
         )));
         tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
+        tasks.push(tokio::spawn(state.workloads.unhealthy.clone().run(rx.clone())));
         let updates = state.nodes.package_updates.clone();
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));

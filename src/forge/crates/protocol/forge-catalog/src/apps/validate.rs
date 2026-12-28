@@ -109,7 +109,7 @@ pub(crate) fn valid_port_map(p: &str) -> bool {
     matches!(proto, "tcp" | "udp")
         && match parts.as_slice() {
             [h, c] => port(h) && port(c),
-            [ip, h, c] => ip.parse::<std::net::IpAddr>().is_ok() && port(h) && port(c),
+            [ip, h, c] => (*ip == MESH_HOST || ip.parse::<std::net::IpAddr>().is_ok()) && port(h) && port(c),
             _ => false,
         }
 }

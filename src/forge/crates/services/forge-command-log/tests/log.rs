@@ -1,6 +1,8 @@
 //! The command log over a real store.
 #![allow(clippy::unwrap_used, reason = "integration tests: unwrap is fine in test code (CLAUDE.md)")]
 
+mod common;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,7 +62,7 @@ struct Env {
     rules: Arc<Rules>,
     ws: WorkspaceId,
     node: ServerId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 /// A node with the service `shop` in `production` and `api` in `staging`.
@@ -136,7 +138,7 @@ async fn env() -> Env {
             .unwrap();
     }
 
-    Env { store, rules: Arc::default(), ws: ws.id, node: node.id, _dir: dir }
+    Env { store, rules: Arc::default(), ws: ws.id, node: node.id, dir }
 }
 
 impl Env {
@@ -154,6 +156,7 @@ impl Env {
             containers: Arc::new(Docker(c)),
             watcher: self.rules.clone(),
             clock: Arc::new(Noon),
+            recordings: common::recordings(self.store.clone(), self.dir.path(), Arc::new(Noon)),
             keep_days: 90,
             placing: Placing::default(),
         })
@@ -172,6 +175,10 @@ impl Env {
             login: "root".into(),
             container: container.map(str::to_owned),
             recorded: true,
+            source_ip: None,
+            login_grant: None,
+            approval: None,
+            sent: None,
         })
         .await;
 
@@ -232,9 +239,13 @@ async fn commands_count_once_and_only_from_their_own_node() {
     log.received(e.node, vec![command("a", 2, 9_999), command("a", 3, 1)]).await;
     log.received(ServerId::new(), vec![command("a", 4, 1_000)]).await;
 
+    // The end of the terminal: two commands nobody could read.
+    log.received(e.node, vec![Reported { command: String::new(), skipped: 2, ..command("a", 5, 2) }]).await;
+
     let ran = e.rules.ran.lock().unwrap().clone();
     let told: Vec<&str> = ran.iter().flat_map(|(_, c)| c.iter().map(|c| c.command.as_str())).collect();
     assert_eq!(told, ["c1", "c2", "c3"], "each once, none from another node");
     assert!(ran.iter().flat_map(|(_, c)| c).all(|c| c.at == Timestamp(1_000)), "within the terminal's time");
-    assert_eq!(e.store.commands(&CommandLogFilter::default(), 10).await.unwrap().len(), 3);
+    let kept = e.store.commands(&CommandLogFilter::default(), 10).await.unwrap();
+    assert_eq!((kept.len(), kept.iter().map(|r| r.command.skipped).sum::<u32>()), (4, 2));
 }

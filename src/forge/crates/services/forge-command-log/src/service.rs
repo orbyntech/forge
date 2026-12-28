@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use forge_core::command_log::{
-    CommandLogFilter, CommandLogRepository, CommandRow, ContainerLookup, SessionKind, TerminalCommand, TerminalSession,
-    TerminalWatcher,
+    CommandLogFilter, CommandLogRepository, CommandRow, ContainerLookup, Outcome, SentCommand, SessionKind,
+    TerminalCommand, TerminalSession, TerminalWatcher,
 };
-use forge_core::{Clock, DomainResult, ServerId, Timestamp, UserId, WorkspaceId};
+use forge_core::{Clock, DomainResult, LoginGrantId, RemoteRequestId, ServerId, Timestamp, UserId, WorkspaceId};
 use tokio::sync::watch;
 
 use crate::Places;
+use crate::recordings::Recordings;
 
 /// How long commands wait until it is known whose container they ran in.
 const PLACE_WAIT: Duration = Duration::from_secs(15);
@@ -32,6 +33,12 @@ pub struct NewTerminal {
     pub container: Option<String>,
     /// Whether the node says that it records commands.
     pub recorded: bool,
+    pub source_ip: Option<String>,
+    pub login_grant: Option<LoginGrantId>,
+    /// The approval it uses (D-336).
+    pub approval: Option<RemoteRequestId>,
+    /// The one command it is opened for.
+    pub sent: Option<SentCommand>,
 }
 
 /// A command as a node reports it.
@@ -58,6 +65,8 @@ pub struct CommandLog {
     pub containers: Arc<dyn ContainerLookup>,
     pub watcher: Arc<dyn TerminalWatcher>,
     pub clock: Arc<dyn Clock>,
+    /// What shells showed.
+    pub recordings: Recordings,
     /// Days a command is kept.
     pub keep_days: u32,
     /// Container shells whose container is being looked up.
@@ -71,6 +80,28 @@ pub struct Placing(Mutex<HashMap<String, watch::Receiver<bool>>>);
 impl Placing {
     fn with<T>(&self, f: impl FnOnce(&mut HashMap<String, watch::Receiver<bool>>) -> T) -> T {
         f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Longest command kept, in characters.
+const MAX_COMMAND: usize = 4_000;
+/// The least input whose hash is kept: anything shorter may be a password,
+/// and a hash lets somebody test guesses.
+pub const HASHED_INPUT: u64 = 1_024;
+
+/// A command as the history and the audit log keep it: secrets masked, cut,
+/// with the length and the hash of the whole.
+#[must_use]
+pub fn sent(command: &str, tty: bool) -> SentCommand {
+    let masked = forge_secrets::redact::text(command);
+    let text = cut(masked.clone(), MAX_COMMAND);
+
+    SentCommand {
+        truncated: text.len() < masked.len(),
+        text,
+        length: command.len() as u64,
+        sha256: forge_secrets::crypto::sha256_hex(masked.as_bytes()),
+        tty,
     }
 }
 
@@ -123,8 +154,13 @@ impl CommandLog {
             // environment then fires rather than miss it.
             environments: self.places.environments(t.server_id).await?,
             recorded: t.recorded,
+            source_ip: t.source_ip,
+            login_grant: t.login_grant,
+            approval: t.approval,
+            sent: t.sent,
             started_at: self.clock.now(),
             ended_at: None,
+            outcome: None,
         };
         self.log.add_session(&session).await?;
 
@@ -154,9 +190,9 @@ impl CommandLog {
         s
     }
 
-    /// Records that a terminal ended.
-    pub async fn ended(&self, id: &str) {
-        if let Err(e) = self.log.end_session(id, self.clock.now()).await {
+    /// Records that a terminal ended, and how.
+    pub async fn ended(&self, id: &str, how: &Outcome) {
+        if let Err(e) = self.log.end_session(id, self.clock.now(), how).await {
             tracing::error!(error = %e, session = id, "recording the end of a terminal failed");
         }
     }
@@ -202,7 +238,7 @@ impl CommandLog {
                 session_id: id.to_owned(),
                 // The node's clock may be off.
                 at: Timestamp(c.at.0.min(now.0).max(session.started_at.0)),
-                command: cut(c.command, 4_000),
+                command: cut(c.command, MAX_COMMAND),
                 directory: cut(c.directory, 512),
                 account: cut(c.account, 64),
                 typed: c.typed,
@@ -210,7 +246,9 @@ impl CommandLog {
                 skipped: c.skipped,
             };
 
-            if self.log.add_command(&command).await? {
+            // Without a command it only says how many are missing at the end
+            // of the terminal: nothing an alert rule could match.
+            if self.log.add_command(&command).await? && !command.command.is_empty() {
                 new.push(command);
             }
         }
@@ -239,6 +277,10 @@ impl CommandLog {
             tracing::warn!(error = %e, "ending the record of closed terminals failed");
         }
 
+        if let Err(e) = self.recordings.restarted(started).await {
+            tracing::warn!(error = %e, "ending recordings of closed terminals failed");
+        }
+
         let mut tick = tokio::time::interval(SWEEP_EVERY);
 
         loop {
@@ -252,6 +294,12 @@ impl CommandLog {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(removed = n, "old terminal commands removed"),
                 Err(e) => tracing::warn!(error = %e, "removing old terminal commands failed"),
+            }
+
+            match self.recordings.sweep().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(removed = n, "old recordings removed"),
+                Err(e) => tracing::warn!(error = %e, "removing old recordings failed"),
             }
         }
     }

@@ -310,6 +310,13 @@ impl FileService {
             }
         }
 
+        if let Some(why) = op.read_only_target(os) {
+            let reason = format!("read-only system folder ({why}): change it in a terminal");
+            self.denied(actor, name, server, &reason).await;
+
+            return Err(FileError::Denied(reason));
+        }
+
         // A moved or removed folder takes everything below it along.
         for p in op.subtrees() {
             if let Some(why) = protected_within(os, &root.spec.full_path(p)) {

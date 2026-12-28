@@ -2,7 +2,7 @@
 // Picking an option stages a change; nothing is written until Apply.
 
 import * as Popover from "@radix-ui/react-popover";
-import { Plus } from "lucide-react";
+import { Clock, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 export interface AddOption {
@@ -21,6 +21,7 @@ export function AddPopover({
   options,
   onPick,
   footer,
+  more,
   empty = "Nothing to add.",
 }: {
   label?: string;
@@ -29,6 +30,8 @@ export function AddPopover({
   onPick: (id: string) => void;
   /** Extra controls under the list (e.g. an expiry). */
   footer?: ReactNode;
+  /** Leads to a form with more choices; closes the list. */
+  more?: { label: string; onSelect: () => void };
   empty?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -88,6 +91,18 @@ export function AddPopover({
             ))}
           </ul>
           {footer && <div className="mt-1 border-t border-line px-1.5 pt-1.5 pb-1">{footer}</div>}
+          {more && (
+            <button
+              type="button"
+              className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs text-accent hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none"
+              onClick={() => {
+                setOpen(false);
+                more.onSelect();
+              }}
+            >
+              <Clock className="size-3.5" /> {more.label}
+            </button>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -114,6 +129,7 @@ export function Tag({
   title,
   onRemove,
   removeLabel,
+  wide,
 }: {
   children: ReactNode;
   /** held: applied and editable; narrow: applied with an expiry; inherited: comes from elsewhere (read-only); adding / removing: staged; builtin: a built-in role binding (read-only here). */
@@ -121,11 +137,13 @@ export function Tag({
   title?: string;
   onRemove?: () => void;
   removeLabel?: string;
+  /** Room for a second fact, such as when a window opens. */
+  wide?: boolean;
 }) {
   const editable = state === "held" || state === "narrow";
   return (
     <span
-      className={`inline-flex h-6 max-w-[14rem] min-w-0 items-stretch overflow-hidden rounded-full border text-2xs font-semibold transition hover:-translate-y-px hover:shadow-[var(--shadow-card)] motion-reduce:hover:translate-y-0 ${TAG_CLASS[state]} ${state === "inherited" ? "font-medium" : ""}`}
+      className={`inline-flex h-6 ${wide ? "max-w-[min(22rem,100%)]" : "max-w-[14rem]"} min-w-0 items-stretch overflow-hidden rounded-full border text-2xs font-semibold transition hover:-translate-y-px hover:shadow-[var(--shadow-card)] motion-reduce:hover:translate-y-0 ${TAG_CLASS[state]} ${state === "inherited" ? "font-medium" : ""}`}
       title={title}
     >
       <span className={`flex min-w-0 items-center truncate pl-2.5 ${onRemove ? "pr-1.5" : "pr-2.5"} ${state === "removing" ? "line-through" : ""}`}>

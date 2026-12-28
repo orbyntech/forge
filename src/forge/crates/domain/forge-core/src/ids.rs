@@ -103,4 +103,10 @@ typed_id!(
     LogSignalId,
     /// Saved SQL query on the analytics store (D-297).
     AnalyticsQueryId,
+    /// Which accounts a person may use on which nodes (D-333).
+    LoginGrantId,
+    /// Rule for commands on nodes (D-336).
+    RemoteRuleId,
+    /// Request that other people decide (D-336).
+    RemoteRequestId,
 );

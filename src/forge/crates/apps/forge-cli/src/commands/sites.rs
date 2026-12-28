@@ -251,6 +251,13 @@ pub(crate) async fn site_id(api: &mut Api, s: &str) -> Result<String> {
     Ok(id_of(&resolve(api, "/api/v1/sites", "", &["name"], "site", s).await?))
 }
 
+/// A site's id and its name, for a question about it.
+async fn site_named(api: &mut Api, s: &str) -> Result<(String, String)> {
+    let site = resolve(api, "/api/v1/sites", "", &["name"], "site", s).await?;
+
+    Ok((id_of(&site), site["name"].as_str().unwrap_or(s).to_owned()))
+}
+
 pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
@@ -324,7 +331,7 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
             site_result(g, "apply", &site, &v)
         }
         SitesCmd::Remove { site, yes } => {
-            let id = site_id(&mut api, &site).await?;
+            let (id, site) = site_named(&mut api, &site).await?;
             confirm_delete(
                 g,
                 &DeletePrompt { what: &format!("Take site {site} off the ingress nodes?"), expected: &site, yes },
@@ -339,7 +346,7 @@ pub async fn sites(g: &Global, cmd: SitesCmd) -> Result<()> {
             site_result(g, "renew", &site, &v)
         }
         SitesCmd::Delete { site, yes } => {
-            let id = site_id(&mut api, &site).await?;
+            let (id, site) = site_named(&mut api, &site).await?;
             confirm_delete(g, &DeletePrompt { what: &format!("Delete site {site}?"), expected: &site, yes })?;
             show(g, &api.call(Method::DELETE, &format!("/api/v1/sites/{id}"), None).await?, None)
         }

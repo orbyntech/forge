@@ -131,6 +131,7 @@ pub(crate) async fn roll_out(
     let confirmed = state.deploy.strategy_setting(app.id).await?.allow_name_change;
     guard_names(state, caller, &p, confirmed).await?;
 
+    require_fit(state, caller, &release_app(&p.app, &p.release), &p.nodes).await?;
     let (who, approved_by) = starter(state, caller, app, &p, approvals).await?;
     let approves = approved_by.is_empty() && !who.privileged_mounts.is_empty() && caller.ctx().mfa;
     let mut jobs = install_runtimes(state, caller, &release_app(&p.app, &p.release), &p.nodes).await?;

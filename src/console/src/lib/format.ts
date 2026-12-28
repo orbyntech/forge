@@ -114,3 +114,9 @@ export function upFor(startedAt: number | null | undefined, now = Date.now()): s
   const s = Math.max(0, Math.floor((now - startedAt) / 1000));
   return s < 60 ? `up ${s}s` : `up ${uptime(s)}`;
 }
+
+/** The server's words as a sentence of its own: a capital, a full stop, and quotes for `code`. */
+export function sentence(text: string): string {
+  const t = text.replace(/`/g, '"').trim();
+  return t && `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? "" : "."}`;
+}

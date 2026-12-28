@@ -335,3 +335,81 @@ async fn a_removed_copy_leaves_the_endpoint() {
     assert_eq!(applied.len(), 1, "{applied:?}");
     assert_eq!(applied[0]["upstreams"].as_array().map(Vec::len), Some(1), "{applied:?}");
 }
+
+/// D-330: with the switch on, a copy whose checks fail leaves the endpoint
+/// while the other one is healthy, and comes back.
+#[tokio::test]
+async fn an_unhealthy_copy_leaves_the_endpoint_and_comes_back() {
+    let lab = lab(able(), false, at_root).await;
+    let (_, one) = lab.admin.get(&format!("/api/v1/services/{}", lab.app)).await;
+    let node: ServerId = one["instances"][0]["server_id"].as_str().unwrap().parse().unwrap();
+    let (_, servers) = lab.admin.get("/api/v1/servers").await;
+    let edge: ServerId = servers.as_array().unwrap().iter().find(|s| s["hostname"] == "lab-a").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let both = json!([{ "server_id": node }, { "server_id": edge }]);
+    let (s, r) = lab.admin.put(&format!("/api/v1/services/{}/instances", lab.app), both).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+
+    let environment = one["spec"]["environment"].as_str().unwrap().to_owned();
+    let report = |server: ServerId, state: &'static str| {
+        let one = |purpose: &str| forge_proto::messages::HealthReport {
+            environment: environment.clone(),
+            app: "web".into(),
+            purpose: purpose.into(),
+            check: "default".into(),
+            state: state.into(),
+            reason: String::new(),
+            detail: String::new(),
+            generation: "g".into(),
+            observed_at_ms: lab.h.app.state.clock.now().0,
+            fresh_for_ms: 90_000,
+            policy_revision: 0,
+        };
+        lab.h.app.state.health_area.ingest.ingest(server, vec![one("liveness"), one("readiness")]);
+    };
+    let unhealthy = lab.h.app.state.workloads.unhealthy.clone();
+    let path = format!("/api/v1/services/{}", lab.app);
+    let out = async |want: usize| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+
+        loop {
+            // The gap between two changes is not what this test is about.
+            unhealthy.changed.lock().unwrap().clear();
+            unhealthy.tick().await.unwrap();
+            let (_, now) = lab.admin.get(&path).await;
+
+            if now["traffic"]["taken_out"].as_array().map(Vec::len) == Some(want) {
+                return now;
+            }
+
+            assert!(std::time::Instant::now() < deadline, "{now}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let upstreams =
+        || lab.fleet.sent(|s| s.sites.last().map(|x| x["upstreams"].as_array().map_or(0, Vec::len))).unwrap_or(0);
+
+    report(edge, "passing");
+    report(node, "failing");
+
+    // Off: nothing happens.
+    unhealthy.tick().await.unwrap();
+    assert!(lab.fleet.sent(|s| s.sites.is_empty()));
+
+    let (s, view) = lab.admin.put(&format!("{path}/traffic"), json!({ "take_out_unhealthy": true })).await;
+    assert_eq!((s, &view["take_out_unhealthy"]), (StatusCode::OK, &json!(true)), "{view}");
+    let now = out(1).await;
+    assert_eq!(now["traffic"]["taken_out"][0]["server_id"], json!(node), "{now}");
+    assert_eq!(upstreams(), 1);
+
+    // Both fail: every copy gets requests again.
+    report(edge, "failing");
+    out(0).await;
+    assert_eq!(upstreams(), 2);
+
+    let (_, audit) = lab.admin.get("/api/v1/audit?action=service.traffic.copies").await;
+    assert!(audit.to_string().contains("system:ingress"), "{audit}");
+}

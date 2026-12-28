@@ -27,7 +27,7 @@ and networks, see [Docker images, volumes and networks](/docs/guides/docker-reso
   | --- | --- | --- |
   | List containers, open a container, read logs, sample CPU and memory | `server.manage` | **Operator**, **Admin**, **Platform admin** |
   | Start, stop, restart, remove a container | `container.manage` | **Operator**, **Admin**, **Platform admin** |
-  | Open a shell inside a container | `container.exec` | **Operator**, **Admin**, **Platform admin** |
+  | Open a shell inside a container | `container.exec`, with an MFA-verified session | **Operator**, **Admin**, **Platform admin** |
   | Reveal environment values | `container.inspect_env`, with an MFA-verified session when MFA is required | **Operator**, **Admin**, **Platform admin** |
 
   A **Viewer** or **Developer** sees the node but not its containers.
@@ -205,9 +205,9 @@ exec, and the agent relays the bytes. See
 :::caution
 A shell inside a container runs as the container's user, usually root. In a
 container that runs privileged, mounts the Docker socket or mounts host
-folders writable, that is a path to root on the node. `container.exec` is not
-MFA-guarded, so grant **Operator** on a node only to people you would give
-that shell to. Every shell is audited as `container.exec`.
+folders writable, that is a path to root on the node. Opening one needs an
+MFA-verified session. Grant **Operator** on a node only to people you would
+give that shell to. Every shell is audited as `container.exec`.
 :::
 
 ### 6. Reveal environment values

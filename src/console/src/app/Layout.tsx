@@ -1,14 +1,12 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Folder, Home, Logs, Plus, Server, ShieldCheck, SquareTerminal } from "lucide-react";
-import { Suspense, lazy, useCallback, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useVersion, useWorkspace } from "../api/hooks";
 import { Boundary } from "../components/Boundary";
-import { CommandPalette } from "../components/CommandPalette";
 import { EventsButton } from "../components/events/EventsButton";
 import { Header } from "../components/Header";
-import { JobsDrawer } from "../components/JobsDrawer";
 import { RouteProgress } from "../components/RouteProgress";
 import { Sidebar, navActive } from "../components/Sidebar";
 import { CrumbsProvider } from "./crumbs";
@@ -23,6 +21,9 @@ import { TerminalsProvider, useTerminals } from "./terminals";
 // xterm.js is only loaded once a terminal is opened.
 const TerminalDock = lazy(() => import("../components/terminal/TerminalDock"));
 const EventsDock = lazy(() => import("../components/events/EventsDock"));
+const loadPalette = () => import("../components/CommandPalette");
+const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
+const JobsDrawer = lazy(() => import("../components/JobsDrawer").then((m) => ({ default: m.JobsDrawer })));
 
 /** Root layout: pop-out windows and the connector consent page render bare; everything else gets the shell. */
 export function Layout() {
@@ -54,6 +55,13 @@ const BNAV = [
   { to: "/logs", label: "Logs", icon: Logs, cap: "logs_view" },
 ] as const;
 
+/** True from the first time `open` is: its code is loaded then, and it keeps its state afterwards. */
+function useSeen(open: boolean): boolean {
+  const [seen, setSeen] = useState(open);
+  if (open && !seen) setSeen(true);
+  return seen || open;
+}
+
 /** The live events panel, loaded when it is first opened. */
 function EventsPanel() {
   const { open } = useEvents();
@@ -76,12 +84,29 @@ function Shell() {
   const terminals = useTerminals();
   const [palette, setPalette] = useState(false);
   const [jobs, setJobs] = useState(false);
+  const paletteSeen = useSeen(palette);
+  const jobsSeen = useSeen(jobs);
   const [dockWanted, setDockWanted] = useState(false);
   // The phone menu is open for the page it was opened on, so following a
   // link in it closes it without an effect.
   const [mobileNavAt, setMobileNavAt] = useState<string | null>(null);
   const mobileNav = mobileNavAt === path;
   const openJobs = useCallback(() => setJobs(true), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    // Fetched once the page stands, so that the first Ctrl+K takes what is typed after it.
+    const soon = setTimeout(() => void loadPalette().catch(() => undefined), 2_000);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      clearTimeout(soon);
+    };
+  }, []);
   const showDock = dockWanted || terminals.sessions.length > 0;
 
   return (
@@ -92,7 +117,8 @@ function Shell() {
         <div className="navscrim" onClick={() => setMobileNavAt(null)} aria-hidden="true" />
         <div className="main flex h-screen flex-col">
           <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} onSearch={() => setPalette(true)} />
-          <main className="min-h-0 flex-1 overflow-y-auto">
+          {/* `relative`: hidden text for screen readers (`sr-only`) scrolls with the page instead of making the window taller. */}
+          <main className="relative min-h-0 flex-1 overflow-y-auto">
             <div className="page mx-auto">
               {workspace.isError ? (
                 <p className="text-muted">You don&apos;t have access to this control plane yet. Ask an administrator to grant you a role.</p>
@@ -146,10 +172,10 @@ function Shell() {
           ))}
         </nav>
         <Boundary label="the command palette">
-          <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />
+          <Suspense>{paletteSeen && <CommandPalette open={palette} onOpenChange={setPalette} onJobs={openJobs} />}</Suspense>
         </Boundary>
         <Boundary label="the jobs drawer">
-          <JobsDrawer open={jobs} onOpenChange={setJobs} />
+          <Suspense>{jobsSeen && <JobsDrawer open={jobs} onOpenChange={setJobs} />}</Suspense>
         </Boundary>
       </div>
     </CrumbsProvider>

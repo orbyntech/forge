@@ -106,6 +106,13 @@ under it. That is an **assignment**. The console calls a profile a
 - **Ending access.** Removing an assignment or archiving a profile ends
   access at once. An assignment with an expiry stops granting the moment it
   expires; Forge removes the record within 30 seconds.
+- **Certain hours only.** An assignment can hold only in an
+  [access window](/docs/guides/access-windows/), such as weekday evenings.
+  Outside it, the assignment gives nothing anywhere in Forge.
+- **On a node, a role is not the last word.** `terminal.open` says who may
+  connect. [Login grants](/docs/guides/node-access/) say with which account,
+  and [command rules](/docs/guides/command-rules/) which commands need a reason
+  or somebody's approval. Both only take away; neither gives access.
 
 ### Who may hand out access
 

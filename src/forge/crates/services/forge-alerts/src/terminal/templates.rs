@@ -2,7 +2,10 @@
 
 use forge_core::alerts::{ScopeKind, Severity};
 
-use super::{Field, Op, TERMINAL_COMMAND, TERMINAL_OPEN, TerminalCondition, TerminalRule};
+use super::{
+    BREAK_GLASS, Field, Op, REMOTE_REQUEST, TERMINAL_COMMAND, TERMINAL_OPEN, TerminalCondition, TerminalRule,
+    UNRECORDED,
+};
 use crate::catalog::{AlertTemplate, Place, TemplateSpec};
 
 /// Environment names that mean production.
@@ -20,14 +23,19 @@ struct Text {
 
 fn template(t: &Text, severity: Severity, conditions: Vec<TerminalCondition>) -> AlertTemplate {
     let of_command = conditions.iter().any(|c| c.field == Field::Command);
+    let subject = if of_command { TERMINAL_COMMAND } else { TERMINAL_OPEN };
 
+    about(subject, t, severity, conditions)
+}
+
+fn about(subject: &str, t: &Text, severity: Severity, conditions: Vec<TerminalCondition>) -> AlertTemplate {
     AlertTemplate {
         id: t.id.into(),
         place: Place::Node,
         name: t.name.into(),
         description: t.description.into(),
         severity,
-        subject: if of_command { TERMINAL_COMMAND } else { TERMINAL_OPEN }.into(),
+        subject: subject.into(),
         scope: ScopeKind::Servers,
         spec: TemplateSpec::Terminal(TerminalRule {
             conditions,
@@ -43,6 +51,36 @@ pub(crate) fn templates() -> Vec<AlertTemplate> {
     let command = |pattern: &str| vec![matches(Field::Command, pattern)];
 
     vec![
+        about(
+            REMOTE_REQUEST,
+            &Text {
+                id: "remote-request",
+                name: "Approval needed",
+                description: "Somebody waits for an approval to run a command or open a shell on a node.",
+            },
+            Severity::Warning,
+            Vec::new(),
+        ),
+        about(
+            BREAK_GLASS,
+            &Text {
+                id: "break-glass",
+                name: "Break-glass used",
+                description: "Somebody went past the approvals in an emergency. Open until somebody else reviewed it.",
+            },
+            Severity::Critical,
+            Vec::new(),
+        ),
+        about(
+            UNRECORDED,
+            &Text {
+                id: "terminal-unrecorded",
+                name: "Session not recorded",
+                description: "A session that should be recorded is not: the recording failed or reached its limit.",
+            },
+            Severity::Major,
+            Vec::new(),
+        ),
         template(
             &Text {
                 id: "terminal-production",

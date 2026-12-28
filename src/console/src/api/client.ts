@@ -32,8 +32,9 @@ export function setStepUpHandler(h: StepUpHandler | undefined) {
   stepUpHandler = h;
 }
 
-export async function api<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+/** Sends a request, asks for a second factor where the server wants one, and throws an `ApiError` for a refusal. */
+async function send(method: string, path: string, body: unknown, accept: string, retried = false): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET") {
     const csrf = csrfToken();
@@ -45,16 +46,22 @@ export async function api<T>(method: string, path: string, body?: unknown, retri
     credentials: "same-origin",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 204) return undefined as T;
+  if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
   if (res.status === 403 && data.title === "step_up_required" && !retried && stepUpHandler) {
-    if (await stepUpHandler(data.detail ?? "This action needs an MFA-verified sign-in.")) return api<T>(method, path, body, true);
+    if (await stepUpHandler(data.detail ?? "This action needs an MFA-verified sign-in.")) return send(method, path, body, accept, true);
   }
-  if (!res.ok) {
-    throw new ApiError(res.status, data.title ?? "error", data.detail ?? res.statusText, data);
-  }
-  return data as T;
+  throw new ApiError(res.status, data.title ?? "error", data.detail ?? res.statusText, data);
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body, "application/json");
+  if (res.status === 204) return undefined as T;
+  return (await res.json().catch(() => ({}))) as T;
 }
 
 export const get = <T>(path: string) => api<T>("GET", path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>("POST", path, body);
+
+/** The answer as it is, for a file. Refusals are JSON like everywhere else. */
+export const getText = async (path: string, type: string): Promise<string> => (await send("GET", path, undefined, `${type}, application/json`)).text();

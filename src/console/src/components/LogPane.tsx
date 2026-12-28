@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MAX_LOG_LINES, useLogFollow } from "../api/logFollow";
 import { usePrefs } from "../app/prefs";
 import type { LogSpec } from "../app/terminals";
-import type { PaneStatus } from "./terminal/TerminalPane";
+import type { PaneStatus } from "./terminal/paneTypes";
 import { LogLine, stripAnsi } from "./logColor";
 import { Badge, IconButton } from "./ui";
 

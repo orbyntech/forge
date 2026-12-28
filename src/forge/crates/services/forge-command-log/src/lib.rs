@@ -8,10 +8,11 @@
 //! through `TerminalWatcher`.
 //!
 //! What the log keeps is sensitive all the same: reading it needs
-//! `audit.read`, and it is deleted after a set number of days.
+//! `remote.history`, and it is deleted after a set number of days.
 
 mod places;
+pub mod recordings;
 mod service;
 
 pub use places::Places;
-pub use service::{CommandLog, NewTerminal, Placing, Reported};
+pub use service::{CommandLog, HASHED_INPUT, NewTerminal, Placing, Reported, sent};

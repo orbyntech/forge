@@ -55,6 +55,7 @@ fn assign(
         profile_id: profile,
         scope,
         expires_at: None,
+        window: None,
         created_by: "test".into(),
         created_at: Timestamp(0),
     };
@@ -195,6 +196,7 @@ fn an_assignment_stops_granting_when_the_clock_passes_its_expiry() {
         profile_id: profile,
         scope: ws(),
         expires_at: Some(Timestamp(2_000)),
+        window: None,
         created_by: "test".into(),
         created_at: Timestamp(0),
     };
@@ -217,6 +219,7 @@ fn assign_group(e: &PolicyEngine, group: GroupId, profile: PermissionProfileId, 
         profile_id: profile,
         scope,
         expires_at: None,
+        window: None,
         created_by: "test".into(),
         created_at: Timestamp(0),
     };

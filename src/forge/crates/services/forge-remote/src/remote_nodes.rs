@@ -70,6 +70,11 @@ impl RemoteNodes {
 }
 
 impl RemoteNodes {
+    /// Every node.
+    pub async fn all(&self) -> DomainResult<Vec<Server>> {
+        self.servers.list_servers(None).await
+    }
+
     /// One node.
     pub async fn node(&self, id: ServerId) -> DomainResult<Server> {
         self.servers.get_server(id).await

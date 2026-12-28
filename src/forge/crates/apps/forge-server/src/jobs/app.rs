@@ -33,6 +33,7 @@ use forge_core::ports::{ServerRepository, ServiceRepository};
 use forge_core::tags::{ADOPTED_FACT, ADOPTED_UNITS_FACT, LOG_FILES_FACT};
 use forge_core::{Action, Clock, EntityKind, EntityRef, ServerId, ServiceId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
+use forge_nodes::node_fit::Needs;
 use forge_proto::messages::AppAction;
 use forge_proto::{Command, CommandSigner};
 use forge_secrets::Envelope;
@@ -216,6 +217,8 @@ pub struct AppJob {
     pub registries: Arc<crate::registries::RegistryService>,
     /// Managed log keys of services that inject theirs (D-187).
     pub logs: Arc<forge_telemetry::logs::Logs>,
+    /// Asks a node whether it has what a service names (D-331).
+    pub fit: forge_nodes::node_fit::NodeFit,
     /// Re-applies endpoints when a copy goes; set once the API exists.
     pub effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>>,
 }
@@ -758,6 +761,12 @@ impl AppJob {
 
         self.serving_slot(&mut spec, app.id, p.server_id).await?;
         self.attach_mesh(&app, &mut spec, p.server_id).await?;
+
+        if p.action == "deploy" {
+            self.require_fit(&Needs::of(&spec), p.server_id, &ctx.job.principal.to_string()).await?;
+        }
+
+        self.bind_mesh_ports(&mut spec, p.server_id).await?;
         self.ensure_agent_takes(&spec, p.server_id).await?;
 
         if p.action == "deploy" {

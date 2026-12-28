@@ -267,7 +267,7 @@ alert from the template **Package update available**; see
 
 ```sh
 forge packages check                                     # ask the nodes now
-forge packages updates                                   # INSTALLATION, PACKAGE, INSTALLED, CANDIDATE, STATE
+forge packages updates                                   # only packages with a newer build; --current adds the rest
 forge packages update <installation-id>                  # install the candidate build
 forge packages skip <installation-id>                    # hide this version
 forge packages remind <installation-id> --days 7         # hide its updates for a week

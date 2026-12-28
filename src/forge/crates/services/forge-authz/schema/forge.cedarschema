@@ -156,9 +156,9 @@ namespace Forge {
   action "container.inspect_env" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
 
-  // Interactive shell inside a container (`docker exec`) as the node's
-  // terminal account. Not under the MFA guardrail by choice (D-100): a
-  // privileged container still reaches the host.
+  // A shell or a command inside a container (`docker exec`). Under the MFA
+  // guardrail like a node terminal (D-332): a privileged container reaches
+  // the host.
   action "container.exec" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
 
@@ -223,6 +223,29 @@ namespace Forge {
 
   action "terminal.open" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
+
+  // Controlled remote commands (D-333 to D-337). `terminal.open` says who may
+  // connect; these say who narrows, approves and reads it. Login grants,
+  // windows and command rules are data, not policies.
+  action "remote.grant" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace, Project, Environment, Cluster, Server], context: RequestContext };
+
+  action "remote.rules" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace, Project, Environment, Cluster, Server], context: RequestContext };
+
+  action "remote.approve" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+
+  // In no role: an administrator gives it to named people with a profile.
+  action "remote.break_glass"
+    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+
+  action "remote.history" in ["role:platform_admin", "role:workspace_admin", "role:auditor"]
+    appliesTo { principal: [User], resource: [Platform, Workspace], context: RequestContext };
+
+  // A recording shows what was on the screen, secrets included.
+  action "remote.replay" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace], context: RequestContext };
 
   // Service: deploy, start, stop and restart one service only (#13).
   action "deploy" in ["role:platform_admin", "role:workspace_admin", "role:operator", "role:developer"]

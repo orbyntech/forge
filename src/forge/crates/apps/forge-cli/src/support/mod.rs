@@ -13,7 +13,7 @@ pub(crate) mod resolve;
 pub(crate) mod tokens;
 mod ws;
 
-pub(crate) use confirm_delete::{DeletePrompt, confirm_delete};
+pub(crate) use confirm_delete::{DeletePrompt, confirm_delete, open_terminal};
 pub(crate) use helpers::*;
 pub(crate) use jobs::*;
 pub(crate) use ws::*;

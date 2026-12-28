@@ -59,6 +59,10 @@ pub enum AccessCmd {
         /// List only the allowed actions.
         #[arg(long)]
         allowed: bool,
+        /// The access at this time, with the windows that are open then:
+        /// `2027-01-31T01:00:00Z` or epoch milliseconds. Default: now.
+        #[arg(long)]
+        at: Option<String>,
     },
 }
 
@@ -138,8 +142,8 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
         AccessCmd::Profiles(c) => crate::commands::access::profiles(g, &mut api, c).await,
         AccessCmd::Assignments(c) => crate::commands::access::assignments(g, &mut api, c).await,
         AccessCmd::Groups(c) => crate::commands::access::groups(g, &mut api, c).await,
-        AccessCmd::Effective { user, scope, allowed } => {
-            crate::commands::access::effective(g, &mut api, &user, scope, allowed).await
+        AccessCmd::Effective { user, scope, allowed, at } => {
+            crate::commands::access::effective(g, &mut api, super::EffectiveArgs { user, scope, allowed, at }).await
         }
     }
 }

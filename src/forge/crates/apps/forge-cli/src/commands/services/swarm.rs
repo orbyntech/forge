@@ -128,14 +128,9 @@ pub async fn service_swarm(g: &Global, cmd: ServiceSwarmCmd) -> Result<()> {
             (ServiceAction::Rollback, wait)
         }
         ServiceSwarmCmd::Remove { yes, wait, .. } => {
-            confirm_delete(
-                g,
-                &DeletePrompt {
-                    what: &format!("Remove the Swarm service of {}?", svc.service),
-                    expected: &svc.service,
-                    yes,
-                },
-            )?;
+            let name = crate::commands::services::service_name(&app, &svc.service);
+            let what = format!("Remove the Swarm service of {name}?");
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &name, yes })?;
             (ServiceAction::Remove, wait)
         }
     };

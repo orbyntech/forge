@@ -16,26 +16,26 @@ const MAX_MATCHES: u32 = 50;
 
 /// What is remembered of a firing alarm.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Seen {
-    session: String,
-    last_match: i64,
-    matches: u32,
+pub(super) struct Seen {
+    pub(super) session: String,
+    pub(super) last_match: i64,
+    pub(super) matches: u32,
 }
 
 /// The `detail` of an alarm's events.
 #[derive(Debug, Default, Serialize)]
-struct Detail<'a> {
+pub(super) struct Detail<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    value: Option<&'a Value>,
+    pub(super) value: Option<&'a Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    revision: Option<i64>,
+    pub(super) revision: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    session: Option<&'a str>,
+    pub(super) session: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<&'a str>,
+    pub(super) reason: Option<&'a str>,
 }
 
-fn event(alarm: AlarmId, at: Timestamp, kind: &str, detail: &Detail<'_>) -> DomainResult<AlarmEvent> {
+pub(super) fn event(alarm: AlarmId, at: Timestamp, kind: &str, detail: &Detail<'_>) -> DomainResult<AlarmEvent> {
     let detail = serde_json::to_value(detail).map_err(DomainError::internal)?;
 
     Ok(AlarmEvent { alarm_id: alarm, at, kind: kind.to_owned(), actor: None, detail })
@@ -150,7 +150,7 @@ impl TerminalRules {
         Ok(seen.unwrap_or_else(|| Seen { session: s.id.clone(), last_match: 0, matches: 0 }))
     }
 
-    async fn remember(&self, fp: String, rule: &AlertRule, seen: &Seen) -> DomainResult<()> {
+    pub(super) async fn remember(&self, fp: String, rule: &AlertRule, seen: &Seen) -> DomainResult<()> {
         let v = serde_json::to_value(seen).map_err(DomainError::internal)?;
 
         self.state.save_trackers(&[(fp, rule.id, rule.revision, v)], self.clock.now()).await
@@ -218,12 +218,17 @@ impl TerminalRules {
             return Ok((!open).then_some((AlarmState::Resolved, "the terminal ended")));
         }
 
+        // Settled by whoever decides it, not by time.
+        if super::is_asked(&rule.subject) && rule.subject != super::UNRECORDED {
+            return Ok(None);
+        }
+
         let quiet = now.0 - seen.last_match >= i64::from(spec.quiet_minutes) * 60_000;
 
         Ok(quiet.then_some((AlarmState::Resolved, "no further match")))
     }
 
-    async fn close(&self, a: &Alarm, state: AlarmState, why: &str, now: Timestamp) -> DomainResult<()> {
+    pub(super) async fn close(&self, a: &Alarm, state: AlarmState, why: &str, now: Timestamp) -> DomainResult<()> {
         let kind = if state == AlarmState::Resolved { "resolved" } else { "ended" };
         let closed = event(a.id, now, kind, &Detail { reason: Some(why), ..Detail::default() })?;
         let reason = (state == AlarmState::Ended).then_some(why);

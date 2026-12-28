@@ -28,6 +28,7 @@ use forge_core::permissions::{AccessPolicy, PermissionRepository, ProfileAssignm
 use forge_core::ports::{
     ApprovalRepository, Authorizer, ConnectorRepository, ResourceResolver, RoleBindingRepository, ServerRepository,
 };
+use forge_core::remote_requests::{RemoteRequestRepository, RequestFilter};
 use forge_core::{
     AccessRequest, Action, AuthzContext, Clock, DomainError, DomainResult, EntityKind, EntityRef, Principal, Role,
     Timestamp, UserId, WorkspaceId,
@@ -54,8 +55,9 @@ pub struct ConsoleCapabilities {
     pub jobs_view: bool,
     /// `log.read` anywhere: Logs.
     pub logs_view: bool,
-    /// The user has an AI connector or a request from one: Approvals. The
-    /// page itself opens for everyone, on their own requests.
+    /// `remote.approve` anywhere, or the user has a request for a node, an
+    /// AI connector or a request from one: Approvals. The page itself opens
+    /// for everyone, on their own requests.
     pub approvals: bool,
     /// `terminal.open` anywhere: the Terminal page.
     pub terminal: bool,
@@ -79,6 +81,10 @@ pub struct ConsoleCapabilities {
     pub audit_view: bool,
     /// `audit.read` on the platform: the whole log and chain verification.
     pub audit_platform: bool,
+    /// `remote.history` on the workspace: everybody's terminals and commands.
+    pub history_view: bool,
+    /// `remote.replay` on the workspace: recordings of terminals.
+    pub recordings_view: bool,
     /// `user.manage` on the workspace: Members & roles.
     pub users_manage: bool,
     /// `access.manage` on the workspace: access profiles, service accounts.
@@ -109,6 +115,7 @@ pub struct ConsoleAccess<'a> {
     pub servers: &'a dyn ServerRepository,
     pub connectors: &'a dyn ConnectorRepository,
     pub approvals: &'a dyn ApprovalRepository,
+    pub requests: &'a dyn RemoteRequestRepository,
 }
 
 /// The actions that start a job on a service.
@@ -140,7 +147,7 @@ impl Grants {
 }
 
 /// Exact probes, in the order [`ConsoleAccess::for_user`] reads them.
-const EXACT: [(Action, Scope); 11] = [
+const EXACT: [(Action, Scope); 13] = [
     (Action::AlertView, Scope::Workspace),
     (Action::AlertManage, Scope::Workspace),
     (Action::NotificationManage, Scope::Workspace),
@@ -152,6 +159,8 @@ const EXACT: [(Action, Scope); 11] = [
     (Action::View, Scope::Platform),
     (Action::AuditRead, Scope::WorkspaceAudit),
     (Action::AnalyticsQuery, Scope::Workspace),
+    (Action::RemoteHistory, Scope::Workspace),
+    (Action::RemoteReplay, Scope::Workspace),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -346,8 +355,15 @@ impl ConsoleAccess<'_> {
         Ok(self.authz.is_allowed_many(&reqs).await.contains(&true))
     }
 
-    /// Whether an AI connector of `user` can ask for approval, or one did.
+    /// Whether `user` or an AI connector of theirs asked for an approval, or
+    /// such a connector can.
     async fn has_approvals(&self, user: UserId) -> DomainResult<bool> {
+        let theirs = RequestFilter { requester: Some(user), status: None, limit: 1 };
+
+        if !self.requests.remote_requests(&theirs).await?.is_empty() {
+            return Ok(true);
+        }
+
         let connected = self.connectors.list_connections(Some(user)).await?.iter().any(|c| c.revoked_at.is_none());
 
         Ok(connected || !self.approvals.list_approvals(Some(user), 1).await?.is_empty())
@@ -402,7 +418,7 @@ impl ConsoleAccess<'_> {
                 || infrastructure_view
                 || (services_view && SERVICE_JOBS.into_iter().any(|a| grants.any(a))),
             logs_view: any(Action::LogRead),
-            approvals: self.has_approvals(user).await?,
+            approvals: any(Action::RemoteApprove) || self.has_approvals(user).await?,
             terminal: any(Action::TerminalOpen),
             package_install: any(Action::PackageManage),
             software_updates: any(Action::ServerManage),
@@ -413,6 +429,8 @@ impl ConsoleAccess<'_> {
             notifications_manage: at(2),
             audit_view: audit_platform || at(9),
             audit_platform,
+            history_view: at(11),
+            recordings_view: at(12),
             users_manage: at(4),
             access_manage,
             // The vault endpoints check for a platform_admin binding.

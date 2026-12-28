@@ -131,6 +131,7 @@ async fn assign(s: &Store, profile: PermissionProfileId, scope: EntityRef, g: Gr
         profile_id: profile,
         scope,
         expires_at: g.expires_at,
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(1),
     };
@@ -151,6 +152,7 @@ async fn caps(f: &Fixture, user: UserId) -> ConsoleCapabilities {
         servers: store,
         connectors: store,
         approvals: store,
+        requests: store,
     };
 
     access.for_user(user, f.ws, NOW).await.unwrap()

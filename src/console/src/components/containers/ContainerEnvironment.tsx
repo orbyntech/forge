@@ -50,7 +50,7 @@ export function ContainerEnvironment({ nodeId, containerId, names, owner }: { no
     return <span className="mono sm ct-wrap select-text">{v || <span className="faint">(empty)</span>}</span>;
   };
   const columns: Column<string>[] = [
-    { id: "name", header: "Name", cell: (k) => <span className="mono nm ct-wrap">{k}</span>, sort: (k) => k },
+    { id: "name", header: "Name", cell: (k) => <span className="mono nm ct-key">{k}</span>, sort: (k) => k },
     { id: "value", header: "Value", cell: value },
     {
       id: "copy",

@@ -40,7 +40,7 @@ The same list is served by `GET /api/v1/docker/catalog` and printed by
 | --- | --- | --- | --- |
 | `read` | `server.manage` | No | Lists, inspects, logs, stats, events. Not audited |
 | `manage` | `container.manage` | No | Changes inside Docker's sandbox: containers without host access, images, networks, volumes, prune |
-| `exec` | `container.exec` | No | Runs or reads arbitrary things inside a container: exec, attach, archives, export |
+| `exec` | `container.exec` | Yes | Runs or reads arbitrary things inside a container: exec, attach, archives, export |
 | `admin` | `server.command` | Yes | Root on the node or the swarm: swarm, plugins, build, image load, BuildKit sessions, registry login, swarm secrets, configs and services |
 
 The action is checked on the node (`Server`). A request body can raise a

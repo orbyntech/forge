@@ -2,7 +2,7 @@
 import { FlaskConical, Loader2, Plus, X } from "lucide-react";
 
 import { useMyCapabilities } from "../../api/access";
-import { TERMINAL_COMMAND, type TerminalCondition, type TerminalField } from "../../api/alerts";
+import { TERMINAL_COMMAND, type TerminalCondition, type TerminalField, isAskedSubject } from "../../api/alerts";
 import { type CommandRow, type RulePreview, usePreviewRule } from "../../api/commandLog";
 import { errorText } from "../../app/toast";
 import { Button, IconButton, Input, Select, Switch, ago, time, useRowKeys } from "../ui";
@@ -22,6 +22,7 @@ export function TerminalConditions({ subject, value, limited, onChange }: Props)
   const { keys, removed } = useRowKeys(rows.length);
   const fields = fieldsFor(subject);
   const ofCommand = subject === TERMINAL_COMMAND;
+  if (isAskedSubject(subject)) return <p className="text-xs text-muted">No conditions: choose the nodes below.</p>;
   const set = (i: number, p: Partial<TerminalCondition>) => onChange({ conditions: rows.map((r, j) => (j === i ? { ...r, ...p } : r)) });
 
   return (
@@ -108,7 +109,7 @@ function TryIt({ subject, value, limited }: Omit<Props, "onChange">) {
   const preview = usePreviewRule();
   const caps = useMyCapabilities().data;
   const spec = toTerminalSpec(subject, value);
-  const blocked = caps && !caps.audit_view ? "Needs the right to read the audit log" : typeof spec === "string" ? spec : undefined;
+  const blocked = caps && !caps.history_view ? "Needs the right to read everybody's commands (remote.history)" : typeof spec === "string" ? spec : undefined;
   // An answer belongs to the condition it was asked for.
   const current = typeof spec !== "string" && JSON.stringify(spec) === JSON.stringify(preview.variables);
 

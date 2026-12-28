@@ -217,6 +217,9 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 )
                 .await?;
 
+            let nodes: Vec<String> = placements.iter().map(|(sid, _)| sid.clone()).collect();
+            crate::commands::services::warn_about_gaps(&mut api, &id, &nodes).await;
+
             if g.output.is_machine() {
                 return show(g, &v, None);
             }
@@ -254,12 +257,14 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         ServicesCmd::Remove { app, node, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = service_id(&a);
+            let app = service_name(&a, &app);
 
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
                 None => only_node(&a, &app)?,
             };
 
+            let node = crate::support::lookup::node_names(&mut api).await.get(&server).cloned().or(node);
             let node = node.unwrap_or_else(|| server.clone());
             let what = format!(
                 "Remove {app} from {node} ({})? It stops there and its unit or container is removed.",
@@ -292,6 +297,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             crate::commands::services::health(g, &mut api, &app, environment.as_deref()).await
         }
         ServicesCmd::SetHealth(a) => crate::commands::services::set_health(g, &mut api, &a).await,
+        ServicesCmd::Traffic(a) => crate::commands::services::traffic(g, &mut api, &a).await,
         ServicesCmd::Action { app, action, node, environment, yes } => {
             if !matches!(action.as_str(), "start" | "stop" | "restart" | "status" | "prepare") {
                 return Err(CliError::usage("action: start, stop, restart, status or prepare"));
@@ -419,6 +425,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         ServicesCmd::Delete { app, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
+            let app = service_name(&a, &app);
             confirm_delete(
                 g,
                 &DeletePrompt { what: &format!("Delete service {app} ({})?", t.server), expected: &app, yes },

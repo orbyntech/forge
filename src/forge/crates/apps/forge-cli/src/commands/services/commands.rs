@@ -159,6 +159,11 @@ pub enum ServicesCmd {
     ///
     /// Example: `forge services set-health api --http 8080/healthz --for liveness`
     SetHealth(Box<crate::commands::services::SetHealthArgs>),
+    /// Show or set whether endpoints stop sending requests to copies whose
+    /// health checks fail. The last healthy copy always stays.
+    ///
+    /// Example: `forge services traffic api --unhealthy take-out`
+    Traffic(crate::commands::services::TrafficArgs),
     /// Run an action on one instance: start, stop, restart, status or prepare (create the folder, user and app root before the first deploy).
     Action {
         #[arg(id = "service", value_name = "SERVICE")]

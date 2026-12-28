@@ -595,8 +595,8 @@ fn process_manage_roles_and_mfa() {
 }
 
 /// Containers (D-100): admins and operators open a shell inside a container
-/// (`container.exec`) with or without MFA, by the operator's choice; reading
-/// environment values (`container.inspect_env`) always needs MFA. Both are
+/// (`container.exec`) and read environment values (`container.inspect_env`)
+/// with MFA only: in many containers a shell is root (D-332). Both are
 /// server-only and never reach another workspace.
 #[test]
 fn container_exec_and_inspect_env_roles() {
@@ -612,7 +612,7 @@ fn container_exec_and_inspect_env_roles() {
 
     for &(role, user) in &users {
         let holds = matches!(role, Role::PlatformAdmin | Role::WorkspaceAdmin | Role::Operator);
-        assert_eq!(allowed(&engine, user, Action::ContainerExec, &srv, false), holds, "{role} exec without MFA");
+        assert!(!allowed(&engine, user, Action::ContainerExec, &srv, false), "{role} exec without MFA");
         assert_eq!(allowed(&engine, user, Action::ContainerExec, &srv, true), holds, "{role} exec with MFA");
         assert_eq!(allowed(&engine, user, Action::ContainerInspectEnv, &srv, true), holds, "{role} env with MFA");
         assert!(!allowed(&engine, user, Action::ContainerInspectEnv, &srv, false), "{role} env without MFA");
