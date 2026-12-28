@@ -1310,6 +1310,11 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .ct-head .ph-t { flex-basis: 420px; }
 .ct-id { display: inline-flex; align-items: center; gap: 2px; color: var(--color-faint); }
 .ct-img, .ct-wrap { overflow-wrap: anywhere; }
+/* Table cells do not wrap by default: a long value would push the other columns out of view. */
+.t td .ct-wrap { white-space: normal; }
+/* A name takes the width it needs, up to a share of the table, instead of what a long value leaves. */
+.t td .ct-key { display: block; width: max-content; max-width: min(44ch, 40cqi); white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .t td .ct-key { max-width: 100%; } }
 .ct .kpi .v { white-space: nowrap; font-size: 22px; }
 .ct .kpi .k-art { width: 96px; }
 .ct-hists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 18px; }
