@@ -6,6 +6,7 @@ mod break_glass;
 mod extensions;
 mod grants;
 mod policy;
+mod recordings;
 mod requests;
 mod rules;
 
@@ -14,6 +15,7 @@ pub use break_glass::{BreakGlassQuery, list_break_glass, review_break_glass};
 pub use extensions::request_extension;
 pub use grants::{create_grant, list_grants, remove_grant};
 pub use policy::{get_policy, set_policy};
+pub use recordings::{get_recording_policy, recording, set_recording_policy};
 pub use requests::{RequestsQuery, approve_request, cancel_request, deny_request, get_request, list_requests};
 pub use rules::{
     add_example_rules, create_rule, get_approval_times, list_rules, remove_rule, set_approval_times, test_rules,
@@ -43,6 +45,8 @@ pub fn routes() -> Router<AppState> {
         .route("/remote-access/rules/test", post(test_rules))
         .route("/remote-access/rules/{id}", put(update_rule).delete(remove_rule))
         .route("/remote-access/approval-times", get(get_approval_times).put(set_approval_times))
+        .route("/remote-access/recordings", get(get_recording_policy).put(set_recording_policy))
+        .route("/command-log/sessions/{id}/recording", get(recording))
         .route("/remote-access/requests", get(list_requests))
         .route("/remote-access/requests/{id}", get(get_request))
         .route("/remote-access/requests/{id}/approve", post(approve_request))

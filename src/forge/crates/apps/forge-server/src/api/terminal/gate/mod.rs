@@ -71,6 +71,9 @@ pub(crate) struct Passed {
     /// How long an approved shell may stay open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) minutes: Option<u32>,
+    /// Whether a rule keeps the output.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) keep_output: bool,
     /// The input that was sent, and approved, before the start.
     #[serde(skip)]
     pub(crate) input: Option<Vec<u8>>,
@@ -96,6 +99,15 @@ impl From<ApiError> for Stop {
     }
 }
 
+impl From<Stop> for ApiError {
+    fn from(s: Stop) -> Self {
+        match s {
+            Stop::Refused(e, _) => e,
+            Stop::Gone => Self::bad_request("the client went away"),
+        }
+    }
+}
+
 impl From<forge_core::DomainError> for Stop {
     fn from(e: forge_core::DomainError) -> Self {
         ApiError::from(e).into()
@@ -103,7 +115,7 @@ impl From<forge_core::DomainError> for Stop {
 }
 
 impl Stop {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self::Refused(ApiError::new(StatusCode::FORBIDDEN, code, message.into()), code)
     }
 
@@ -235,20 +247,9 @@ impl Gate<'_> {
     /// Whether it may start without anybody being asked, for a client that
     /// cannot be: a command through a node's Docker API.
     pub(crate) async fn free(&self) -> ApiResult<()> {
-        let judged = match self.judged().await {
-            Ok(j) => j,
-            Err(Stop::Refused(e, _)) => return Err(e),
-            Err(Stop::Gone) => return Err(ApiError::bad_request("the client went away")),
-        };
+        let judged = self.judged().await?;
 
-        if judged.free() {
-            return Ok(());
-        }
-
-        match self.unanswered(&judged).await {
-            Stop::Refused(e, _) => Err(e),
-            Stop::Gone => Err(ApiError::bad_request("the client went away")),
-        }
+        if judged.free() { Ok(()) } else { Err(self.unanswered(&judged).await.into()) }
     }
 
     /// The refusal for a client that cannot answer.
@@ -269,7 +270,9 @@ impl Gate<'_> {
         let judged = self.judged().await?;
 
         if judged.free() {
-            return Ok(Passed { window: judged.window, ..Passed::default() });
+            let keep_output = judged.verdict.keep_output;
+
+            return Ok(Passed { window: judged.window, keep_output, ..Passed::default() });
         }
 
         if !self.asks {

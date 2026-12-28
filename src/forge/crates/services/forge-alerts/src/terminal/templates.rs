@@ -2,7 +2,10 @@
 
 use forge_core::alerts::{ScopeKind, Severity};
 
-use super::{BREAK_GLASS, Field, Op, REMOTE_REQUEST, TERMINAL_COMMAND, TERMINAL_OPEN, TerminalCondition, TerminalRule};
+use super::{
+    BREAK_GLASS, Field, Op, REMOTE_REQUEST, TERMINAL_COMMAND, TERMINAL_OPEN, TerminalCondition, TerminalRule,
+    UNRECORDED,
+};
 use crate::catalog::{AlertTemplate, Place, TemplateSpec};
 
 /// Environment names that mean production.
@@ -66,6 +69,16 @@ pub(crate) fn templates() -> Vec<AlertTemplate> {
                 description: "Somebody went past the approvals in an emergency. Open until somebody else reviewed it.",
             },
             Severity::Critical,
+            Vec::new(),
+        ),
+        about(
+            UNRECORDED,
+            &Text {
+                id: "terminal-unrecorded",
+                name: "Session not recorded",
+                description: "A session that should be recorded is not: the recording failed or reached its limit.",
+            },
+            Severity::Major,
             Vec::new(),
         ),
         template(

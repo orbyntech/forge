@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::watched::{Starts, Watched};
 use super::{action_for, class_name};
 use crate::api::areas::RemoteState;
-use crate::api::terminal::CONNECT_FAILED;
+use crate::api::terminal::{CONNECT_FAILED, TapedStream};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
@@ -204,7 +204,7 @@ async fn forward(
         let mut starting = details(0);
         starting["status"] = serde_json::Value::from("starting");
         caller.audit_first(AUDIT_API, &resource, Some(server.workspace_id), starting).await?;
-        watched = Some(Watched::start(state, caller, &server, what).await);
+        watched = Some(Watched::start(state, caller, &server, what).await?);
     }
 
     let resp = match target.send(upstream).await {
@@ -257,7 +257,13 @@ async fn forward(
                 return;
             };
 
-            let mut up = hyper_util::rt::TokioIo::new(up);
+            let mut watched = watched;
+            let up = hyper_util::rt::TokioIo::new(up);
+            let mut up = match &mut watched {
+                Some(w) => w.tap(up),
+                None => TapedStream { inner: up, taped: None },
+            };
+
             let mut down = hyper_util::rt::TokioIo::new(down);
             let (sent, received) = match tokio::io::copy_bidirectional(&mut down, &mut up).await {
                 Ok(bytes) => bytes,

@@ -146,6 +146,10 @@ async fn relay(
                         Some("ready") => {
                             (ready, takes_input) = (true, true);
                             session = v["session"].clone();
+
+                            if v["recording"] == true {
+                                crate::errln!("The output of this command is kept.");
+                            }
                         }
                         Some("exit") => code = v["code"].as_u64().and_then(|c| u32::try_from(c).ok()),
                         Some("error") => return Err(refused(&v)),

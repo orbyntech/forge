@@ -1,6 +1,8 @@
 //! The command log over a real store.
 #![allow(clippy::unwrap_used, reason = "integration tests: unwrap is fine in test code (CLAUDE.md)")]
 
+mod common;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,7 +62,7 @@ struct Env {
     rules: Arc<Rules>,
     ws: WorkspaceId,
     node: ServerId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 /// A node with the service `shop` in `production` and `api` in `staging`.
@@ -136,7 +138,7 @@ async fn env() -> Env {
             .unwrap();
     }
 
-    Env { store, rules: Arc::default(), ws: ws.id, node: node.id, _dir: dir }
+    Env { store, rules: Arc::default(), ws: ws.id, node: node.id, dir }
 }
 
 impl Env {
@@ -154,6 +156,7 @@ impl Env {
             containers: Arc::new(Docker(c)),
             watcher: self.rules.clone(),
             clock: Arc::new(Noon),
+            recordings: common::recordings(self.store.clone(), self.dir.path(), Arc::new(Noon)),
             keep_days: 90,
             placing: Placing::default(),
         })

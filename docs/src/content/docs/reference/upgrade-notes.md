@@ -41,6 +41,15 @@ and terminals work as before. Before you add rules that ask for a reason or an
 approval, update the Forge CLI on the machines that use `forge nodes exec`: an
 older CLI cannot answer, and its command is refused.
 
+## Shells in production are recorded
+
+What a shell shows is now recorded on nodes where something of a **protected**
+environment runs, for 30 days. What people type is not. The shell says so in its
+first line. [Turn it off or record more](/docs/guides/watch-terminals/#choose-what-is-recorded)
+with `forge sessions recordings`. Tell the people who use terminals, and
+make sure that the Forge server's data folder has room: a busy shell takes up
+to about 40 MB.
+
 ## The command log has its own permission
 
 Reading other people's terminals and commands now needs `remote.history`

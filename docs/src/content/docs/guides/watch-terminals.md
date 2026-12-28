@@ -50,6 +50,63 @@ forge nodes exec-history --node <node-name> --failed
 forge nodes exec-history --search "systemctl restart" --since 30d
 ```
 
+## Watch a recording
+
+Forge records what a shell shows on nodes where something of a
+[protected environment](/docs/guides/project-explorer/) runs. A recorded shell
+starts with **This session is recorded**. Recordings are for shells on a node
+and in a container, and for `forge nodes exec --tty`.
+
+Watching one needs `remote.replay` on the workspace (**Admin** or **Platform
+admin**) and an [MFA-verified session](/docs/guides/mfa/), because a recording
+can show secrets. Everyone who watches or downloads one is in the audit log
+(`terminal.replay`).
+
+```sh
+# The RECORDING column shows which sessions have one, and its size
+forge sessions history --node <node-name>
+
+# Play it, twice as fast; long pauses are cut to two seconds
+forge sessions replay <session-id> --speed 2
+
+# Or save it for asciinema and other players
+forge sessions replay <session-id> --file session.cast
+```
+
+- **What is typed is never recorded**, only what the screen shows. A password
+  typed at a hidden prompt is therefore not in it. Anything the shell prints
+  is, such as a secret in a file that somebody reads or in a command line that
+  the shell echoes.
+- A recording is encrypted on the Forge server and deleted after 30 days. It
+  holds at most 20 MB of output per shell.
+- The output of a single command is kept only when a
+  [command rule](/docs/guides/command-rules/#keep-the-output-of-a-command) says
+  so.
+
+### Choose what is recorded
+
+```sh
+# Show the setting
+forge sessions recordings
+
+# Every shell on every node, for 60 days
+forge sessions recordings --record everywhere --keep-days 60
+
+# No recording, no shell
+forge sessions recordings --required true
+```
+
+Changing it needs `remote.rules` (**Admin** or **Platform admin**) and MFA. It
+holds for shells that open from then on.
+
+When a recording cannot be written or reaches its limit, the shell goes on and
+an alarm **Session not recorded** (`terminal.unrecorded`) says so. With
+`--required true` the shell is refused, or ended, with `not_recorded` instead.
+
+A terminal through a node's [Docker API](/docs/concepts/docker-engine-api/),
+such as `docker exec -it`, is recorded too. A Docker client cannot show the
+line that says so, and the recording has a fixed size of 120 by 40 characters.
+
 ## Get an alert
 
 1. Open **Observe → Alerts → Rules** and select **New rule**.
@@ -61,6 +118,7 @@ forge nodes exec-history --search "systemctl restart" --since 30d
    | **Command run in a terminal** (`terminal.command`) | Somebody runs a command that matches |
    | **Approval needed** (`terminal.request`) | A [rule](/docs/guides/command-rules/) holds a command or shell until somebody approves it |
    | **Break-glass used** (`terminal.break_glass`) | Somebody went past an approval in an emergency |
+   | **Session not recorded** (`terminal.unrecorded`) | A shell that should be [recorded](#watch-a-recording) is not |
 
 3. Add conditions. **All** of them must hold. Each one compares a field with a
    regular expression:
@@ -129,7 +187,7 @@ somebody who wants to hide what they do.
 | Shell built-ins such as `cd`, `export` and `echo` | They start no program. Each command carries the folder it ran in |
 | Commands that do not exist on the node | Nothing runs |
 | What is typed inside a program, such as SQL in `psql` or edits in `vim` | Only the program's command line is seen |
-| Output | Only commands are recorded |
+| Output | Only in a [recording](#watch-a-recording) |
 | Windows nodes, and nodes with an older agent | The terminal is listed as not recorded |
 | A container shell opened with `login=` | It runs over SSH through `sudo docker exec`; the `docker exec` line is recorded, commands in the container are not |
 | Work handed to another service, such as `systemd-run`, `cron` or `at` | It does not run in the terminal |

@@ -62,6 +62,7 @@ impl World {
             result,
             approvers: u8::from(result == RuleResult::Approve),
             approver_group: None,
+            keep_output: false,
             created_by: "test".into(),
             created_at: Timestamp(0),
             updated_at: Timestamp(0),

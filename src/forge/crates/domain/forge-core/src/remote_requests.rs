@@ -294,6 +294,8 @@ pub enum RemoteEvent {
     Request,
     /// Somebody used break-glass.
     BreakGlass,
+    /// A session that should be recorded is not (D-337).
+    Unrecorded,
 }
 
 /// Something that needs somebody's attention until it is settled.

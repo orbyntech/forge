@@ -60,6 +60,7 @@ pub mod spool;
 pub mod stacks;
 pub mod swarm;
 pub mod tags;
+pub mod terminal_recordings;
 pub mod time_buckets;
 pub mod tunnels;
 pub mod webhooks;

@@ -12,6 +12,7 @@ use forge_core::{Clock, DomainResult, LoginGrantId, RemoteRequestId, ServerId, T
 use tokio::sync::watch;
 
 use crate::Places;
+use crate::recordings::Recordings;
 
 /// How long commands wait until it is known whose container they ran in.
 const PLACE_WAIT: Duration = Duration::from_secs(15);
@@ -64,6 +65,8 @@ pub struct CommandLog {
     pub containers: Arc<dyn ContainerLookup>,
     pub watcher: Arc<dyn TerminalWatcher>,
     pub clock: Arc<dyn Clock>,
+    /// What shells showed.
+    pub recordings: Recordings,
     /// Days a command is kept.
     pub keep_days: u32,
     /// Container shells whose container is being looked up.
@@ -274,6 +277,10 @@ impl CommandLog {
             tracing::warn!(error = %e, "ending the record of closed terminals failed");
         }
 
+        if let Err(e) = self.recordings.restarted(started).await {
+            tracing::warn!(error = %e, "ending recordings of closed terminals failed");
+        }
+
         let mut tick = tokio::time::interval(SWEEP_EVERY);
 
         loop {
@@ -287,6 +294,12 @@ impl CommandLog {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(removed = n, "old terminal commands removed"),
                 Err(e) => tracing::warn!(error = %e, "removing old terminal commands failed"),
+            }
+
+            match self.recordings.sweep().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(removed = n, "old recordings removed"),
+                Err(e) => tracing::warn!(error = %e, "removing old recordings failed"),
             }
         }
     }

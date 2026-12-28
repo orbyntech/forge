@@ -13,13 +13,14 @@ use forge_core::{AlarmId, AlertRuleId, DomainError, DomainResult, EntityRef, Pri
 use forge_rules::Value;
 
 use super::watch::{Detail, Seen, TerminalRules, event};
-use super::{BREAK_GLASS, REMOTE_REQUEST, templates};
+use super::{BREAK_GLASS, REMOTE_REQUEST, UNRECORDED, templates};
 use crate::catalog::TemplateSpec;
 
 const fn subject(e: RemoteEvent) -> &'static str {
     match e {
         RemoteEvent::Request => REMOTE_REQUEST,
         RemoteEvent::BreakGlass => BREAK_GLASS,
+        RemoteEvent::Unrecorded => UNRECORDED,
     }
 }
 

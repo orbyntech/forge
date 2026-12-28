@@ -57,6 +57,7 @@ mod stacks;
 mod swarm;
 mod tags;
 mod tenancy;
+mod terminal_recordings;
 mod tunnels;
 mod user_delete;
 mod vault;

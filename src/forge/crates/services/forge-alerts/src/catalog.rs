@@ -144,6 +144,7 @@ const DEFS: &[Def] = &[
     ),
     event(crate::terminal::REMOTE_REQUEST, "A command, a shell or more time waits for somebody's approval."),
     event(crate::terminal::BREAK_GLASS, "Somebody used break-glass to go past the approvals, until it is reviewed."),
+    event(crate::terminal::UNRECORDED, "A session that should be recorded is not, or its recording stopped."),
     state(
         NODE_AGENT_STATUS,
         &["online", "offline", "pending"],

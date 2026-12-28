@@ -15,6 +15,7 @@ mod history;
 #[cfg_attr(not(windows), allow(dead_code, reason = "the key mapping is used only on Windows"))]
 mod keys;
 mod manage;
+mod replay;
 mod session;
 mod terminal;
 mod tty;

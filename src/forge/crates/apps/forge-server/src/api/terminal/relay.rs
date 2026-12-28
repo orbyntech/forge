@@ -11,6 +11,9 @@ use serde_json::json;
 use super::*;
 use crate::api::audit_value::audit_value;
 
+/// The first byte of a frame with a command's standard error.
+pub(crate) const STDERR: u8 = 2;
+
 /// Keeps the SSH connection alive for as long as its shell is read.
 pub(crate) struct Holder {
     pub(crate) inner: Box<dyn ShellReader>,
@@ -31,6 +34,7 @@ pub(crate) async fn relay(
     session: &Recheck<'_>,
     until: Option<Timestamp>,
     revoked: &mut tokio::sync::watch::Receiver<bool>,
+    taped: &mut Taped,
 ) -> Outcome {
     let (mut bytes_in, mut bytes_out) = (0u64, 0u64);
     let deadline = tokio::time::Instant::now() + MAX_LIFETIME;
@@ -50,6 +54,11 @@ pub(crate) async fn relay(
             out = reader.recv() => match out {
                 Some(data) => {
                     bytes_out += data.len() as u64;
+
+                    if !taped.output(&data) {
+                        break NOT_RECORDED;
+                    }
+
                     if socket.send(Message::Binary(data.into())).await.is_err() {
                         break "client_gone";
                     }
@@ -66,6 +75,7 @@ pub(crate) async fn relay(
                 }
                 Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Control>(&t) {
                     Ok(Control::Resize { cols, rows }) => {
+                        taped.resized(TermSize { cols, rows });
                         let _ = writer.resize(TermSize { cols, rows }).await;
                     }
                     Ok(Control::Ping { t }) => {
@@ -103,6 +113,7 @@ pub(crate) async fn relay_exec(
     session: &Recheck<'_>,
     early: Option<Vec<u8>>,
     revoked: &mut tokio::sync::watch::Receiver<bool>,
+    taped: &mut Taped,
 ) -> Outcome {
     let (mut bytes_in, mut bytes_out, mut exit_status) = (0u64, 0u64, None);
     let mut input = Sha256Stream::default();
@@ -141,6 +152,11 @@ pub(crate) async fn relay_exec(
                 Some(ExecEvent::Stdout(d) | ExecEvent::Stderr(d)) if d.is_empty() => {}
                 Some(ExecEvent::Stdout(d)) => {
                     bytes_out += d.len() as u64;
+
+                    if !taped.output(&d) {
+                        break NOT_RECORDED;
+                    }
+
                     let mut f = Vec::with_capacity(d.len() + 1);
                     f.push(1u8);
                     f.extend_from_slice(&d);
@@ -150,8 +166,13 @@ pub(crate) async fn relay_exec(
                 }
                 Some(ExecEvent::Stderr(d)) => {
                     bytes_out += d.len() as u64;
+
+                    if !taped.output(&d) {
+                        break NOT_RECORDED;
+                    }
+
                     let mut f = Vec::with_capacity(d.len() + 1);
-                    f.push(2u8);
+                    f.push(STDERR);
                     f.extend_from_slice(&d);
                     if socket.send(Message::Binary(f.into())).await.is_err() {
                         break "client_gone";
@@ -177,6 +198,7 @@ pub(crate) async fn relay_exec(
                         let _ = writer.eof().await;
                     }
                     Ok(Control::Resize { cols, rows }) => {
+                        taped.resized(TermSize { cols, rows });
                         let _ = writer.resize(TermSize { cols, rows }).await;
                     }
                     Ok(Control::Ping { t }) => {

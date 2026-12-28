@@ -9,15 +9,21 @@ use std::time::Duration;
 use forge_core::Action;
 use forge_core::command_log::{Outcome, SessionKind};
 use forge_core::model::Server;
+use forge_core::remote::TermSize;
 use forge_docker::client::Target;
 use serde::Deserialize;
 
 use crate::api::areas::RemoteState;
-use crate::api::terminal::{DOCKER_API, Gate, Opened, Recheck, Recording, Want, command_line};
+use crate::api::terminal::{
+    DOCKER_API, Gate, Keep, NOT_RECORDED, Opened, Recheck, Recording, Taped, TapedStream, ToTape, Want, command_line,
+};
 use crate::auth::Caller;
 use crate::error::ApiResult;
 
 const ASK: Duration = Duration::from_secs(5);
+/// The size a recording starts with: a Docker client sends the real one to
+/// the daemon later.
+const SIZE: TermSize = TermSize { cols: 120, rows: 40 };
 
 /// The parts of the daemon's answer to `GET /exec/{id}/json` that matter.
 #[derive(Debug, Default, Deserialize)]
@@ -98,6 +104,7 @@ impl Starts {
 #[derive(Debug)]
 pub(super) struct Watched {
     recording: Recording,
+    taped: Option<Taped>,
     target: Target,
     /// The exec's id; `None` for an attach, which joins what runs already.
     exec: Option<String>,
@@ -129,10 +136,11 @@ async fn ask(target: &Target, exec: &str) -> Exec {
 
 impl Watched {
     /// Enters it in the history.
-    pub(super) async fn start(state: &RemoteState, caller: &Caller, server: &Server, what: Starts) -> Self {
+    pub(super) async fn start(state: &RemoteState, caller: &Caller, server: &Server, what: Starts) -> ApiResult<Self> {
         let Starts { target, exec, container, line, tty } = what;
+        let session = hex::encode(forge_secrets::crypto::random_bytes::<16>());
         let opened = Opened {
-            id: &hex::encode(forge_secrets::crypto::random_bytes::<16>()),
+            id: &session,
             workspace: server.workspace_id,
             server_id: server.id,
             kind: SessionKind::Container,
@@ -144,7 +152,29 @@ impl Watched {
             sent: line.map(|l| forge_command_log::sent(&l, tty)),
         };
 
-        Self { recording: Recording::start(state, caller, opened).await, target, exec }
+        let mut recording = Recording::start(state, caller, opened).await;
+        let to = ToTape {
+            session: &session,
+            workspace: server.workspace_id,
+            server_id: server.id,
+            size: SIZE,
+            // What a rule keeps is kept only with a terminal: without one,
+            // the daemon mixes its own framing into the output.
+            keep: if tty { Keep::Shell } else { Keep::Nothing },
+        };
+
+        match Taped::start(state, caller, to).await {
+            Ok(taped) => Ok(Self { recording, taped: Some(taped), target, exec }),
+            Err(stop) => {
+                recording.unstarted(NOT_RECORDED);
+                Err(stop.into())
+            }
+        }
+    }
+
+    /// The stream, recorded where that is wanted.
+    pub(super) fn tap<S>(&mut self, inner: S) -> TapedStream<S> {
+        TapedStream { inner, taped: self.taped.take() }
     }
 
     /// It did not start, or runs on without a connection.

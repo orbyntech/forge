@@ -185,6 +185,7 @@ pub fn example_rules(workspace: WorkspaceId, by: &str, now: Timestamp) -> Vec<Re
             result: e.result,
             approvers: e.approvers,
             approver_group: None,
+            keep_output: false,
             created_by: by.to_owned(),
             created_at: now,
             updated_at: now,

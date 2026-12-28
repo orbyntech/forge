@@ -183,6 +183,7 @@ pub(super) async fn sessions(g: &Global, api: &mut Api, a: SessionArgs) -> Resul
         ("SENT", "/sent/text"),
         ("EXIT", "/outcome/exit_status"),
         ("RECORDED", "/recorded"),
+        ("RECORDING", "/recording/bytes"),
         ("ID", "/id"),
     ];
     out::list(g.output, rows, Some(cols), page, total);

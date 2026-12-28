@@ -18,6 +18,8 @@ command takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge sessions list`](#forge-sessions-list) | Lists your open sessions, or everyone's with `--all` |
 | [`forge sessions history`](#forge-sessions-history) | Lists terminals that were opened |
 | [`forge sessions commands`](#forge-sessions-commands) | Lists commands run in terminals |
+| [`forge sessions replay`](#forge-sessions-replay) | Plays the recording of a session, or saves it |
+| [`forge sessions recordings`](#forge-sessions-recordings) | Shows or changes which sessions are recorded |
 | [`forge sessions revoke`](#forge-sessions-revoke) | Ends an open session within a second |
 
 ### forge sessions list
@@ -138,10 +140,11 @@ forge sessions history --node <node-name> --kind container
 **Output**
 
 The table shows `STARTED`, `ENDED`, `PERSON`, `KIND`, `NODE`, `CONTAINER`,
-`LOGIN`, `SENT`, `EXIT`, `RECORDED` and `ID`. `SENT` is the command of
+`LOGIN`, `SENT`, `EXIT`, `RECORDED`, `RECORDING` and `ID`. `SENT` is the command of
 `forge nodes exec` and of an exec through the Docker API, `EXIT` its exit
 status; both are empty for a shell. `RECORDED` says whether the node records
-the commands that run. JSON carries every field of the
+the commands that run. `RECORDING` is the size in bytes of what the shell
+showed, when that was [recorded](#forge-sessions-replay); `0` while it runs. JSON carries every field of the
 [API](/docs/reference/rest-api/#command-log).
 
 Exit codes:
@@ -202,6 +205,102 @@ command says how many were missing at the end of the terminal. JSON carries ever
 Exit codes are those of [`forge sessions history`](#forge-sessions-history).
 
 **See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).
+
+### forge sessions replay
+
+Plays what a session showed, in your terminal, or saves it as an
+[asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file. Needs
+`remote.replay` on the workspace and an MFA-verified session. Audited as
+`terminal.replay`.
+
+**Synopsis**
+
+```text
+forge sessions replay [--file <FILE>] [--speed <N>] <SESSION>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<session>` | id | — | yes | The session, from [`forge sessions history`](#forge-sessions-history) | `365286e7038834c998d3eec380bb1dc2` |
+| `--file <FILE>` | path | — | no | Writes the recording there instead of playing it. Only you can read the file | `--file session.cast` |
+| `--speed <N>` | number, 0.1 to 1000 | `1` | no | How many times faster it plays | `--speed 4` |
+
+**Examples**
+
+```sh
+# Watch a session at double speed
+forge sessions replay <session-id> --speed 2
+
+# Keep it for another player
+forge sessions replay <session-id> --file session.cast
+```
+
+**Output**
+
+What the session showed, with pauses of at most two seconds. With `--file` a
+line on standard error names the file.
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `4`: without `remote.replay`.
+- `5`: MFA is needed and there is no terminal to ask on.
+- `6`: the session was not recorded, or its recording was deleted.
+- `7`: the file on the server was changed or is not complete.
+
+**See also**: [Watch a recording](/docs/guides/watch-terminals/#watch-a-recording).
+
+### forge sessions recordings
+
+Shows which sessions are recorded, or changes it. Everybody who is signed in
+can see it; changing it needs `remote.rules` on the workspace and an
+MFA-verified session. Audited as `remote.recordings.update`.
+
+**Synopsis**
+
+```text
+forge sessions recordings [--record <RECORD>] [--keep-days <N>] [--required <true|false>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--record <RECORD>` | `nowhere`, `protected` or `everywhere` | as it is; `protected` at first | no | Which shells are recorded. `protected`: on nodes with something of a protected environment | `--record everywhere` |
+| `--keep-days <N>` | 1 to 365 | as it is; `30` at first | no | Days a new recording is kept | `--keep-days 60` |
+| `--required <true\|false>` | boolean | as it is; `false` at first | no | Refuses or ends a session that cannot be recorded | `--required true` |
+
+**Examples**
+
+```sh
+# What is recorded now
+forge sessions recordings
+
+# Every shell, for 60 days
+forge sessions recordings --record everywhere --keep-days 60
+```
+
+**Output**
+
+```json
+{
+  "result": { "record": "protected", "keep_days": 30, "required": false },
+  "schema": "forge.cli/v1"
+}
+```
+
+Exit codes:
+
+- `0`: success.
+- `2`: a number out of range.
+- `3`: not signed in.
+- `4`: without `remote.rules`.
+- `5`: MFA is needed and there is no terminal to ask on.
+
+**See also**: [Choose what is recorded](/docs/guides/watch-terminals/#choose-what-is-recorded).
 
 ### forge sessions revoke
 

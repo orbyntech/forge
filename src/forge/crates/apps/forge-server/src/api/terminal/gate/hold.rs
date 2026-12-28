@@ -145,7 +145,13 @@ impl Gate<'_> {
         };
 
         let reason = answer.reason.as_deref().filter(|r| !r.trim().is_empty()).map(checked_reason).transpose()?;
-        let passed = Passed { rules, reason, window: judged.window.clone(), ..Passed::default() };
+        let passed = Passed {
+            rules,
+            reason,
+            window: judged.window.clone(),
+            keep_output: judged.verdict.keep_output,
+            ..Passed::default()
+        };
 
         if judged.needs.is_empty() {
             return self.with_reason(passed).await;

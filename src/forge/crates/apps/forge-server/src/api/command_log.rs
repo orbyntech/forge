@@ -7,10 +7,13 @@
 //!
 //! Reading it needs `remote.history` on the workspace. Everyone may read their own terminals (`mine=true`).
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Query, State};
 use forge_alerts::terminal::{TERMINAL_COMMAND, TerminalRule, matching};
 use forge_core::command_log::{CommandLogFilter, CommandRow, MAX_PAGE, SessionKind, TerminalSession};
+use forge_core::terminal_recordings::{RecordingCut, TerminalRecording};
 use forge_core::{Action, EntityRef, ServerId, Timestamp, UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -81,6 +84,31 @@ pub struct Page<T> {
     pub next: Option<String>,
 }
 
+/// A session, and what is known about its recording (D-337).
+#[derive(Debug, Serialize)]
+pub struct SessionRow {
+    #[serde(flatten)]
+    pub session: TerminalSession,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<RecordingInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RecordingInfo {
+    /// Output recorded; 0 while the session runs.
+    pub bytes: u64,
+    /// Why it does not hold everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<RecordingCut>,
+    pub expires_at: Timestamp,
+}
+
+impl From<TerminalRecording> for RecordingInfo {
+    fn from(r: TerminalRecording) -> Self {
+        Self { bytes: r.bytes, cut: r.cut, expires_at: r.expires_at }
+    }
+}
+
 /// `<epoch ms>:<id>`.
 fn cursor(s: &str) -> ApiResult<(Timestamp, String)> {
     s.split_once(':')
@@ -144,11 +172,18 @@ pub async fn sessions(
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<LogQuery>,
-) -> ApiResult<Json<Page<TerminalSession>>> {
+) -> ApiResult<Json<Page<SessionRow>>> {
     let (f, limit) = filter(&state, &caller, default, q).await?;
-    let items = state.command_log.sessions(&f, limit).await?;
+    let sessions = state.command_log.sessions(&f, limit).await?;
+    let ids: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
+    let mut taped: HashMap<String, TerminalRecording> =
+        state.command_log.recordings.of(&ids).await?.into_iter().map(|r| (r.session.clone(), r)).collect();
+    let items = sessions
+        .into_iter()
+        .map(|session| SessionRow { recording: taped.remove(&session.id).map(Into::into), session })
+        .collect();
 
-    Ok(Json(page(items, limit, |s| (s.started_at, &s.id))))
+    Ok(Json(page(items, limit, |s: &SessionRow| (s.session.started_at, &s.session.id))))
 }
 
 /// `GET /command-log/commands`.

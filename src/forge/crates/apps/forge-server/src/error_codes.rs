@@ -99,6 +99,8 @@ pub const SIGNAL_NAME_TAKEN: &str = "signal_name_taken";
 /// `login_not_granted`: no login grant covers the account, the command or
 /// the shell.
 pub const LOGIN_NOT_GRANTED: &str = "login_not_granted";
+/// `not_recorded`: this session has to be recorded, and cannot be (D-337).
+pub const NOT_RECORDED: &str = "not_recorded";
 /// `blocked_by_rule`: a rule blocks this command or shell (D-336).
 pub const BLOCKED_BY_RULE: &str = "blocked_by_rule";
 /// `approval_required`: a rule asks for an approval.

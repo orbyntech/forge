@@ -125,6 +125,7 @@ up when it acts.
 | `alerts_manage` | boolean | `alert.manage` on the workspace | (actions on **Alerts**) |
 | `notifications_manage` | boolean | `notification.manage` on the workspace | (notification channels) |
 | `audit_view` | boolean | `audit.read` on the platform or on the workspace's audit log | **Audit log** |
+| `recordings_view` | boolean | `remote.replay` on the workspace | Watching recordings |
 | `history_view` | boolean | `remote.history` on the workspace | **Commands**, **Sent commands** and **Terminals** on the **Audit log** page |
 | `audit_platform` | boolean | `audit.read` on the platform | (the whole log and **Verify chain**; without it the page sends `?workspace=` and shows that workspace's entries) |
 | `users_manage` | boolean | `user.manage` on the workspace | **Team & access** (adding and managing users) |
@@ -145,7 +146,7 @@ besides **Overview**, the console opens it after sign-in.
 {"fleet_view": true, "services_view": false, "projects_view": false, "infrastructure_view": true,
  "nodes_view": true, "jobs_view": true, "logs_view": true, "approvals": false, "terminal": true, "package_install": true, "software_updates": true,
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
- "notifications_manage": false, "audit_view": false, "audit_platform": false, "history_view": false, "users_manage": false,
+ "notifications_manage": false, "audit_view": false, "audit_platform": false, "history_view": false, "recordings_view": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false,
  "analytics_query": false, "plugins": false, "platform_settings": false}
 ```
@@ -3391,6 +3392,8 @@ without a grant answer `403` `login_not_granted`, audited as a denial.
 | POST | `/remote-access/requests/{id}/deny` | `remote.approve` on the node (MFA) — `{note?}`. Not with an API key. Audited as `remote.request.deny` |
 | POST | `/remote-access/requests/{id}/cancel` | the requester. Audited as `remote.request.cancel` |
 | POST | `/remote-access/extensions` | signed in — `{server_id, minutes, reason}` → `201` and a request; `409` without an access window that closes, or closed within the last hour. Once approved, the same profile is assigned to you on that node for the minutes |
+| GET | `/remote-access/recordings` | signed in — `{record, keep_days, required}`. `record`: `nowhere`, `protected` or `everywhere` |
+| PUT | `/remote-access/recordings` | `remote.rules` on the workspace (MFA) — the same body. `keep_days` 1 to 365. Audited as `remote.recordings.update` |
 | GET | `/remote-access/break-glass?open=&limit=` | signed in — the uses on nodes where you have `remote.approve`, and your own |
 | POST | `/remote-access/break-glass/{session}/review` | `remote.approve` on the node (MFA) — `{note}`. Not for your own use, and not with an API key. Audited as `remote.break_glass.review` |
 
@@ -3412,6 +3415,10 @@ session that a rule stops, before anything reaches the node:
 Without `ask=true` a held session ends with `approval_required` or
 `reason_required`, and a blocked one always with `blocked_by_rule`.
 
+`ready` has `recording: true` when what the session shows is recorded; a shell
+also prints that as its first line. A session that has to be recorded and
+cannot be ends with `not_recorded`.
+
 **Grant fields:** `id`, `grantee` and `scope` (`{kind, id, name}`),
 `accounts`, `any_account`, `default_account`, `commands`, `ssh_tunnel`,
 `expires_at` (epoch ms or `null`), `expired`, `created_by`, `created_at`.
@@ -3426,7 +3433,8 @@ are under `/api/v1`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/command-log/sessions` | `remote.history` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, source_ip?, login_grant?, sent?, started_at, ended_at?, outcome?}`. `client` is `console`, `cli` or `docker` (the Docker API) |
+| GET | `/command-log/sessions` | `remote.history` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, source_ip?, login_grant?, approval?, sent?, started_at, ended_at?, outcome?, recording?}`. `recording` is `{bytes, cut?, expires_at}`; `cut` says why it does not hold everything: `too_large`, `failed` or `server_stopped`. `client` is `console`, `cli` or `docker` (the Docker API) |
+| GET | `/command-log/sessions/{id}/recording` | `remote.replay` on the workspace (MFA) — what the session showed, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file (`application/x-asciicast`). For a session that still runs, as far as it was written. `404` without a recording, `409` when the file was changed. Audited as `terminal.replay` before anything is sent |
 | GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it. An item with an empty `command` counts those missing at the end of the terminal |
 | POST | `/command-log/preview` | `remote.history` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
 

@@ -86,6 +86,7 @@ mod pins;
 mod process_actions;
 mod profile_reach;
 mod reconcile;
+mod recordings;
 mod remote_commands;
 mod remote_rules;
 mod resume;

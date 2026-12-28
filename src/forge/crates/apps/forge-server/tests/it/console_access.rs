@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const FIELDS: [&str; 27] = [
+const FIELDS: [&str; 28] = [
     "fleet_view",
     "services_view",
     "projects_view",
@@ -25,6 +25,7 @@ const FIELDS: [&str; 27] = [
     "audit_view",
     "audit_platform",
     "history_view",
+    "recordings_view",
     "users_manage",
     "access_manage",
     "vault",
@@ -94,6 +95,7 @@ async fn capabilities_follow_each_role_and_scope() {
             "notifications_manage",
             "audit_view",
             "history_view",
+            "recordings_view",
             "users_manage",
             "access_manage",
             "analytics_query",

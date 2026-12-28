@@ -408,6 +408,12 @@ pub const REMOTE_APPROVAL_TIMES_UPDATE: &str = "remote.approval_times.update";
 pub const REMOTE_LOGIN_POLICY_UPDATE: &str = "remote.login_policy.update";
 /// `terminal.revoke`.
 pub const TERMINAL_REVOKE: &str = "terminal.revoke";
+/// Somebody watched or downloaded a recording (D-337).
+pub const TERMINAL_REPLAY: &str = "terminal.replay";
+/// A session that has to be recorded could not be.
+pub const TERMINAL_UNRECORDED: &str = "terminal.unrecorded";
+/// What is recorded changed.
+pub const REMOTE_RECORDINGS_UPDATE: &str = "remote.recordings.update";
 /// `user.create`.
 pub const USER_CREATE: &str = "user.create";
 /// `user.delete`.

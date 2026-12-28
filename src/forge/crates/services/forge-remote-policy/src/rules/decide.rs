@@ -62,6 +62,8 @@ pub struct Verdict {
     pub needs: Vec<Need>,
     /// Whether a rule asks for a reason.
     pub reason: bool,
+    /// Whether a rule keeps the output of a command.
+    pub keep_output: bool,
     /// Why the command is not understood.
     pub unknown: Option<&'static str>,
 }
@@ -70,7 +72,14 @@ impl Verdict {
     /// What holds without any rule.
     #[must_use]
     pub const fn free() -> Self {
-        Self { result: RuleResult::Allow, matched: Vec::new(), needs: Vec::new(), reason: false, unknown: None }
+        Self {
+            result: RuleResult::Allow,
+            matched: Vec::new(),
+            needs: Vec::new(),
+            reason: false,
+            keep_output: false,
+            unknown: None,
+        }
     }
 
     /// The names of the rules with the strictest result.
@@ -236,6 +245,7 @@ fn verdict(rules: &[&RemoteRule], unknown: Option<&'static str>) -> Verdict {
     Verdict {
         result: matched.first().map_or(RuleResult::Allow, |m| m.result),
         reason: rules.iter().any(|r| r.result == RuleResult::Reason),
+        keep_output: rules.iter().any(|r| r.keep_output),
         matched,
         needs,
         unknown,

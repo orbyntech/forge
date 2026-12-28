@@ -37,6 +37,7 @@ pub(crate) struct ExecOpened<'a> {
     pub(crate) client: &'static str,
     pub(crate) session: &'a str,
     pub(crate) path: &'static str,
+    pub(crate) recording: bool,
     #[serde(flatten)]
     pub(crate) passed: &'a Passed,
 }
@@ -135,6 +136,22 @@ impl AgentShell {
         )
         .await;
 
+        let to = ToTape {
+            session: &reg.id,
+            workspace: self.target.workspace,
+            server_id: self.server_id,
+            size: self.size,
+            keep: Keep::Shell,
+        };
+
+        let mut taped = match Taped::start(&self.state, &self.caller, to).await {
+            Ok(taped) => taped,
+            Err(stop) => {
+                recording.unstarted(NOT_RECORDED);
+                return stop.tell(socket).await;
+            }
+        };
+
         if let Err(stop) = gate.claim(&passed, &reg.id).await {
             recording.unstarted(REFUSED);
             return stop.tell(socket).await;
@@ -146,6 +163,7 @@ impl AgentShell {
             client: self.client,
             session: &reg.id,
             path: "agent",
+            recording: taped.active(),
             passed: &passed,
         };
 
@@ -166,9 +184,9 @@ impl AgentShell {
         let (mut how, end) = match self.state.container_shells.open(&request).await {
             Ok(shell) => {
                 let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent",
-                                   "recorded": recording.commands});
+                                   "recorded": recording.commands, "recording": taped.active()});
 
-                if !send_status(socket, ready).await {
+                if !send_status(socket, ready).await || !taped.tell(socket, None).await {
                     shell.writer.close().await;
                     return;
                 }
@@ -181,6 +199,7 @@ impl AgentShell {
                     &recheck,
                     passed.until(&self.state),
                     &mut reg.revoked,
+                    &mut taped,
                 )
                 .await;
                 let end = end.lock().ok().and_then(|e| e.clone());

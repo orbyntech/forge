@@ -113,6 +113,9 @@ pub struct NewRuleArgs {
     /// With `--result approve`: only people of this access group can approve.
     #[arg(long)]
     approver_group: Option<String>,
+    /// Keep the output of a command it matches, for `forge sessions replay`.
+    #[arg(long)]
+    keep_output: bool,
     /// Add it switched off.
     #[arg(long)]
     disabled: bool,
@@ -288,6 +291,7 @@ pub(super) fn rule_body(a: NewRuleArgs, scope: String) -> Result<Value> {
         result: a.result,
         approvers: a.approvers,
         approver_group: a.approver_group,
+        keep_output: a.keep_output,
     })?)
 }
 

@@ -1,6 +1,6 @@
 //! A terminal session over SSH: authentication, rechecks and the frames.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
 use forge_core::command_log::{Outcome, SentCommand, SessionKind};
@@ -17,7 +17,6 @@ use serde_json::json;
 use crate::api::areas::{Remote, RemoteState};
 use crate::api::audit_value::audit_value;
 use crate::auth::Caller;
-use crate::error::ApiError;
 
 use super::*;
 use forge_core::EntityRef;
@@ -40,54 +39,6 @@ pub(crate) struct Session {
     pub(crate) container: Option<String>,
     /// Whether the client can answer when a rule holds it back.
     pub(crate) asks: bool,
-}
-
-pub(crate) async fn send_status(socket: &mut WebSocket, v: serde_json::Value) -> bool {
-    socket.send(Message::Text(v.to_string().into())).await.is_ok()
-}
-
-/// How long a client has to answer the close.
-const HANG_UP: Duration = Duration::from_secs(3);
-
-/// Closes the connection once the client has everything. Closing at once,
-/// with something of the client's unread, would reset it and lose the last
-/// frames: the exit status and why it ended.
-pub(crate) async fn hang_up(mut socket: WebSocket) {
-    if socket.send(Message::Close(None)).await.is_err() {
-        return;
-    }
-
-    let answered = async { while let Some(Ok(_)) = socket.recv().await {} };
-    let _ = tokio::time::timeout(HANG_UP, answered).await;
-}
-
-/// The last frames of a session that never started.
-#[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Ending<'a> {
-    /// `code` is stable, such as `approval_denied`.
-    Error {
-        message: &'a str,
-        code: &'a str,
-    },
-    Closed {
-        reason: &'static str,
-    },
-}
-
-/// Ends a session that never started.
-pub(crate) async fn end_unstarted(socket: &mut WebSocket, e: &ApiError, reason: &'static str) {
-    for frame in [Ending::Error { message: &e.message, code: e.code }, Ending::Closed { reason }] {
-        let _ = send_status(socket, audit_value(&frame)).await;
-    }
-}
-
-/// The reason of a session that nothing would show had started.
-pub(crate) const NOT_AUDITED: &str = "not_audited";
-
-/// Ends a session that never started, because nothing would show it did.
-pub(crate) async fn refuse_unaudited(socket: &mut WebSocket, e: &ApiError) {
-    end_unstarted(socket, e, NOT_AUDITED).await;
 }
 
 /// Cookie sessions prove the console with a CSRF token in the first frame
@@ -158,6 +109,7 @@ struct ExecAudit<'a> {
     command_sha256: &'a str,
     login_grant: Option<LoginGrantId>,
     tty: bool,
+    recording: bool,
     #[serde(flatten)]
     passed: &'a Passed,
 }
@@ -250,6 +202,12 @@ impl Session {
         Recording::start(&self.state, &self.caller, opened).await
     }
 
+    async fn taped(&self, session: &str, keep: Keep) -> Result<Taped, Stop> {
+        let to = ToTape { session, workspace: self.workspace, server_id: self.server_id, size: self.size, keep };
+
+        Taped::start(&self.state, &self.caller, to).await
+    }
+
     pub(crate) async fn run(self, mut socket: WebSocket) {
         self.shell(&mut socket).await;
         hang_up(socket).await;
@@ -277,6 +235,14 @@ impl Session {
         let by = By { grant: self.grant, approval: passed.approval };
         let mut recording = self.recording(&reg.id, by, None).await;
 
+        let mut taped = match self.taped(&reg.id, Keep::Shell).await {
+            Ok(taped) => taped,
+            Err(stop) => {
+                recording.unstarted(NOT_RECORDED);
+                return stop.tell(socket).await;
+            }
+        };
+
         if let Err(stop) = gate.claim(&passed, &reg.id).await {
             recording.unstarted(REFUSED);
             return stop.tell(socket).await;
@@ -298,6 +264,8 @@ impl Session {
             d.extend(p);
         }
 
+        details["recording"] = taped.active().into();
+
         if let Err(e) = self.caller.audit_first(opened, &resource, Some(self.workspace), details.clone()).await {
             recording.unstarted(NOT_AUDITED);
             return refuse_unaudited(socket, &e).await;
@@ -306,14 +274,14 @@ impl Session {
         let how = match self.connect(&reg.id).await {
             Ok((reader, writer)) => {
                 let ready = json!({"type": "ready", "login": self.login, "host": self.endpoint.host, "session": reg.id,
-                           "recorded": recording.commands});
+                           "recorded": recording.commands, "recording": taped.active()});
 
-                if !send_status(socket, ready).await {
+                if !send_status(socket, ready).await || !taped.tell(socket, None).await {
                     writer.close().await;
                     return;
                 }
 
-                relay(socket, reader, writer, &check, passed.until(&self.state), &mut reg.revoked).await
+                relay(socket, reader, writer, &check, passed.until(&self.state), &mut reg.revoked, &mut taped).await
             }
             Err(e) => {
                 let _ = send_status(socket, json!({"type": "error", "message": e.to_string()})).await;
@@ -424,6 +392,20 @@ impl Session {
         let by = By { grant, approval: passed.approval };
         let mut recording = self.recording(&reg.id, by, Some(sent.clone())).await;
 
+        let keep = match (tty, passed.keep_output) {
+            (true, _) => Keep::Shell,
+            (false, true) => Keep::Output,
+            (false, false) => Keep::Nothing,
+        };
+
+        let mut taped = match self.taped(&reg.id, keep).await {
+            Ok(taped) => taped,
+            Err(stop) => {
+                recording.unstarted(NOT_RECORDED);
+                return stop.tell(socket).await;
+            }
+        };
+
         if let Err(stop) = gate.claim(&passed, &reg.id).await {
             recording.unstarted(REFUSED);
             return stop.tell(socket).await;
@@ -444,6 +426,7 @@ impl Session {
             command_sha256: &sent.sha256,
             login_grant: grant,
             tty,
+            recording: taped.active(),
             passed: &passed,
         };
         let audited = self
@@ -477,12 +460,14 @@ impl Session {
 
         let how = match opened {
             Ok((_remote, reader, writer)) => {
-                if !send_status(socket, json!({"type": "ready", "session": reg.id})).await {
+                let ready = json!({"type": "ready", "session": reg.id, "recording": taped.active()});
+
+                if !send_status(socket, ready).await || (tty && !taped.tell(socket, Some(STDERR)).await) {
                     writer.close().await;
                     return;
                 }
 
-                relay_exec(socket, reader, writer, &check, input, &mut reg.revoked).await
+                relay_exec(socket, reader, writer, &check, input, &mut reg.revoked, &mut taped).await
             }
             Err(e) => {
                 let _ = send_status(socket, json!({"type": "error", "message": e.to_string()})).await;

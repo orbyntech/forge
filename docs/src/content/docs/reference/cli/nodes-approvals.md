@@ -76,7 +76,7 @@ forge nodes exec-rules add <NAME> --result <RESULT>
     [--node <NODE> | --environment <ENVIRONMENT> | --cluster <CLUSTER>] [--protected]
     [--user <USER>]... [--group <GROUP>]... [--account <ACCOUNT>... | --privileged-accounts]
     [--hours <HH:MM-HH:MM> --zone <ZONE> [--days <DAYS>]]
-    [--approvers <N>] [--approver-group <GROUP>] [--disabled]
+    [--approvers <N>] [--approver-group <GROUP>] [--keep-output] [--disabled]
 ```
 
 **Arguments and flags**
@@ -105,6 +105,7 @@ forge nodes exec-rules add <NAME> --result <RESULT>
 | `--days <DAYS>` | days | every day | no | The days of the hours | `--days mon-fri` |
 | `--approvers <N>` | 1 to 3 | `1` | no | With `--result approve`: how many people must approve | `--approvers 2` |
 | `--approver-group <GROUP>` | group name or id | anybody with `remote.approve` | no | With `--result approve`: only people of this group count | `--approver-group leads` |
+| `--keep-output` | flag | off | no | Keeps the output of a command it matches, for [`forge sessions replay`](/docs/reference/cli/sessions/#forge-sessions-replay) | `--keep-output` |
 | `--disabled` | flag | off | no | Adds it switched off | `--disabled` |
 
 **Examples**

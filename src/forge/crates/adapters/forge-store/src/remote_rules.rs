@@ -35,6 +35,7 @@ fn rule(r: &AnyRow) -> DomainResult<RemoteRule> {
         result: enum_col(r, "result", RuleResult::parse)?,
         approvers: u8::try_from(int(r, "approvers")?).map_err(DomainError::internal)?,
         approver_group: opt_parsed(r, "approver_group")?,
+        keep_output: flag(r, "keep_output")?,
         created_by: text(r, "created_by")?,
         created_at: ts(r, "created_at")?,
         updated_at: ts(r, "updated_at")?,
@@ -70,8 +71,8 @@ impl RemoteRuleRepository for Store {
         for r in rules {
             sqlx::query(
                 "INSERT INTO remote_rules (id, workspace_id, name, enabled, scope, protected_only, who, accounts,
-                 hours, matches, result, approvers, approver_group, created_by, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                 hours, matches, result, approvers, approver_group, created_by, created_at, updated_at, keep_output)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
             )
             .bind(r.id.to_string())
             .bind(r.workspace_id.to_string())
@@ -89,6 +90,7 @@ impl RemoteRuleRepository for Store {
             .bind(&r.created_by)
             .bind(r.created_at.0)
             .bind(r.updated_at.0)
+            .bind(b(r.keep_output))
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
@@ -101,7 +103,7 @@ impl RemoteRuleRepository for Store {
         let done = sqlx::query(
             "UPDATE remote_rules SET name = $2, enabled = $3, scope = $4, protected_only = $5, who = $6,
              accounts = $7, hours = $8, matches = $9, result = $10, approvers = $11, approver_group = $12,
-             updated_at = $13 WHERE id = $1",
+             updated_at = $13, keep_output = $14 WHERE id = $1",
         )
         .bind(r.id.to_string())
         .bind(&r.name)
@@ -116,6 +118,7 @@ impl RemoteRuleRepository for Store {
         .bind(i64::from(r.approvers))
         .bind(r.approver_group.map(|g| g.to_string()))
         .bind(r.updated_at.0)
+        .bind(b(r.keep_output))
         .execute(self.pool())
         .await
         .map_err(db_err)?;

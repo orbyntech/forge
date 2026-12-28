@@ -77,6 +77,22 @@ is [who may connect, and with which account](/docs/guides/node-access/).
   names.
 - A command that no rule matches is allowed.
 
+## Keep the output of a command
+
+A rule can also keep what a matching command prints, for example a report that
+an auditor asks for later:
+
+```sh
+forge nodes exec-rules add "Keep user reports" --result allow --program lastlog --keep-output
+```
+
+`forge nodes exec` then says that the output is kept, and
+[`forge sessions replay`](/docs/reference/cli/sessions/#forge-sessions-replay)
+shows it. At most 256 KB is kept, encrypted, for as long as
+[recordings](/docs/guides/watch-terminals/#watch-a-recording). The output can
+hold secrets: use it for commands that you know. It is not kept for a command
+sent through the Docker API.
+
 ## When a command is held
 
 The command waits, and people with `remote.approve` on that node get an

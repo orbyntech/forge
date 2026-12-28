@@ -2349,3 +2349,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Before a command or shell starts, the strictest matching rule decides: allow, reason, approve or block. What the parser cannot be sure of is unknown and only an exact rule allows it. An approval covers one person, node, account, command and input, is used once in one SQL statement, and access and rules are checked again. Requester, their service accounts, API keys and connectors cannot approve. Break-glass goes past approvals, not blocks, and stays open until somebody else reviews it. Clients opt in with `ask=true`; others are refused.
 **Why.** Text matching stops mistakes, not attackers, so grants and accounts stay the boundary.
 **Notes.** No rules by default.
+
+## D-337 Recordings hold what a shell showed, never what was typed
+
+**Status.** In force. Extends D-325.
+**Decision.** The server records the output and size changes of shells, and of single commands with a terminal, as asciicast v2: on nodes with a protected environment by default, 30 days, at most 20 MB. A rule can keep the output of a command, at most 256 KB. Files are written in pieces, each sealed with the master key and bound to its session and place. Watching needs `remote.replay` with MFA and is audited before anything is sent. A failed recording raises an alarm, or refuses the shell when the policy requires recording.
+**Why.** Recorded keystrokes would hold passwords typed at hidden prompts. The relay sees every shell, so agents need no change.
+**Notes.** Whether recording is required is one setting, not one per rule. A full recording counts as failed: otherwise a flood of output would switch it off.

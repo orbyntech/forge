@@ -5,6 +5,7 @@ use clap::Subcommand;
 use serde_json::json;
 
 use super::history::{self, CommandArgs, SessionArgs};
+use super::replay::{self, RecordingsArgs, ReplayArgs};
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::lookup::enc;
@@ -21,12 +22,16 @@ pub enum SessionsCmd {
         #[command(flatten)]
         paging: out::PageArgs,
     },
-    /// Terminals that were opened, newest first (needs audit.read, or
+    /// Terminals that were opened, newest first (needs remote.history, or
     /// `--mine`).
     History(SessionArgs),
-    /// Commands run in terminals, newest first (needs audit.read, or
+    /// Commands run in terminals, newest first (needs remote.history, or
     /// `--mine`).
     Commands(CommandArgs),
+    /// Play the recording of a session, or save it (needs remote.replay, MFA).
+    Replay(ReplayArgs),
+    /// Show or change which sessions are recorded.
+    Recordings(RecordingsArgs),
     /// End an open session within a second.
     Revoke {
         id: String,
@@ -58,6 +63,8 @@ pub async fn sessions(g: &Global, cmd: SessionsCmd) -> Result<()> {
         }
         SessionsCmd::History(a) => history::sessions(g, &mut api, a).await,
         SessionsCmd::Commands(a) => history::commands(g, &mut api, a).await,
+        SessionsCmd::Replay(a) => replay::replay(&mut api, a).await,
+        SessionsCmd::Recordings(a) => replay::recordings(g, &mut api, a).await,
         SessionsCmd::Revoke { id, yes } => {
             confirm_delete(g, &DeletePrompt { what: &format!("End session {id}?"), expected: &id, yes })?;
             let v = api.post(&format!("/api/v1/terminal-sessions/{}/revoke", enc(&id)), &json!({})).await?;

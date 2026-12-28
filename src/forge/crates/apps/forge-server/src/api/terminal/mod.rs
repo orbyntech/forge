@@ -48,6 +48,7 @@ use super::{containers, sites};
 
 mod agent_shell;
 mod container;
+mod frames;
 mod gate;
 mod granted;
 mod open;
@@ -56,11 +57,13 @@ mod recording;
 mod relay;
 mod session;
 mod ssh;
+mod taped;
 mod watch;
 
 pub(crate) use agent_shell::*;
 pub use container::*;
-pub(crate) use gate::{Gate, Passed, Want};
+pub(crate) use frames::*;
+pub(crate) use gate::{Gate, Passed, Stop, Want};
 pub(crate) use granted::granted;
 pub use open::*;
 pub use reach::PlatformReach;
@@ -68,6 +71,7 @@ pub(crate) use recording::*;
 pub(crate) use relay::*;
 pub(crate) use session::*;
 pub use ssh::*;
+pub(crate) use taped::*;
 pub(crate) use watch::*;
 
 #[cfg(test)]

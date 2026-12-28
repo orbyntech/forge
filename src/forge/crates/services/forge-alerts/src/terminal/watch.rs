@@ -219,7 +219,7 @@ impl TerminalRules {
         }
 
         // Settled by whoever decides it, not by time.
-        if super::is_asked(&rule.subject) {
+        if super::is_asked(&rule.subject) && rule.subject != super::UNRECORDED {
             return Ok(None);
         }
 

@@ -143,6 +143,8 @@ pub struct RemoteRule {
     pub approvers: u8,
     /// Only people of this group can approve.
     pub approver_group: Option<GroupId>,
+    /// Whether the output of a command it matches is kept (D-337).
+    pub keep_output: bool,
     pub created_by: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -273,6 +275,7 @@ mod tests {
             result,
             approvers: u8::from(result == RuleResult::Approve),
             approver_group: None,
+            keep_output: false,
             created_by: "user:x".into(),
             created_at: Timestamp(0),
             updated_at: Timestamp(0),

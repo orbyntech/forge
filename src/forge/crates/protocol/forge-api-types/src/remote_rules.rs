@@ -3,6 +3,7 @@
 use forge_core::DomainError;
 use forge_core::access_windows::Day;
 use forge_core::remote_rules::{RuleHours, RuleMatch};
+use forge_core::terminal_recordings::RecordWhere;
 use serde::{Deserialize, Serialize};
 
 pub use crate::remote_access::Named;
@@ -138,6 +139,9 @@ pub struct NewRule {
     /// With `approve`: only people of this access group (id or name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approver_group: Option<String>,
+    /// Keep the output of a command it matches, for replay.
+    #[serde(default)]
+    pub keep_output: bool,
 }
 
 const fn yes() -> bool {
@@ -163,6 +167,9 @@ pub struct Rule {
     pub result: String,
     pub approvers: u8,
     pub approver_group: Option<Named>,
+    /// Whether the output of a command it matches is kept.
+    #[serde(default)]
+    pub keep_output: bool,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -187,6 +194,7 @@ impl From<&Rule> for NewRule {
             result: r.result.clone(),
             approvers: Some(r.approvers),
             approver_group: r.approver_group.as_ref().map(|g| g.id.clone()),
+            keep_output: r.keep_output,
         }
     }
 }
@@ -369,4 +377,20 @@ pub struct ApprovalTimes {
     pub answer_minutes: u32,
     /// Minutes in which an approved request must be used (1 to 240).
     pub use_minutes: u32,
+}
+
+/// `GET` and `PUT /remote-access/recordings` (D-337).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RecordingPolicy {
+    /// Which shells are recorded: `nowhere`, `protected` (on nodes with
+    /// something of a protected environment) or `everywhere`.
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub record: RecordWhere,
+    /// Days a recording is kept (1 to 365).
+    pub keep_days: u32,
+    /// Whether a session that cannot be recorded is refused or ended.
+    /// Otherwise it goes on and an alarm says so.
+    pub required: bool,
 }

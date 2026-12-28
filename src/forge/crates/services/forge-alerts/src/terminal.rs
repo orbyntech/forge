@@ -27,6 +27,8 @@ pub const TERMINAL_COMMAND: &str = "terminal.command";
 pub const REMOTE_REQUEST: &str = "terminal.request";
 /// Somebody used break-glass.
 pub const BREAK_GLASS: &str = "terminal.break_glass";
+/// A session that should be recorded is not.
+pub const UNRECORDED: &str = "terminal.unrecorded";
 
 /// Whether a rule with this subject is about terminals.
 #[must_use]
@@ -45,6 +47,7 @@ pub(crate) fn asked_for(subject: &str) -> Option<&'static str> {
     match subject {
         REMOTE_REQUEST => Some("an approval is asked for"),
         BREAK_GLASS => Some("break-glass is used"),
+        UNRECORDED => Some("a session is not recorded"),
         _ => None,
     }
 }

@@ -11,6 +11,7 @@
 //! `remote.history`, and it is deleted after a set number of days.
 
 mod places;
+pub mod recordings;
 mod service;
 
 pub use places::Places;
