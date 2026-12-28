@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MyNodeAccess, NodeAccess } from "../../api/loginGrants";
-import { accountChoice, blockedText, closedElsewhere, closedText, endsAtText } from "./accountChoice";
+import { accountChoice, blockedText, closedElsewhere, endsAtText } from "./accountChoice";
 
 const known = { saved: ["deploy"], discovered: ["root", "deploy", "backup"], recent: ["shop", "root"] };
 const granted = (p: Partial<NodeAccess> = {}): MyNodeAccess => ({
@@ -21,7 +21,6 @@ describe("a closed access window", () => {
   it("shows the server's text as a sentence", () => {
     expect(blockedText("closed", "lab-a", closed)).toBe('You have no access to lab-a at this hour. The access window "Night" is open 00:00–03:00 every day (Europe/Amsterdam). It opens next on Tue 5 Jan 2027 at 00:00.');
     expect(blockedText("closed", "lab-a")).toBe("You have no access to lab-a at this hour.");
-    expect(closedText("it is closed")).toBe("It is closed.");
   });
 });
 

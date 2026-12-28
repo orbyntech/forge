@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TERMINAL_COMMAND, TERMINAL_OPEN, type TerminalSpec } from "../../api/alerts";
+import { APPROVAL_NEEDED, BREAK_GLASS_USED, TERMINAL_COMMAND, TERMINAL_OPEN, type TerminalSpec } from "../../api/alerts";
 import { type TerminalForm, conditionsFor, terminalFields, terminalRuleText, terminalSummary, toTerminalSpec, valueText } from "./terminalRule";
 
 const spec: TerminalSpec = {
@@ -76,5 +76,19 @@ describe("terminal rule subject and words", () => {
     expect(valueText({ type: "state", value: "ann (root) on lab-a: rm -rf /srv" })).toBe("ann (root) on lab-a: rm -rf /srv");
     expect(valueText(undefined)).toBeUndefined();
     expect(valueText({ type: "state", value: { a: 1 } })).toBeUndefined();
+  });
+});
+
+describe("rules about approvals and break-glass", () => {
+  it("have no conditions, whatever was chosen before", () => {
+    for (const subject of [APPROVAL_NEEDED, BREAK_GLASS_USED]) {
+      expect(conditionsFor(subject, spec.conditions)).toEqual([]);
+      expect(toTerminalSpec(subject, form({ quiet: "x" }))).toEqual({ conditions: [], include_started: false, show_command: false, quiet_minutes: 15 });
+    }
+  });
+
+  it("say who ends the alarm", () => {
+    expect(terminalRuleText({ subject: APPROVAL_NEEDED, spec: {} })).toBe("Until somebody decides");
+    expect(terminalSummary(BREAK_GLASS_USED, form(), "any node")).toBe("Fires when somebody uses break-glass on any node; resolves when somebody else reviews it.");
   });
 });

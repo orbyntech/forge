@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useClusters, useMe, useServers } from "../api/hooks";
 import { useMyNodes } from "../api/loginGrants";
 import { useCrumbs } from "../app/crumbs";
+import { sentence } from "../lib/format";
 import { isShell, useTerminals } from "../app/terminals";
-import { closedElsewhere, closedText } from "../components/terminal/accountChoice";
+import { AskMoreTime } from "../components/approvals/AskMoreTime";
+import { closedElsewhere } from "../components/terminal/accountChoice";
 import { PageHead } from "../components/ui/forge";
 import { Pager, usePaged } from "../components/Pager";
 import { Badge, Button, Empty, ErrorNote, Panel, SearchInput, Skeleton, Status, Table, Td } from "../components/ui";
@@ -28,6 +30,7 @@ export function TerminalPage() {
   const shells = t.sessions.filter(isShell);
   const [q, setQ] = useState("");
   const access = useMyNodes().data;
+  const [asking, setAsking] = useState<{ id: string; name: string } | null>(null);
 
   // Deep link: /terminal?node=<id>&login=<user> opens a session once; without a login it asks which account.
   const opened = useRef(false);
@@ -69,7 +72,7 @@ export function TerminalPage() {
               <>
               <Table head={["Node", "Status", "Cluster", ""]}>
                 {paged.rows.map((n) => (
-                  <NodeRow key={n.id} n={n} cluster={clusters.find((c) => c.id === n.cluster_id)?.name ?? "None"} closed={access?.get(n.id)?.closed} onConnect={() => t.open(n)} />
+                  <NodeRow key={n.id} n={n} cluster={clusters.find((c) => c.id === n.cluster_id)?.name ?? "None"} closed={access?.get(n.id)?.closed} onConnect={() => t.open(n)} onMoreTime={() => setAsking({ id: n.id, name: nodeName(n) })} />
                 ))}
               </Table>
               <Pager paged={paged} />
@@ -84,6 +87,7 @@ export function TerminalPage() {
                       {n.name}
                     </span>
                     <Badge tone="warn">closed now</Badge>
+                    <MoreTimeButton onClick={() => setAsking(n)} />
                     <span className="w-full text-2xs text-muted">{n.why}</span>
                   </li>
                 ))}
@@ -124,12 +128,21 @@ export function TerminalPage() {
           </Panel>
         </div>
       </div>
+      {asking && <AskMoreTime node={asking} onClose={() => setAsking(null)} />}
     </>
   );
 }
 
+function MoreTimeButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="text-2xs font-medium text-accent hover:underline" title="Within an hour after your window closed; somebody else decides" onClick={onClick}>
+      Ask for more time
+    </button>
+  );
+}
+
 /** One node; `closed` says why it cannot be opened at this hour. */
-function NodeRow({ n, cluster, closed, onConnect }: { n: Server; cluster: string; closed?: string | null; onConnect: () => void }) {
+function NodeRow({ n, cluster, closed, onConnect, onMoreTime }: { n: Server; cluster: string; closed?: string | null; onConnect: () => void; onMoreTime: () => void }) {
   return (
     <tr className="hover:bg-panel-2/60">
       <Td>
@@ -137,7 +150,7 @@ function NodeRow({ n, cluster, closed, onConnect }: { n: Server; cluster: string
           {nodeName(n)}
         </Link>
         <Badge tone={n.role === "control" ? "accent" : "muted"}>{n.role === "control" ? "Control" : "Worker"}</Badge>
-        {closed && <span className="mt-0.5 block max-w-md text-2xs text-warn">{closedText(closed)}</span>}
+        {closed && <span className="mt-0.5 block max-w-md text-2xs text-warn">{sentence(closed)} <MoreTimeButton onClick={onMoreTime} /></span>}
       </Td>
       <Td>
         <Status value={n.status} />

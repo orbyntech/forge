@@ -7,7 +7,7 @@ import { useQuery, type QueryKey } from "@tanstack/react-query";
 
 import { type AccessWindow, type NewWindow, type WindowStatus, normWindow, normWindowStatus } from "./accessWindows";
 import { ApiError, api, get, post } from "./client";
-import { useAction } from "./hooks";
+import { useAction, useMe } from "./hooks";
 import { keys } from "./keys";
 import { errorText } from "../lib/errors";
 
@@ -326,6 +326,12 @@ export const useEffectiveAccess = (userId: string, scope: string, at?: number) =
     enabled: !!userId && !!scope,
     queryFn: async () => toEffective(await get<unknown>(`${BASE}/effective?user_id=${enc(userId)}&scope=${enc(scope)}${at === undefined ? "" : `&at=${at}`}`)),
   });
+
+/** Whether you have `action` at `scope` (`kind:id`), to disable what the server would refuse. True until the answer is there. */
+export function useMay(action: string, scope: string): boolean {
+  const mine = useEffectiveAccess(useMe().data?.user?.id ?? "", scope).data;
+  return !mine || mine.actions.some((a) => a.action === action && a.allowed);
+}
 
 // ------------------------------------------------------------------ mutations
 

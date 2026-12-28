@@ -434,11 +434,14 @@ const stepUp = createRoute({
   validateSearch: (s: Record<string, unknown>): { next: string } => ({ next: str(s.next) }),
   component: lazyRouteComponent(() => import("../pages/StepUp"), "StepUp"),
 });
-// Changes AI connectors asked for in Ask mode (issue #6); `?id=` opens one.
+const APPROVAL_TABS = ["nodes", "break-glass", "connectors"] as const;
+export type ApprovalTab = (typeof APPROVAL_TABS)[number];
+// Requests of people on nodes (D-336), break-glass, and changes AI connectors
+// asked for (issue #6). `?id=` opens one; without a tab it is a connector's.
 const approvals = createRoute({
   getParentRoute: parent,
   path: "/approvals",
-  validateSearch: (s: Record<string, unknown>): { id?: string } => ({ id: typeof s.id === "string" && s.id ? s.id : undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: ApprovalTab; id?: string } => ({ tab: optOneOf(s.tab, APPROVAL_TABS), id: optStr(s.id) }),
   component: lazyRouteComponent(() => import("../pages/Approvals"), "Approvals"),
 });
 const sftpAccess = createRoute({ getParentRoute: parent, path: "/sftp-access", component: lazyRouteComponent(() => import("../pages/SftpAccess"), "SftpAccess") });
@@ -528,7 +531,7 @@ const templates = createRoute({ getParentRoute: parent, path: "/templates", comp
 const newCluster = createRoute({ getParentRoute: parent, path: "/clusters/new", component: lazyRouteComponent(() => import("../pages/NewCluster"), "NewCluster") });
 const networks = createRoute({ getParentRoute: parent, path: "/networks", component: lazyRouteComponent(() => import("../pages/Networks"), "Networks") });
 const dockerPage = createRoute({ getParentRoute: parent, path: "/docker", component: lazyRouteComponent(() => import("../pages/Docker"), "Docker") });
-const TEAM_TABS = ["members", "access", "roles", "logins", "accounts"] as const;
+const TEAM_TABS = ["members", "access", "roles", "logins", "rules", "accounts"] as const;
 export type TeamTab = (typeof TEAM_TABS)[number];
 /** `/team?tab=&view=&id=`: `view` and `id` select a principal on the Access tab. */
 interface TeamSearch {

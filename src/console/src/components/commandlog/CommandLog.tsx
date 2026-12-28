@@ -1,6 +1,6 @@
 // The Audit page's Commands, Sent commands and Terminals tabs: the command log
 // (D-325). The tab and every filter live in the URL; the server filters and pages.
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { SquareTerminal, X } from "lucide-react";
 import { type ComponentType, type ReactNode, useMemo, useState } from "react";
 
@@ -193,6 +193,11 @@ function OneTerminal({ id, s, loading, places, onClose }: { id: string; s: Termi
           <Where s={s} places={places} />
           <span className="text-muted">{time(s.started_at)}</span>
           <OpenFor s={s} />
+          {s.approval && (
+            <Link to="/approvals" search={{ tab: "nodes", id: s.approval }} className="text-accent hover:underline">
+              Approved request
+            </Link>
+          )}
           {!s.recorded && <span className="text-warn">Its commands are not recorded.</span>}
         </>
       ) : (

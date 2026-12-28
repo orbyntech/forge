@@ -87,7 +87,7 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title="Open terminal" description={name}>
         <div className="space-y-3">
-          <LoginBlocked reason={choice.blocked} node={name} access={access.data?.node} onLeave={onClose} />
+          <LoginBlocked reason={choice.blocked} nodeId={node.id} node={name} access={access.data?.node} onLeave={onClose} />
           <div className="flex justify-end">
             <Button onClick={onClose}>Close</Button>
           </div>

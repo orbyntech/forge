@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, SendHorizontal, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
 import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { useApiKeys } from "../api/accessControl";
 import {
   AUDIT_OUTCOMES,
@@ -191,11 +192,14 @@ function signatureStatus(e: AuditEntry, v: Verified | undefined): { tone: string
 
 // ------------------------------------------------------------------ page
 
-/** The audit log, and the command log's two tabs beside it (D-325). */
+/** The audit log, and the command log's tabs beside it (D-325); each needs its own right. */
 export function Audit() {
   const search = useSearch({ from: "/audit" });
   const navigate = useNavigate();
-  const { tab, range, since, until, person, node, env, kind, session, started } = search;
+  const { range, since, until, person, node, env, kind, session, started } = search;
+  const caps = useMyCapabilities().data;
+  // Without the right to one part, the page starts on the other.
+  const tab = caps?.history_view ? (search.tab ?? (caps.audit_view ? undefined : "commands")) : undefined;
   // The time window goes along to every tab, the other filters between the tabs of the command log.
   const tabs = (
     <TabBar
@@ -208,10 +212,14 @@ export function Audit() {
         })
       }
       tabs={[
-        { id: "audit", label: "Audit log", icon: <ScrollText className="i" /> },
-        { id: "commands", label: "Commands", icon: <SquareChevronRight className="i" /> },
-        { id: "sent", label: "Sent commands", icon: <SendHorizontal className="i" /> },
-        { id: "terminals", label: "Terminals", icon: <SquareTerminal className="i" /> },
+        ...(caps?.audit_view ? [{ id: "audit" as const, label: "Audit log", icon: <ScrollText className="i" /> }] : []),
+        ...(caps?.history_view
+          ? [
+              { id: "commands" as const, label: "Commands", icon: <SquareChevronRight className="i" /> },
+              { id: "sent" as const, label: "Sent commands", icon: <SendHorizontal className="i" /> },
+              { id: "terminals" as const, label: "Terminals", icon: <SquareTerminal className="i" /> },
+            ]
+          : []),
       ]}
     />
   );

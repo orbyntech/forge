@@ -59,6 +59,13 @@ export function SentDrawer({ s, places, onClose }: { s: TerminalSession; places:
               "None"
             )}
           </Meta>
+          {s.approval && (
+            <Meta label="Approval" copy={s.approval}>
+              <Link to="/approvals" search={{ tab: "nodes", id: s.approval }} className={`font-mono text-2xs ${LINK}`} title="Open the request that was approved">
+                {s.approval}
+              </Link>
+            </Meta>
+          )}
           <Meta label="Session" value={s.id || "—"} mono copy={s.id} />
         </MetaGrid>
         {s.recorded ? (

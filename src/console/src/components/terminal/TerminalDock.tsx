@@ -41,10 +41,16 @@ import { TERM_THEMES, termColors } from "./themes";
 
 export const stateDot: Record<string, string> = {
   connecting: "bg-warn animate-pulse",
+  held: "bg-warn",
+  waiting: "bg-warn",
   ready: "bg-ok",
   closed: "bg-faint",
   error: "bg-bad",
 };
+
+const STATE_WORD: Record<string, string> = { held: "needs an answer", waiting: "waiting for an approval" };
+/** A session's state for the status line. */
+export const stateWord = (state: string | undefined): string => STATE_WORD[state ?? ""] ?? state ?? "connecting";
 
 const MIN_H = 160;
 
@@ -158,7 +164,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
             >
               <button
                 className="flex items-center gap-1.5"
-                title={`${sessionLabel(s)} — ${status[s.key]?.state ?? "connecting"}`}
+                title={`${sessionLabel(s)} — ${stateWord(status[s.key]?.state)}`}
                 onClick={() => {
                   t.activate(s.key);
                   t.setDock({ open: true });
@@ -291,6 +297,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
                   handles.current[s.key] = h;
                 }}
                 serverId={s.serverId}
+                nodeName={s.hostname}
                 login={s.login}
                 container={s.kind === "container" ? s.containerId : undefined}
                 themeId={t.prefs.themeId}
@@ -340,7 +347,7 @@ export default function TerminalDock({ onHide }: { onHide(): void }) {
             <>
               <span className="flex items-center gap-1.5">
                 <span className={`size-2 rounded-full ${stateDot[st?.state ?? "connecting"]}`} />
-                {st?.state ?? "connecting"}
+                {stateWord(st?.state)}
                 {st?.state === "error" && st.message && <span className="truncate text-bad" title={st.message}>— {st.message}</span>}
               </span>
               {cur.kind === "logs" && cur.logs ? (
@@ -485,7 +492,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
       </Field>
 
       {f.target === "node" && node && choice.blocked ? (
-        <LoginBlocked reason={choice.blocked} node={node.display_name || node.hostname} access={access.data?.node} onLeave={onDone} />
+        <LoginBlocked reason={choice.blocked} nodeId={node.id} node={node.display_name || node.hostname} access={access.data?.node} onLeave={onDone} />
       ) : f.target === "node" ? (
         <Field
           label="Account"

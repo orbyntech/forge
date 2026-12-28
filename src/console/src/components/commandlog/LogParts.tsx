@@ -35,7 +35,7 @@ export function refusal(e: unknown): ReactNode {
     <div className="card">
       {e.status === 403 ? (
         <FEmpty icon={<ScrollText className="i" />} title="You can't read the command log">
-          The auditor or an admin role is required.
+          Your roles do not include reading everybody's commands (remote.history). Ask an administrator for one that does.
         </FEmpty>
       ) : (
         <FEmpty icon={<ScrollText className="i" />} title="No command log on this server">

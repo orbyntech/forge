@@ -112,7 +112,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const strs = (v: unknown): string[] => arr(v).filter((x): x is string => typeof x === "string" && x !== "");
 
-function toNamed(v: unknown): Named {
+/** A person, group or place; the id stands in for a missing name. */
+export function toNamed(v: unknown): Named {
   const o = obj(v);
   const id = str(o.id);
   return { kind: str(o.kind), id, name: str(o.name) || id || "—" };

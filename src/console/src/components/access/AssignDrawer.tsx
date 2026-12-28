@@ -3,20 +3,18 @@
 // does; nothing is written until Apply.
 import { useState } from "react";
 
-import { type CatalogAction, type Profile, useEffectiveAccess } from "../../api/accessControl";
-import { DAYS } from "../../api/accessWindows";
-import { useMe } from "../../api/hooks";
+import { type CatalogAction, type Profile, useMay } from "../../api/accessControl";
 import { useToast } from "../../app/toast";
 import { useForm } from "../../lib/useForm";
-import { browserZone, zoneGroups } from "../../lib/zones";
 import { Foot } from "../team/UserDrawers";
 import { Drawer, Input, Select, Switch } from "../ui";
 import { Hint } from "../ui/forge";
 import { EXPIRY_OPTIONS } from "./AddPopover";
 import type { BuiltinHeld } from "./builtin";
 import { type AccessModel, type Principal, type Staging, assignKey, standingAccess, unassignKey, windowAssignKey } from "./model";
+import { HoursFields } from "./HoursFields";
 import { type ScopeIndex, type ScopeNode, scopePath } from "./scopes";
-import { DAY_LABEL, type WindowForm, emptyWindowForm, endsNextDay, hoursText, overlapOf, overlapText, windowBody, windowProblem } from "./windows";
+import { type WindowForm, emptyWindowForm, hoursText, overlapOf, overlapText, windowBody, windowProblem } from "./windows";
 
 interface Props {
   principal: Principal;
@@ -125,13 +123,9 @@ export function AssignDrawer({ principal, name, node, idx, model, staging, roles
 }
 
 function WindowFields({ form, set, scope }: { form: WindowForm; set: (p: Partial<WindowForm>) => void; scope: string }) {
-  const me = useMe().data?.user?.id ?? "";
   // Setting approvals aside takes the right to change the rules that ask for them.
-  const mine = useEffectiveAccess(me, scope).data;
-  const maySkip = !mine || mine.actions.some((a) => a.action === "remote.rules" && a.allowed);
+  const maySkip = useMay("remote.rules", scope);
   const timed = !!form.start && !!form.end;
-  const nextDay = timed && endsNextDay(form.start, form.end);
-  const zone = browserZone();
 
   return (
     <>
@@ -140,61 +134,7 @@ function WindowFields({ form, set, scope }: { form: WindowForm; set: (p: Partial
         <Input id="aw-name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="Night maintenance" maxLength={80} />
         <span className="help">A refusal names it, so say what the window is for.</span>
       </div>
-      <div className="field">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block min-w-0 space-y-1">
-            <span className="block text-xs font-semibold">Start</span>
-            <Input type="time" value={form.start} onChange={(e) => set({ start: e.target.value })} />
-          </label>
-          <label className="block min-w-0 space-y-1">
-            <span className="block text-xs font-semibold">
-              End{nextDay && <span className="font-normal text-warn"> · next day</span>}
-            </span>
-            <Input type="time" value={form.end} onChange={(e) => set({ end: e.target.value })} />
-          </label>
-        </div>
-        {timed && form.start === form.end && <span className="help">The same time twice is a whole day.</span>}
-      </div>
-      <div className="field">
-        <label>Time zone</label>
-        <Select aria-label="Time zone" value={form.zone} onChange={(e) => set({ zone: e.target.value })}>
-          <option value="UTC">UTC</option>
-          {zoneGroups(form.zone).map(([region, names]) => (
-            <optgroup key={region} label={region}>
-              {names.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
-        {zone && zone !== form.zone && (
-          <button type="button" className="self-start text-xs text-accent hover:underline" onClick={() => set({ zone })}>
-            Use mine ({zone})
-          </button>
-        )}
-      </div>
-      <div className="field">
-        <label>Days</label>
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Days">
-          {DAYS.map((d) => {
-            const on = form.days.includes(d);
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={on}
-                onClick={() => set({ days: on ? form.days.filter((x) => x !== d) : [...form.days, d] })}
-                className={`h-7 min-w-10 rounded-md border px-2 text-xs transition focus-visible:outline-2 focus-visible:outline-accent ${on ? "border-accent bg-accent-soft font-medium text-accent" : "border-line bg-panel text-muted hover:text-fg"}`}
-              >
-                {DAY_LABEL[d]}
-              </button>
-            );
-          })}
-        </div>
-        {nextDay && <span className="help">The night belongs to the day it opens on.</span>}
-      </div>
+      <HoursFields form={form} set={set} />
       <div className="field">
         <div className="grid grid-cols-2 gap-2">
           <label className="block min-w-0 space-y-1">

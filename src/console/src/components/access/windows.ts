@@ -13,15 +13,19 @@ export const DAY_LABEL: Record<Day, string> = { mon: "Mon", tue: "Tue", wed: "We
 
 // ------------------------------------------------------------------ the form
 
-export interface WindowForm {
-  /** Off: the assignment always grants. */
-  on: boolean;
-  name: string;
+/** Hours on some days, in a zone. */
+export interface HoursForm {
   /** `HH:MM`. */
   start: string;
   end: string;
   zone: string;
   days: Day[];
+}
+
+export interface WindowForm extends HoursForm {
+  /** Off: the assignment always grants. */
+  on: boolean;
+  name: string;
   /** `YYYY-MM-DD`, or empty. */
   firstDay: string;
   lastDay: string;
@@ -63,6 +67,13 @@ function everOpens(form: WindowForm): boolean {
   return false;
 }
 
+/** What is wrong with the hours, or `null`. */
+export function hoursProblem(form: HoursForm): string | null {
+  if (!TIME.test(form.start) || !TIME.test(form.end)) return "Enter a start and an end time";
+  if (!form.zone) return "Choose a time zone";
+  return form.days.length ? null : "Choose at least one day";
+}
+
 /** The first thing that keeps the window from being sent, or `null`. */
 export function windowProblem(form: WindowForm, now: number): string | null {
   if (!form.on) return null;
@@ -71,9 +82,8 @@ export function windowProblem(form: WindowForm, now: number): string | null {
 
   if (!name) return "Name the window";
   if ([...name].length > LONGEST_NAME) return `The name is longer than ${LONGEST_NAME} characters`;
-  if (!TIME.test(form.start) || !TIME.test(form.end)) return "Enter a start and an end time";
-  if (!form.zone) return "Choose a time zone";
-  if (!form.days.length) return "Choose at least one day";
+  const hours = hoursProblem(form);
+  if (hours) return hours;
   if (form.firstDay && form.lastDay && form.lastDay < form.firstDay) return "The last day is before the first";
   if (form.lastDay && form.lastDay < zoneReader(form.zone)(now).day) return "The last day has passed";
   if (!everOpens(form)) return "None of the chosen days is between the first and the last day";

@@ -34,6 +34,8 @@ export interface ConsoleCapabilities {
   notifications_manage: boolean;
   /** `audit.read` on the platform or on the workspace's audit log. */
   audit_view: boolean;
+  /** `remote.history` on the workspace: everybody's terminals and commands. */
+  history_view: boolean;
   /** `audit.read` on the platform: the whole log and chain verification. */
   audit_platform: boolean;
   users_manage: boolean;
@@ -68,6 +70,7 @@ const FIELDS: Capability[] = [
   "alerts_manage",
   "notifications_manage",
   "audit_view",
+  "history_view",
   "audit_platform",
   "users_manage",
   "access_manage",
@@ -98,6 +101,7 @@ export const NONE = (): ConsoleCapabilities => ({
   alerts_manage: false,
   notifications_manage: false,
   audit_view: false,
+  history_view: false,
   audit_platform: false,
   users_manage: false,
   access_manage: false,
@@ -114,11 +118,12 @@ export const accessKeys = {
   capabilities: ["me", "capabilities"] as const,
 };
 
-/** A missing or non-boolean field (older server) counts as not allowed. */
-function toCapabilities(x: unknown): ConsoleCapabilities {
+/** A missing or non-boolean field (older server) counts as not allowed; `history_view` was part of `audit_view` before it had a field. */
+export function toCapabilities(x: unknown): ConsoleCapabilities {
   const o = x && typeof x === "object" ? (x as Record<string, unknown>) : {};
   const out: Record<Capability, boolean> = NONE();
   for (const f of FIELDS) out[f] = o[f] === true;
+  if (typeof o.history_view !== "boolean") out.history_view = out.audit_view;
   return out;
 }
 

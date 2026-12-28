@@ -28,6 +28,6 @@ describe("command log rows", () => {
 
   it("defaults every missing field", () => {
     expect(normCommand(null)).toMatchObject({ command: "", typed: true, truncated: false, skipped: 0, session: { recorded: false, environments: [] } });
-    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null, source_ip: "", login_grant: "", sent: null, outcome: null });
+    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null, source_ip: "", login_grant: "", approval: "", sent: null, outcome: null });
   });
 });

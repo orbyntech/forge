@@ -2,6 +2,7 @@
 // the saved, reported and recent ones, and any other login. With them
 // (D-333): only what the grants give, or the reason there is nothing.
 import type { MyNodeAccess, NodeAccess } from "../../api/loginGrants";
+import { sentence } from "../../lib/format";
 
 /** A login name the server accepts. */
 export const VALID_LOGIN = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}$/;
@@ -71,19 +72,13 @@ export function accountChoice(access: MyNodeAccess | undefined, known: KnownAcco
   return { limited: false, options, preselect: options.find((o) => o.login === last)?.login ?? options[0]?.login ?? null, blocked: null };
 }
 
-/** The server's text about a closed window, as a sentence of its own. */
-export function closedText(closed: string): string {
-  const text = closed.replace(/`/g, '"').trim();
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
-}
-
 /**
  * Nodes whose access window is closed and that are not in `listed`: without
  * access now, the list of nodes leaves them out.
  */
 export function closedElsewhere(mine: ReadonlyMap<string, NodeAccess> | undefined, listed: readonly { id: string }[]): { id: string; name: string; why: string }[] {
   return [...(mine ?? [])]
-    .flatMap(([id, n]) => (n.closed && !listed.some((l) => l.id === id) ? [{ id, name: n.name, why: closedText(n.closed) }] : []))
+    .flatMap(([id, n]) => (n.closed && !listed.some((l) => l.id === id) ? [{ id, name: n.name, why: sentence(n.closed) }] : []))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -97,7 +92,7 @@ export function endsAtText(at: number, now: number): string {
 export function blockedText(reason: BlockedReason, node: string, closed = ""): string {
   switch (reason) {
     case "closed":
-      return `You have no access to ${node} at this hour. ${closed && closedText(closed)}`.trim();
+      return `You have no access to ${node} at this hour. ${closed && sentence(closed)}`.trim();
     case "no_access":
       return `Your roles do not include terminals on ${node}. Ask an administrator for a role that does.`;
     case "no_grant":

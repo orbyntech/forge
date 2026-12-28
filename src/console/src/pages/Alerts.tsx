@@ -12,6 +12,8 @@ import {
   type AlarmState,
   type AlertRule,
   type Severity,
+  APPROVAL_NEEDED,
+  isAskedSubject,
   isTerminalSubject,
   subjectName,
   useAcknowledge,
@@ -331,10 +333,21 @@ const EVENT_TONE: Record<string, string> = { fired: "bad", matched: "warn", ackn
 /** An event's name; `matched` is another match of a terminal rule while its alarm fires. */
 const eventName = (kind: string) => (kind === "matched" ? "matched again" : kind);
 
-/** The commands of the terminal a terminal rule's alarm is about. */
+/** Where to look next: the commands of the terminal, or the requests to decide. */
 function TerminalLink({ alarm }: { alarm: { subject: string; events: AlarmEvent[] } }) {
-  const allowed = useMyCapabilities().data?.audit_view;
+  const allowed = useMyCapabilities().data?.history_view;
   const session = (Array.isArray(alarm.events) ? alarm.events : []).find((e) => e.detail?.session)?.detail.session;
+  // These alarms do not say which request or session they are about.
+  if (isAskedSubject(alarm.subject)) {
+    const asked = alarm.subject === APPROVAL_NEEDED;
+    return (
+      <p className="sm mb">
+        <Link to="/approvals" search={{ tab: asked ? "nodes" : "break-glass" }} className="text-accent hover:underline">
+          {asked ? "Show the requests" : "Show the break-glass entries"}
+        </Link>
+      </p>
+    );
+  }
   if (!allowed || !session || !isTerminalSubject(alarm.subject)) return null;
   return (
     <p className="sm mb">

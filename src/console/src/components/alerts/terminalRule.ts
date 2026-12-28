@@ -1,6 +1,6 @@
 // The condition of an alert rule about terminals (D-325), as the dialog edits
 // it: form values from a spec, the spec from form values, and both in words.
-import { TERMINAL_OPEN, type TerminalCondition, type TerminalField, type TerminalSpec, isTerminalSubject } from "../../api/alerts";
+import { APPROVAL_NEEDED, TERMINAL_OPEN, type TerminalCondition, type TerminalField, type TerminalSpec, isAskedSubject, isTerminalSubject } from "../../api/alerts";
 
 /** The server's limits (`forge-alerts/src/terminal/rule.rs`). */
 export const MAX_CONDITIONS = 20;
@@ -50,6 +50,7 @@ export function terminalFields(spec: unknown): TerminalForm {
 
 /** The rows after the subject changes: ones it cannot look at go, and a command rule starts with a command. */
 export function conditionsFor(subject: string, rows: TerminalCondition[]): TerminalCondition[] {
+  if (isAskedSubject(subject)) return [];
   const allowed = fieldsFor(subject);
   const kept = rows.filter((r) => allowed.some((f) => f.id === r.field));
   if (subject === TERMINAL_OPEN || kept.some((r) => r.field === "command")) return kept;
@@ -58,6 +59,8 @@ export function conditionsFor(subject: string, rows: TerminalCondition[]): Termi
 
 /** The spec to save, or why it can't be saved. The server alone checks the patterns' syntax. */
 export function toTerminalSpec(subject: string, f: TerminalForm): TerminalSpec | string {
+  // Only the nodes say when such a rule fires; the rest has no meaning for it.
+  if (isAskedSubject(subject)) return { conditions: [], include_started: false, show_command: false, quiet_minutes: DEFAULT_QUIET };
   const quiet = f.quiet.trim() === "" ? NaN : Number(f.quiet);
   if (f.conditions.length > MAX_CONDITIONS) return `A rule has at most ${MAX_CONDITIONS} conditions.`;
   if (f.conditions.some((c) => !c.pattern)) return "Fill in the pattern of every condition, or remove the row.";
@@ -77,12 +80,17 @@ const conditionsText = (rows: TerminalCondition[]) => rows.map((c) => `${fieldNa
 /** A saved terminal rule's condition for the rules list; undefined for a measured rule. */
 export function terminalRuleText(rule: { subject: string; spec: unknown }): string | undefined {
   if (!isTerminalSubject(rule.subject)) return undefined;
+  if (isAskedSubject(rule.subject)) return rule.subject === APPROVAL_NEEDED ? "Until somebody decides" : "Until somebody reviews it";
   const text = conditionsText(terminalFields(rule.spec).conditions);
   return text ? `When ${text}` : "Any terminal";
 }
 
 /** The dialog's sentence; `who` is the watched nodes, such as "any node". */
 export function terminalSummary(subject: string, f: TerminalForm, who: string): string {
+  if (isAskedSubject(subject))
+    return subject === APPROVAL_NEEDED
+      ? `Fires when somebody asks for an approval on ${who}; resolves when it is decided, taken back or runs out.`
+      : `Fires when somebody uses break-glass on ${who}; resolves when somebody else reviews it.`;
   const text = conditionsText(f.conditions);
   const where = text ? ` where ${text}` : "";
   return subject === TERMINAL_OPEN

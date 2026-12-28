@@ -24,10 +24,14 @@ import { PointerMenu, type PointerMenuState, time } from "../ui";
 
 import { ApiError, csrfToken, get } from "../../api/client";
 import { usePrefs } from "../../app/prefs";
+import { AskMoreTime } from "../approvals/AskMoreTime";
 import { endsAtText } from "./accountChoice";
+import { HeldPane } from "./HeldPane";
+import { type Hold, type HoldAnswer, closedLine, endsWithApproval, toHold } from "./hold";
 import { SEARCH_DECORATIONS, termColors } from "./themes";
 
-export type ConnState = "connecting" | "ready" | "closed" | "error";
+/** `held`: a command rule asks something first. `waiting`: for somebody's approval. */
+export type ConnState = "connecting" | "held" | "waiting" | "ready" | "closed" | "error";
 
 export interface PaneStatus {
   state: ConnState;
@@ -39,16 +43,17 @@ export interface PaneStatus {
   recorded?: boolean;
   /** Something to know while the session goes on, or why it ended. */
   notice?: Notice;
+  /** What a command rule asks before the shell starts (D-336). */
+  hold?: Hold;
 }
 
 interface Notice {
   message: string;
   /** When the session will be ended (epoch ms). */
   endsAt?: number;
+  /** More time can be asked for: an access window ends it, not an approval. */
+  extend?: boolean;
 }
-
-/** A `closed` frame's reason in words. */
-const closedLine = (reason: string | undefined): string => (reason === "window_closed" ? "Your access window closed." : `session ended (${(reason || "closed").replace(/_/g, " ")})`);
 
 export interface TerminalHandle {
   focus(): void;
@@ -75,6 +80,10 @@ export type RelayMsg =
   | { type: "in"; data: string }
   | { type: "resize"; cols: number; rows: number }
   | { type: "reconnect" }
+  /** Pop-out → owner: the answer to a held shell. */
+  | { type: "answer"; answer: HoldAnswer }
+  /** Pop-out → owner: start again on the break-glass step. */
+  | { type: "glass" }
   /** Pop-out → owner: put the session back in the dock (window closing). */
   | { type: "attach" }
   /** Pop-out → owner: end the session. */
@@ -86,6 +95,8 @@ export const relayName = (key: string) => `forge-term:${key}`;
 
 interface Props {
   serverId: string;
+  /** The node's name, for what is said about it. */
+  nodeName: string;
   login: string;
   /**
    * When set, the pane opens a shell inside this Docker container (id or name)
@@ -117,7 +128,7 @@ const encoder = new TextEncoder();
  * text frames carry control messages (auth, resize, ping and status).
  */
 export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalPane(
-  { serverId, login, container, themeId, fontSize, copyOnSelect, visible, onStatus, relay, mirrorOf, onRelayRequest },
+  { serverId, nodeName, login, container, themeId, fontSize, copyOnSelect, visible, onStatus, relay, mirrorOf, onRelayRequest },
   ref,
 ) {
   const colors = termColors(themeId, usePrefs().theme);
@@ -179,6 +190,13 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   const [notice, setNotice] = useState<Notice | undefined>();
   // The notice that was shown last. A pop-out gets it again with every status, also after it was hidden.
   const told = useRef("");
+  const [hold, setHold] = useState<Hold | undefined>();
+  const [asking, setAsking] = useState(false);
+  // What the person may do and did about a held shell on this connection.
+  const mayGlass = useRef(false);
+  const glassNext = useRef(false);
+  const minutes = useRef<number | null>(null);
+  const approvedUntil = useRef<number | null>(null);
   const report = useCallback((s: Partial<PaneStatus>) => {
     status.current = { ...status.current, ...s };
     if ("notice" in s) {
@@ -186,6 +204,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       if (key !== told.current) setNotice(s.notice);
       told.current = key;
     }
+    if ("hold" in s) setHold(s.hold);
     statusRef.current(status.current);
     relayChan.current?.postMessage({ type: "status", status: status.current } satisfies RelayMsg);
   }, []);
@@ -194,9 +213,14 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     const ws = socket.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   };
-  const sendInput = (d: string) => {
+  // Before `ready` only pings and the answer to `held` may go out: the server
+  // takes any other frame for that answer.
+  const sendInput = (d: Uint8Array<ArrayBuffer>) => {
     const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN && status.current.state === "ready") ws.send(encoder.encode(d));
+    if (ws?.readyState === WebSocket.OPEN && status.current.state === "ready") ws.send(d);
+  };
+  const sendSize = (cols: number, rows: number) => {
+    if (status.current.state === "ready") sendControl({ type: "resize", cols, rows });
   };
 
   const open = useCallback((qs: URLSearchParams) => {
@@ -206,6 +230,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     const ws = new WebSocket(`${proto}://${location.host}${endpoint}?${qs}`);
     ws.binaryType = "arraybuffer";
     socket.current = ws;
+    let failure: string | undefined;
     ws.onopen = () => ws.send(JSON.stringify({ type: "auth", csrf: csrfToken() ?? "" }));
     ws.onmessage = (m) => {
       if (m.data instanceof ArrayBuffer) {
@@ -214,26 +239,42 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         relayChan.current?.postMessage({ type: "out", data: bytes } satisfies RelayMsg);
         return;
       }
-      const msg = JSON.parse(m.data as string) as { type: string; message?: string; reason?: string; t?: number; recorded?: boolean; ends_at?: number };
+      const msg = JSON.parse(m.data as string) as { type: string; message?: string; code?: string; reason?: string; t?: number; recorded?: boolean; ends_at?: number };
       const note = (line: string) => {
         t.writeln(line);
         relayChan.current?.postMessage({ type: "out", data: encoder.encode(`${line}\r\n`) } satisfies RelayMsg);
       };
-      if (msg.type === "ready") {
-        report({ state: "ready", message: undefined, cols: t.cols, rows: t.rows, recorded: msg.recorded === true });
+      const held = toHold(msg);
+      if (held) {
+        if (held.phase === "held") {
+          mayGlass.current = held.breakGlass;
+          held.glass = glassNext.current;
+          glassNext.current = false;
+        } else held.breakGlass = mayGlass.current;
+        report({ state: held.phase, hold: held });
+      } else if (msg.type === "ready") {
+        approvedUntil.current = minutes.current === null ? null : Date.now() + minutes.current * 60_000;
+        report({ state: "ready", hold: undefined, message: undefined, cols: t.cols, rows: t.rows, recorded: msg.recorded === true });
+        // The size may have changed since the address was made.
+        if (qs.get("cols") !== String(t.cols) || qs.get("rows") !== String(t.rows)) ws.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
         if (!relayChan.current) t.focus();
       } else if (msg.type === "pong" && msg.t) {
         report({ latencyMs: Math.round(performance.now() - msg.t) });
       } else if (msg.type === "notice") {
         // The session goes on.
-        report({ notice: { message: msg.message || "Your access to this node ends soon.", endsAt: msg.ends_at || undefined } });
+        const endsAt = msg.ends_at || undefined;
+        report({ notice: { message: msg.message || "Your access to this node ends soon.", endsAt, extend: !endsWithApproval(endsAt, approvedUntil.current) } });
       } else if (msg.type === "error") {
+        failure = msg.code;
         note(`\r\n\x1b[31m✖ ${msg.message ?? "connection failed"}\x1b[0m`);
-        report({ state: "error", message: msg.message });
+        report({ state: "error", message: msg.message, hold: undefined });
       } else if (msg.type === "closed") {
         const line = closedLine(msg.reason);
-        note(`\r\n\x1b[2m— ${line}\x1b[0m`);
-        report({ state: status.current.state === "error" ? "error" : "closed", message: msg.reason, notice: msg.reason === "window_closed" ? { message: line } : undefined });
+        const ended = msg.reason === "window_closed" || msg.reason === "approval_ended";
+        const failed = status.current.state === "error";
+        // The error said it already.
+        if (!failure || failure !== msg.reason) note(`\r\n\x1b[2m— ${line}\x1b[0m`);
+        report({ state: failed ? "error" : "closed", message: failed ? status.current.message : msg.reason, hold: undefined, notice: ended ? { message: line, extend: msg.reason === "window_closed" } : undefined });
       }
     };
     ws.onclose = (e) => {
@@ -242,6 +283,10 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         const why = e.code === 1006 ? "refused by the server (is this console's address in Settings > Server > Allowed hosts?)" : `closed (${e.code})`;
         t.writeln(`\r\n\x1b[31m✖ connection ${why}\x1b[0m`);
         report({ state: "error", message: why });
+      } else if (status.current.state === "held" || status.current.state === "waiting") {
+        const why = `the connection was lost${status.current.state === "waiting" ? "; the request stays open" : ""}`;
+        t.writeln(`\r\n\x1b[31m✖ ${why}\x1b[0m`);
+        report({ state: "error", message: why, hold: undefined });
       } else if (status.current.state === "ready") {
         report({ state: "closed", notice: undefined });
       }
@@ -256,7 +301,10 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       return;
     }
     socket.current?.close();
-    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined, notice: undefined });
+    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined, notice: undefined, hold: undefined });
+    mayGlass.current = false;
+    minutes.current = null;
+    approvedUntil.current = null;
     const target = container ? `container ${container.slice(0, 24)} on ${serverId.slice(0, 8)}` : `${login}@${serverId.slice(0, 8)}`;
     t.writeln(`\x1b[2m— connecting to ${target} …\x1b[0m`);
     const qs = new URLSearchParams({ ...(container ? {} : { login }), cols: String(t.cols), rows: String(t.rows) });
@@ -264,11 +312,13 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     // (MFA, permission, missing SSH endpoint…) shows, and step-up can prompt.
     // A server without a check route for the container shell answers 404/405:
     // then the upgrade is tried directly.
+    // The check starts nothing, so it holds nothing: only the socket can ask.
+    const ask = new URLSearchParams([...qs, ["ask", "true"]]);
     get(`${endpoint}/check?${qs}`).then(
-      () => open(qs),
+      () => open(ask),
       (e: unknown) => {
         if (container && e instanceof ApiError && (e.status === 404 || e.status === 405)) {
-          open(qs);
+          open(ask);
           return;
         }
         const why = e instanceof ApiError ? e.message : String(e);
@@ -277,6 +327,28 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       },
     );
   }, [login, serverId, container, endpoint, report, mirrorOf, open]);
+
+  const answer = useCallback(
+    (a: HoldAnswer) => {
+      if (mirrorOf) {
+        mirrorChan.current?.postMessage({ type: "answer", answer: a } satisfies RelayMsg);
+        return;
+      }
+      minutes.current = a.minutes ?? null;
+      sendControl(a);
+    },
+    [mirrorOf],
+  );
+
+  // Waiting takes no other answer, so break-glass starts over; the request stays open.
+  const startGlass = useCallback(() => {
+    if (mirrorOf) {
+      mirrorChan.current?.postMessage({ type: "glass" } satisfies RelayMsg);
+      return;
+    }
+    glassNext.current = true;
+    connect();
+  }, [mirrorOf, connect]);
 
   // Create the terminal once.
   useEffect(() => {
@@ -345,19 +417,18 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     el.addEventListener("contextmenu", onContext);
     t.onData((d) => {
       if (mirrorOf) mirrorChan.current?.postMessage({ type: "in", data: d } satisfies RelayMsg);
-      else sendInput(d);
+      else sendInput(encoder.encode(d));
     });
     t.onBinary((d) => {
       if (mirrorOf) {
         mirrorChan.current?.postMessage({ type: "in", data: d } satisfies RelayMsg);
         return;
       }
-      const ws = socket.current;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(Uint8Array.from(d, (c) => c.charCodeAt(0)));
+      sendInput(Uint8Array.from(d, (c) => c.charCodeAt(0)));
     });
     t.onResize(({ cols, rows }) => {
       if (mirrorOf) mirrorChan.current?.postMessage({ type: "resize", cols, rows } satisfies RelayMsg);
-      else sendControl({ type: "resize", cols, rows });
+      else sendSize(cols, rows);
       report({ cols, rows });
     });
     term.current = t;
@@ -425,12 +496,16 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       if (m.type === "hello") {
         bc.postMessage({ type: "snapshot", data: serializer.current?.serialize() ?? "", status: status.current } satisfies RelayMsg);
       } else if (m.type === "in") {
-        sendInput(m.data);
+        sendInput(encoder.encode(m.data));
       } else if (m.type === "resize") {
         if (m.cols > 1 && m.rows > 1) t.resize(m.cols, m.rows);
       } else if (m.type === "reconnect") {
         t.reset();
         connect();
+      } else if (m.type === "answer") {
+        answer(m.answer);
+      } else if (m.type === "glass") {
+        startGlass();
       } else if (m.type === "attach" || m.type === "terminate") {
         requestRef.current?.(m.type);
       }
@@ -442,7 +517,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       relayChan.current = null;
       bc.close();
     };
-  }, [relay, mirrorOf, connect]);
+  }, [relay, mirrorOf, connect, answer, startGlass]);
 
   useEffect(() => {
     const t = term.current;
@@ -466,7 +541,8 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     if (visible) {
       requestAnimationFrame(() => {
         fit.current?.fit();
-        term.current?.focus();
+        // The form of a held shell keeps the focus.
+        if (!status.current.hold) term.current?.focus();
       });
     }
   }, [visible]);
@@ -517,6 +593,11 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
               </span>
             )}
           </span>
+          {notice.extend && (
+            <button type="button" className="shrink-0 rounded font-medium underline underline-offset-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" onClick={() => setAsking(true)}>
+              Ask for more time
+            </button>
+          )}
           <button type="button" aria-label="Hide this notice" title="Hide" className="grid size-5 shrink-0 place-items-center rounded hover:bg-panel focus-visible:outline-2 focus-visible:outline-accent" onClick={() => setNotice(undefined)}>
             <X className="size-3.5" />
           </button>
@@ -524,9 +605,11 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       )}
       {/* The fit addon counts its parent's padding as room for text, so the
           padding sits one element further out: otherwise the last row is cut. */}
-      <div className="min-h-0 w-full flex-1 overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>
+      <div className="relative min-h-0 w-full flex-1 overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>
         <div ref={host} className="h-full w-full overflow-hidden" />
+        {hold && <HeldPane key={hold.phase} hold={hold} place={{ server: serverId, login, container }} onAnswer={answer} onBreakGlass={hold.phase === "waiting" && hold.breakGlass ? startGlass : undefined} />}
       </div>
+      {asking && <AskMoreTime node={{ id: serverId, name: nodeName }} onClose={() => setAsking(false)} />}
       <PointerMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );

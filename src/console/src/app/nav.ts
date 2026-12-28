@@ -128,7 +128,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: "/logs", label: "Logs", icon: Logs, cap: "logs_view" },
       { to: "/alerts", label: "Alerts", icon: Bell, cap: "alerts_view", badge: "alerts" },
       { to: "/jobs", label: "Jobs", icon: Activity, cap: "jobs_view", badge: "jobs" },
-      { to: "/audit", label: "Audit log", icon: ShieldCheck, cap: "audit_view" },
+      { to: "/audit", label: "Audit log", icon: ShieldCheck, cap: ["audit_view", "history_view"] },
     ],
   },
   {

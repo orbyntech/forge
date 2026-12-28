@@ -27,6 +27,10 @@ describe("sentResult", () => {
 });
 
 describe("outcomeReason", () => {
+  it("knows the reasons of rules and approvals", () => {
+    for (const r of ["blocked_by_rule", "approval_ended", "approval_required", "approval_used", "reason_required"]) expect(outcomeReason(r)).not.toMatch(/^Forge says/);
+  });
+
   it("keeps the words of a reason it does not know", () => {
     expect(outcomeReason("window_closed")).toBe("The access window closed.");
     expect(outcomeReason("disk_full")).toBe("Forge says: disk full.");

@@ -65,6 +65,8 @@ export interface TerminalSession {
   source_ip: string;
   /** The id of the login grant that covered it; empty without one. */
   login_grant: string;
+  /** The id of the request whose approval it used; empty without one. */
+  approval: string;
   /** `null` for a shell. */
   sent: SentCommand | null;
   started_at: number;
@@ -164,6 +166,7 @@ export function normSession(v: unknown): TerminalSession {
     recorded: s.recorded === true,
     source_ip: str(s.source_ip),
     login_grant: str(s.login_grant),
+    approval: str(s.approval),
     sent: normSent(s.sent),
     started_at: num(s.started_at),
     ended_at: num(s.ended_at) || null,
