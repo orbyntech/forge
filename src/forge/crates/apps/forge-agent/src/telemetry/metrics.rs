@@ -14,12 +14,26 @@ pub struct Sampler {
     disks: Disks,
     nets: Networks,
     last: Instant,
+    /// CPU and network figures of the last full interval.
+    rates: Option<Rates>,
     /// When the top-process list was last attached (once a minute).
     last_top: Option<Instant>,
     /// Whether the top-process list is attached at all.
     top: bool,
 }
 
+/// What is measured over the time between two heartbeats.
+#[derive(Debug, Clone, Copy)]
+struct Rates {
+    cpu_percent: f32,
+    rx: u64,
+    tx: u64,
+}
+
+/// Shortest time to measure over. A command's result is sent in a heartbeat
+/// of its own, right after the last one: over a few milliseconds the figures
+/// are noise, often 0 (D-342).
+const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often the heartbeat carries the top-process list.
 const TOP_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Processes per list (by CPU and by memory).
@@ -44,6 +58,7 @@ impl Sampler {
             disks: Disks::new_with_refreshed_list(),
             nets: Networks::new_with_refreshed_list(),
             last: Instant::now(),
+            rates: None,
             last_top: None,
             top: true,
         }
@@ -56,12 +71,9 @@ impl Sampler {
     }
 
     pub async fn sample(&mut self) -> NodeMetrics {
-        let elapsed = self.last.elapsed().as_secs_f64().max(0.001);
-        self.last = Instant::now();
-        self.sys.refresh_cpu_usage();
+        let rates = self.rates();
         self.sys.refresh_memory();
         self.disks.refresh(true);
-        self.nets.refresh(true);
 
         // Count each device once (bind mounts and overlays repeat them).
         let mut seen = HashSet::new();
@@ -115,24 +127,6 @@ impl Sampler {
             }
         }
 
-        let (mut rx, mut tx) = (0u64, 0u64);
-
-        for (name, n) in &self.nets {
-            if name == "lo" || name.starts_with("Loopback") {
-                continue;
-            }
-
-            rx = rx.saturating_add(n.received());
-            tx = tx.saturating_add(n.transmitted());
-        }
-
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss,
-            reason = "a non-negative byte rate for display"
-        )]
-        let per_sec = |b: u64| (b as f64 / elapsed) as u64;
         #[allow(clippy::cast_possible_truncation, reason = "a load average fits f32")]
         let load1 = System::load_average().one as f32;
         // In a container (or a systemd slice with a memory limit) report the
@@ -148,15 +142,15 @@ impl Sampler {
         }
 
         NodeMetrics {
-            cpu_percent: self.sys.global_cpu_usage().clamp(0.0, 100.0),
+            cpu_percent: rates.cpu_percent,
             mem_total_bytes: mem_total,
             mem_used_bytes: mem_used,
             swap_total_bytes: self.sys.total_swap(),
             swap_used_bytes: self.sys.used_swap(),
             disk_total_bytes: disk_total,
             disk_used_bytes: disk_total.saturating_sub(disk_avail),
-            net_rx_bytes_per_sec: per_sec(rx),
-            net_tx_bytes_per_sec: per_sec(tx),
+            net_rx_bytes_per_sec: rates.rx,
+            net_tx_bytes_per_sec: rates.tx,
             load1,
             host_uptime_secs: System::uptime(),
             cpu_count: u32::try_from(self.sys.cpus().len()).unwrap_or(u32::MAX),
@@ -169,8 +163,45 @@ impl Sampler {
     }
 }
 
-/// Edge nodes: the last minute of proxied traffic, for the console.
 impl Sampler {
+    /// CPU and network use since the last measurement, or that one's figures
+    /// when it is less than [`MIN_INTERVAL`] ago (what happens until then
+    /// counts in the next).
+    fn rates(&mut self) -> Rates {
+        let elapsed = self.last.elapsed();
+
+        if let Some(r) = self.rates.filter(|_| elapsed < MIN_INTERVAL) {
+            return r;
+        }
+
+        self.last = Instant::now();
+        self.sys.refresh_cpu_usage();
+        self.nets.refresh(true);
+
+        let names: Vec<&str> = self.nets.keys().map(String::as_str).collect();
+        let counted = counted_interfaces(&names, is_hardware);
+        let (mut rx, mut tx) = (0u64, 0u64);
+
+        for (name, n) in &self.nets {
+            if counted.contains(&name.as_str()) {
+                rx = rx.saturating_add(n.received());
+                tx = tx.saturating_add(n.transmitted());
+            }
+        }
+
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a non-negative byte rate for display"
+        )]
+        let per_sec = |b: u64| (b as f64 / elapsed.as_secs_f64().max(0.001)) as u64;
+        let r = Rates { cpu_percent: self.sys.global_cpu_usage().clamp(0.0, 100.0), rx: per_sec(rx), tx: per_sec(tx) };
+        self.rates = Some(r);
+
+        r
+    }
+
     /// The top processes when a minute has passed since the last list. The
     /// scan reads all of `/proc`, so it runs off the async threads.
     async fn top_due(&mut self) -> Vec<forge_proto::messages::TopProcess> {
@@ -188,6 +219,24 @@ impl Sampler {
     }
 }
 
+/// The interfaces that carry the node's own traffic. A packet from a
+/// container also passes its `veth`, a bridge and perhaps a tunnel, so
+/// adding up every interface counts it several times. With hardware
+/// interfaces only those count; without any (a node that is a container
+/// itself) all but loopback, bridges and tunnels.
+fn counted_interfaces<'a>(names: &[&'a str], hardware: impl Fn(&str) -> bool) -> Vec<&'a str> {
+    let own = |n: &&str| !n.starts_with("Loopback") && forge_catalog::fabric::offerable_interface(n);
+    let real: Vec<&str> = names.iter().copied().filter(|n| hardware(n)).collect();
+
+    if real.is_empty() { names.iter().copied().filter(own).collect() } else { real }
+}
+
+/// Whether Linux has a device behind the interface. Always `false` elsewhere.
+fn is_hardware(name: &str) -> bool {
+    cfg!(target_os = "linux") && std::path::Path::new("/sys/class/net").join(name).join("device").exists()
+}
+
+/// Edge nodes: the last minute of proxied traffic, for the console.
 fn route_traffic() -> Vec<forge_proto::messages::SiteTraffic> {
     // Whole bytes per second are plenty for a console figure.
     #[allow(
@@ -238,5 +287,29 @@ mod tests {
         assert!(m.mem_total_bytes > 0 && m.mem_used_bytes <= m.mem_total_bytes);
         assert!((0.0..=100.0).contains(&m.cpu_percent));
         assert!(m.cpu_count > 0);
+    }
+
+    #[tokio::test]
+    async fn a_heartbeat_right_after_another_keeps_its_figures() {
+        let mut s = Sampler::without_top_processes();
+        let _ = s.sample().await;
+        s.rates = Some(Rates { cpu_percent: 12.5, rx: 700, tx: 900 });
+        let m = s.sample().await;
+        assert!((m.cpu_percent - 12.5).abs() < f32::EPSILON);
+        assert_eq!((m.net_rx_bytes_per_sec, m.net_tx_bytes_per_sec), (700, 900));
+
+        // A second later it measures again.
+        s.last = s.last.checked_sub(MIN_INTERVAL).unwrap_or(s.last);
+        let before = s.last;
+        let _ = s.sample().await;
+        assert!(s.last > before);
+    }
+
+    #[test]
+    fn container_traffic_is_counted_once() {
+        let names = ["lo", "eth0", "docker0", "br-0a1b", "veth12", "forge0", "eth1"];
+        assert_eq!(counted_interfaces(&names, |n| n == "eth0"), ["eth0"]);
+        assert_eq!(counted_interfaces(&names, |_| false), ["eth0", "eth1"], "a node that is a container");
+        assert_eq!(counted_interfaces(&["Loopback Pseudo-Interface 1", "Ethernet"], |_| false), ["Ethernet"]);
     }
 }

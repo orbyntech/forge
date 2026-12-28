@@ -11,6 +11,14 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## A node's network figure counts each packet once
+
+The agent used to add up every interface of a node. Traffic of a container
+also passes its virtual interface and a Docker bridge, so it was counted up to
+three times. An updated agent counts the hardware interfaces only, so the
+network charts of nodes with containers drop when the agent is updated. The
+traffic itself has not changed. History from before keeps the old figures.
+
 ## Stopped services follow their restart policy
 
 Forge used to start every copy that stopped by itself again, whatever the

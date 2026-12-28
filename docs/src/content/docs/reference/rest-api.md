@@ -1099,9 +1099,11 @@ next pass (30 s); the old names stop resolving. Audited as
 | `summary.os` | string | `linux` or `windows` |
 | `summary.cpus` | number array | Usage per core, in percent |
 | `summary.cpu_total` | number | Usage of all cores, in percent |
+| `summary.cpu_processes` | number | What all processes together use, in percent of all cores. The rest of `cpu_total` went to the kernel and to programs that ended between two readings. From agent 0.1.9 |
 | `summary.load` | number array or `null` | Linux: load average over 1, 5 and 15 minutes. Windows: `null`, because Windows has no load average |
 | `summary.mem_total`, `summary.mem_used` | integer | Memory, in bytes |
 | `summary.swap_total`, `summary.swap_used` | integer | Swap, in bytes |
+| `summary.processes` | integer | Processes on the node, before `filter` and `limit`. From agent 0.1.9 |
 | `summary.tasks` | integer | Linux: processes and threads on the node, kernel threads included. Windows: processes. The list itself holds processes only |
 | `summary.running` | integer | Processes in the running state |
 | `summary.uptime` | integer | Seconds since the node booted |
@@ -1115,16 +1117,19 @@ Each entry of `processes`:
 | --- | --- | --- |
 | `pid` | integer | Process id |
 | `ppid` | integer or `null` | Parent process id |
-| `user` | string | Linux: the owner's name from `/etc/passwd`, else the uid. Windows: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name; any other owner, such as a domain account, as its SID (`S-1-5-21-…`) |
+| `user` | string | Linux: the owner's name from `/etc/passwd`, else the uid; for a process in a container the uid inside it, or `root`. Windows: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name; any other owner, such as a domain account, as its SID (`S-1-5-21-…`) |
 | `state` | string or `null` | Linux: the htop letter `R`, `S`, `D`, `Z`, `T`, `X` or `?`. Windows: `null` |
 | `nice` | integer or `null` | Linux only: the nice value, `-20` to `19`; `null` when it cannot be read. Not present on Windows: Forge does not read priority classes |
-| `cpu` | number | CPU usage since the previous snapshot, in percent of one core |
+| `cpu` | number | CPU usage since the previous snapshot, in percent of one core. Divide by the length of `summary.cpus` for the part of the machine. The first snapshot after 15 seconds without one measures for half a second |
 | `mem` | integer | Resident memory, in bytes |
 | `virt` | integer | Virtual memory, in bytes |
 | `mem_pct` | number | Resident memory, in percent of `summary.mem_total` |
 | `time` | integer | Seconds since the process started |
+| `cpu_time` | integer | Seconds of CPU time used since it started. From agent 0.1.9 |
 | `started` | integer | Start time, in seconds since the epoch. Pass it as `start_time` to the actions below |
-| `name` | string | Process name |
+| `name` | string | Process name. Linux keeps 15 characters; a longer name is completed from the command line |
+| `container` | string or `null` | Linux: the id of the container the process runs in. From agent 0.1.9 |
+| `unit` | string or `null` | Linux: its systemd service or scope, such as `nginx.service`; `null` in a container. From agent 0.1.9 |
 | `cmd` | string | Command line, at most 300 characters |
 
 `actions` per OS:

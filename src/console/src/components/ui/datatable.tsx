@@ -8,6 +8,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Filter, Info, Layers, Se
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { errorText } from "../../lib/errors";
+import { SEP, arrange, pageBounds } from "./datatable-rows";
 import { ViewMenu, plainHeader, useViewPrefs } from "./datatable-view";
 import { Pop, toneOf, type FTone } from "./forge";
 
@@ -24,6 +25,8 @@ export interface Column<T> {
   hidden?: boolean;
   /** Right-aligned (numbers, row actions). */
   right?: boolean;
+  /** The first click on the header sorts the highest values first. */
+  desc?: boolean;
 }
 
 /** A multi-select filter. `get` returns one value (or none) per row. */
@@ -38,6 +41,10 @@ export interface GroupLevel<T> {
   get: (row: T) => string;
   render: (key: string, rows: T[]) => ReactNode;
   aside?: (key: string, rows: T[]) => ReactNode;
+  /** Values of the group under the columns with these ids, such as totals. */
+  cells?: (key: string, rows: T[]) => Partial<Record<string, ReactNode>>;
+  /** Sorts the groups themselves by the sorted column; without it they are in the order of their keys. Single-level nesting only. */
+  order?: (rows: T[], column: string | null) => string | number;
 }
 
 /** The status pills above the table. */
@@ -45,6 +52,10 @@ interface QuickFilter<T> {
   get: (row: T) => string;
   label?: (value: string) => string;
   tone?: (value: string) => FTone;
+  /** The values in the order of the pills; others follow. Without it they are in the order of the rows. */
+  values?: string[];
+  /** What the pills choose between ("Status" by default). */
+  name?: string;
 }
 
 interface DataTableProps<T> {
@@ -69,6 +80,10 @@ interface DataTableProps<T> {
   tools?: ReactNode;
   noun?: string;
   pageSize?: 10 | 25 | 50;
+  /** All rows on one page, for a live list whose rows change places. */
+  onePage?: boolean;
+  /** Groups are closed until the user opens them. A search opens them all. */
+  startCollapsed?: boolean;
   /** Compact rows until the user picks a density. */
   dense?: boolean;
   loading?: boolean;
@@ -85,41 +100,6 @@ interface DataTableProps<T> {
   sort?: string;
 }
 
-const SEP = "\u0001";
-
-/** Page bounds. Nested: whole innermost groups packed up to the page size; a bigger group gets its own pages. */
-function pageBounds<T>(rows: T[], size: number, gkey: ((r: T) => string) | null): [number, number][] {
-  const out: [number, number][] = [];
-  if (!gkey) {
-    for (let s = 0; s < rows.length; s += size) out.push([s, Math.min(rows.length, s + size)]);
-  } else {
-    const blocks: { k: string; s: number; e: number }[] = [];
-    rows.forEach((r, i) => {
-      const k = gkey(r);
-      const last = blocks[blocks.length - 1];
-      if (last && last.k === k) last.e = i + 1;
-      else blocks.push({ k, s: i, e: i + 1 });
-    });
-    let cur: [number, number] | null = null;
-    for (const b of blocks) {
-      const n = b.e - b.s;
-      if (n > size) {
-        if (cur) out.push(cur);
-        cur = null;
-        for (let s = b.s; s < b.e; s += size) out.push([s, Math.min(b.e, s + size)]);
-        continue;
-      }
-      if (cur && cur[1] - cur[0] + n > size) {
-        out.push(cur);
-        cur = null;
-      }
-      cur = cur ? [cur[0], b.e] : [b.s, b.e];
-    }
-    if (cur) out.push(cur);
-  }
-  if (!out.length) out.push([0, 0]);
-  return out;
-}
 
 /** The redesign table. See the file comment for what it does. */
 export function DataTable<T>(props: DataTableProps<T>) {
@@ -132,7 +112,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [sort, setSort] = useState<string | null>(initSort);
   const [dir, setDir] = useState(props.sort?.startsWith("-") ? -1 : 1);
   const [page, setPage] = useState(0);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  // The groups that are not in their first state (open, or closed with `startCollapsed`).
+  const [toggled, setToggled] = useState<Set<string>>(() => new Set());
   const [view, setView] = useViewPrefs(storageKey, { dense: !!props.dense, grouped: !!groupBy, size: props.pageSize ?? (groupBy ? 25 : 10), hidden: columns.filter((c) => c.hidden).map((c) => c.id), order: columns.map((c) => c.id) });
   const searchRef = useRef<HTMLInputElement>(null);
   const nested = !!groupBy && view.grouped;
@@ -153,6 +134,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const needle = q.trim().toLowerCase();
   const sortCol = columns.find((c) => c.id === sort && c.sort);
+  const isShut = (path: string) => !(props.startCollapsed && needle) && toggled.has(path) !== !!props.startCollapsed;
   const gkey = groupBy ? (r: T) => groupBy.map((g) => String(g.get(r))).join(SEP) : null;
 
   // Computed every render, not memoised: the accessors (`text`, `quick.get`,
@@ -164,25 +146,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
       if (quick && qv !== "all" && quick.get(r) !== qv) return false;
       return facets.every((f, i) => !picked[i]?.size || picked[i]!.has(String(f.get(r) ?? "")));
     });
-    if (sortCol?.sort) {
-      const sv = sortCol.sort;
-      out = [...out].sort((a, b) => {
-        const x = sv(a);
-        const y = sv(b);
-        return (x > y ? 1 : x < y ? -1 : 0) * dir;
-      });
-    }
-    if (nested && gkey) {
-      // Keep each group contiguous; the column sort applies inside a group.
-      out = out
-        .map((r, i) => [r, i] as const)
-        .sort((a, b) => gkey(a[0]).localeCompare(gkey(b[0])) || a[1] - b[1])
-        .map((x) => x[0]);
-    }
+    out = arrange(out, sortCol?.sort, dir, nested ? gkey : null, groupBy?.length === 1 && groupBy[0]?.order ? { of: groupBy[0].order, column: sortCol ? sort : null } : null);
     return out;
   })();
 
-  const bounds = pageBounds(filtered, view.size, nested ? gkey : null);
+  const bounds = props.onePage ? [[0, filtered.length] as [number, number]] : pageBounds(filtered, view.size, nested ? gkey : null);
   const pages = bounds.length;
   const cur = Math.min(page, pages - 1);
   const [from, to] = bounds[cur] ?? [0, 0];
@@ -193,7 +161,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   // The selected pill stays even when no row has that value any more, so the
   // filter never gets stuck out of reach (it shows a count of 0).
-  const quickVals = quick ? [...new Set([...all.map(quick.get), ...(qv !== "all" ? [qv] : [])])] : [];
+  const present = quick ? new Set([...all.map(quick.get), ...(qv !== "all" ? [qv] : [])]) : new Set<string>();
+  const quickVals = [...new Set([...(quick?.values ?? []).filter((v) => present.has(v)), ...present])];
   const quickLabel = (v: string) => (quick?.label ? quick.label(v) : v.replace(/_/g, " "));
   const facetCount = picked.reduce((a, s) => a + s.size, 0);
   const reset = () => {
@@ -212,7 +181,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     if (sort === c.id) setDir((d) => -d);
     else {
       setSort(c.id);
-      setDir(1);
+      setDir(c.desc ? -1 : 1);
     }
   };
   const rowProps = (r: T) =>
@@ -249,19 +218,20 @@ export function DataTable<T>(props: DataTableProps<T>) {
     let prev: string[] = [];
     for (const r of slice) {
       const keys = groupBy.map((g) => String(g.get(r)));
-      const hiddenAt = (d: number) => keys.slice(0, d).some((_, j) => collapsed.has(keys.slice(0, j + 1).join(SEP)));
+      const hiddenAt = (d: number) => keys.slice(0, d).some((_, j) => isShut(keys.slice(0, j + 1).join(SEP)));
       keys.forEach((k, d) => {
         if (prev[d] === k && prev.slice(0, d).join(SEP) === keys.slice(0, d).join(SEP)) return;
         prev = keys.slice(0, d + 1);
         if (hiddenAt(d)) return;
         const path = keys.slice(0, d + 1).join(SEP);
         const members = filtered.filter((x) => groupBy.slice(0, d + 1).every((g, j) => String(g.get(x)) === keys[j]));
-        const shut = collapsed.has(path);
+        const shut = isShut(path);
         const cont = contKey && keys.slice(0, d + 1).every((x, j) => x === contKey[j]);
         const lvl = groupBy[d]!;
+        const cells = lvl.cells?.(k, members);
         body.push(
-          <tr key={`g:${path}`} className={`gh d${d}`}>
-            <td colSpan={visible.length}>
+          <tr key={`g:${path}`} className={`gh d${d} ${cells ? "gcells" : ""}`}>
+            <td colSpan={cells ? undefined : visible.length}>
               <button
                 type="button"
                 className="ghb"
@@ -270,7 +240,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 onClick={(e) => {
                   // A link in the header (a host, for example) opens its page only.
                   if (e.target instanceof Element && e.target.closest("a")) return;
-                  setCollapsed((s) => (s.has(path) ? new Set([...s].filter((x) => x !== path)) : new Set([...s, path])));
+                  setToggled((s) => (s.has(path) ? new Set([...s].filter((x) => x !== path)) : new Set([...s, path])));
                 }}
               >
                 {shut ? <ChevronRight className="i" /> : <ChevronDown className="i" />}
@@ -280,6 +250,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 {lvl.aside && <span className="gaside">{lvl.aside(k, members)}</span>}
               </button>
             </td>
+            {cells &&
+              visible.slice(1).map((c) => (
+                <td key={c.id} data-label={plainHeader(c)} className={c.right ? "r" : undefined}>
+                  {cells[c.id]}
+                </td>
+              ))}
           </tr>,
         );
       });
@@ -306,7 +282,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   if (quick && qv !== "all")
     tokens.push(
       <span key="quick" className="tok">
-        <span className="faint">Status</span> {quickLabel(qv)}
+        <span className="faint">{quick.name ?? "Status"}</span> {quickLabel(qv)}
         <button type="button" aria-label="Remove" onClick={() => (setQv("all"), setPage(0))}>
           <X className="i" />
         </button>
@@ -358,7 +334,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         )}
         {quick && (
           <div className="qwrap">
-            <div className="qseg" role="group" aria-label="Status">
+            <div className="qseg" role="group" aria-label={quick.name ?? "Status"}>
               {["all", ...quickVals].map((v) => (
                 <button key={v} type="button" className={qv === v ? "on" : ""} onClick={() => (setQv(v), setPage(0))} aria-pressed={qv === v}>
                   {v === "all" ? (
@@ -425,8 +401,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
               title="Expand or collapse all groups"
               aria-label="Expand or collapse all groups"
               onClick={() => {
-                if (collapsed.size) setCollapsed(new Set());
-                else setCollapsed(new Set(filtered.map((r) => String(groupBy[0]!.get(r)))));
+                if (toggled.size) setToggled(new Set());
+                else setToggled(new Set(filtered.map((r) => String(groupBy[0]!.get(r)))));
               }}
             >
               <Layers className="i" />
@@ -525,6 +501,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
           {filtered.length !== all.length && <span className="faint"> ({all.length} total)</span>}
         </span>
         <span className="grow" />
+        {!props.onePage && (
+          <>
         <label className="psize sm muted" title={nested ? "Pages hold whole groups, up to this many rows" : undefined}>
           {nested ? "Up to" : "Rows"}
           <span className="seg">
@@ -554,6 +532,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
             <ChevronRight className="i" />
           </button>
         </div>
+          </>
+        )}
       </div>
     </section>
   );
