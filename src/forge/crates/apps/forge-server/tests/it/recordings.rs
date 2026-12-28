@@ -232,7 +232,7 @@ async fn the_space_for_recordings_has_a_limit() {
     let (_, v) = t.admin.get(POLICY).await;
     assert!(v["used_bytes"].as_u64().unwrap() > 0, "{v}");
     let bad = json!({ "record": "everywhere", "keep_days": 30, "required": false, "max_gb": 0 });
-    assert_eq!(t.admin.put(POLICY, bad).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.admin.put(POLICY, bad).await.0, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 /// The node has no environment of its own, as in most clusters.

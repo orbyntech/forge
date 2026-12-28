@@ -102,7 +102,8 @@ pub async fn set_recording_policy(
     State(state): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
-    Json(req): Json<RecordingPolicy>,
+    // The full path: the API description finds the schema by it.
+    Json(req): Json<forge_api_types::remote_rules::RecordingPolicy>,
 ) -> ApiResult<Json<RecordingSettings>> {
     let scope = EntityRef::workspace(ws);
     caller.authorize(Action::RemoteRules, scope.clone()).await?;
