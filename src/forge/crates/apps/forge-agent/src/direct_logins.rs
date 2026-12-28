@@ -12,11 +12,9 @@ use std::path::PathBuf;
 use forge_core::login_grants::DirectLogin;
 
 /// The most bytes read of one `authorized_keys` file.
-#[cfg(unix)]
 const LARGEST: u64 = 1 << 20;
 
 /// The most accounts named.
-#[cfg(unix)]
 const MOST: usize = 256;
 
 /// The parts of `sshd -T` that matter here.
@@ -126,7 +124,6 @@ fn has_password(shadow: &str, name: &str) -> bool {
 }
 
 /// Reads this node. Root only (the helper).
-#[cfg(unix)]
 pub async fn gather() -> crate::error::AgentResult<Vec<DirectLogin>> {
     use crate::error::AgentError;
 
@@ -158,7 +155,6 @@ pub async fn gather() -> crate::error::AgentResult<Vec<DirectLogin>> {
 
 /// What `sshd` says about itself; empty when it cannot, which then counts as
 /// its defaults.
-#[cfg(unix)]
 async fn settings() -> String {
     for sshd in ["/usr/sbin/sshd", "/usr/bin/sshd", "/usr/local/sbin/sshd"] {
         let asked = tokio::process::Command::new(sshd).arg("-T").kill_on_drop(true).output();
@@ -174,14 +170,12 @@ async fn settings() -> String {
 }
 
 /// `O_NONBLOCK`: opening a pipe that somebody put there must not hang.
-#[cfg(unix)]
 fn nonblocking() -> i32 {
     rustix::fs::OFlags::NONBLOCK.bits().cast_signed()
 }
 
 /// The keys in one file. The owner of the home folder chooses what is there,
 /// so anything but a plain file of a sensible size is not read.
-#[cfg(unix)]
 async fn keys_in(path: PathBuf) -> u32 {
     use tokio::io::AsyncReadExt as _;
 
