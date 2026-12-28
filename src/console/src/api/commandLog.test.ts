@@ -11,17 +11,23 @@ describe("command log search", () => {
   });
 
   it("sends the filters under the server's names", () => {
-    const f = { q: " rm ", person: "u1", node: "n1", env: "e1", kind: "exec", session: "s1", started: true, range: "1h" } as const;
+    const f = { q: " rm ", person: "u1", node: "n1", env: "e1", kind: "exec", session: "s1", started: true, failed: true, range: "1h" } as const;
     const p = new URLSearchParams(commandLogParams("commands", f, "9:c1", 3_600_005));
     expect(Object.fromEntries(p)).toEqual({ limit: "100", since: "5", user: "u1", server: "n1", environment: "e1", kind: "exec", session: "s1", q: "rm", started: "true", before: "9:c1" });
     const s = new URLSearchParams(commandLogParams("sessions", f));
-    expect([s.has("q"), s.has("started")]).toEqual([false, false]);
+    expect([s.get("q"), s.get("failed"), s.has("started")]).toEqual(["rm", "true", false]);
   });
 });
 
 describe("command log rows", () => {
+  it("keeps an exit status that is not known apart from 0", () => {
+    expect(normSession({ outcome: { reason: "exited", exit_status: 0 } }).outcome).toMatchObject({ exit_status: 0, bytes_in: 0, stdin_sha256: "" });
+    expect(normSession({ outcome: { reason: "client_gone" } }).outcome).toMatchObject({ reason: "client_gone", exit_status: null });
+    expect(normSession({ sent: { text: "ls" } }).sent).toEqual({ text: "ls", length: 0, sha256: "", truncated: false, tty: false });
+  });
+
   it("defaults every missing field", () => {
     expect(normCommand(null)).toMatchObject({ command: "", typed: true, truncated: false, skipped: 0, session: { recorded: false, environments: [] } });
-    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null });
+    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null, source_ip: "", login_grant: "", sent: null, outcome: null });
   });
 });

@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, SendHorizontal, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
 import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
 import { useApiKeys } from "../api/accessControl";
@@ -196,7 +196,7 @@ export function Audit() {
   const search = useSearch({ from: "/audit" });
   const navigate = useNavigate();
   const { tab, range, since, until, person, node, env, kind, session, started } = search;
-  // The time window goes along to every tab, the terminal filters between Commands and Terminals.
+  // The time window goes along to every tab, the other filters between the tabs of the command log.
   const tabs = (
     <TabBar
       label="Audit sections"
@@ -210,6 +210,7 @@ export function Audit() {
       tabs={[
         { id: "audit", label: "Audit log", icon: <ScrollText className="i" /> },
         { id: "commands", label: "Commands", icon: <SquareChevronRight className="i" /> },
+        { id: "sent", label: "Sent commands", icon: <SendHorizontal className="i" /> },
         { id: "terminals", label: "Terminals", icon: <SquareTerminal className="i" /> },
       ]}
     />

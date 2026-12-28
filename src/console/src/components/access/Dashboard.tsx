@@ -24,6 +24,7 @@ import { ReviewDialog, type ChangeText } from "./ReviewDialog";
 import { RolePane } from "./RolePane";
 import { ancestorsOf, scopePath, useScopeIndex, type ScopeIndex } from "./scopes";
 import { WhoHasAccess } from "./WhoHasAccess";
+import { hoursText } from "./windows";
 import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton, time } from "../ui";
 
 export type AccessView = "users" | "groups" | "roles";
@@ -91,13 +92,13 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
         const n = model.profileById.get(c.profile_id)?.actions.length ?? 0;
         return {
           title: `Grant ${roleName(c.profile_id)} to ${who(c.user_id, c.group_id)} at ${path(c.scope)}`,
-          detail: `${who(c.user_id, c.group_id)} may run its ${n} action${n === 1 ? "" : "s"} there and on everything below it${c.expires_in_minutes ? `, for ${Math.round(c.expires_in_minutes / 60)} h` : ""}.`,
+          detail: `${who(c.user_id, c.group_id)} may run its ${n} action${n === 1 ? "" : "s"} there and on everything below it${c.expires_in_minutes ? `, for ${Math.round(c.expires_in_minutes / 60)} h` : ""}${c.window ? `, only in the window ${c.window.name}: ${hoursText(c.window)}` : ""}.${c.window?.skip_approval ? " Rules that ask for an approval do not hold in it." : ""}`,
         };
       }
       case "unassign":
         return {
           title: `Remove ${roleName(c.assignment.profile_id)} from ${who(c.assignment.user_id, c.assignment.group_id)} at ${scopePath(idx, c.assignment.scope)}`,
-          detail: "They lose what this role grants there, unless another role or group still grants it.",
+          detail: c.after && staging.has(c.after) ? "The new assignment replaces it. If that one is refused, this one stays." : "They lose what this role grants there, unless another role or group still grants it.",
         };
       case "member": {
         const n = model.directOf({ kind: "group", id: c.group }).length;

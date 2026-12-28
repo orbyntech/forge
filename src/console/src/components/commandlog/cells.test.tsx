@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { normCommand, normSession } from "../../api/commandLog";
 import { DataTable } from "../ui/datatable";
 import { commandColumns, terminalColumns } from "./cells";
+import { sentColumns } from "./SentCommands";
 
 // The cells link to pages; a router is not needed to see their text.
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a>{children}</a> }));
@@ -41,6 +42,12 @@ describe("commands table", () => {
 });
 
 describe("terminals table", () => {
+  it("names a command sent through the Docker API", () => {
+    const row = terminals({ client: "docker", sent: { text: "sh -c date" } });
+    for (const text of ["Docker API", "Container command", "sh -c date"]) expect(row).toContain(text);
+    expect(terminals({})).toContain("Container shell");
+  });
+
   it("shows whether it is open and whether commands are recorded", () => {
     const open = terminals({ recorded: false });
     expect(open).toContain("open now");
@@ -48,5 +55,28 @@ describe("terminals table", () => {
     const ended = terminals({ ended_at: 66_000 });
     expect(ended).toContain("1m");
     expect(ended).not.toMatch(/open now|not recorded/);
+  });
+});
+
+describe("sent commands table", () => {
+  const sent = (row: object) =>
+    renderToStaticMarkup(<DataTable rows={[normSession({ ...session, kind: "exec", container: undefined, login: "deploy", sent: { text: "systemctl restart shop", length: 22 }, ...row })]} rowKey={(s) => s.id} columns={sentColumns(places)} />);
+
+  it("shows who, from where, the result, the time and the data", () => {
+    const row = sent({ source_ip: "192.0.2.7", ended_at: 5_200, outcome: { reason: "exited", exit_status: 3, bytes_in: 0, bytes_out: 2_048 } });
+    for (const text of ["ann", "192.0.2.7", "lab-a", "deploy", "systemctl restart shop", ">3<", "4.2s", "2.0 KiB"]) expect(row).toContain(text);
+    expect(row).not.toContain("cut short");
+  });
+
+  it("says that a result is not known, and marks a cut command", () => {
+    const row = sent({ ended_at: 5_200, outcome: { reason: "window_closed" }, sent: { text: "x", truncated: true } });
+    expect(row).toContain("Not known");
+    expect(row).toContain("The access window closed.");
+    expect(row).toContain("cut short");
+  });
+
+  it("survives an entry without a command or a result", () => {
+    expect(sent({ sent: undefined, ended_at: 5_200 })).toContain("This entry does not hold the command");
+    expect(sent({})).toContain("Running");
   });
 });

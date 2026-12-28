@@ -2,22 +2,9 @@ import { useMemo, useState } from "react";
 
 import { type TimezoneView, useClearTimezone, useSetTimezone } from "../../api/server";
 import { errorText, useToast } from "../../app/toast";
+import { browserZone, zoneGroups } from "../../lib/zones";
 import { SearchSelect } from "../SearchSelect";
 import { Button, Field, Mono } from "../ui";
-
-/** Zones the browser knows, by region. The server checks the choice. */
-function zoneGroups(current: string): [string, string[]][] {
-  const groups = new Map<string, string[]>();
-  const names = new Set([...Intl.supportedValuesOf("timeZone"), current]);
-  names.delete("UTC");
-
-  for (const n of [...names].sort()) {
-    const region = n.includes("/") ? n.slice(0, n.indexOf("/")) : "Other";
-    groups.set(region, [...(groups.get(region) ?? []), n]);
-  }
-
-  return [...groups];
-}
 
 /** The time zone of the times in emails. Keyed on the stored value, so a save or reset resets it. */
 export function TimezoneForm({ view }: { view: TimezoneView }) {
@@ -26,7 +13,7 @@ export function TimezoneForm({ view }: { view: TimezoneView }) {
   const clear = useClearTimezone();
   const toast = useToast();
   const groups = useMemo(() => zoneGroups(view.name), [view.name]);
-  const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const mine = browserZone();
   const done = {
     onSuccess: (v: TimezoneView) => toast(`Emails now show times in ${v.name}`),
     onError: (e: unknown) => toast(errorText(e), "error"),

@@ -18,12 +18,13 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import { ClipboardCopy, ClipboardPaste, Eraser, TextSelect } from "lucide-react";
+import { ClipboardCopy, ClipboardPaste, Clock, Eraser, TextSelect, X } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { PointerMenu, type PointerMenuState } from "../ui";
+import { PointerMenu, type PointerMenuState, time } from "../ui";
 
 import { ApiError, csrfToken, get } from "../../api/client";
 import { usePrefs } from "../../app/prefs";
+import { endsAtText } from "./accountChoice";
 import { SEARCH_DECORATIONS, termColors } from "./themes";
 
 export type ConnState = "connecting" | "ready" | "closed" | "error";
@@ -36,7 +37,18 @@ export interface PaneStatus {
   rows?: number;
   /** The node records the commands of this session (the command log, D-325). */
   recorded?: boolean;
+  /** Something to know while the session goes on, or why it ended. */
+  notice?: Notice;
 }
+
+interface Notice {
+  message: string;
+  /** When the session will be ended (epoch ms). */
+  endsAt?: number;
+}
+
+/** A `closed` frame's reason in words. */
+const closedLine = (reason: string | undefined): string => (reason === "window_closed" ? "Your access window closed." : `session ended (${(reason || "closed").replace(/_/g, " ")})`);
 
 export interface TerminalHandle {
   focus(): void;
@@ -164,8 +176,16 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   const requestRef = useRef(onRelayRequest);
   requestRef.current = onRelayRequest;
   const status = useRef<PaneStatus>({ state: "connecting" });
+  const [notice, setNotice] = useState<Notice | undefined>();
+  // The notice that was shown last. A pop-out gets it again with every status, also after it was hidden.
+  const told = useRef("");
   const report = useCallback((s: Partial<PaneStatus>) => {
     status.current = { ...status.current, ...s };
+    if ("notice" in s) {
+      const key = s.notice ? `${s.notice.endsAt ?? ""} ${s.notice.message}` : "";
+      if (key !== told.current) setNotice(s.notice);
+      told.current = key;
+    }
     statusRef.current(status.current);
     relayChan.current?.postMessage({ type: "status", status: status.current } satisfies RelayMsg);
   }, []);
@@ -194,7 +214,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         relayChan.current?.postMessage({ type: "out", data: bytes } satisfies RelayMsg);
         return;
       }
-      const msg = JSON.parse(m.data as string) as { type: string; message?: string; reason?: string; t?: number; recorded?: boolean };
+      const msg = JSON.parse(m.data as string) as { type: string; message?: string; reason?: string; t?: number; recorded?: boolean; ends_at?: number };
       const note = (line: string) => {
         t.writeln(line);
         relayChan.current?.postMessage({ type: "out", data: encoder.encode(`${line}\r\n`) } satisfies RelayMsg);
@@ -204,12 +224,16 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         if (!relayChan.current) t.focus();
       } else if (msg.type === "pong" && msg.t) {
         report({ latencyMs: Math.round(performance.now() - msg.t) });
+      } else if (msg.type === "notice") {
+        // The session goes on.
+        report({ notice: { message: msg.message || "Your access to this node ends soon.", endsAt: msg.ends_at || undefined } });
       } else if (msg.type === "error") {
         note(`\r\n\x1b[31m✖ ${msg.message ?? "connection failed"}\x1b[0m`);
         report({ state: "error", message: msg.message });
       } else if (msg.type === "closed") {
-        note(`\r\n\x1b[2m— session ended (${(msg.reason ?? "closed").replace(/_/g, " ")})\x1b[0m`);
-        report({ state: status.current.state === "error" ? "error" : "closed", message: msg.reason });
+        const line = closedLine(msg.reason);
+        note(`\r\n\x1b[2m— ${line}\x1b[0m`);
+        report({ state: status.current.state === "error" ? "error" : "closed", message: msg.reason, notice: msg.reason === "window_closed" ? { message: line } : undefined });
       }
     };
     ws.onclose = (e) => {
@@ -219,7 +243,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         t.writeln(`\r\n\x1b[31m✖ connection ${why}\x1b[0m`);
         report({ state: "error", message: why });
       } else if (status.current.state === "ready") {
-        report({ state: "closed" });
+        report({ state: "closed", notice: undefined });
       }
     };
   }, [endpoint, report]);
@@ -232,7 +256,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       return;
     }
     socket.current?.close();
-    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined });
+    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined, notice: undefined });
     const target = container ? `container ${container.slice(0, 24)} on ${serverId.slice(0, 8)}` : `${login}@${serverId.slice(0, 8)}`;
     t.writeln(`\x1b[2m— connecting to ${target} …\x1b[0m`);
     const qs = new URLSearchParams({ ...(container ? {} : { login }), cols: String(t.cols), rows: String(t.rows) });
@@ -480,13 +504,30 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   );
 
   return (
-    <>
+    <div className="flex h-full w-full min-w-0 flex-col">
+      {notice && (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-warn-soft px-3 py-1 text-xs text-warn">
+          <Clock aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {notice.message}
+            {notice.endsAt && (
+              <span className="opacity-80" title={time(notice.endsAt)}>
+                {" "}
+                Ends {endsAtText(notice.endsAt, Date.now())}.
+              </span>
+            )}
+          </span>
+          <button type="button" aria-label="Hide this notice" title="Hide" className="grid size-5 shrink-0 place-items-center rounded hover:bg-panel focus-visible:outline-2 focus-visible:outline-accent" onClick={() => setNotice(undefined)}>
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
       {/* The fit addon counts its parent's padding as room for text, so the
           padding sits one element further out: otherwise the last row is cut. */}
-      <div className="h-full w-full overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>
+      <div className="min-h-0 w-full flex-1 overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>
         <div ref={host} className="h-full w-full overflow-hidden" />
       </div>
       <PointerMenu menu={menu} onClose={() => setMenu(null)} />
-    </>
+    </div>
   );
 });

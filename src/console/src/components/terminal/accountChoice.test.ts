@@ -1,12 +1,45 @@
 import { describe, expect, it } from "vitest";
 
 import type { MyNodeAccess, NodeAccess } from "../../api/loginGrants";
-import { accountChoice, blockedText } from "./accountChoice";
+import { accountChoice, blockedText, closedElsewhere, closedText, endsAtText } from "./accountChoice";
 
 const known = { saved: ["deploy"], discovered: ["root", "deploy", "backup"], recent: ["shop", "root"] };
 const granted = (p: Partial<NodeAccess> = {}): MyNodeAccess => ({
   enforced: true,
-  node: { accounts: ["backup", "deploy"], default_account: "deploy", commands: [], shell: true, ssh_tunnel: false, ...p },
+  node: { name: "lab-a", accounts: ["backup", "deploy"], default_account: "deploy", commands: [], shell: true, ssh_tunnel: false, ends_at: null, closed: null, ...p },
+});
+
+describe("a closed access window", () => {
+  const closed = "the access window `Night` is open 00:00–03:00 every day (Europe/Amsterdam). It opens next on Tue 5 Jan 2027 at 00:00.";
+
+  it("blocks the node, also while login grants only report", () => {
+    for (const enforced of [true, false]) {
+      expect(accountChoice({ ...granted({ closed }), enforced }, known)).toEqual({ limited: true, options: [], preselect: null, blocked: "closed" });
+    }
+  });
+
+  it("shows the server's text as a sentence", () => {
+    expect(blockedText("closed", "lab-a", closed)).toBe('You have no access to lab-a at this hour. The access window "Night" is open 00:00–03:00 every day (Europe/Amsterdam). It opens next on Tue 5 Jan 2027 at 00:00.');
+    expect(blockedText("closed", "lab-a")).toBe("You have no access to lab-a at this hour.");
+    expect(closedText("it is closed")).toBe("It is closed.");
+  });
+});
+
+describe("closedElsewhere", () => {
+  it("names closed nodes that no other list has, by name", () => {
+    const row = (name: string, closed: string | null) => ({ ...granted({ name, closed }).node! });
+    const mine = new Map([["n1", row("lab-c", "opens later")], ["n2", row("lab-b", "opens later")], ["n3", row("lab-a", "opens later")], ["n4", row("lab-d", null)]]);
+    expect(closedElsewhere(mine, [{ id: "n3" }])).toEqual([{ id: "n2", name: "lab-b", why: "Opens later." }, { id: "n1", name: "lab-c", why: "Opens later." }]);
+    expect(closedElsewhere(undefined, [])).toEqual([]);
+  });
+});
+
+describe("endsAtText", () => {
+  it("names the day only when it is another one", () => {
+    const now = new Date(2027, 0, 4, 22, 0).getTime();
+    expect(endsAtText(now + 3_600_000, now)).toMatch(/^at .*(23|11)/);
+    expect(endsAtText(now + 5 * 3_600_000, now)).toMatch(/^on .*2027/);
+  });
 });
 
 describe("accountChoice without enforced grants", () => {

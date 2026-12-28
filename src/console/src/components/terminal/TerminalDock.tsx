@@ -26,7 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ContainerSummary, useContainerQuery, useMe, useServerLogins, useServers } from "../../api/hooks";
-import { useMyNodeAccess } from "../../api/loginGrants";
+import { useMyNodeAccess, useMyNodes } from "../../api/loginGrants";
 import { usePrefs } from "../../app/prefs";
 import { sessionLabel, useTerminals, type TermSession } from "../../app/terminals";
 import { errorText, useToast } from "../../app/toast";
@@ -34,8 +34,8 @@ import LogPane from "../LogPane";
 import { Badge, Button, Field, IconButton, Input, Modal, Select } from "../ui";
 import { RecordedMark } from "./RecordedMark";
 import { TerminalPane, relayName, type PaneStatus, type TerminalHandle } from "./TerminalPane";
-import { accountChoice, VALID_LOGIN } from "./accountChoice";
-import { LoginBlocked } from "./LoginBlocked";
+import { accountChoice, closedElsewhere, VALID_LOGIN } from "./accountChoice";
+import { AccessEnds, LoginBlocked } from "./LoginBlocked";
 import { recentLogins } from "./LoginPicker";
 import { TERM_THEMES, termColors } from "./themes";
 
@@ -399,6 +399,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
   const t = useTerminals();
   const me = useMe().data;
   const all = (useServers().data ?? []).filter((n) => n.status !== "revoked");
+  const closed = closedElsewhere(useMyNodes().data, all);
   const [f, setF] = useState<{ target: Target; node: string; login: string; other: string; container: string }>(() => ({
     target: "node",
     node: nodeId ?? "",
@@ -475,11 +476,16 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
               {n.display_name || n.hostname} ({n.role}) — {n.status}
             </option>
           ))}
+          {closed.map((n) => (
+            <option key={n.id} value={n.id} data-hint={n.why} disabled>
+              {n.name} — closed now
+            </option>
+          ))}
         </Select>
       </Field>
 
       {f.target === "node" && node && choice.blocked ? (
-        <LoginBlocked reason={choice.blocked} node={node.display_name || node.hostname} commands={access.data?.node?.commands ?? []} onLeave={onDone} />
+        <LoginBlocked reason={choice.blocked} node={node.display_name || node.hostname} access={access.data?.node} onLeave={onDone} />
       ) : f.target === "node" ? (
         <Field
           label="Account"
@@ -499,6 +505,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
               ))}
             {!listing && !choice.limited && <option value={OTHER}>Other account…</option>}
           </Select>
+          <AccessEnds at={access.data?.node?.ends_at} />
           {access.isError && <p className="mt-1 text-xs text-warn">Could not check your login grants: {errorText(access.error)}. The server still checks the account.</p>}
           {!choice.limited && logins.error && <p className="mt-1 text-xs text-bad">Could not list accounts: {errorText(logins.error)}</p>}
           {!listing && !choice.limited && login === OTHER && (

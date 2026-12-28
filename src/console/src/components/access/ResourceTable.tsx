@@ -6,14 +6,18 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { byArea, useEffectiveAccess, type CatalogAction, type Profile } from "../../api/accessControl";
-import { errorText } from "../../app/toast";
+import type { CatalogAction, Profile } from "../../api/accessControl";
 import { Button, Empty, Skeleton, Switch, ago, time } from "../ui";
+import { Hint } from "../ui/forge";
 import { AddPopover, EXPIRY_OPTIONS, Tag, TagLegend } from "./AddPopover";
+import { AssignDrawer } from "./AssignDrawer";
+import { ActionTags, EffectivePane } from "./EffectivePane";
 import { roleLabel } from "../team/roles";
 import type { BuiltinHeld } from "./builtin";
-import { assignKey, stagedAssigns, unassignKey, type AccessModel, type Principal, type Staging } from "./model";
+import { assignKey, stagedAssigns, standingAccess, unassignKey, type AccessModel, type Principal, type Staging } from "./model";
 import { flatScopes, KIND_LABEL, LevelChip, scopePath, ScopeLink, type ScopeIndex, type ScopeNode } from "./scopes";
+import { WindowRow, windowState, windowTitle } from "./WindowParts";
+import { hoursText, overlapOf, overlapText } from "./windows";
 
 const PAGE_SIZES = [25, 50, 100];
 
@@ -75,7 +79,7 @@ export function ResourceTable(p: Props) {
         <TagLegend
           states={[
             { state: "held", label: "Granted" },
-            { state: "narrow", label: "Expires" },
+            { state: "narrow", label: "Limited in time" },
             { state: "inherited", label: "Inherited" },
             { state: "adding", label: "Staged add" },
             { state: "removing", label: "Staged removal" },
@@ -139,8 +143,9 @@ export function ResourceTable(p: Props) {
   );
 }
 
-function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, node, depth, fullPath, open, onToggle }: Props & { node: ScopeNode; depth: number; fullPath: boolean; open: boolean; onToggle: () => void }) {
+function ResourceRow({ principal, name, idx, model, staging, roles, catalog, builtin, node, depth, fullPath, open, onToggle }: Props & { node: ScopeNode; depth: number; fullPath: boolean; open: boolean; onToggle: () => void }) {
   const [expiry, setExpiry] = useState("");
+  const [assigning, setAssigning] = useState(false);
   const held = model.heldAt(principal, node.key);
   const builtins = builtin?.(node.key) ?? [];
   const direct = held.filter((h) => h.direct);
@@ -149,6 +154,13 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, 
   const roleName = (id: string) => model.profileById.get(id)?.name ?? id.slice(0, 8);
   const taken = new Set([...direct.map((h) => h.assignment.profile_id), ...adding.map((c) => c.profile_id)]);
   const scope = { kind: node.kind, id: node.id };
+  const windowed = held.filter((h) => h.assignment.window);
+  const standing = standingAccess(held, builtins, model, catalog);
+  // One line per role: two windows of a role overlap with the same access.
+  const overlaps = [...new Set(windowed.map((h) => h.assignment.profile_id))].flatMap((id) => {
+    const o = overlapOf(model.profileById.get(id)?.actions ?? [], standing);
+    return o ? [{ id, text: overlapText(name, roleName(id), o) }] : [];
+  });
 
   return (
     <>
@@ -167,28 +179,34 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, 
             {direct.map((h) => {
               const k = unassignKey(h.assignment.id);
               const removing = staging.has(k);
+              const hours = h.assignment.window ? ` · ${windowTitle(h.assignment.window)}` : "";
+              const state = windowState(h.assignment);
               const exp = h.assignment.expires_at ? ` · expires ${ago(h.assignment.expires_at)} (${time(h.assignment.expires_at)})` : "";
               return (
                 <Tag
                   key={h.assignment.id}
-                  state={removing ? "removing" : h.assignment.expires_at ? "narrow" : "held"}
-                  title={`${roleName(h.assignment.profile_id)}${exp}`}
+                  wide={!!h.assignment.window}
+                  state={removing ? "removing" : h.assignment.expires_at || h.assignment.window ? "narrow" : "held"}
+                  title={`${roleName(h.assignment.profile_id)}${state ? ` · ${state}` : ""}${hours}${exp}`}
                   removeLabel={removing ? `Keep ${roleName(h.assignment.profile_id)}` : `Remove ${roleName(h.assignment.profile_id)} here`}
                   onRemove={() => (removing ? staging.unstage(k) : staging.stage({ type: "unassign", key: k, assignment: h.assignment }))}
                 >
                   {roleName(h.assignment.profile_id)}
+                  {state && <span className="font-medium opacity-80"> · {state}</span>}
                   {h.assignment.expires_at ? " ⏱" : ""}
                 </Tag>
               );
             })}
             {adding.map((c) => (
-              <Tag key={c.key} state="adding" title="Staged: not applied yet" removeLabel={`Drop staged ${roleName(c.profile_id)}`} onRemove={() => staging.unstage(c.key)}>
+              <Tag key={c.key} wide={!!c.window} state="adding" title={`Staged: not applied yet${c.window ? ` · ${c.window.name}: ${hoursText(c.window)}` : ""}`} removeLabel={`Drop staged ${roleName(c.profile_id)}`} onRemove={() => staging.unstage(c.key)}>
                 {roleName(c.profile_id)}
+                {c.window && <span className="font-medium opacity-80"> · {c.window.name}</span>}
               </Tag>
             ))}
             {inherited.map((h) => (
-              <Tag key={`i:${h.assignment.id}`} state="inherited" title={`${roleName(h.assignment.profile_id)} ${h.via}`}>
+              <Tag key={`i:${h.assignment.id}`} wide={!!h.assignment.window} state="inherited" title={[`${roleName(h.assignment.profile_id)} ${h.via}`, windowState(h.assignment), h.assignment.window && windowTitle(h.assignment.window)].filter(Boolean).join(" · ")}>
                 {roleName(h.assignment.profile_id)}
+                {h.assignment.window && <span className="opacity-80"> · {windowState(h.assignment)}</span>}
               </Tag>
             ))}
             {builtins.map((h) => (
@@ -220,6 +238,7 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, 
                   ...(expiry ? { expires_in_minutes: Number(expiry) } : {}),
                 })
               }
+              more={{ label: "Only at certain hours…", onSelect: () => setAssigning(true) }}
               footer={
                 <label className="flex items-center gap-1.5 text-2xs text-muted">
                   Expiry
@@ -234,57 +253,36 @@ function ResourceRow({ principal, idx, model, staging, roles, catalog, builtin, 
               }
             />
           </div>
+          {assigning && <AssignDrawer principal={principal} name={name} node={node} idx={idx} model={model} staging={staging} roles={roles} catalog={catalog} builtins={builtins} onClose={() => setAssigning(false)} />}
         </td>
       </tr>
       {open && (
         <tr className="bg-accent-soft/50">
           <td colSpan={2} className="border-l-2 border-accent px-3 py-2 pl-10">
+            {overlaps.map((o) => (
+              <div key={o.id} className="mb-2">
+                <Hint tone="warn">{o.text}</Hint>
+              </div>
+            ))}
+            {windowed.length > 0 && (
+              <ul aria-label="Access windows" className="mb-2 divide-y divide-line border-b border-line">
+                {windowed.map((h) => (
+                  <WindowRow key={h.assignment.id} a={h.assignment} role={roleName(h.assignment.profile_id)} via={h.via} />
+                ))}
+              </ul>
+            )}
             {principal.kind === "user" ? (
-              <UserEffective user={principal.id} scope={node.key} catalog={catalog} />
+              <EffectivePane user={principal.id} name={name} scope={node.key} idx={idx} catalog={catalog} />
             ) : (
               <ActionTags
                 ids={[...new Set(held.flatMap((h) => model.profileById.get(h.assignment.profile_id)?.actions ?? []))]}
                 catalog={catalog}
-                note="Union of the group's roles here and above; members may hold more through other groups."
+                note={`Union of the group's roles here and above${windowed.length ? ", at any hour" : ""}; members may hold more through other groups.`}
               />
             )}
           </td>
         </tr>
       )}
     </>
-  );
-}
-
-function UserEffective({ user, scope, catalog }: { user: string; scope: string; catalog: CatalogAction[] }) {
-  const q = useEffectiveAccess(user, scope);
-  if (q.isPending) return <span className="text-xs text-faint">Loading effective access…</span>;
-  if (q.isError) return <span className="text-xs text-bad">{errorText(q.error)}</span>;
-  return <ActionTags ids={q.data.actions.filter((a) => a.allowed).map((a) => a.action)} catalog={catalog} note="Effective here, from every role, group and parent scope (applied changes only)." />;
-}
-
-/** Actions grouped by area as small tags, with label and description in the tooltip. */
-export function ActionTags({ ids, catalog, note }: { ids: string[]; catalog: CatalogAction[]; note?: string }) {
-  const set = new Set(ids);
-  const known = catalog.filter((a) => set.has(a.action));
-  const unknown = ids.filter((i) => !catalog.some((a) => a.action === i));
-  if (ids.length === 0) return <span className="text-xs text-muted">No actions allowed here.</span>;
-  return (
-    <div className="space-y-1">
-      {note && <p className="text-2xs text-faint">{note}</p>}
-      {byArea(known).map(({ area, actions }) => (
-        <div key={area} className="flex min-w-0 flex-wrap items-center gap-1">
-          <span className="w-28 shrink-0 truncate text-2xs text-muted" title={area}>
-            {area}
-          </span>
-          {actions.map((a) => (
-            <span key={a.action} className="inline-flex h-5 items-center gap-1 rounded-full border border-grant-line bg-grant-soft px-2 font-mono text-[10px] text-grant" title={[a.label, a.description, a.mfa ? "Needs MFA" : ""].filter(Boolean).join("\n")}>
-              {a.action}
-              {a.mfa && <span className="font-sans font-semibold text-grant-narrow">MFA</span>}
-            </span>
-          ))}
-        </div>
-      ))}
-      {unknown.length > 0 && <p className="font-mono text-[10px] text-faint">{unknown.join(" ")}</p>}
-    </div>
   );
 }

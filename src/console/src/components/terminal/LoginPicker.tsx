@@ -16,7 +16,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Button, Modal } from "../ui";
 import { readJsonPref, writeJsonPref } from "../../app/prefs";
 import { VALID_LOGIN, accountChoice } from "./accountChoice";
-import { LoginBlocked } from "./LoginBlocked";
+import { AccessEnds, LoginBlocked } from "./LoginBlocked";
 
 export interface PickNode {
   id: string;
@@ -87,7 +87,7 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} title="Open terminal" description={name}>
         <div className="space-y-3">
-          <LoginBlocked reason={choice.blocked} node={name} commands={access.data?.node?.commands ?? []} onLeave={onClose} />
+          <LoginBlocked reason={choice.blocked} node={name} access={access.data?.node} onLeave={onClose} />
           <div className="flex justify-end">
             <Button onClick={onClose}>Close</Button>
           </div>
@@ -156,6 +156,7 @@ export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; 
           )}
         </div>
         {choice.limited && <p className="text-xs text-faint">These are the accounts your login grants give you on this node.</p>}
+        <AccessEnds at={access.data?.node?.ends_at} />
         {access.isError && <p className="text-xs text-warn">Could not check your login grants: {errorText(access.error)}. The server still checks the account.</p>}
         {typedIsNew && typedValid && (
           <label className="flex items-center gap-2 text-xs text-muted">

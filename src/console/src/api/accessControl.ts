@@ -5,6 +5,7 @@
 
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 
+import { type AccessWindow, type NewWindow, type WindowStatus, normWindow, normWindowStatus } from "./accessWindows";
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
@@ -85,6 +86,10 @@ export interface Assignment {
   profile_id: string;
   scope: ScopeRef;
   expires_at: number | null;
+  /** The hours in which it grants anything; `null`: always. */
+  window: AccessWindow | null;
+  /** Where the window stood when the list was read. */
+  window_status: WindowStatus | null;
   created_by: string;
   created_at: number;
 }
@@ -106,11 +111,17 @@ export interface EffectiveSource {
   via: "direct" | "group";
   group_id: string | null;
   group_name: string | null;
+  /** Whether it grants at the time asked about; `false` while its window is closed. */
+  open: boolean;
+  window: AccessWindow | null;
+  expires_at: number | null;
 }
 
 export interface EffectiveAccess {
   user_id: string;
   scope: string;
+  /** The time it was judged for; `null` from an older server, which knows only now. */
+  at: number | null;
   actions: { action: string; allowed: boolean }[];
   sources: EffectiveSource[];
 }
@@ -208,6 +219,8 @@ function toAssignment(x: unknown): Assignment | null {
     profile_id: str(o.profile_id),
     scope: toScope(o.scope),
     expires_at: optNum(o.expires_at),
+    window: normWindow(o.window),
+    window_status: normWindowStatus(o.window_status),
     created_by: str(o.created_by),
     created_at: num(o.created_at),
   };
@@ -225,6 +238,7 @@ function toEffective(x: unknown): EffectiveAccess {
   return {
     user_id: str(o?.user_id),
     scope: str(o?.scope),
+    at: optNum(o?.at),
     actions: arr(o?.actions).flatMap((a) => {
       const v = obj(a);
       return v && typeof v.action === "string" ? [{ action: v.action, allowed: v.allowed === true }] : [];
@@ -241,6 +255,9 @@ function toEffective(x: unknown): EffectiveAccess {
           via: v.via === "group" ? ("group" as const) : ("direct" as const),
           group_id: optStr(v.group_id),
           group_name: optStr(v.group_name),
+          open: v.open !== false,
+          window: normWindow(v.window),
+          expires_at: optNum(v.expires_at),
         },
       ];
     }),
@@ -267,7 +284,7 @@ export const acKeys = {
   profile: (id: string) => ["access", "profiles", id] as const,
   assignments: ["access", "assignments"] as const,
   groups: ["access", "groups"] as const,
-  effective: (user: string, scope: string) => ["access", "effective", user, scope] as const,
+  effective: (user: string, scope: string, at: number | undefined) => ["access", "effective", user, scope, at ?? "now"] as const,
   impact: (id: string, revision: number, actions: string[]) => ["access", "impact", id, revision, [...actions].sort().join(",")] as const,
   apiKeys: ["api-keys"] as const,
 };
@@ -291,16 +308,23 @@ export const useProfile = (id: string | undefined) =>
   });
 
 export const useAssignments = () =>
-  useQuery({ queryKey: acKeys.assignments, queryFn: async () => list(await get<unknown>(`${BASE}/assignments`), toAssignment), staleTime: 15_000 });
+  useQuery({
+    queryKey: acKeys.assignments,
+    queryFn: async () => list(await get<unknown>(`${BASE}/assignments`), toAssignment),
+    staleTime: 15_000,
+    // Windows open and close by themselves.
+    refetchInterval: (q) => (q.state.data?.some((a) => a.window) ? 60_000 : false),
+  });
 
 export const useGroups = () =>
   useQuery({ queryKey: acKeys.groups, queryFn: async () => list(await get<unknown>(`${BASE}/groups`), toGroup), staleTime: 15_000 });
 
-export const useEffectiveAccess = (userId: string, scope: string) =>
+/** What a user may do at a scope, now or `at` a time (epoch ms). */
+export const useEffectiveAccess = (userId: string, scope: string, at?: number) =>
   useQuery({
-    queryKey: acKeys.effective(userId, scope),
+    queryKey: acKeys.effective(userId, scope, at),
     enabled: !!userId && !!scope,
-    queryFn: async () => toEffective(await get<unknown>(`${BASE}/effective?user_id=${enc(userId)}&scope=${enc(scope)}`)),
+    queryFn: async () => toEffective(await get<unknown>(`${BASE}/effective?user_id=${enc(userId)}&scope=${enc(scope)}${at === undefined ? "" : `&at=${at}`}`)),
   });
 
 // ------------------------------------------------------------------ mutations
@@ -345,6 +369,7 @@ export interface AssignInput {
   /** `kind:id`. */
   scope: string;
   expires_in_minutes?: number;
+  window?: NewWindow;
 }
 
 export const useCreateAssignment = () =>
@@ -387,8 +412,9 @@ export const usePublishImpact = (id: string, actions: string[], expected_revisio
  * it and an opposite change can cancel it.
  */
 export type AccessChange =
-  | { type: "assign"; key: string; user_id?: string; group_id?: string; profile_id: string; scope: string; expires_in_minutes?: number }
-  | { type: "unassign"; key: string; assignment: Assignment }
+  | { type: "assign"; key: string; user_id?: string; group_id?: string; profile_id: string; scope: string; expires_in_minutes?: number; window?: NewWindow }
+  /** `after`: the change this one makes room for; it is kept back when that is refused, so nobody loses access over it. */
+  | { type: "unassign"; key: string; assignment: Assignment; after?: string }
   | { type: "member"; key: string; group: string; user: string; add: boolean }
   | { type: "publish"; key: string; profile_id: string; actions: string[]; expected_revision: number };
 
@@ -417,6 +443,7 @@ async function runChange(c: AccessChange): Promise<void> {
       if (c.user_id) body.user_id = c.user_id;
       if (c.group_id) body.group_id = c.group_id;
       if (c.expires_in_minutes) body.expires_in_minutes = c.expires_in_minutes;
+      if (c.window) body.window = c.window;
       await post<unknown>(`${BASE}/assignments`, body);
       return;
     }
@@ -433,19 +460,24 @@ async function runChange(c: AccessChange): Promise<void> {
 }
 
 /** Applies staged changes one after another; never throws, reports each change's outcome. */
-export const useApplyAccessChanges = () =>
-  useAction(async (changes: AccessChange[]) => {
-    const out: ChangeResult[] = [];
-    for (const c of changes) {
-      try {
-        await runChange(c);
-        out.push({ key: c.key, ok: true });
-      } catch (e) {
-        out.push({ key: c.key, ok: false, error: accessErrorText(e) });
-      }
+export async function applyChanges(changes: AccessChange[], run: (c: AccessChange) => Promise<void> = runChange): Promise<ChangeResult[]> {
+  const out: ChangeResult[] = [];
+  for (const c of changes) {
+    if (c.type === "unassign" && c.after && out.some((r) => r.key === c.after && !r.ok)) {
+      out.push({ key: c.key, ok: false, error: "Kept, because the assignment that replaces it was refused." });
+      continue;
     }
-    return out;
-  }, AFTER_CHANGE);
+    try {
+      await run(c);
+      out.push({ key: c.key, ok: true });
+    } catch (e) {
+      out.push({ key: c.key, ok: false, error: accessErrorText(e) });
+    }
+  }
+  return out;
+}
+
+export const useApplyAccessChanges = () => useAction((changes: AccessChange[]) => applyChanges(changes), AFTER_CHANGE);
 
 // ------------------------------------------------------------------ personal API keys
 

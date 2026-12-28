@@ -1,7 +1,7 @@
 // Which accounts a terminal offers on a node. Without enforced login grants:
 // the saved, reported and recent ones, and any other login. With them
 // (D-333): only what the grants give, or the reason there is nothing.
-import type { MyNodeAccess } from "../../api/loginGrants";
+import type { MyNodeAccess, NodeAccess } from "../../api/loginGrants";
 
 /** A login name the server accepts. */
 export const VALID_LOGIN = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}$/;
@@ -31,8 +31,8 @@ export interface AccountChoice {
   blocked: BlockedReason | null;
 }
 
-/** `no_access`: not allowed on the node. `no_grant`: no account. `tunnel_only`: SSH tunnels only. `no_shell`: listed commands only. */
-type BlockedReason = "no_access" | "no_grant" | "tunnel_only" | "no_shell";
+/** `closed`: the access window is closed. `no_access`: not allowed on the node. `no_grant`: no account. `tunnel_only`: SSH tunnels only. `no_shell`: listed commands only. */
+type BlockedReason = "closed" | "no_access" | "no_grant" | "tunnel_only" | "no_shell";
 
 function blockedReason(node: MyNodeAccess["node"]): BlockedReason | null {
   if (!node) return "no_access";
@@ -42,6 +42,9 @@ function blockedReason(node: MyNodeAccess["node"]): BlockedReason | null {
 
 /** `last` is the account used last, on any node. */
 export function accountChoice(access: MyNodeAccess | undefined, known: KnownAccounts, last = ""): AccountChoice {
+  // A closed window counts whether or not login grants are enforced.
+  if (access?.node?.closed) return { limited: true, options: [], preselect: null, blocked: "closed" };
+
   if (access?.enforced) {
     const blocked = blockedReason(access.node);
     const node = access.node;
@@ -68,9 +71,33 @@ export function accountChoice(access: MyNodeAccess | undefined, known: KnownAcco
   return { limited: false, options, preselect: options.find((o) => o.login === last)?.login ?? options[0]?.login ?? null, blocked: null };
 }
 
-/** Says why there is no terminal, and what helps. */
-export function blockedText(reason: BlockedReason, node: string): string {
+/** The server's text about a closed window, as a sentence of its own. */
+export function closedText(closed: string): string {
+  const text = closed.replace(/`/g, '"').trim();
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
+}
+
+/**
+ * Nodes whose access window is closed and that are not in `listed`: without
+ * access now, the list of nodes leaves them out.
+ */
+export function closedElsewhere(mine: ReadonlyMap<string, NodeAccess> | undefined, listed: readonly { id: string }[]): { id: string; name: string; why: string }[] {
+  return [...(mine ?? [])]
+    .flatMap(([id, n]) => (n.closed && !listed.some((l) => l.id === id) ? [{ id, name: n.name, why: closedText(n.closed) }] : []))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** `at 23:00`, with the date when it is not today. */
+export function endsAtText(at: number, now: number): string {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString() ? `at ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : `on ${d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
+}
+
+/** Says why there is no terminal, and what helps. `closed` is the server's text for a closed window. */
+export function blockedText(reason: BlockedReason, node: string, closed = ""): string {
   switch (reason) {
+    case "closed":
+      return `You have no access to ${node} at this hour. ${closed && closedText(closed)}`.trim();
     case "no_access":
       return `Your roles do not include terminals on ${node}. Ask an administrator for a role that does.`;
     case "no_grant":

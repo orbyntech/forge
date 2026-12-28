@@ -80,6 +80,8 @@ export const MOST_FINDINGS = 500;
 
 /** What you may use on one node. */
 export interface NodeAccess {
+  /** The node's name. Without access now, the node may be in no other list. */
+  name: string;
   accounts: string[];
   default_account: string | null;
   /** The only commands allowed, when there is such a limit. */
@@ -87,6 +89,10 @@ export interface NodeAccess {
   /** Whether an interactive shell is allowed. */
   shell: boolean;
   ssh_tunnel: boolean;
+  /** When the access ends by itself (epoch ms); `null` when it does not. */
+  ends_at: number | null;
+  /** No access now, only when an access window opens: which one, and when. Holds whether or not grants are enforced. */
+  closed: string | null;
 }
 
 /** Your access to one node. */
@@ -149,18 +155,33 @@ export function normLoginPolicy(raw: unknown): LoginPolicy {
   };
 }
 
+function toNodeAccess(n: Obj): NodeAccess {
+  return {
+    name: toNamed(n.node).name,
+    accounts: strs(n.accounts),
+    default_account: str(n.default_account) || null,
+    commands: strs(n.commands),
+    shell: n.shell !== false,
+    ssh_tunnel: n.ssh_tunnel === true,
+    ends_at: num(n.ends_at),
+    closed: str(n.closed) || null,
+  };
+}
+
+/** `GET /access` normalized to what you have on each node, by node id. */
+export function normMyNodes(raw: unknown): Map<string, NodeAccess> {
+  return new Map(
+    arr(obj(raw).nodes).flatMap((x) => {
+      const id = str(obj(obj(x).node).id);
+      return id ? [[id, toNodeAccess(obj(x))] as const] : [];
+    }),
+  );
+}
+
 /** `GET /access?server=<server>` normalized to that node. */
 export function normMyAccess(raw: unknown, server: string): MyNodeAccess {
   const o = obj(raw);
-  const n = arr(o.nodes)
-    .map(obj)
-    .find((x) => obj(x.node).id === server);
-  return {
-    enforced: o.enforced === true,
-    node: n
-      ? { accounts: strs(n.accounts), default_account: str(n.default_account) || null, commands: strs(n.commands), shell: n.shell !== false, ssh_tunnel: n.ssh_tunnel === true }
-      : null,
-  };
+  return { enforced: o.enforced === true, node: normMyNodes(raw).get(server) ?? null };
 }
 
 // ------------------------------------------------------------------ queries
@@ -170,6 +191,7 @@ const loginGrantKeys = {
   all: ["login-grants"] as const,
   list: ["login-grants", "list"] as const,
   policy: ["login-grants", "policy"] as const,
+  nodes: ["login-grants", "nodes"] as const,
   access: (server: string | undefined) => ["login-grants", "access", server ?? ""] as const,
 };
 
@@ -226,6 +248,16 @@ export const useMyNodeAccess = (server: string | undefined) =>
           throw e;
         },
       ),
+  });
+
+/** What you have on every node, for lists of nodes. Access windows open and close by themselves, so it polls. Empty when it cannot be read: the server checks anyway. */
+export const useMyNodes = () =>
+  useQuery({
+    queryKey: loginGrantKeys.nodes,
+    staleTime: 15_000,
+    refetchInterval: 60_000,
+    retry: false,
+    queryFn: () => get<unknown>(`${BASE}/access`).then(normMyNodes, () => normMyNodes(null)),
   });
 
 // ------------------------------------------------------------------ mutations

@@ -3,7 +3,6 @@ src/api/accessControl.ts AccessCatalog
 src/api/accessControl.ts AssignInput
 src/api/accessControl.ts CreateApiKeyInput
 src/api/accessControl.ts EffectiveAccess
-src/api/accessControl.ts EffectiveSource
 src/api/accessControl.ts ProfileDetail
 src/api/accessControl.ts ProfileRevision
 src/api/accessControl.ts PublishImpact
@@ -258,8 +257,6 @@ src/components/access/AddPopover.tsx AddOption
 src/components/access/AddPopover.tsx TAG_CLASS
 src/components/access/AddPopover.tsx TagState
 src/components/access/PermissionPicker.tsx ActionBadges
-src/components/access/ResourceTable.tsx ActionTags
-src/components/access/model.ts Held
 src/components/alerts/SilencesTab.tsx SilenceStateBadge
 src/components/alerts/parts.tsx PickItem
 src/components/charts/StackedHistogram.tsx HistogramBucket
