@@ -1,15 +1,17 @@
 //! How services, instances and approvals are summarised for output.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::appspec::{self, AppFlags};
-use crate::error::{CliError, Result};
+use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 
 /// The node of a service placed on exactly one node, for commands whose
 /// `--node` may then be left out.
-pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
+pub(crate) fn only_node(a: &Value, app: &str, names: &HashMap<String, String>) -> Result<String> {
     let nodes: Vec<&str> =
         a["instances"].as_array().into_iter().flatten().filter_map(|i| i["server_id"].as_str()).collect();
 
@@ -21,9 +23,37 @@ pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
         _ => Err(CliError::usage(format!(
             "service {app} runs on {} nodes ({}); pass --node <node>",
             nodes.len(),
-            nodes.join(", ")
+            nodes.iter().map(|n| named(n, names)).collect::<Vec<_>>().join(", ")
         ))),
     }
+}
+
+fn named<'a>(node: &'a str, names: &'a HashMap<String, String>) -> &'a str {
+    names.get(node).map_or(node, String::as_str)
+}
+
+/// Why the service cannot be deleted yet: the nodes it is still on, with the
+/// commands that take it off them. The server refuses such a delete too; this
+/// says so before anybody types a name.
+pub(crate) fn not_deletable(a: &Value, app: &str, names: &HashMap<String, String>) -> Option<CliError> {
+    let nodes: Vec<&str> = a["instances"]
+        .as_array()?
+        .iter()
+        .filter(|i| i["status"] != "pending")
+        .filter_map(|i| i["server_id"].as_str())
+        .map(|n| named(n, names))
+        .collect();
+
+    if nodes.is_empty() {
+        return None;
+    }
+
+    let commands: Vec<String> = nodes.iter().map(|n| format!("  forge services remove {app} --node {n}")).collect();
+
+    Some(CliError::new(
+        Exit::Conflict,
+        format!("{app} is still on {}; take it off first:\n{}", nodes.join(", "), commands.join("\n")),
+    ))
 }
 
 /// The service's own name, for a question about it; `given` (what the person

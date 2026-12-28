@@ -37,6 +37,7 @@ pub mod mail_brand;
 pub mod model;
 mod model_enums;
 pub mod node_commands;
+pub mod node_environments;
 pub mod node_jobs;
 pub mod node_logs;
 pub mod notifications;

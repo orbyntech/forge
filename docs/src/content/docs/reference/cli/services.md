@@ -572,7 +572,9 @@ capabilities, devices and sysctls).
 ### forge services delete
 
 Deletes a service. Every instance must be removed from its node first;
-instances that were placed but never deployed (`pending`) do not count. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
+instances that were placed but never deployed (`pending`) do not count. When it
+is still on a node, the command stops before it asks, and prints the commands
+that take it off. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `deploy` on the environment.
 
 **Synopsis**
@@ -1205,7 +1207,8 @@ the logs.
 ### forge services remove
 
 Takes the service off one node: stops it there and removes its unit or
-container (the folder and data stay). Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
+container. The folder and the data stay, and for a service that is no container
+also its system account; the command says so. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Needs `deploy` on the environment.
 
@@ -1220,7 +1223,7 @@ forge services remove [OPTIONS] <SERVICE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `xcweb` |
-| `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists them | `--node lab-c` |
+| `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists their names | `--node lab-c` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab-test` |
 
 **Examples**

@@ -85,7 +85,13 @@ pub(crate) fn log(p: &Platform, rpc: NodeRpc, envelope: Envelope, audit: Arc<dyn
     Arc::new(CommandLog {
         recordings,
         log: store.clone(),
-        places: Places { servers: store.clone(), services: store.clone(), stacks: store.clone(), tenancy: store },
+        places: Places {
+            servers: store.clone(),
+            services: store.clone(),
+            stacks: store.clone(),
+            tenancy: store.clone(),
+            nodes: store,
+        },
         containers: Arc::new(NodeContainers(rpc)),
         watcher: Arc::new(rules(p)),
         clock: p.clock.clone(),

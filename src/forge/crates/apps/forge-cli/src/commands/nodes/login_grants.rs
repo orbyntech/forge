@@ -161,6 +161,15 @@ impl From<&LoginGrant> for Row {
     }
 }
 
+impl Row {
+    /// While grants only report, nobody is held to them.
+    fn not_enforced(&mut self) {
+        self.accounts = "any (not enforced)".to_owned();
+        self.commands = "any".to_owned();
+        self.shell = true;
+    }
+}
+
 impl From<&NodeAccess> for Row {
     fn from(n: &NodeAccess) -> Self {
         Self {
@@ -305,7 +314,12 @@ pub async fn access(g: &Global, user: Option<String>, node: Option<String>) -> R
     }
 
     let report = AccessReport::deserialize(&v)?;
-    let rows: Vec<Row> = report.nodes.iter().map(Row::from).collect();
+    let mut rows: Vec<Row> = report.nodes.iter().map(Row::from).collect();
+
+    if !report.enforced {
+        rows.iter_mut().for_each(Row::not_enforced);
+    }
+
     out::result(g.output, &serde_json::to_value(rows)?, Some(ACCESS_COLS));
 
     if !report.enforced {

@@ -43,6 +43,14 @@ a person, a service account or an [access group](/docs/guides/access-profiles/#g
 Grants add up. A grant alone gives no access: the person still needs
 `terminal.open` on the node.
 
+A role or grant for an environment reaches only nodes that are assigned to that
+environment, not nodes where its services happen to run. For a node of a
+cluster, give access to the node itself:
+
+```sh
+forge access assignments add <person> <profile> server:<server-id>
+```
+
 :::caution
 Behind a tunnel to the SSH port, Forge sees neither the account nor the
 commands. Give that right only to people who need their own SSH client.

@@ -31,6 +31,7 @@ mod jobs;
 mod log_keys;
 mod log_signals;
 mod login_grants;
+mod node_environments;
 mod notifications;
 mod observations;
 mod package_versions;
