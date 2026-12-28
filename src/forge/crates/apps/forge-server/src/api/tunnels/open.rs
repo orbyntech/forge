@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use forge_core::Action;
 use forge_core::tunnels::TunnelTargetKind;
 use serde::Deserialize;
 use serde_json::json;
@@ -91,6 +92,12 @@ pub async fn open(
 
         return Err(ApiError::forbidden(why));
     };
+
+    let login = ssh_port_login(&state, caller.session.user.id, entry.kind, server.id, entry.port).await?;
+
+    if let Some(login) = login {
+        crate::api::terminal::granted(&state, &caller, &login, Action::TerminalOpen).await?;
+    }
 
     let reason = reason(req.reason.as_deref());
 

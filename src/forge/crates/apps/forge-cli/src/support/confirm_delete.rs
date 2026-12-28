@@ -69,7 +69,7 @@ fn no_terminal(what: &str) -> CliError {
 
 /// The controlling terminal: a reader and a writer.
 #[cfg(unix)]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty")?;
     let out = tty.try_clone()?;
 
@@ -78,7 +78,7 @@ fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
 
 /// The console of this process: `CONIN$` to read, `CONOUT$` to write.
 #[cfg(windows)]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     let input = std::fs::OpenOptions::new().read(true).write(true).open("CONIN$")?;
     let out = std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$")?;
 
@@ -86,7 +86,7 @@ fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no terminal"))
 }
 

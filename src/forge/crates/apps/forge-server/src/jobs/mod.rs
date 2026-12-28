@@ -6,6 +6,7 @@ pub mod deploy;
 pub mod docker_op;
 mod in_place;
 mod leave_endpoints;
+mod node_fit;
 mod stop_time;
 pub mod swarm_rollout;
 pub mod swarm_service;

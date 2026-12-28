@@ -6,8 +6,10 @@ mod commands;
 pub(crate) mod file;
 mod health;
 mod logs;
+mod node_check;
 mod run;
 mod swarm;
+mod traffic;
 mod view;
 
 #[cfg(test)]
@@ -18,6 +20,8 @@ pub use commands::*;
 pub use file::*;
 pub(crate) use health::*;
 pub(crate) use logs::*;
+pub(crate) use node_check::*;
 pub use run::*;
 pub use swarm::*;
+pub(crate) use traffic::*;
 pub(crate) use view::*;

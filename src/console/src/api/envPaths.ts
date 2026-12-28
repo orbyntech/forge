@@ -19,10 +19,10 @@ export interface EnvPath {
 
 const arr = <T,>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
 
-/** `api · workpilot/test`; the bare name when the environment is unknown. */
+/** `api · shop/test`; the bare name when the environment is unknown. */
 export const serviceWithContext = (name: string, p: EnvPath | undefined): string => (p ? `${name} · ${p.path}` : name);
 
-/** `workpilot/test/api`, for tooltips and search; the bare name when the environment is unknown. */
+/** `shop/test/api`, for tooltips and search; the bare name when the environment is unknown. */
 export const serviceFullPath = (name: string, p: EnvPath | undefined): string => (p ? `${p.path}/${name}` : name);
 
 /**

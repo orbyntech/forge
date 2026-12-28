@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, ApiError, post, setStepUpHandler } from "./client";
+import { api, ApiError, getText, post, setStepUpHandler } from "./client";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const stepUp = () => json(403, { title: "step_up_required", detail: "Verify a code to continue." });
@@ -45,6 +45,15 @@ describe("api", () => {
     expect(await post("/api/v1/danger")).toEqual({ done: 1 });
     expect(handler).toHaveBeenCalledWith("Verify a code to continue.");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a file as it is, asks for the second factor once, and reads a refusal as JSON", async () => {
+    setStepUpHandler(async () => true);
+    fetchMock.mockResolvedValueOnce(stepUp()).mockResolvedValueOnce(new Response('{"version":2}\n[0.1,"o","hi"]\n'));
+    expect(await getText("/api/v1/file", "application/x-asciicast")).toBe('{"version":2}\n[0.1,"o","hi"]\n');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockResolvedValueOnce(json(409, { title: "conflict", detail: "the file of this recording was changed" }));
+    await expect(getText("/api/v1/file", "application/x-asciicast")).rejects.toMatchObject({ status: 409, message: "the file of this recording was changed" });
   });
 
   it("does not retry a second time or after a cancelled step-up", async () => {

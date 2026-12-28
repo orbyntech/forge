@@ -161,6 +161,32 @@
     "PUT /api/v1/servers/{id}/files/uploads/{upload}": "forge nodes files upload",
     "POST /api/v1/servers/{id}/files/uploads/{upload}/commit": "forge nodes files upload",
     "GET /api/v1/servers/{id}/logins": "forge nodes logins",
+    "GET /api/v1/remote-access/login-grants": "forge nodes login-grants list",
+    "POST /api/v1/remote-access/login-grants": "forge nodes login-grants add",
+    "DELETE /api/v1/remote-access/login-grants/{id}": "forge nodes login-grants remove",
+    "GET /api/v1/remote-access/login-policy": "forge nodes login-grants findings",
+    "PUT /api/v1/remote-access/login-policy": "forge nodes login-grants enforce / forge nodes login-grants report-only",
+    "GET /api/v1/remote-access/access": "forge nodes access",
+    "GET /api/v1/remote-access/direct-logins": "forge nodes direct-logins",
+    "GET /api/v1/remote-access/rules": "forge nodes exec-rules list",
+    "POST /api/v1/remote-access/rules": "forge nodes exec-rules add",
+    "POST /api/v1/remote-access/rules/examples": "forge nodes exec-rules add-examples",
+    "POST /api/v1/remote-access/rules/test": "forge nodes exec-rules test",
+    "PUT /api/v1/remote-access/rules/{id}": "forge nodes exec-rules update / forge nodes exec-rules enable / forge nodes exec-rules disable",
+    "DELETE /api/v1/remote-access/rules/{id}": "forge nodes exec-rules remove",
+    "GET /api/v1/remote-access/recordings": "forge sessions recordings",
+    "PUT /api/v1/remote-access/recordings": "forge sessions recordings",
+    "GET /api/v1/command-log/sessions/{id}/recording": "forge sessions replay",
+    "GET /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "PUT /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "GET /api/v1/remote-access/requests": "forge nodes requests list",
+    "GET /api/v1/remote-access/requests/{id}": "forge nodes requests show",
+    "POST /api/v1/remote-access/requests/{id}/approve": "forge nodes requests approve",
+    "POST /api/v1/remote-access/requests/{id}/deny": "forge nodes requests deny",
+    "POST /api/v1/remote-access/requests/{id}/cancel": "forge nodes requests cancel",
+    "POST /api/v1/remote-access/extensions": "forge nodes extend",
+    "GET /api/v1/remote-access/break-glass": "forge nodes break-glass list",
+    "POST /api/v1/remote-access/break-glass/{session}/review": "forge nodes break-glass review",
     "GET /api/v1/servers/{id}/metrics": "forge nodes metrics <node>",
     "GET /api/v1/servers/{id}/history": "forge nodes history <node>",
     "GET /api/v1/servers/{id}/report": "forge nodes report <node>",
@@ -337,6 +363,8 @@
     "POST /api/v1/services/{id}/rollback": "forge deploy rollback",
     "GET /api/v1/services/{id}/slots": "forge deploy slots",
     "PUT /api/v1/services/{id}/deploy-strategy": "forge deploy strategy",
+    "PUT /api/v1/services/{id}/traffic": "forge services traffic",
+    "POST /api/v1/services/{id}/node-check": "forge services place",
     "GET /api/v1/clusters/{id}/swarm": "forge clusters swarm status",
     "POST /api/v1/clusters/{id}/swarm/members": "forge clusters swarm join",
     "PATCH /api/v1/clusters/{id}/swarm/members/{server}": "forge clusters swarm node",
@@ -532,7 +560,8 @@
     "GET /api/v1/access/effective": {
       "user_id": "the <user> argument (an id)",
       "login": "the <user> argument (a username or email)",
-      "scope": "the <scope> argument"
+      "scope": "the <scope> argument",
+      "at": "--at"
     },
     "GET /api/v1/services": {
       "environment_id": "--environment",
@@ -586,13 +615,14 @@
     },
     "GET /api/v1/command-log/sessions": {
       "server": "--node",
-      "q": "only read by /command-log/commands",
+      "q": "--search",
       "started": "only read by /command-log/commands",
       "before": "followed until the requested page is covered"
     },
     "GET /api/v1/command-log/commands": {
       "server": "--node",
       "q": "--search",
+      "failed": "only read by /command-log/sessions",
       "before": "followed until the requested page is covered"
     },
     "GET /api/v1/files/grants": {
@@ -625,18 +655,25 @@
       "from": "--hours",
       "to": "--hours"
     },
+    "GET /api/v1/remote-access/direct-logins": {
+      "server": "<NODE>"
+    },
+    "GET /api/v1/remote-access/access": {
+      "server": "--node"
+    },
     "GET /api/v1/servers/{id}/exec": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal/check": {
       "_command": "forge nodes terminal",
-      "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "exec": "set by `forge nodes exec`"
     },
     "GET /api/v1/servers/{id}/files/acl": {
       "path": "positional <path> argument"

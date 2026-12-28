@@ -1,6 +1,7 @@
 import { useMyCapabilities } from "./access";
 import { useAlarms } from "./alerts";
 import { usePendingApprovalCount } from "./approvals";
+import { useYoursCount } from "./remoteRequests";
 import { useActiveJobs, useForgeUpdate, useProjects, useServers } from "./hooks";
 import { usePackageUpdates } from "./packageUpdates";
 import { pendingUpdates } from "../lib/packageUpdates";
@@ -42,7 +43,8 @@ export function useNavBadges(): NavBadges {
   const alarms = useAlarms(true, caps?.alerts_view === true).data;
   const updates = usePackageUpdates(caps?.software_updates === true).data;
   const forge = useForgeUpdate(caps?.forge_updates === true).data;
-  const approvals = usePendingApprovalCount().data ?? 0;
+  const connectors = usePendingApprovalCount().data ?? 0;
+  const people = useYoursCount().data ?? 0;
 
   const out: NavBadges = {};
 
@@ -68,7 +70,10 @@ export function useNavBadges(): NavBadges {
     if (n) out.updates = { n, tone: "warn", title: `${plural(n, "update")} available` };
   }
   if (forge?.available && forge.latest) out.forge = { n: 1, tone: "accent", title: `Forge ${forge.latest.version} is available` };
-  if (approvals > 0) out.approvals = { n: approvals, tone: "accent", title: `${approvals} waiting for you` };
+  if (connectors + people > 0) {
+    const what = [people && plural(people, "request on nodes", "requests on nodes"), connectors && plural(connectors, "request of your AI connectors", "requests of your AI connectors")];
+    out.approvals = { n: connectors + people, tone: "accent", title: `${what.filter(Boolean).join(" and ")} waiting for you` };
+  }
   if (activeJobs) out.jobs = { n: activeJobs, tone: "accent", live: true, title: `${plural(activeJobs, "job")} running or queued` };
   if (Array.isArray(projects) && projects.length) out.projects = { n: projects.length, tone: "muted", title: plural(projects.length, "project") };
   return out;

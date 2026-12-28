@@ -33,6 +33,16 @@ fn every_tool_wraps_a_real_route_with_its_method() {
     assert_eq!(names.len(), TOOLS.len(), "tool names are unique");
 }
 
+/// D-336: a connector never runs a command on a node or in a container,
+/// opens a terminal, or touches the rules and approvals for them.
+#[test]
+fn no_tool_reaches_commands_or_their_rules() {
+    for t in TOOLS {
+        let closed = ["/exec", "/terminal", "/shell", "/remote-access", "/docker/"];
+        assert!(!closed.iter().any(|c| t.route.contains(c)), "{} wraps {}", t.name, t.route);
+    }
+}
+
 #[test]
 fn whole_node_file_contents_wait_for_the_person_in_every_mode() {
     for name in CONTENT_READS {

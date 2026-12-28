@@ -85,14 +85,15 @@ The `forge` CLI asks for the code itself when a command needs MFA, or you run
 ## Which actions need MFA
 
 The guardrail policy `guard:sensitive-requires-mfa` (`policies/guardrails.cedar`)
-requires an MFA-verified session for these 26 Cedar actions:
+requires an MFA-verified session for these 32 Cedar actions:
 
 | Area | Actions |
 | --- | --- |
 | Nodes | `server.command`, `process.manage`, `node.onboard`, `terminal.open`, `health.command` |
+| Access to nodes | `remote.grant`, `remote.rules`, `remote.approve`, `remote.break_glass`, `remote.replay` |
 | Network | `network.tunnel`, `network.tunnel.any`, `proxy.manage`, `certificate.use` |
 | Software and platform | `package.manage`, `plugin.manage`, `system.update`, `analytics.configure` |
-| Containers and stacks | `stack.privileged`, `swarm.manage`, `registry.manage`, `container.inspect_env` |
+| Containers and stacks | `stack.privileged`, `swarm.manage`, `registry.manage`, `container.exec`, `container.inspect_env` |
 | Files | `file.write`, `file.delete`, `file.admin` |
 | Secrets and data | `secret.read`, `secret.manage`, `db.admin` |
 | Access and integrations | `access.manage`, `webhook.manage`, `notification.manage` |

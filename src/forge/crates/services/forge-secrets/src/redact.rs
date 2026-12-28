@@ -2,7 +2,8 @@
 //!
 //! It works on what secrets look like and on the names people give them, so
 //! it catches the usual ways to pass one, not every way. That is why the
-//! commands need `audit.read`, like the audit log.
+//! commands need `remote.history`. The nodes mask what runs in a terminal and
+//! the server what somebody sends as one command.
 
 use std::sync::LazyLock;
 
@@ -30,11 +31,24 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         // Well-known key formats
         r"(?P<keep>)\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|sk-[\w-]{20,}|fk_\w+)".to_owned(),
         r"(?P<keep>)\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*".to_owned(),
+        // Short flags in a line: `mysql -psecret`, `sshpass -p secret`, `curl -u ann:secret`
+        r"(?P<keep>\b(?:mysql(?:dump|admin)?|mariadb(?:-dump|-admin)?)\b[^|;&]*?\s-p)[^\s|;&]+".to_owned(),
+        r"(?P<keep>\b(?:redis-cli\b[^|;&]*?\s-a|(?:sshpass|mongosh|mongo|mongodump|mongorestore|rabbitmqadmin|(?:docker|podman)\s+login)\b[^|;&]*?\s-p|(?:sqlcmd|bcp)\b[^|;&]*?\s-P|ldap(?:search|modify|add)\b[^|;&]*?\s-w)\s*)[^\s|;&]+".to_owned(),
+        r"(?P<keep>\bcurl\b[^|;&]*?\s-u\s*[^\s:|;&]+:)[^\s|;&]+".to_owned(),
     ];
 
     // The patterns are constants; the tests compile every one.
     patterns.iter().filter_map(|p| Regex::new(p).ok()).map(Rule).collect()
 });
+
+/// A flag whose next argument is a secret.
+static FLAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!(r"(?i)^--?[\w-]*{NAMES}[\w-]*$")).ok());
+
+/// Builds the patterns, which takes longer than a short command runs.
+pub fn prepare() {
+    LazyLock::force(&RULES);
+    LazyLock::force(&FLAG);
+}
 
 /// Programs whose short flag takes a password: the flag, and whether the
 /// value may only be attached (`mysql -psecret`; `-p` alone asks for it).
@@ -50,8 +64,6 @@ const SHORT_FLAGS: &[(&[&str], &str, bool)] = &[
 
 /// Masks the argument after a flag with a secret's name (`--password x`).
 fn long_flags(args: &mut [String]) {
-    static FLAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!(r"(?i)^--?[\w-]*{NAMES}[\w-]*$")).ok());
-
     for i in 1..args.len() {
         let is_flag = FLAG.as_ref().is_some_and(|f| f.is_match(&args[i - 1]));
         if is_flag && !args[i].starts_with('-') {
@@ -147,7 +159,9 @@ mod tests {
 
     #[test]
     fn every_pattern_compiles() {
-        assert_eq!(RULES.len(), 6);
+        prepare();
+        assert!(FLAG.is_some());
+        assert_eq!(RULES.len(), 9);
     }
 
     #[test]
@@ -177,6 +191,27 @@ mod tests {
             &["tool", "-password", "a hunter2"],
         ] {
             assert!(!line(args).contains("hunter2"), "{}", line(args));
+        }
+    }
+
+    #[test]
+    fn short_flags_in_a_line_are_masked() {
+        for line in [
+            "mysql -uroot -phunter2 shop | wc -l",
+            "sudo mysqldump -phunter2 shop",
+            "cd /srv && redis-cli -a hunter2 ping",
+            "sshpass -p hunter2 ssh x",
+            "sshpass -phunter2 ssh x",
+            "echo a; docker login -u ann -p hunter2 example.com",
+            "curl -s -u ann:hunter2 https://example.com",
+            "sqlcmd -S db -P hunter2",
+        ] {
+            let got = text(line);
+            assert!(!got.contains("hunter2") && got.contains(MASK), "{got}");
+        }
+
+        for line in ["docker run -p 80:80 nginx", "mysql -p shop", "cp -p a b; mysql shop", "mysql -P 3306 shop"] {
+            assert_eq!(text(line), line);
         }
     }
 

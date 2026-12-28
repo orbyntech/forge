@@ -3,7 +3,6 @@ src/api/accessControl.ts AccessCatalog
 src/api/accessControl.ts AssignInput
 src/api/accessControl.ts CreateApiKeyInput
 src/api/accessControl.ts EffectiveAccess
-src/api/accessControl.ts EffectiveSource
 src/api/accessControl.ts ProfileDetail
 src/api/accessControl.ts ProfileRevision
 src/api/accessControl.ts PublishImpact
@@ -242,9 +241,6 @@ src/components/FormPage.tsx SummaryRow
 src/components/InstanceState.tsx LiveKind
 src/components/JobVisuals.tsx Tone
 src/components/JobVisuals.tsx toneSoft
-src/components/JobsDrawer.tsx StepTimeline
-src/components/JobsDrawer.tsx TargetChip
-src/components/JobsDrawer.tsx foldProbes
 src/components/NameSuffixEditor.tsx suffixProblem
 src/components/NodeContainers.tsx LogsModal
 src/components/Pager.tsx Paged
@@ -258,9 +254,6 @@ src/components/access/AddPopover.tsx AddOption
 src/components/access/AddPopover.tsx TAG_CLASS
 src/components/access/AddPopover.tsx TagState
 src/components/access/PermissionPicker.tsx ActionBadges
-src/components/access/ResourceTable.tsx ActionTags
-src/components/access/model.ts Held
-src/components/access/scopes.tsx kindLabel
 src/components/alerts/SilencesTab.tsx SilenceStateBadge
 src/components/alerts/parts.tsx PickItem
 src/components/charts/StackedHistogram.tsx HistogramBucket
@@ -311,7 +304,6 @@ src/components/service-editor/sections.ts fileName
 src/components/service-editor/sections.ts plural
 src/components/stacks/diff.ts DiffLine
 src/components/swarm/SwarmNetworks.tsx SHARED_NETWORK
-src/components/terminal/TerminalPane.tsx ConnState
 src/components/terminal/themes.ts TermTheme
 src/components/tunnels/parts.tsx Bytes
 src/components/tunnels/parts.tsx tunnelCommand

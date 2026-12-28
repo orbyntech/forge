@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError } from "../api/client";
 import { useWorkloads } from "../api/explorer";
-import { useDeleteService, useDeployService, usePlaceService, useService, useServiceAction, useServiceExport, useServiceHealth, useSaveService, type ServiceAction } from "../api/hooks";
+import { checkNodes, useDeleteService, useDeployService, usePlaceService, useService, useServiceAction, useServiceExport, useServiceHealth, useSaveService, type ServiceAction } from "../api/hooks";
 import { useClusterProfile } from "../api/ingress";
 import { useServiceSwarmAction } from "../api/swarm";
 import type { Server, Service, ServiceInput } from "../api/types";
@@ -37,6 +37,7 @@ import { ServiceNodes } from "../components/service/ServiceNodes";
 import { ServiceOpen } from "../components/service/ServiceOpen";
 import { ServiceStatusStrip } from "../components/service/ServiceStatusStrip";
 import { ServiceStrategy } from "../components/service/ServiceStrategy";
+import { UnhealthyCopies } from "../components/service/UnhealthyCopies";
 import { ServiceSummary } from "../components/service/ServiceSummary";
 import { ServiceSwarm } from "../components/service/ServiceSwarm";
 import { StackServiceDetail } from "../components/service/StackServiceDetail";
@@ -161,7 +162,17 @@ function ServicePage({ appId }: { appId: string }) {
   const setPlacement = (server: string, role: string | null, onDone?: () => void) => {
     const list = instances.filter((i) => i.server_id !== server).map((i) => ({ server_id: i.server_id, role: i.role as string }));
     if (role) list.push({ server_id: server, role });
-    place.mutate({ id: a.id, placements: list }, { onSuccess: onDone, onError: (e) => toast(errorText(e), "error") });
+    place.mutate(
+      { id: a.id, placements: list },
+      {
+        onSuccess: () => {
+          onDone?.();
+          // A question that fails is passed over: the deploy checks again and refuses.
+          checkNodes(a.id, list.map((p) => p.server_id)).then((gaps) => gaps.forEach((g) => toast(`${g.message}. A deploy is refused until then.`, "error")), () => undefined);
+        },
+        onError: (e) => toast(errorText(e), "error"),
+      },
+    );
   };
   const replicas = instances.filter((i) => i.role !== "standby").length;
   const deployedSomewhere = instances.some((i) => i.status !== "pending");
@@ -473,6 +484,7 @@ function ServicePage({ appId }: { appId: string }) {
                   facts={facts}
                   extras={[
                     ...(a.deploy_strategy && !swarm ? [{ id: "strategy", label: "Release strategy", icon: Rocket, hint: "How a deploy replaces the running copy.", node: <ServiceStrategy a={a} /> }] : []),
+                    ...(a.traffic && !swarm ? [{ id: "traffic", label: "Unhealthy copies", icon: HeartPulse, hint: "What endpoints do with a copy whose checks fail.", node: <UnhealthyCopies a={a} nodeNameOf={hostOf} /> }] : []),
                     { id: "triggers", label: "Deploy triggers", icon: WebhookIcon, hint: "Deploy from CI.", node: <WebhooksTab target={{ kind: "service", id: a.id }} targetName={a.name} inset /> },
                     { id: "logging", label: "Logging", icon: ScrollText, hint: "Structured log ingest.", node: <LogIngestKeys appId={a.id} appName={a.name} inset /> },
                     { id: "tags", label: "Tags", icon: Tag, hint: "Labels for search and filters.", node: <TagEditor kind="service" id={a.id} /> },

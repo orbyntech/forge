@@ -16,7 +16,7 @@ use crate::support::resolve::response_id;
 use crate::support::{DeletePrompt, confirm, confirm_delete};
 use crate::{connect, target};
 
-use crate::support::container::{by_name, show};
+use crate::support::container::{by_name, name_of, show};
 
 #[derive(ValueEnum, Serialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -235,6 +235,7 @@ pub async fn webhooks(g: &Global, cmd: WebhooksCmd) -> Result<()> {
         }
         WebhooksCmd::Delete { webhook, yes } => {
             let id = by_name(api, PATH, "webhook", &webhook).await?;
+            let webhook = name_of(api, PATH, &id, &webhook).await?;
             confirm_delete(
                 g,
                 &DeletePrompt {

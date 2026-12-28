@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -39,6 +39,7 @@ forge-analytics-worker = { path = "crates/apps/forge-analytics-worker" }
 forge-secrets = { path = "crates/services/forge-secrets" }
 forge-identity = { path = "crates/services/forge-identity" }
 forge-remote = { path = "crates/services/forge-remote" }
+forge-remote-policy = { path = "crates/services/forge-remote-policy" }
 forge-ingress = { path = "crates/services/forge-ingress" }
 forge-stacks = { path = "crates/services/forge-stacks" }
 forge-plugin-host = { path = "crates/services/forge-plugin-host" }

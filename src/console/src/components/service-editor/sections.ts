@@ -91,7 +91,7 @@ export const sectionDomId = (id: SectionId) => `service-section-${id}`;
 // ------------------------------------------------------------------ validation
 
 export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
+export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:|mesh:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
 /** A host folder or a named Docker volume, then where it is mounted (as `valid_volume` on the server). */
 export const VOL_RE = /^(\/[^:\s]*|[A-Za-z0-9][A-Za-z0-9_.-]{0,63}):\/[^:\s]*(:(ro|rw))?$/;
 /** Whether a volume binds a host folder outside `home`; a named volume is Docker's own. */
@@ -190,7 +190,7 @@ export function sectionIssues(id: SectionId, v: ServiceInput, b: BasicsState): {
       else if (/\s/.test(v.image)) errors.push("Image: no spaces.");
       break;
     case "network":
-      if (v.ports.some((p) => p && !PORT_RE.test(p))) errors.push("Ports: use host:container or ip:host:container[/udp].");
+      if (v.ports.some((p) => p && !PORT_RE.test(p))) errors.push("Ports: use host:container, ip:host:container or mesh:host:container[/udp].");
       if (v.extra_hosts.some((h) => h && !HOST_RE.test(h))) errors.push("Extra hosts: use name:ipv4 or name:host-gateway.");
       if (v.dns.some((d) => d && !ipOk(d))) errors.push("DNS servers: IP addresses only.");
       if (v.dns.filter(Boolean).length > 8) errors.push("DNS servers: at most 8.");

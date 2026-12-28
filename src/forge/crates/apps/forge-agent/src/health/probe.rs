@@ -383,7 +383,11 @@ mod tests {
         let l = tokio::net::TcpListener::bind("127.0.0.2:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
         let p = probe(json!({ "type": "tcp", "port": port }));
-        assert_eq!(plain(&p, T).await.reason, "connect_failed", "nothing listens on 127.0.0.1");
+        let o = plain(&p, T).await;
+
+        // Nothing listens on 127.0.0.1. Windows retries a refused connect for
+        // longer than the timeout.
+        assert!(!o.ok() && matches!(o.reason, "connect_failed" | "timeout"), "{o:?}");
 
         let published = BTreeMap::from([(port, "127.0.0.2".parse().unwrap())]);
         let ctx = Context { published: Some(&published), ..Context::default() };

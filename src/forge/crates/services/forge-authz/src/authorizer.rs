@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_core::access_windows::AccessTimes;
 use forge_core::ports::{Authorizer, ResourceResolver};
-use forge_core::{AccessRequest, DomainError, DomainResult, EntityRef, ResourceRef};
+use forge_core::{AccessRequest, Action, DomainError, DomainResult, EntityRef, Principal, ResourceRef, Timestamp};
 
 use crate::engine::{AuthzError, PolicyEngine};
 
@@ -75,9 +76,42 @@ impl Authorizer for CedarAuthorizer {
             })
             .collect()
     }
+
+    async fn holds_over_at(
+        &self,
+        principal: Principal,
+        actions: &[Action],
+        resource: &EntityRef,
+        at: Timestamp,
+    ) -> DomainResult<Vec<bool>> {
+        let resource = self.resolver.resolve(resource).await?;
+
+        self.engine.holds_over_at(&principal, actions, &resource, at).map_err(DomainError::internal)
+    }
+
+    async fn access_times(&self, request: &AccessRequest) -> DomainResult<AccessTimes> {
+        let resource = self.resolver.resolve(&request.resource).await?;
+
+        self.engine.access_times(&request.principal, request.action, &resource).map_err(DomainError::internal)
+    }
 }
 
 impl CedarAuthorizer {
+    /// What to tell somebody whose access would begin later: the window that
+    /// opens first.
+    fn closed_window(&self, request: &AccessRequest, resource: &ResourceRef) -> Option<String> {
+        let times = match self.engine.access_times(&request.principal, request.action, resource) {
+            Ok(t) => t,
+            Err(e) => {
+                // The denial stands; only the hint is missing.
+                tracing::warn!(error = %e, "the access windows behind a denial could not be read");
+                return None;
+            }
+        };
+
+        times.closed.into_iter().min_by_key(|c| c.next.map_or(i64::MAX, |o| o.from.0)).map(|c| c.text)
+    }
+
     /// The decision for an already-resolved resource.
     fn decide(&self, request: &AccessRequest, resource: &ResourceRef) -> DomainResult<()> {
         let resource = resource.clone();
@@ -116,7 +150,13 @@ impl CedarAuthorizer {
                 return Err(DomainError::StepUpRequired(format!("{} needs an MFA-verified sign-in", request.action)));
             }
 
-            Err(DomainError::Denied(format!("{} on {}", request.action, request.resource)))
+            let mut why = format!("{} on {}", request.action, request.resource);
+
+            if let Some(text) = self.closed_window(request, &resource) {
+                why = format!("{why}: {text}");
+            }
+
+            Err(DomainError::Denied(why))
         }
     }
 }

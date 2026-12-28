@@ -85,6 +85,12 @@ out at every assignable scope.
 | `process.manage` † | ✓ | ✓ | ✓ | | | | |
 | `network.tunnel` † | ✓ | ✓ | ✓ | ✓ | | | |
 | `network.tunnel.any` † | ✓ | ✓ | | | | | |
+| `remote.grant` † | ✓ | ✓ | | | | | |
+| `remote.rules` † | ✓ | ✓ | | | | | |
+| `remote.approve` † | ✓ | ✓ | | | | | |
+| `remote.break_glass` † | | | | | | | |
+| `remote.history` | ✓ | ✓ | | | | ✓ | |
+| `remote.replay` † | ✓ | ✓ | | | | | |
 | `server.rename` | ✓ | ✓ | ✓ | | | | |
 | `node.drain` | ✓ | ✓ | ✓ | | | | |
 | `alert.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
@@ -95,7 +101,7 @@ out at every assignable scope.
 | `package.manage` † | ✓ | ✓ | ✓ | | | | |
 | `proxy.manage` † | ✓ | ✓ | ✓ | | | | |
 | `container.manage` | ✓ | ✓ | ✓ | | | | |
-| `container.exec` | ✓ | ✓ | ✓ | | | | |
+| `container.exec` † | ✓ | ✓ | ✓ | | | | |
 | `container.inspect_env` † | ✓ | ✓ | ✓ | | | | |
 | `file.read` | ✓ | ✓ | ✓ | | | | |
 | `file.write` † | ✓ | ✓ | ✓ | | | | |

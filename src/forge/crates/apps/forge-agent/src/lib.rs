@@ -29,6 +29,8 @@ pub mod command_log;
 pub mod config;
 pub mod container_exec;
 #[cfg(unix)]
+pub mod direct_logins;
+#[cfg(unix)]
 pub mod docker;
 #[cfg(unix)]
 pub mod docker_tls;
@@ -45,6 +47,7 @@ pub mod link;
 pub mod pins;
 pub mod policy;
 mod private_file;
+pub mod privileged_accounts;
 pub mod progress;
 pub mod service;
 pub mod ssh_principals;

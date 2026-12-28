@@ -21,6 +21,11 @@ fn session(id: &str, at: i64) -> TerminalSession {
         recorded: true,
         started_at: Timestamp(at),
         ended_at: None,
+        source_ip: None,
+        login_grant: None,
+        approval: None,
+        sent: None,
+        outcome: None,
     }
 }
 

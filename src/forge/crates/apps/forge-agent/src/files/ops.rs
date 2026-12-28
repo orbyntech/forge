@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use super::{
     Budget, FileIo, FilesError, FilesResult, Fs, Kind, Meta, OS, OpError, PathLock, b64, c, copy_tree, entry, manage,
-    not_a_folder, protected, protected_tree, read_range, remove_tree, search, sha256_of, with,
+    not_a_folder, protected, protected_tree, read_range, remove_tree, search, sha256_of, with, writable,
+    writes_allowed,
 };
 
 /// Operations over one opened root.
@@ -31,6 +32,8 @@ impl<'a, F: Fs> Ops<'a, F> {
         for p in op.subtrees() {
             protected_tree(self.spec, p)?;
         }
+
+        writes_allowed(op)?;
 
         match op {
             FileOp::List { path, offset, limit, hidden, .. } => self.list(path, *offset, *limit, *hidden),
@@ -122,7 +125,7 @@ impl<'a, F: Fs> Ops<'a, F> {
 
     fn check_pair(&self, from: &[String], to: &[String]) -> FilesResult<()> {
         protected(self.spec, &FilePath::from_components(from))?;
-        protected(self.spec, &FilePath::from_components(to))
+        writable(self.spec, &FilePath::from_components(to))
     }
 
     fn list(&self, path: &FilePath, offset: u32, limit: u32, hidden: bool) -> FilesResult<Value> {
@@ -242,7 +245,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         for i in 1..=comps.len() {
             let sub = &comps[..i];
             let shown = FilePath::from_components(sub);
-            protected(self.spec, &shown)?;
+            writable(self.spec, &shown)?;
 
             match self.fs.mkdir(sub) {
                 Ok(()) => {

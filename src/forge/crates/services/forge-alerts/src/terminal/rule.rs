@@ -5,7 +5,7 @@ use forge_core::{DomainError, DomainResult};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
-use super::TERMINAL_OPEN;
+use super::{TERMINAL_OPEN, is_asked};
 
 /// Most conditions in one rule.
 const MAX_CONDITIONS: usize = 20;
@@ -114,6 +114,14 @@ impl TerminalRule {
 
         if subject == TERMINAL_OPEN && r.conditions.iter().any(of_command) {
             return Err(invalid("a rule about opening a terminal cannot look at commands"));
+        }
+
+        if is_asked(subject) {
+            return if r.conditions.is_empty() {
+                Ok(r)
+            } else {
+                Err(invalid("a rule about approvals or break-glass has no conditions; choose nodes instead"))
+            };
         }
 
         if subject != TERMINAL_OPEN && !r.conditions.iter().any(|c| c.field == Field::Command) {

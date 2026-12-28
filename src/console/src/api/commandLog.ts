@@ -17,13 +17,49 @@ export interface NamedRef {
   name: string;
 }
 
+/** The one command a session was opened for; secrets are masked. */
+interface SentCommand {
+  /** At most 4,000 characters; `truncated` when there was more. */
+  text: string;
+  /** Bytes in the whole command, as it was sent. */
+  length: number;
+  /** SHA-256 (hex) of the whole command after masking. */
+  sha256: string;
+  truncated: boolean;
+  /** It ran in a terminal (`--tty`). */
+  tty: boolean;
+}
+
+/** How a session ended. */
+interface SessionOutcome {
+  /** `exited`, `window_closed`, …; `outcomeReason` has the words. */
+  reason: string;
+  /** `null`: not known, or it was a shell. Never read it as a failure. */
+  exit_status: number | null;
+  /** Bytes sent to the command, and received from it. */
+  bytes_in: number;
+  bytes_out: number;
+  /** SHA-256 (hex) of the input; left out for a short one, which may be a password. */
+  stdin_sha256: string;
+}
+
+/** What the session showed, kept as a recording (D-337). */
+export interface SessionRecording {
+  /** 0 while the session runs. */
+  bytes: number;
+  /** Why it does not hold everything: `too_large`, `failed` or `server_stopped`; empty when it does. */
+  cut: string;
+  /** When it is deleted (epoch ms). */
+  expires_at: number | null;
+}
+
 /** One terminal somebody opened; names are the ones it had then. */
 export interface TerminalSession {
   id: string;
   user_id: string;
   person: string;
   kind: SessionKind;
-  /** `console` or `cli`. */
+  /** `console`, `cli` or `docker` (the node's Docker API). */
   client: string;
   node: NamedRef;
   /** The account on the node; empty for a container shell through the agent. */
@@ -35,8 +71,20 @@ export interface TerminalSession {
   environments: NamedRef[];
   /** Whether the node records the commands. */
   recorded: boolean;
+  /** The address the request came from; empty when not known. */
+  source_ip: string;
+  /** The id of the login grant that covered it; empty without one. */
+  login_grant: string;
+  /** The id of the request whose approval it used; empty without one. */
+  approval: string;
+  /** `null` for a shell. */
+  sent: SentCommand | null;
   started_at: number;
   ended_at: number | null;
+  /** `null` while it is open, and for entries of an older server. */
+  outcome: SessionOutcome | null;
+  /** `null` when nothing it showed is kept. */
+  recording: SessionRecording | null;
 }
 
 /** One command, with its terminal. Secrets were masked on the node. */
@@ -62,9 +110,9 @@ interface Page<T> {
   next: string | null;
 }
 
-/** What the Commands and Terminals tabs filter on (also their URL search). */
+/** What the command log's tabs filter on (also their URL search). */
 export interface CommandLogFilter {
-  /** Text in the command. Commands only. */
+  /** Text in the command; for sessions, in the command that was sent. */
   q?: string;
   /** A user id. */
   person?: string;
@@ -77,6 +125,8 @@ export interface CommandLogFilter {
   session?: string;
   /** Also commands that other commands started. Commands only. */
   started?: boolean;
+  /** Only sent commands that did not end with 0, or whose result is not known. Sessions only. */
+  failed?: boolean;
   /** A key of `AUDIT_RANGES`, `all`, or undefined for a custom window (`since`/`until`). */
   range?: string;
   since?: number;
@@ -91,6 +141,30 @@ const isKind = (v: unknown): v is SessionKind => SESSION_KINDS.some((k) => k ===
 function normRef(v: unknown): NamedRef | null {
   const r = rec(v);
   return str(r.id) ? { id: str(r.id), name: str(r.name) || str(r.id).slice(0, 8) } : null;
+}
+
+function normSent(v: unknown): SentCommand | null {
+  if (!v) return null;
+  const s = rec(v);
+  return { text: str(s.text), length: num(s.length), sha256: str(s.sha256), truncated: s.truncated === true, tty: s.tty === true };
+}
+
+function normOutcome(v: unknown): SessionOutcome | null {
+  if (!v) return null;
+  const o = rec(v);
+  return {
+    reason: str(o.reason),
+    exit_status: typeof o.exit_status === "number" && Number.isFinite(o.exit_status) ? o.exit_status : null,
+    bytes_in: num(o.bytes_in),
+    bytes_out: num(o.bytes_out),
+    stdin_sha256: str(o.stdin_sha256),
+  };
+}
+
+function normRecording(v: unknown): SessionRecording | null {
+  if (!v) return null;
+  const r = rec(v);
+  return { bytes: num(r.bytes), cut: str(r.cut), expires_at: num(r.expires_at) || null };
 }
 
 /** Defaults every field, so a partial answer cannot break the page. */
@@ -108,8 +182,14 @@ export function normSession(v: unknown): TerminalSession {
     service: normRef(s.service),
     environments: (Array.isArray(s.environments) ? s.environments : []).flatMap((e) => normRef(e) ?? []),
     recorded: s.recorded === true,
+    source_ip: str(s.source_ip),
+    login_grant: str(s.login_grant),
+    approval: str(s.approval),
+    sent: normSent(s.sent),
     started_at: num(s.started_at),
     ended_at: num(s.ended_at) || null,
+    outcome: normOutcome(s.outcome),
+    recording: normRecording(s.recording),
   };
 }
 
@@ -131,7 +211,7 @@ export function normCommand(v: unknown): CommandRow {
 }
 
 /** Parses the page's URL search; unknown values are dropped. The default window is 24 hours, or all time for one terminal. */
-export function parseCommandLogSearch(s: { q?: string; person?: string; node?: string; env?: string; kind?: string; session?: string; started?: boolean; range?: string; since?: number; until?: number }): CommandLogFilter {
+export function parseCommandLogSearch(s: { q?: string; person?: string; node?: string; env?: string; kind?: string; session?: string; started?: boolean; failed?: boolean; range?: string; since?: number; until?: number }): CommandLogFilter {
   const range = s.range === "all" || AUDIT_RANGES.some((r) => r.key === s.range) ? s.range : undefined;
   return {
     q: s.q || undefined,
@@ -141,6 +221,7 @@ export function parseCommandLogSearch(s: { q?: string; person?: string; node?: s
     kind: isKind(s.kind) ? s.kind : undefined,
     session: s.session || undefined,
     started: s.started || undefined,
+    failed: s.failed || undefined,
     range: range ?? (s.since || s.until ? undefined : s.session ? "all" : "24h"),
     since: range ? undefined : s.since,
     until: range ? undefined : s.until,
@@ -162,17 +243,16 @@ export function commandLogParams(what: "sessions" | "commands", f: CommandLogFil
   put("environment", f.env);
   put("kind", f.kind);
   put("session", f.session);
-  if (what === "commands") {
-    put("q", f.q?.trim());
-    if (f.started) p.set("started", "true");
-  }
+  put("q", f.q?.trim());
+  if (what === "commands" && f.started) p.set("started", "true");
+  if (what === "sessions" && f.failed) p.set("failed", "true");
   put("before", before);
   return p.toString();
 }
 
 const commandLogKeys = {
   list: (what: "sessions" | "commands", f: CommandLogFilter) =>
-    ["command-log", what, f.q?.trim() ?? "", f.person ?? "", f.node ?? "", f.env ?? "", f.kind ?? "", f.session ?? "", !!f.started, f.range ?? "", f.since ?? 0, f.until ?? 0] as const,
+    ["command-log", what, f.q?.trim() ?? "", f.person ?? "", f.node ?? "", f.env ?? "", f.kind ?? "", f.session ?? "", !!f.started, !!f.failed, f.range ?? "", f.since ?? 0, f.until ?? 0] as const,
   session: (id: string | undefined) => ["command-log", "session", id ?? ""] as const,
 };
 
@@ -196,8 +276,8 @@ function usePages<T>(what: "sessions" | "commands", queryKey: QueryKey, f: Comma
 /** Matching commands, newest first; `live` polls every 5 s. */
 export const useCommands = (f: CommandLogFilter, live: boolean) => usePages("commands", commandLogKeys.list("commands", f), f, normCommand, live ? 5_000 : false);
 
-/** Matching terminals, newest first; refreshed so that open ones show their end. */
-export const useTerminalSessions = (f: CommandLogFilter) => usePages("sessions", commandLogKeys.list("sessions", f), f, normSession, 30_000);
+/** Matching terminals, newest first; refreshed so that open ones show their end, and every 5 s with `live`. */
+export const useTerminalSessions = (f: CommandLogFilter, live = false) => usePages("sessions", commandLogKeys.list("sessions", f), f, normSession, live ? 5_000 : 30_000);
 
 /** One terminal by id; null when the log does not have it. */
 export const useTerminalSession = (id: string | undefined) =>

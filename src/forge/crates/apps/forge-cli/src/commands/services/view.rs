@@ -26,6 +26,14 @@ pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
     }
 }
 
+/// The service's own name, for a question about it; `given` (what the person
+/// passed, perhaps an id) when the server sent none.
+pub(crate) fn service_name(a: &Value, given: &str) -> String {
+    let name = a["name"].as_str().or_else(|| a["app"]["name"].as_str());
+
+    name.unwrap_or(given).to_owned()
+}
+
 pub(crate) fn service_id(a: &Value) -> String {
     a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned()
 }

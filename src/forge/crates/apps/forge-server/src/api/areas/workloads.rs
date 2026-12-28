@@ -54,6 +54,10 @@ pub struct WorkloadsArea {
     pub stack_plans: Arc<dyn forge_core::stacks::StackPlans>,
     /// The service and stack tag watches' ports; the loop runs on them.
     pub tag_watch: crate::tag_watch::TagWatchPorts,
+    /// Cross-area: takes unhealthy copies out of the endpoints (D-330).
+    pub unhealthy: Arc<forge_ingress::unhealthy::UnhealthyCopies>,
+    /// Cross-area: whether a node has what a service names (D-331).
+    pub node_fit: forge_nodes::node_fit::NodeFit,
     /// Cross-area: Swarm membership (nodes), to deploy through a manager.
     pub swarm: Arc<SwarmService>,
     /// Cross-area: the analytics maps (telemetry), refreshed after an edit.

@@ -4,11 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_command_log::recordings::Recordings;
 use forge_command_log::{CommandLog, Places, Reported};
 use forge_core::command_log::{ContainerIdentity, ContainerLookup};
 use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
 use forge_nodes::node_rpc::NodeRpc;
 use forge_proto::messages::{ContainerAction, MAX_SESSION_COMMANDS, SessionCommand};
+use forge_secrets::Envelope;
 
 use crate::platform::Platform;
 
@@ -66,10 +68,20 @@ pub(crate) fn rules(p: &Platform) -> forge_alerts::terminal::TerminalRules {
     }
 }
 
-pub(crate) fn log(p: &Platform, rpc: NodeRpc) -> Arc<CommandLog> {
+pub(crate) fn log(p: &Platform, rpc: NodeRpc, envelope: Envelope) -> Arc<CommandLog> {
     let store = Arc::new(p.store.clone());
 
+    let recordings = Recordings {
+        folder: p.config.data_dir.join("recordings"),
+        envelope,
+        known: store.clone(),
+        settings: store.clone(),
+        alarms: Arc::new(rules(p)),
+        clock: p.clock.clone(),
+    };
+
     Arc::new(CommandLog {
+        recordings,
         log: store.clone(),
         places: Places { servers: store.clone(), services: store.clone(), stacks: store.clone(), tenancy: store },
         containers: Arc::new(NodeContainers(rpc)),

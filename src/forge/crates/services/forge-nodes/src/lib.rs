@@ -23,6 +23,7 @@ pub mod jobs;
 pub mod mesh;
 pub mod names;
 pub mod node_addresses;
+pub mod node_fit;
 pub mod node_logins;
 pub mod node_rpc;
 pub mod onboarding;

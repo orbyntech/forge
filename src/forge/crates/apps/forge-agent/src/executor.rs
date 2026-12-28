@@ -14,6 +14,10 @@ use crate::service::ServiceManager;
 
 /// Package recipes can take a while (downloads, database initialisation).
 pub(crate) const PACKAGE_TIMEOUT: Duration = Duration::from_secs(50 * 60);
+/// How long after its start the agent expects that the helper, which starts
+/// with it, may not be there yet; and how long it then waits.
+const STARTING: Duration = Duration::from_secs(120);
+const HELPER_START: Duration = Duration::from_secs(15);
 /// Large copies, moves to the trash and commit hashing can take minutes;
 /// file commands run in the background, so this never holds the link.
 const FILES_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -161,10 +165,20 @@ impl LocalExecutor {
         match cmd {
             Command::Ping(_) => Ok(json!({ "pong": true, "uptime_secs": self.started.elapsed().as_secs() })),
             Command::CollectFacts(_) => {
+                // Both start together, and the first question comes at once.
+                if self.started.elapsed() < STARTING {
+                    crate::helper::wait_until_up(HELPER_START).await;
+                }
+
                 let (caps, helper_ok) = helper_capabilities().await;
                 Ok(json!({
                 // Accounts the browser terminal can log in as (D-078).
                 "login_accounts": login_accounts().await,
+                // Those that are root in practice (D-333); absent when the
+                // helper does not say.
+                "privileged_accounts": asked(&HelperRequest::PrivilegedAccounts {}).await,
+                // Those that can log in without Forge (D-338); absent likewise.
+                "direct_logins": asked(&HelperRequest::DirectLogins {}).await,
                 "hostname": sysinfo::System::host_name(),
                 "os": std::env::consts::OS,
                 "os_version": sysinfo::System::long_os_version(),
@@ -186,6 +200,8 @@ impl LocalExecutor {
                 // IPv4 interface addresses the node is reachable on (shown
                 // in the console; tunnels may dial them, D-100).
                 "interfaces": interface_addresses(),
+                // Every address a container port can be published on (D-331).
+                "addresses": all_addresses(),
                 // Container shells through the helper, no terminal account
                 // (D-114), and whether the node can update its own agent.
                 "container_exec": caps.container_exec,
@@ -301,6 +317,17 @@ async fn login_accounts() -> Vec<String> {
     }
 }
 
+/// What the helper says about this node's accounts. `None`: unknown.
+async fn asked(about: &HelperRequest) -> Option<Value> {
+    if !cfg!(unix) {
+        return None;
+    }
+
+    let r = crate::helper::call(about, Duration::from_secs(30)).await;
+
+    r.data.filter(|_| r.ok)
+}
+
 /// What the helper can do, asked once per fact collection: container
 /// shells (D-114: Linux and a helper that verifies commands with its own
 /// pin) and self-update. An unreachable, unpinned or older helper says no
@@ -393,6 +420,17 @@ fn interface_addresses() -> Vec<Value> {
         })
         .collect();
     out.sort_by_key(ToString::to_string);
+
+    out
+}
+
+/// Every address of every interface of the node.
+fn all_addresses() -> Vec<String> {
+    let nets = sysinfo::Networks::new_with_refreshed_list();
+    let mut out: Vec<String> =
+        nets.values().flat_map(|d| d.ip_networks().iter().map(|n| n.addr.to_canonical().to_string())).collect();
+    out.sort_unstable();
+    out.dedup();
 
     out
 }

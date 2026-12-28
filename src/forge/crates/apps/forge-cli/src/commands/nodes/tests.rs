@@ -133,3 +133,31 @@ fn connectivity_takes_a_node_or_a_cluster() {
     assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "--probe"]).is_err());
     assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "lab-b", "--cluster", "lab"]).is_err());
 }
+
+#[test]
+fn a_rule_is_built_from_flags() {
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        cmd: ExecRulesCmd,
+    }
+
+    let parse = |words: &[&str]| Cli::try_parse_from(["x", "add", "Restarts"].iter().chain(words));
+
+    let body = |words: &[&str]| match parse(words).map(|c| c.cmd) {
+        Ok(ExecRulesCmd::Add(a)) => rule_body(*a, "workspace:w1".into()).unwrap(),
+        _ => Value::Null,
+    };
+
+    let v = body(&["--result", "approve", "--program", "systemctl", "--arguments", "^stop ", "--protected"]);
+    assert_eq!(v["matches"], json!({"kind": "program", "names": ["systemctl"], "arguments": "^stop "}));
+    assert_eq!((&v["protected_only"], &v["enabled"]), (&json!(true), &json!(true)));
+
+    let v = body(&["--result", "block", "--any", "--hours", "18:00-08:00", "--zone", "UTC", "--days", "sat-sun"]);
+    assert_eq!((&v["matches"]["kind"], &v["hours"]["days"]), (&json!("any"), &json!(["sat", "sun"])));
+
+    assert!(parse(&["--result", "block"]).is_err(), "it must match something");
+    assert!(parse(&["--result", "block", "--any", "--shells"]).is_err(), "and only one thing");
+}

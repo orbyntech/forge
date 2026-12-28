@@ -120,8 +120,10 @@ pub async fn vault(g: &Global, cmd: VaultCmd) -> Result<()> {
             }
         }
         VaultCmd::Delete { item, yes } => {
-            let id = id_of(&resolve(&mut api, base, "", &["name"], "vault item", &item).await?);
-            confirm_delete(g, &DeletePrompt { what: &format!("Delete vault item {item}?"), expected: &item, yes })?;
+            let found = resolve(&mut api, base, "", &["name"], "vault item", &item).await?;
+            let id = id_of(&found);
+            let name = found["name"].as_str().unwrap_or(&item);
+            confirm_delete(g, &DeletePrompt { what: &format!("Delete vault item {name}?"), expected: name, yes })?;
             show(g, &api.call(Method::DELETE, &format!("{base}/{id}"), None).await?, None)
         }
     }

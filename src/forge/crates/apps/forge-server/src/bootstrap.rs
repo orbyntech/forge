@@ -57,16 +57,18 @@ pub async fn init_admin(
         created_at: state.clock.now(),
     };
     state.store.create_workspace(&org).await?;
+    let actor = format!("user:{}", user.id);
+    let grant = state.remote.logins.grant_starter(user.id, org.id, &actor).await?;
     state
         .audit
         .append(
             AuditEvent::new(
-                format!("user:{}", user.id),
+                actor,
                 forge_core::audit_actions::PLATFORM_INIT,
                 EntityRef::platform(),
                 AuditOutcome::Success,
             )
-            .with_details(json!({ "admin": user.login(), "default_org": org.id })),
+            .with_details(json!({ "admin": user.login(), "default_org": org.id, "login_grant": grant.id })),
         )
         .await?;
 

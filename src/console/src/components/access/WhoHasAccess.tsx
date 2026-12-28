@@ -4,9 +4,11 @@
 import { UserRound, UsersRound } from "lucide-react";
 import { useState } from "react";
 
+import type { Assignment } from "../../api/accessControl";
 import { Badge, Modal, ago, time } from "../ui";
 import type { AccessModel, Principal } from "./model";
 import { ancestorsOf, ScopeLabel, ScopePicker, type ScopeIndex } from "./scopes";
+import { WindowPill } from "./WindowParts";
 
 interface Row {
   key: string;
@@ -14,7 +16,7 @@ interface Row {
   name: string;
   role: string;
   via: string;
-  expires: number | null;
+  a: Assignment;
 }
 
 export function WhoHasAccess({
@@ -40,12 +42,12 @@ export function WhoHasAccess({
       for (const a of model.byScope.get(k) ?? []) {
         const role = model.profileById.get(a.profile_id)?.name ?? a.profile_id.slice(0, 8);
         const from = k === scope ? "here" : `from ${idx.byKey.get(k)?.name ?? k}`;
-        if (a.user_id) rows.push({ key: `${a.id}:u`, principal: { kind: "user", id: a.user_id }, name: userName(a.user_id), role, via: from, expires: a.expires_at });
+        if (a.user_id) rows.push({ key: `${a.id}:u`, principal: { kind: "user", id: a.user_id }, name: userName(a.user_id), role, via: from, a });
         if (a.group_id) {
           const g = model.groupById.get(a.group_id);
           const gname = g?.name ?? a.group_id.slice(0, 8);
-          rows.push({ key: `${a.id}:g`, principal: { kind: "group", id: a.group_id }, name: gname, role, via: from, expires: a.expires_at });
-          for (const m of g?.members ?? []) rows.push({ key: `${a.id}:${m}`, principal: { kind: "user", id: m }, name: userName(m), role, via: `via group ${gname}, ${from}`, expires: a.expires_at });
+          rows.push({ key: `${a.id}:g`, principal: { kind: "group", id: a.group_id }, name: gname, role, via: from, a });
+          for (const m of g?.members ?? []) rows.push({ key: `${a.id}:${m}`, principal: { kind: "user", id: m }, name: userName(m), role, via: `via group ${gname}, ${from}`, a });
         }
       }
     }
@@ -81,9 +83,10 @@ export function WhoHasAccess({
                       <span className="min-w-0 flex-1 truncate text-xs text-muted" title={r.via}>
                         {r.via}
                       </span>
-                      {r.expires && (
-                        <span className="shrink-0 text-2xs text-warn" title={time(r.expires)}>
-                          expires {ago(r.expires)}
+                      <WindowPill a={r.a} />
+                      {r.a.expires_at && (
+                        <span className="shrink-0 text-2xs text-warn" title={time(r.a.expires_at)}>
+                          expires {ago(r.a.expires_at)}
                         </span>
                       )}
                     </li>

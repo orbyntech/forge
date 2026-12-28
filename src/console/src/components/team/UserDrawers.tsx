@@ -14,10 +14,13 @@ import { ROLES, roleLabel, useScopes } from "./roles";
 
 const NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{2,63}";
 
-function Foot({ form, busy, label, onCancel, disabled }: { form: string; busy: boolean; label: string; onCancel: () => void; disabled?: boolean }) {
+/** Drawer footer: Cancel and the submit button of `form`. `note` says why it is disabled. */
+export function Foot({ form, busy, label, onCancel, disabled, note }: { form: string; busy: boolean; label: string; onCancel: () => void; disabled?: boolean; note?: string | null }) {
   return (
     <>
-      <span className="grow" />
+      <span className="grow trunc xs muted" title={note ?? undefined}>
+        {note}
+      </span>
       <button type="button" className="btn" onClick={onCancel}>
         Cancel
       </button>

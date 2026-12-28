@@ -196,6 +196,7 @@ Everything stateful lives in `data_dir` (`/var/lib/forge`, or
 | `keys/ssh_user_ca`, `keys/sftp_host_ed25519` | Terminal certificate authority and SFTP gateway host key | **Critical** |
 | `pki/ca.key`, `pki/ca.crt` | Internal CA | **Critical** (key) |
 | `plugins/` | Verified plugin artifacts | Medium |
+| `recordings/` | [Recordings of terminals](/docs/guides/watch-terminals/#watch-a-recording), encrypted | High |
 | `backups/` | Database copies taken before each update | High |
 
 The keys matter as much as the database. Secrets in the database are

@@ -608,6 +608,15 @@ forge access assignments add [OPTIONS] <USER> <PROFILE> <SCOPE>
 | `<profile>` | id or name | — | yes | The access profile, by id or by name | `"UAT support"` |
 | `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id>` (node) or `service:<id>`. Only a cluster takes a name | `cluster:uat` |
 | `--expires-in-minutes <EXPIRES_IN_MINUTES>` | integer, minutes | never | no | Stop granting after this long, 1–525600. Removed within 30 seconds of expiring | `--expires-in-minutes 480` |
+| `--window <HH:MM-HH:MM>` | hours | always | no | Grant only in these hours. An end at or before the start is on the next day. Needs `--window-name` and `--zone` | `--window 00:00-03:00` |
+| `--window-name <WINDOW_NAME>` | string, 1–80 characters | — | with `--window` | What the window is for | `--window-name "Night maintenance"` |
+| `--zone <ZONE>` | IANA time zone | — | with `--window` | The zone the hours are in | `--zone Europe/Amsterdam` |
+| `--days <DAYS>` | days | every day | no | Days on which it opens, as a list or a range | `--days mon-fri` |
+| `--first-day <FIRST_DAY>` | `YYYY-MM-DD` | — | no | First day on which it opens | `--first-day 2027-01-31` |
+| `--last-day <LAST_DAY>` | `YYYY-MM-DD` | — | no | Last day on which it opens | `--last-day 2027-01-31` |
+| `--finish-minutes <FINISH_MINUTES>` | integer, 0–240 | `15` | no | Minutes a command that runs when the window closes may go on | `--finish-minutes 0` |
+| `--reason-required` | flag | off | no | Asks for a reason for every shell and command in the window | `--reason-required` |
+| `--skip-approval` | flag | off | no | Command rules that ask for an approval do not hold in the window. Needs `remote.rules` on the scope | `--skip-approval` |
 | `--group` | flag | off | no | The first argument names a group; every member gets the profile | `--group` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
@@ -617,6 +626,8 @@ forge access assignments add [OPTIONS] <USER> <PROFILE> <SCOPE>
 forge access assignments add alice "UAT support" cluster:uat --yes
 # Temporary access for a night shift
 forge access assignments add bob Operator environment:<environment-id> --expires-in-minutes 480 --yes
+# Only at night
+forge access assignments add ann Operator server:<node-id> --window 00:00-03:00 --window-name "Night maintenance" --zone Europe/Amsterdam --yes
 # Every member of a group, at one project (all its environments)
 forge access assignments add uat-oncall "UAT support" project:<project-id> --group --yes
 # One service only
@@ -625,7 +636,7 @@ forge access assignments add alice "Service restarter" service:<service-id> --ye
 
 **Output**
 
-Prints the assignment (`id`, `user_id`, `group_id`, `profile_id`, `scope`, `expires_at`, `created_by`, `created_at`). Exactly one of `user_id` and `group_id` is set; the other is `null`.
+Prints the assignment (`id`, `user_id`, `group_id`, `profile_id`, `scope`, `expires_at`, `window`, `window_status`, `created_by`, `created_at`). Exactly one of `user_id` and `group_id` is set; the other is `null`.
 
 Exit codes:
 
@@ -894,6 +905,7 @@ forge access effective [OPTIONS] <USER> <SCOPE>
 | `<user>` | username, email or id | — | yes | The user to check. The server looks a username or email up, so an **Admin** of the workspace can name the user | `alice` |
 | `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>` | `service:<service-id>` |
 | `--allowed` | flag | off | no | List only the allowed actions | `--allowed` |
+| `--at <AT>` | time with zone, or epoch ms | now | no | The access at this time, with the [windows](/docs/guides/access-windows/) that are open then | `--at 2027-01-31T01:00:00Z` |
 
 **Examples**
 
@@ -912,6 +924,7 @@ $ forge -o json access effective alice service:<service-id> --allowed
   "result": {
     "user_id": "<user-id>",
     "scope": { "kind": "service", "id": "<service-id>" },
+    "at": 1798455470837,
     "actions": [
       { "action": "view", "allowed": true },
       { "action": "job.create", "allowed": true },
@@ -925,7 +938,8 @@ $ forge -o json access effective alice service:<service-id> --allowed
         "scope": { "kind": "service", "id": "<service-id>" },
         "via": "direct",
         "group_id": null,
-        "group_name": null
+        "group_name": null,
+        "open": true
       }
     ]
   },
@@ -933,7 +947,10 @@ $ forge -o json access effective alice service:<service-id> --allowed
 }
 ```
 
-`via` is `direct` or `group`. `sources` lists access profile assignments on the scope or above it; role bindings count in `actions` but are not listed. Shape from the server's schema; not captured on a live system.
+`at` is the time the answer is for. An assignment with a
+[window](/docs/guides/access-windows/) also has `window`; `open` is `false`
+while that window is closed, and the assignment then gives nothing. `via` is
+`direct` or `group`. `sources` lists access profile assignments on the scope or above it; role bindings count in `actions` but are not listed. Shape from the server's schema; not captured on a live system.
 
 Exit codes:
 

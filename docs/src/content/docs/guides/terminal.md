@@ -66,8 +66,10 @@ audited as `server.logins.update`. To replace the list through the API, send
 `PUT /api/v1/servers/<node-id>/logins` with `{"logins": ["deploy", "ops"]}`.
 
 :::caution
-The saved list is a convenience, not a grant. Opening the session still needs
-`terminal.open` on the node (and MFA), and the account must exist on the node.
+The saved list is a convenience, not a grant. Opening the session needs
+`terminal.open` on the node (and MFA), a
+[login grant](/docs/guides/node-access/) for the account once grants are
+enforced, and the account must exist on the node.
 :::
 
 ### Which accounts the list offers

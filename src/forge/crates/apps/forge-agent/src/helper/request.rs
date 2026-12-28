@@ -80,6 +80,14 @@ pub enum HelperRequest {
     /// Accounts a terminal can log in as (`crate::terminal_accounts`).
     /// Read-only, so the agent may ask without a signed command.
     LoginAccounts {},
+    /// Which of those accounts are root in practice
+    /// (`crate::privileged_accounts`). Read-only, so the agent may ask
+    /// without a signed command.
+    PrivilegedAccounts {},
+    /// Which accounts can log in without Forge (`crate::direct_logins`): a
+    /// number of keys and whether a password works. Read-only, so the agent
+    /// may ask without a signed command.
+    DirectLogins {},
     /// Whether a Forge app container runs, for its default health check
     /// (D-085). Read-only and limited to `forge-app-*` names, returning only
     /// `{id, running, status, health}`, so the agent may ask without a signed

@@ -55,17 +55,24 @@ fires there. `node-rebooted` resolves by itself ten minutes after the boot.
 
 ## Terminal templates
 
-Scope `servers`. Each has one condition, `include_started` and `show_command`
+Scope `servers`. Each but the first three has one condition, `include_started` and `show_command`
 off, and `quiet_minutes` `15`. See
 [See and watch terminal commands](/docs/guides/watch-terminals/).
 
 | ID | Name | Severity | Subject | Condition |
 | --- | --- | --- | --- | --- |
+| `remote-request` | Approval needed | warning | `terminal.request` | A command or shell waits for somebody's approval |
+| `break-glass` | Break-glass used | critical | `terminal.break_glass` | Somebody went past the approvals. Open until somebody else reviewed it |
+| `terminal-unrecorded` | Session not recorded | major | `terminal.unrecorded` | A session that should be recorded is not: the recording failed or reached its limit |
 | `terminal-production` | Terminal in production | info | `terminal.open` | `environment` has the word `prod`, `production`, `prd` or `live` |
 | `terminal-root` | Terminal as root | warning | `terminal.open` | `login` is `root` |
 | `command-destructive` | Destructive command | major | `terminal.command` | `rm` with `-r`, `mkfs`, `wipefs`, `shred`, `blkdiscard`, `dd` to a device, `docker` `prune` or `rm` of volumes, images and containers, or `DROP DATABASE` or `DROP TABLE` |
 | `command-stops-service` | Service stopped by hand | warning | `terminal.command` | `systemctl` or `service` stops or disables a unit, `docker` stops, kills or removes a container, or the node is restarted |
 | `command-access` | Accounts or access changed | warning | `terminal.command` | Users, groups, passwords, `sudo` rules or `authorized_keys` |
+
+`remote-request`, `break-glass` and `terminal-unrecorded` have no condition. Forge adds each of them
+as a rule the first time a [rule for commands](/docs/guides/command-rules/)
+needs it; disable the rule to hear nothing.
 
 The patterns catch common forms, not every way to do the same thing.
 `forge alerts templates` prints them in full.

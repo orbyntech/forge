@@ -8,6 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_core::model::AgentStatus;
 use forge_core::ports::{Authorizer, CertificateRepository, ServerRepository, SiteRepository};
+use forge_core::tags::FactsRepository;
 use forge_core::{AccessRequest, Action, Clock, EntityKind, EntityRef, ServerId};
 use forge_jobs::{JobHandler, StepContext, StepError};
 use forge_proto::messages::{
@@ -31,6 +32,8 @@ pub struct AgentCommandJob {
     pub certificates: Arc<dyn CertificateRepository>,
     /// Sites, to check that an uploaded key goes only to the site's edges.
     pub sites: Arc<dyn SiteRepository>,
+    /// Where `collect_facts` saves its answer.
+    pub facts: Arc<dyn FactsRepository>,
     /// Re-checks `certificate.use` on the workspace before a key is unsealed.
     pub authz: Arc<dyn Authorizer>,
     pub envelope: forge_secrets::Envelope,
@@ -328,7 +331,7 @@ impl AgentCommandJob {
 /// runner before every step.
 #[must_use]
 pub fn required_action(payload: &Value) -> Action {
-    match payload.pointer("/command/type").and_then(Value::as_str) {
+    match command_type(payload) {
         Some("ping" | "collect_facts" | "service_status" | "probe") => Action::ServerManage,
         Some("dns") => match payload.pointer("/command/op/op").and_then(Value::as_str) {
             Some("zones" | "records") => Action::ServerManage,
@@ -371,6 +374,10 @@ pub fn required_action(payload: &Value) -> Action {
         },
         _ => Action::ServerCommand,
     }
+}
+
+fn command_type(payload: &Value) -> Option<&str> {
+    payload.pointer("/command/type").and_then(Value::as_str)
 }
 
 /// How long the job waits for the node's answer. Image pulls and site
@@ -430,7 +437,7 @@ impl JobHandler for AgentCommandJob {
                 // container network) is an answer, not a failure: the job
                 // engine keeps no state for failed jobs, and the reconciler
                 // needs the code to stop retrying (D-172).
-                let fabric = ctx.job.payload.pointer("/command/type").and_then(Value::as_str) == Some("fabric");
+                let fabric = command_type(&ctx.job.payload) == Some("fabric");
 
                 if !result.ok && fabric && !result.error_code.is_empty() {
                     ctx.set_state(
@@ -446,6 +453,16 @@ impl JobHandler for AgentCommandJob {
                 }
 
                 let mut output: Value = serde_json::from_str(&result.output).unwrap_or(Value::String(result.output));
+
+                if command_type(&ctx.job.payload) == Some("collect_facts") && output.is_object() {
+                    let server = Self::server_id(ctx)?;
+                    let saved = crate::facts::save(self.facts.as_ref(), server, output.clone(), self.clock.now()).await;
+                    saved.map_err(|e| StepError::Retryable(e.to_string()))?;
+
+                    // Who can log in without Forge is not for everybody who
+                    // may see the job (D-338).
+                    output.as_object_mut().and_then(|o| o.remove("direct_logins"));
+                }
 
                 // Revealed environment values never reach the job table.
                 if let Some(secret) = split_transient(&ctx.job.payload, &mut output) {

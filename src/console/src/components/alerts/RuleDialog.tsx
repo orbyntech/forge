@@ -11,7 +11,10 @@ import {
   type RuleScopeKind,
   type RuleSpec,
   type Severity,
+  APPROVAL_NEEDED,
+  SESSION_UNRECORDED,
   TERMINAL_OPEN,
+  isAskedSubject,
   isTerminalSubject,
   subjectInfo,
   subjectName,
@@ -761,11 +764,17 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
 
         <Step n={4} title="Recovery" hint="When the alarm clears" icon={LifeBuoy} tone="ok" done={done.rec}>
           {event ? (
-            f.subject === TERMINAL_OPEN ? (
-              <p className="text-xs text-muted">The alarm resolves when the terminal ends.</p>
+            f.subject === TERMINAL_OPEN || (isAskedSubject(f.subject) && f.subject !== SESSION_UNRECORDED) ? (
+              <p className="text-xs text-muted">
+                {f.subject === TERMINAL_OPEN
+                  ? "The alarm resolves when the terminal ends."
+                  : f.subject === APPROVAL_NEEDED
+                    ? "The alarm resolves when the request is decided, taken back or runs out."
+                    : "The alarm resolves when somebody else reviews it."}
+              </p>
             ) : (
-              <Field label="Resolve after this many quiet minutes" hint="The alarm resolves when this many minutes pass without another match in the same terminal; 1 to 1440.">
-                <Input inputMode="numeric" className="w-24 tabular-nums" value={f.terminal.quiet} onChange={(e) => set({ terminal: { ...f.terminal, quiet: e.target.value } })} />
+              <Field label={f.subject === SESSION_UNRECORDED ? "Resolve after this many minutes" : "Resolve after this many quiet minutes"} hint={f.subject === SESSION_UNRECORDED ? "The session goes on without a recording, so the alarm resolves by itself; 1 to 1440." : "The alarm resolves when this many minutes pass without another match in the same terminal; 1 to 1440."}>
+                <Input inputMode="numeric" className="block w-24 tabular-nums" value={f.terminal.quiet} onChange={(e) => set({ terminal: { ...f.terminal, quiet: e.target.value } })} />
               </Field>
             )
           ) : (

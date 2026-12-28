@@ -29,6 +29,11 @@ describe("navigation gates", () => {
     expect(capAllowed(gateOf("/approvals"), NONE())).toBe(true);
   });
 
+  it("opens the audit page for its log or for the history of commands", () => {
+    expect(menu("audit_view")).toEqual(menu("history_view"));
+    expect([caps("audit_view"), caps("history_view"), NONE()].map((c) => capAllowed(gateOf("/audit"), c))).toEqual([true, true, false]);
+  });
+
   it("starts on Logs only when there is nothing else", () => {
     expect(landingPage(caps("logs_view", "approvals"))).toBe("/logs");
     expect(landingPage(caps("logs_view", "services_view"))).toBe("/");

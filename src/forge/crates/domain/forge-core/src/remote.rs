@@ -92,6 +92,17 @@ pub trait RemoteSession: Send + Sync {
     /// and stderr apart, then the exit status. The writer feeds stdin
     /// (`close` sends end-of-file); `resize` does nothing.
     async fn exec_stream(&self, command: &str) -> DomainResult<(Box<dyn ExecReader>, Box<dyn ShellWriter>)>;
+    /// [`Self::exec_stream`] on a pseudo-terminal: everything arrives as
+    /// stdout, and `resize` works.
+    async fn exec_tty(
+        &self,
+        term: &str,
+        size: TermSize,
+        command: &str,
+    ) -> DomainResult<(Box<dyn ExecReader>, Box<dyn ShellWriter>)> {
+        let _ = (term, size, command);
+        Err(crate::error::DomainError::Invalid("interactive commands are not supported by this connector".into()))
+    }
     async fn close(self: Box<Self>);
 }
 

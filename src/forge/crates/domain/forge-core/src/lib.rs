@@ -6,6 +6,7 @@
 //! abstractions, never on concrete adapters (dependency inversion).
 
 pub mod access;
+pub mod access_windows;
 pub mod activity;
 pub mod alert_stats;
 pub mod alerts;
@@ -29,6 +30,7 @@ pub mod ingress;
 pub mod log_formats;
 pub mod log_signals;
 pub mod log_text;
+pub mod login_grants;
 pub mod logs;
 pub mod mail;
 pub mod mail_brand;
@@ -47,7 +49,10 @@ pub mod ports;
 pub mod public_address;
 pub mod registries;
 pub mod remote;
+pub mod remote_requests;
+pub mod remote_rules;
 pub mod reserved_ports;
+pub mod service_traffic;
 pub mod shown_time;
 pub mod sign_in;
 pub mod silences;
@@ -55,6 +60,7 @@ pub mod spool;
 pub mod stacks;
 pub mod swarm;
 pub mod tags;
+pub mod terminal_recordings;
 pub mod time_buckets;
 pub mod tunnels;
 pub mod webhooks;

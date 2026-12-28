@@ -74,7 +74,7 @@ impl Processes for Node {
 fn signed_in() -> (Node, Tracker<Node>) {
     let n = Node::default();
     n.run(10, 1, 10, &["/usr/sbin/sshd-session"]);
-    n.run(11, 10, 10, &[HELPER, "ssh-principals", "ann", &format!("forge:user:7:node:{S}")]);
+    n.run(11, 10, 10, &[HELPER, "ssh-principals", "ann", &format!("forge:user:7:node:ann@example.com:{S}")]);
 
     // sshd asks with the rights of `nobody`.
     n.0.borrow_mut().get_mut(&10).unwrap().acts_as = Some(65_534);
@@ -183,8 +183,41 @@ fn a_flood_is_counted_instead_of_recorded() {
 #[test]
 fn ended_and_reused_processes_are_forgotten() {
     let (n, mut t) = signed_in();
-    t.exited(20);
-    t.exited(10);
+    assert!(t.exited(20, 0).is_none());
+    assert!(t.exited(10, 0).is_none(), "nothing was missed");
     assert!(t.members.is_empty() && t.budgets.is_empty());
     assert!(step(&n, &mut t, 30, 20, 30, &["ls"]).is_none());
+}
+
+/// 0.1.5 lost these without a trace in the first terminal after a restart.
+#[test]
+fn a_command_that_ended_too_soon_is_counted() {
+    let (n, mut t) = signed_in();
+
+    // `true`: gone before its fork was handled.
+    t.forked(20, 30);
+    assert!(t.executed(30, 0).is_none());
+    assert!(t.exited(30, 0).is_none());
+    assert_eq!(step(&n, &mut t, 31, 20, 31, &["ls"]).unwrap().skipped, 1);
+    assert!(t.exited(31, 0).is_none());
+
+    // The last command of the terminal has none after it to say so.
+    t.forked(20, 32);
+    assert!(t.executed(32, 0).is_none());
+
+    for pid in [32, 20] {
+        assert!(t.exited(pid, 0).is_none());
+    }
+
+    let end = t.exited(10, 7).unwrap();
+    assert_eq!((end.session.as_str(), end.command.as_str(), end.skipped, end.at_ms), (S, "", 1, 7));
+}
+
+#[test]
+fn what_a_vanished_script_started_still_belongs_to_the_terminal() {
+    let (n, mut t) = signed_in();
+    t.forked(20, 30);
+    t.forked(30, 31);
+    n.run(31, 1, 30, &["reboot"]);
+    assert_eq!(t.executed(31, 0).unwrap().command, "reboot");
 }

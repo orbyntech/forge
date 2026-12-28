@@ -182,6 +182,7 @@ async fn submit_deploy(
     }
 
     let nodes: Vec<ServerId> = instances.iter().map(|i| i.server_id).collect();
+    require_fit(&state, &caller, &app, &nodes).await?;
     let installs = install_runtimes(&state, &caller, &app, &nodes).await?;
     let runtime_installs = installs.len();
     let mut jobs = installs;

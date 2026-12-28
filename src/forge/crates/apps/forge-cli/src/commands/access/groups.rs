@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{group_id, scope, show, user_key};
 use crate::Global;
 use crate::api::Api;
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::support::lookup::enc;
 use crate::support::{DeletePrompt, confirm_delete};
 
@@ -113,10 +113,38 @@ pub(super) fn effective_path(user: &str, scope: &str) -> String {
     format!("/api/v1/access/effective?{}={}&scope={}", user_key(user), enc(user), enc(scope))
 }
 
-pub async fn effective(g: &Global, api: &mut Api, user: &str, s: String, allowed: bool) -> Result<()> {
-    let s = scope(api, s).await?;
-    let mut v = api.get(&effective_path(user, &s)).await?;
-    if allowed && let Some(list) = v["actions"].as_array_mut() {
+/// `2027-01-31T01:00:00Z` or epoch milliseconds, as epoch milliseconds.
+pub(super) fn moment(s: &str) -> Result<i64> {
+    let format = &time::format_description::well_known::Rfc3339;
+
+    s.parse::<i64>()
+        .ok()
+        .or_else(|| {
+            let t = time::OffsetDateTime::parse(s, format).ok()?;
+
+            i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+        })
+        .ok_or_else(|| {
+            CliError::usage(format!("--at: `{s}` is not a time such as 2027-01-31T01:00:00Z or epoch milliseconds"))
+        })
+}
+
+/// Which access to show.
+pub struct EffectiveArgs {
+    pub user: String,
+    pub scope: String,
+    pub allowed: bool,
+    pub at: Option<String>,
+}
+
+pub async fn effective(g: &Global, api: &mut Api, a: EffectiveArgs) -> Result<()> {
+    let s = scope(api, a.scope).await?;
+    let at = a.at.as_deref().map(moment).transpose()?.map_or_else(String::new, |t| format!("&at={t}"));
+    let mut v = api.get(&format!("{}{at}", effective_path(&a.user, &s))).await?;
+
+    if a.allowed
+        && let Some(list) = v["actions"].as_array_mut()
+    {
         list.retain(|a| a["allowed"] == true);
     }
 

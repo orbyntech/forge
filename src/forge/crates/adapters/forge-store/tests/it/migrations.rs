@@ -164,8 +164,13 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // 0023 adds 1 table and 1 index (saved analytics queries, D-297); 0025
     // adds 3 tables and 1 index (package versions and update notices, D-323);
     // 0026 adds 1 table and 2 indexes (live events, D-324); 0027 adds 2
-    // tables and 3 indexes (the command log, D-325).
-    assert_eq!(objects, 183, "tables and indexes after all migrations");
+    // tables and 3 indexes (the command log, D-325); 0028 adds 2 tables
+    // (unhealthy copies, D-330); 0029 adds 2 tables and 2 indexes (login
+    // grants, D-333); 0030 and 0031 add columns only (command history,
+    // access windows); 0032 adds 4 tables and 5 indexes (command rules,
+    // requests, decisions and break-glass, D-336); 0033 adds 1 table and 1
+    // index (terminal recordings, D-337).
+    assert_eq!(objects, 200, "tables and indexes after all migrations");
 }
 
 /// `object_store_adoptions` columns the test reads.

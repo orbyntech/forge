@@ -39,6 +39,9 @@ pub(crate) enum FilesError {
     /// Something protected lies below a path moved, replaced or removed.
     #[error("protected path (it contains protected files: {why})")]
     ProtectedWithin { why: String },
+    /// A system folder, which file operations only read.
+    #[error("read-only system folder ({why}): change it in a terminal")]
+    SystemFolder { why: &'static str },
     /// A path on the way exists but is a link or no folder.
     #[error("`{path}` is a link or not a folder; Forge does not follow links")]
     LinkOrNotFolder { path: String },
@@ -166,7 +169,7 @@ impl From<FilesError> for AgentError {
             F::AppWorker(e) => e.into(),
             #[cfg(unix)]
             F::Os(e) => Self::Os(e),
-            F::Protected { .. } | F::ProtectedWithin { .. } => Self::Denied(text),
+            F::Protected { .. } | F::ProtectedWithin { .. } | F::SystemFolder { .. } => Self::Denied(text),
             F::LinkOrNotFolder { .. } => Self::Invalid(text),
             F::DestinationExists | F::ExtractDestinationExists | F::EntryTwice { .. } | F::ArchiveExists => {
                 Self::Exists(text)

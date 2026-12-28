@@ -163,6 +163,9 @@ pub async fn plan(
     let mut view = p.view(&env, n);
     view.notes.extend(p.shared_volumes_note());
     view.notes.extend(super::services::names_refusal(&state, &caller, &p).await?);
+    let release = crate::deploy::release_app(&p.app, &p.release);
+    let gaps = super::services::node_gaps(&state, &caller, &release, &p.nodes).await?;
+    view.notes.extend(gaps.into_iter().map(|g| g.message));
 
     Ok(Json(view))
 }
@@ -187,6 +190,7 @@ pub async fn apply(
     let env = p.release.spec["environment"].as_str().unwrap_or_default().to_owned();
     let view = p.view(&env, next_number(&state, p.app.id).await?);
     let rel_app = crate::deploy::release_app(&p.app, &p.release);
+    super::services::require_fit(&state, &caller, &rel_app, &p.nodes).await?;
     let installs = super::services::install_runtimes(&state, &caller, &rel_app, &p.nodes).await?;
     let who = Starter { principal: caller.principal(), context: caller.ctx(), privileged_mounts: mounts.clone() };
     let (app, is_new) = (p.app.clone(), p.is_new);
@@ -287,6 +291,8 @@ async fn redeploy(
     let p = state.deploy.prepare_release(app, number).await?;
     let mounts = authorize(state, caller, &p).await?;
     super::services::guard_names(state, caller, &p, input.allow_name_change).await?;
+    let release = crate::deploy::release_app(&p.app, &p.release);
+    super::services::require_fit(state, caller, &release, &p.nodes).await?;
     let env = p.release.spec["environment"].as_str().unwrap_or_default().to_owned();
     let view = p.view(&env, number);
     let who = Starter { principal: caller.principal(), context: caller.ctx(), privileged_mounts: mounts };

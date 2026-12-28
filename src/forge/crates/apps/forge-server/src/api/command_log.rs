@@ -5,13 +5,15 @@
 //! * `GET /api/v1/command-log/commands`
 //! * `POST /api/v1/command-log/preview`: what an alert rule would have matched.
 //!
-//! It is part of the audit trail: reading it needs `audit.read` on the
-//! workspace. Everyone may read their own terminals (`mine=true`).
+//! Reading it needs `remote.history` on the workspace. Everyone may read their own terminals (`mine=true`).
+
+use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Query, State};
 use forge_alerts::terminal::{TERMINAL_COMMAND, TerminalRule, matching};
 use forge_core::command_log::{CommandLogFilter, CommandRow, MAX_PAGE, SessionKind, TerminalSession};
+use forge_core::terminal_recordings::{RecordingCut, TerminalRecording};
 use forge_core::{Action, EntityRef, ServerId, Timestamp, UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -33,10 +35,9 @@ pub struct LogQuery {
     /// Only your own terminals; needs no role.
     #[serde(default)]
     pub mine: bool,
-    /// Only this person's terminals.
+    /// Only this person's terminals: an id, user name or email.
     #[serde(default)]
-    #[schemars(with = "Option<String>")]
-    pub user: Option<UserId>,
+    pub user: Option<String>,
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub server: Option<ServerId>,
@@ -50,9 +51,13 @@ pub struct LogQuery {
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub kind: Option<SessionKind>,
-    /// Text in the command (commands only).
+    /// Text in the command; for sessions, in the command sent.
     #[serde(default)]
     pub q: Option<String>,
+    /// Only commands sent that did not end with exit status 0, or whose
+    /// result is not known (sessions only).
+    #[serde(default)]
+    pub failed: bool,
     /// Also commands that other commands started (commands only).
     #[serde(default)]
     pub started: bool,
@@ -79,6 +84,31 @@ pub struct Page<T> {
     pub next: Option<String>,
 }
 
+/// A session, and what is known about its recording (D-337).
+#[derive(Debug, Serialize)]
+pub struct SessionRow {
+    #[serde(flatten)]
+    pub session: TerminalSession,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<RecordingInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RecordingInfo {
+    /// Output recorded; 0 while the session runs.
+    pub bytes: u64,
+    /// Why it does not hold everything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<RecordingCut>,
+    pub expires_at: Timestamp,
+}
+
+impl From<TerminalRecording> for RecordingInfo {
+    fn from(r: TerminalRecording) -> Self {
+        Self { bytes: r.bytes, cut: r.cut, expires_at: r.expires_at }
+    }
+}
+
 /// `<epoch ms>:<id>`.
 fn cursor(s: &str) -> ApiResult<(Timestamp, String)> {
     s.split_once(':')
@@ -86,23 +116,36 @@ fn cursor(s: &str) -> ApiResult<(Timestamp, String)> {
         .ok_or_else(|| ApiError::bad_request("`before` is not the `next` of a page"))
 }
 
-async fn filter(caller: &Caller, default: WorkspaceId, q: LogQuery) -> ApiResult<(CommandLogFilter, u32)> {
+async fn filter(
+    state: &RemoteState,
+    caller: &Caller,
+    default: WorkspaceId,
+    q: LogQuery,
+) -> ApiResult<(CommandLogFilter, u32)> {
     let ws = q.workspace.unwrap_or(default);
     let me = caller.session.user.id;
 
-    if !(q.mine || q.user == Some(me)) {
-        caller.authorize(Action::AuditRead, EntityRef::workspace(ws)).await?;
+    // By id also for somebody who was deleted since.
+    let mut user = if q.mine { Some(me) } else { q.user.as_deref().and_then(|u| u.trim().parse::<UserId>().ok()) };
+
+    if user != Some(me) {
+        caller.authorize(Action::RemoteHistory, EntityRef::workspace(ws)).await?;
+    }
+
+    if let (None, Some(name)) = (user, &q.user) {
+        user = Some(state.directory.find_user(name).await?);
     }
 
     let limit = q.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
     let f = CommandLogFilter {
         workspace: Some(ws),
-        user: if q.mine { Some(me) } else { q.user },
+        user,
         server: q.server,
         session: q.session,
         environment: q.environment,
         kind: q.kind,
         text: q.q,
+        failed: q.failed,
         typed: !q.started,
         since: q.since.map(Timestamp),
         until: q.until.map(Timestamp),
@@ -129,11 +172,18 @@ pub async fn sessions(
     caller: Caller,
     Ws(default): Ws,
     Query(q): Query<LogQuery>,
-) -> ApiResult<Json<Page<TerminalSession>>> {
-    let (f, limit) = filter(&caller, default, q).await?;
-    let items = state.command_log.sessions(&f, limit).await?;
+) -> ApiResult<Json<Page<SessionRow>>> {
+    let (f, limit) = filter(&state, &caller, default, q).await?;
+    let sessions = state.command_log.sessions(&f, limit).await?;
+    let ids: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
+    let mut taped: HashMap<String, TerminalRecording> =
+        state.command_log.recordings.of(&ids).await?.into_iter().map(|r| (r.session.clone(), r)).collect();
+    let items = sessions
+        .into_iter()
+        .map(|session| SessionRow { recording: taped.remove(&session.id).map(Into::into), session })
+        .collect();
 
-    Ok(Json(page(items, limit, |s| (s.started_at, &s.id))))
+    Ok(Json(page(items, limit, |s: &SessionRow| (s.session.started_at, &s.session.id))))
 }
 
 /// `GET /command-log/commands`.
@@ -143,7 +193,7 @@ pub async fn commands(
     Ws(default): Ws,
     Query(q): Query<LogQuery>,
 ) -> ApiResult<Json<Page<CommandRow>>> {
-    let (f, limit) = filter(&caller, default, q).await?;
+    let (f, limit) = filter(&state, &caller, default, q).await?;
     let items = state.command_log.commands(&f, limit).await?;
 
     Ok(Json(page(items, limit, |c| (c.command.at, &c.command.id))))
@@ -177,7 +227,7 @@ pub async fn preview(
     Json(body): Json<PreviewBody>,
 ) -> ApiResult<Json<Preview>> {
     let ws = body.workspace_id.unwrap_or(default);
-    caller.authorize(Action::AuditRead, EntityRef::workspace(ws)).await?;
+    caller.authorize(Action::RemoteHistory, EntityRef::workspace(ws)).await?;
     let rule = TerminalRule::parse(TERMINAL_COMMAND, &body.spec).map_err(|e| match e {
         forge_core::DomainError::Invalid(m) => ApiError::bad_request(m),
         e => e.into(),

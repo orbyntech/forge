@@ -3,9 +3,10 @@ import { PlugZap, SquareTerminal, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { loadTermPrefs } from "../app/terminals";
-import { stateDot } from "../components/terminal/TerminalDock";
+import { stateDot, stateWord } from "../components/terminal/TerminalDock";
 import { RecordedMark } from "../components/terminal/RecordedMark";
-import { TerminalPane, relayName, type PaneStatus, type RelayMsg } from "../components/terminal/TerminalPane";
+import { type PaneStatus, type RelayMsg, relayName } from "../components/terminal/paneTypes";
+import { TerminalPane } from "../components/terminal/TerminalPane";
 import { Badge, Button } from "../components/ui";
 
 /**
@@ -86,6 +87,7 @@ export function TerminalPopout() {
         <TerminalPane
           key={standalone ? "own" : "mirror"}
           serverId={q.node}
+          nodeName={q.host}
           login={q.login}
           container={q.container || undefined}
           themeId={prefs.themeId}
@@ -97,7 +99,7 @@ export function TerminalPopout() {
         />
       </div>
       <div className="flex h-6 shrink-0 items-center gap-4 border-t border-line bg-panel-2/60 px-3 font-mono text-2xs text-faint">
-        <span>{status.state}</span>
+        <span>{stateWord(status.state)}</span>
         {status.cols && (
           <span>
             {status.cols}×{status.rows}
