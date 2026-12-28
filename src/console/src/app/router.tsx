@@ -525,7 +525,7 @@ const templates = createRoute({ getParentRoute: parent, path: "/templates", comp
 const newCluster = createRoute({ getParentRoute: parent, path: "/clusters/new", component: lazyRouteComponent(() => import("../pages/NewCluster"), "NewCluster") });
 const networks = createRoute({ getParentRoute: parent, path: "/networks", component: lazyRouteComponent(() => import("../pages/Networks"), "Networks") });
 const dockerPage = createRoute({ getParentRoute: parent, path: "/docker", component: lazyRouteComponent(() => import("../pages/Docker"), "Docker") });
-const TEAM_TABS = ["members", "access", "roles", "accounts"] as const;
+const TEAM_TABS = ["members", "access", "roles", "logins", "accounts"] as const;
 export type TeamTab = (typeof TEAM_TABS)[number];
 /** `/team?tab=&view=&id=`: `view` and `id` select a principal on the Access tab. */
 interface TeamSearch {

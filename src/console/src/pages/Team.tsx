@@ -3,7 +3,7 @@
 // role matrix, and service accounts. Invitations are not built: users are
 // created with a password. `/members` and `/access` redirect here.
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Bot, KeyRound, Shield, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { Bot, KeyRound, Shield, ShieldCheck, SquareTerminal, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
@@ -14,6 +14,7 @@ import { useCrumbs } from "../app/crumbs";
 import { AccessDashboard, type AccessView } from "../components/access/Dashboard";
 import { ServiceAccountsPanel } from "../components/settings/SettingsSections";
 import { MembersTab } from "../components/team/MembersTab";
+import { NodeLoginsTab } from "../components/team/NodeLoginsTab";
 import { RolesTab } from "../components/team/RolesTab";
 import { AddUserDrawer, GrantRoleDrawer } from "../components/team/UserDrawers";
 import { Skeleton } from "../components/ui";
@@ -27,12 +28,12 @@ export function Team() {
   const go = (s: { tab: TeamTab; view?: AccessView; id?: string }) => void navigate({ to: "/team", search: s, replace: true });
   const capsQ = useMyCapabilities();
   // The page opens with users_manage or access_manage, but the user list
-  // (GET /users) needs users_manage: without it Members is hidden and the
-  // page starts on Access.
+  // (GET /users) and the login policy need users_manage: without it Members
+  // and Node logins are hidden and the page starts on Access.
   const canUsers = capsQ.data?.users_manage === true;
   const capsLoading = capsQ.isPending;
   const requested: TeamTab = search.tab ?? "members";
-  const tab: TeamTab = requested === "members" && !canUsers && !capsLoading ? "access" : requested;
+  const tab: TeamTab = (requested === "members" || requested === "logins") && !canUsers && !capsLoading ? "access" : requested;
   const users = useUsers(canUsers);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   useCrumbs([{ label: "Team & access" }]);
@@ -49,6 +50,9 @@ export function Team() {
           <>
             <p>
               <b>Members</b> sign in with a password or single sign-on; service accounts are listed too and use API tokens only. A <b>role</b> grants a set of actions on a scope and everything below it.
+            </p>
+            <p>
+              <b>Node logins</b> say which accounts on the nodes a person or group may use, on top of a role that includes terminals.
             </p>
             <p>Built-in roles are granted from Members and shown, read-only, under Access next to custom roles and groups. Every change is checked by Cedar on the server and audited.</p>
           </>
@@ -77,6 +81,7 @@ export function Team() {
           ...(canUsers || capsLoading ? [{ id: "members" as const, label: "Members", icon: <Users className="i" />, count: users.data?.length }] : []),
           { id: "access", label: "Access", icon: <ShieldCheck className="i" /> },
           { id: "roles", label: "Roles", icon: <Shield className="i" /> },
+          ...(canUsers || capsLoading ? [{ id: "logins" as const, label: "Node logins", icon: <SquareTerminal className="i" /> }] : []),
           { id: "accounts", label: "Service accounts", icon: <Bot className="i" /> },
         ]}
       />
@@ -85,6 +90,7 @@ export function Team() {
       {tab === "members" && canUsers && <MembersTab canManage onAdd={addUser} onGrant={(login) => setDialog({ kind: "grant", login })} onAccess={(id) => go({ tab: "access", view: "users", id })} />}
       {tab === "access" && <AccessDashboard view={search.view ?? "users"} id={search.id} onSelect={(view, id) => go({ tab: "access", view, id })} onAddUser={addUser} />}
       {tab === "roles" && <RolesTab />}
+      {tab === "logins" && (canUsers ? <NodeLoginsTab /> : <Skeleton rows={6} />)}
       {tab === "accounts" && (
         <div className="col">
           <Hint>

@@ -260,7 +260,6 @@ src/components/access/AddPopover.tsx TagState
 src/components/access/PermissionPicker.tsx ActionBadges
 src/components/access/ResourceTable.tsx ActionTags
 src/components/access/model.ts Held
-src/components/access/scopes.tsx kindLabel
 src/components/alerts/SilencesTab.tsx SilenceStateBadge
 src/components/alerts/parts.tsx PickItem
 src/components/charts/StackedHistogram.tsx HistogramBucket

@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ContainerSummary, useContainerQuery, useMe, useServerLogins, useServers } from "../../api/hooks";
+import { useMyNodeAccess } from "../../api/loginGrants";
 import { usePrefs } from "../../app/prefs";
 import { sessionLabel, useTerminals, type TermSession } from "../../app/terminals";
 import { errorText, useToast } from "../../app/toast";
@@ -33,6 +34,8 @@ import LogPane from "../LogPane";
 import { Badge, Button, Field, IconButton, Input, Modal, Select } from "../ui";
 import { RecordedMark } from "./RecordedMark";
 import { TerminalPane, relayName, type PaneStatus, type TerminalHandle } from "./TerminalPane";
+import { accountChoice, VALID_LOGIN } from "./accountChoice";
+import { LoginBlocked } from "./LoginBlocked";
 import { recentLogins } from "./LoginPicker";
 import { TERM_THEMES, termColors } from "./themes";
 
@@ -389,7 +392,6 @@ export function NewSession({ open, onOpenChange, nodeId }: { open: boolean; onOp
 }
 
 type Target = "node" | "container";
-const LOGIN_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
 const OTHER = "\u0000other";
 
 /** Mounted only while the dialog is open, so its initial state is the reset. */
@@ -411,10 +413,16 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
   const node = nodes.find((n) => n.id === f.node) ?? nodes[0];
 
   const logins = useServerLogins(f.target === "node" ? node?.id : undefined);
-  const recent = node ? recentLogins(node.id) : [];
-  const accounts = [...new Set([...(logins.data?.saved ?? logins.data?.logins ?? []), ...(logins.data?.discovered ?? []), ...recent])];
-  // Default account: the last one used on this node, else the first known one.
-  const login = f.login || (t.prefs.lastLogin && accounts.includes(t.prefs.lastLogin) ? t.prefs.lastLogin : accounts[0]) || OTHER;
+  const access = useMyNodeAccess(f.target === "node" ? node?.id : undefined);
+  const choice = accountChoice(
+    access.data,
+    { saved: logins.data?.saved ?? logins.data?.logins ?? [], discovered: logins.data?.discovered ?? [], recent: node ? recentLogins(node.id) : [] },
+    t.prefs.lastLogin,
+  );
+  const accounts = choice.options.map((o) => o.login);
+  const listing = !!node && f.target === "node" && (access.isPending || (!choice.limited && logins.isLoading));
+  // The default of the login grants, else the last one used, else the first known one.
+  const login = (choice.limited && !accounts.includes(f.login) ? "" : f.login) || choice.preselect || OTHER;
   const typed = login === OTHER ? f.other.trim() : login;
 
   const list = useContainerQuery<ContainerSummary[]>(node?.id ?? "", "list", f.target === "container" && !!node);
@@ -422,7 +430,7 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
   const listError = list.error ? errorText(list.error) : list.data && list.data.status !== "succeeded" ? (list.data.error ?? "Docker is not available on this node.") : undefined;
   const container = running.find((c) => c.id === f.container) ?? running[0];
 
-  const ready = !!node && (f.target === "node" ? LOGIN_RE.test(typed) : !!container);
+  const ready = !!node && (f.target === "node" ? !listing && !choice.blocked && VALID_LOGIN.test(typed) : !!container);
 
   return (
     <form
@@ -470,27 +478,37 @@ function NewSessionForm({ nodeId, onDone }: { nodeId?: string; onDone(): void })
         </Select>
       </Field>
 
-      {f.target === "node" ? (
-        <Field label="Account" hint="Accounts saved for this node, reported by it, or used recently. Root login stays whatever the node's sshd allows.">
-          <Select value={login} onChange={(e) => set({ login: e.target.value })} disabled={!node || logins.isLoading}>
-            {logins.isLoading && <option value={login}>Loading accounts…</option>}
-            {!logins.isLoading &&
+      {f.target === "node" && node && choice.blocked ? (
+        <LoginBlocked reason={choice.blocked} node={node.display_name || node.hostname} commands={access.data?.node?.commands ?? []} onLeave={onDone} />
+      ) : f.target === "node" ? (
+        <Field
+          label="Account"
+          hint={
+            choice.limited
+              ? "The accounts your login grants give you on this node."
+              : "Accounts saved for this node, reported by it, or used recently. Root login stays whatever the node's sshd allows."
+          }
+        >
+          <Select value={login} onChange={(e) => set({ login: e.target.value })} disabled={!node || listing}>
+            {listing && <option value={login}>Loading accounts…</option>}
+            {!listing &&
               accounts.map((a) => (
                 <option key={a} value={a}>
                   {a}
                 </option>
               ))}
-            <option value={OTHER}>Other account…</option>
+            {!listing && !choice.limited && <option value={OTHER}>Other account…</option>}
           </Select>
-          {logins.error && <p className="mt-1 text-xs text-bad">Could not list accounts: {errorText(logins.error)}</p>}
-          {login === OTHER && (
+          {access.isError && <p className="mt-1 text-xs text-warn">Could not check your login grants: {errorText(access.error)}. The server still checks the account.</p>}
+          {!choice.limited && logins.error && <p className="mt-1 text-xs text-bad">Could not list accounts: {errorText(logins.error)}</p>}
+          {!listing && !choice.limited && login === OTHER && (
             <Input
               className="mt-2 font-mono"
               aria-label="Account name"
               placeholder="e.g. deploy"
               value={f.other}
               onChange={(e) => set({ other: e.target.value })}
-              pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]{0,31}"
+              pattern="[A-Za-z0-9_.][A-Za-z0-9_.\-]{0,31}"
               required
               autoFocus
             />
