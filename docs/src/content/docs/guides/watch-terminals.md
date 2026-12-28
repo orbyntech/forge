@@ -71,9 +71,10 @@ service is called `sshd` on some systems.
 ## Watch a recording
 
 Forge records what a shell shows on nodes where something of a
-[protected environment](/docs/guides/project-explorer/) runs. A recorded shell
-starts with **This session is recorded**. Recordings are for shells on a node
-and in a container, and for `forge nodes exec --tty`.
+[protected environment](/docs/guides/project-explorer/) runs, even when the
+node itself has no environment. In a Swarm cluster that is every node. A
+recorded shell starts with **This session is recorded**. Recordings are for
+shells on a node and in a container, and for `forge nodes exec --tty`.
 
 Watching one needs `remote.replay` on the workspace (**Admin** or **Platform
 admin**) and an [MFA-verified session](/docs/guides/mfa/), because a recording

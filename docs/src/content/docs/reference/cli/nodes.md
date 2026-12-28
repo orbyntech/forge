@@ -1897,7 +1897,9 @@ forge nodes access --user <user-name> --node <node>
 A table with the node, accounts, default account, allowed commands (`any`
 without a limit), whether a shell and SSH port tunnels are allowed, and when:
 `always`, until when, or the [access window](/docs/guides/access-windows/) that
-opens later. While grants only report, a line on stderr says that every account still works. With
+opens later. While grants only
+report, every account still works: the table then shows `any (not enforced)`, and
+a line on stderr says so. With
 `-o json`: `{user, enforced, nodes: [{node, accounts, default_account,
 commands, shell, ssh_tunnel, ends_at?, closed?}]}`.
 

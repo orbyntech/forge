@@ -75,6 +75,9 @@ terminal before you approve it. Approving a code you did not start signs
 someone else's CLI in as you.
 :::
 
+An account without a role can sign in. The command then says that it has no
+access yet; an administrator has to give it one.
+
 **Examples**
 
 ```sh

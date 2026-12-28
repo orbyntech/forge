@@ -561,9 +561,10 @@ Forge no longer creates a cgroup for the embedded analytics engine, and
 
 ## Projects, environments and services: fresh database required
 
-Applies to every installation. This is a breaking release: the database
-schema starts again from one baseline migration (`0001_initial.sql`), and
-the analytics schema starts again at version 1. Forge cannot upgrade a
+**Only for installations made before v0.0.1 (November 2026)**, the first public
+release; an update from v0.0.1 or later keeps its data. In v0.0.1 the database
+schema started again from one baseline migration (`0001_initial.sql`), and
+the analytics schema started again at version 1. Forge cannot upgrade a
 database or an analytics store made by an earlier build.
 
 :::caution
