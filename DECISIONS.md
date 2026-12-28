@@ -2362,4 +2362,4 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Status.** In force. Extends D-333.
 **Decision.** The helper counts the keys in each login account's `authorized_keys` files and says whether its password works with the node's `sshd` settings. The agent sends this with the node's facts. `GET /remote-access/direct-logins` shows it to those with `user.manage` on the node, and the node facts in the API leave it out. Forge changes nothing.
 **Why.** Grants, rules and recordings cover what goes through Forge. A key placed by hand goes past all of them, so it must at least be visible.
-**Notes.** No key, comment or hash leaves the node. `Match` blocks and `AuthorizedKeysCommand` are not looked at. A node that does not say is shown as not known, never as safe.
+**Notes.** No key, comment or hash leaves the node. `Match` blocks, `AllowUsers` and `AuthorizedKeysCommand` are not looked at. A node that does not say is shown as not known, never as safe.

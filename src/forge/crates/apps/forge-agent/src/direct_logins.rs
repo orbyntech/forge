@@ -15,9 +15,15 @@ use forge_core::login_grants::DirectLogin;
 #[cfg(unix)]
 const LARGEST: u64 = 1 << 20;
 
+/// The most accounts named.
+#[cfg(unix)]
+const MOST: usize = 256;
+
 /// The parts of `sshd -T` that matter here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Sshd {
+    /// With PAM, an account whose password is locked still takes keys.
+    pam: bool,
     keys: bool,
     password: bool,
     /// `yes`, `no`, `prohibit-password`, `forced-commands-only`.
@@ -32,10 +38,13 @@ impl Sshd {
             text.lines().find_map(|l| l.split_once(' ').filter(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
         };
 
+        // Debian, Ubuntu and RHEL all switch PAM on, whatever OpenSSH's own
+        // default is.
         let on = |key: &str| of(key).unwrap_or("yes") != "no";
         let files = of("authorizedkeysfile").unwrap_or(".ssh/authorized_keys .ssh/authorized_keys2");
 
         Self {
+            pam: on("usepam"),
             keys: on("pubkeyauthentication"),
             password: on("passwordauthentication") || on("kbdinteractiveauthentication"),
             root: of("permitrootlogin").unwrap_or("prohibit-password").to_owned(),
@@ -59,12 +68,31 @@ struct Account {
     name: String,
     uid: u32,
     home: PathBuf,
+    shell: String,
 }
 
 fn account(line: &str) -> Option<Account> {
     let f: Vec<&str> = line.split(':').collect();
 
-    Some(Account { name: (*f.first()?).to_owned(), uid: f.get(2)?.parse().ok()?, home: PathBuf::from(f.get(5)?) })
+    Some(Account {
+        name: (*f.first()?).to_owned(),
+        uid: f.get(2)?.parse().ok()?,
+        home: PathBuf::from(f.get(5)?),
+        shell: f.get(6)?.trim().to_owned(),
+    })
+}
+
+/// Whether `sshd` lets `a` in at all on `today` (days since 1970-01-01).
+/// Wider than the accounts that a terminal offers: system accounts and those
+/// with a locked password count, because a key opens them too.
+fn open_to(a: &Account, shadow: &str, sshd: &Sshd, today: i64) -> bool {
+    let field = |n: usize| {
+        shadow.lines().map(|l| l.split(':')).find_map(|mut f| (f.next() == Some(&a.name)).then(|| f.nth(n - 1)))
+    };
+    let locked = field(1).flatten().is_some_and(|p| p.starts_with('!'));
+    let expired = field(7).flatten().and_then(|e| e.trim().parse::<i64>().ok()).is_some_and(|e| e <= today);
+
+    crate::terminal_accounts::login_shell(&a.shell) && !expired && (sshd.pam || !locked)
 }
 
 /// Where `sshd` looks for the keys of `a`.
@@ -105,10 +133,10 @@ pub async fn gather() -> crate::error::AgentResult<Vec<DirectLogin>> {
     let read = |p: &'static str| async move { tokio::fs::read_to_string(p).await.map_err(|e| AgentError::io(p, e)) };
     let (passwd, shadow) = (read("/etc/passwd").await?, read("/etc/shadow").await?);
     let sshd = Sshd::parse(&settings().await);
-    let logins = crate::terminal_accounts::gather().await;
+    let today = crate::terminal_accounts::today();
     let mut out = Vec::new();
 
-    for a in passwd.lines().filter_map(account).filter(|a| logins.contains(&a.name)) {
+    for a in passwd.lines().filter_map(account).filter(|a| open_to(a, &shadow, &sshd, today)) {
         let (by_key, by_password) = sshd.allows(a.uid);
         let mut keys = 0;
 
@@ -120,7 +148,7 @@ pub async fn gather() -> crate::error::AgentResult<Vec<DirectLogin>> {
 
         let password = by_password && has_password(&shadow, &a.name);
 
-        if keys > 0 || password {
+        if (keys > 0 || password) && out.len() < MOST {
             out.push(DirectLogin { name: a.name, keys, password });
         }
     }
@@ -192,6 +220,20 @@ mod tests {
         assert_eq!((unknown.allows(1000), unknown.allows(0)), ((true, true), (true, false)));
         assert_eq!(Sshd::parse("permitrootlogin no").allows(0), (false, false));
         assert!(Sshd::parse("authorizedkeysfile none").key_files.is_empty());
+    }
+
+    #[test]
+    fn a_key_also_opens_locked_and_system_accounts() {
+        let shadow = "cloud:!:1:0:99999:7:::\npostgres:*:1:0:99999:7:::\nleft:*:1:0:99999:7::100:\nbot:*:1::\n";
+        let pam = Sshd::parse("usepam yes");
+        let without = Sshd::parse("usepam no");
+        let is = |line: &str, sshd: &Sshd| open_to(&account(line).unwrap(), shadow, sshd, 200);
+
+        assert!(is("cloud:x:1000:1000::/home/cloud:/bin/bash", &pam));
+        assert!(!is("cloud:x:1000:1000::/home/cloud:/bin/bash", &without));
+        assert!(is("postgres:x:105:105::/var/lib/postgresql:/bin/bash", &without));
+        assert!(!is("left:x:1001:1001::/home/left:/bin/bash", &pam), "expired");
+        assert!(!is("bot:x:1002:1002::/home/bot:/usr/sbin/nologin", &pam), "no shell");
     }
 
     #[test]

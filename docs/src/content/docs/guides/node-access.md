@@ -117,7 +117,9 @@ keys from the account's `authorized_keys` file, or lock its password with
 still reach the node when the control plane is down.
 
 The list comes from the node's last facts, which are at most a day old. It does
-not look at `Match` blocks or `AuthorizedKeysCommand` in the `sshd` settings.
+not look at `Match` blocks, `AllowUsers` or `AuthorizedKeysCommand` in the
+`sshd` settings. System accounts and accounts with a locked password are listed
+when a key opens them.
 
 ## Which account is used without `--login`
 
