@@ -30,6 +30,9 @@ pub struct ExecArgs {
     /// Give the command a terminal, for programs such as `top`, `vim` or `sudo` with a password.
     #[arg(long, short = 't')]
     pub tty: bool,
+    /// Send the command no input. For scripts whose own input stays open.
+    #[arg(long, short = 'n', conflicts_with = "tty")]
+    pub no_stdin: bool,
     /// Exit with the remote command's status (default: 0 once it ran; the status is printed).
     #[arg(long)]
     pub propagate_exit_code: bool,

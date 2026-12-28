@@ -121,6 +121,9 @@ A shell is approved for a time (`--minutes`, 60 by default) and closes when it
 is over. With `--no-wait` the command asks and ends; run the same again once it
 is approved.
 
+The piped input is part of what is approved, so it has to end before the request
+is made. In a script or CI job whose own input stays open, add `--no-stdin`.
+
 Change the times with `forge nodes exec-rules times --answer-minutes 30 --use-minutes 10`.
 
 ## In an emergency

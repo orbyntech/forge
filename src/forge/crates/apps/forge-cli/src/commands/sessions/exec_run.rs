@@ -1,6 +1,7 @@
 //! One run of `forge nodes exec` on one node.
 
 use std::io::{IsTerminal, Write as _};
+use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
 use serde::Serialize;
@@ -21,6 +22,9 @@ use crate::{Global, Target};
 
 /// Largest output kept for `--output json`.
 const MAX_JSON_OUTPUT: usize = 16 * 1024 * 1024;
+
+/// How long the input may be silent before we say that the approval waits for it.
+const QUIET_INPUT: Duration = Duration::from_secs(2);
 
 /// How a command ended.
 #[derive(Debug, Default, Serialize)]
@@ -128,6 +132,7 @@ async fn relay(
 
     // `takes_input`: the command runs, or its approval covers its input.
     let (mut ready, mut takes_input, mut stdin_open) = (false, false, true);
+    let mut say_quiet = false;
 
     let reason = loop {
         tokio::select! {
@@ -138,7 +143,7 @@ async fn relay(
 
                     match gate.see(ws, &v).await? {
                         Seen::Handled => continue,
-                        Seen::SendInput => takes_input = true,
+                        Seen::SendInput => (takes_input, say_quiet) = (true, true),
                         Seen::Other => {}
                     }
 
@@ -174,6 +179,13 @@ async fn relay(
                     let _ = ws.send(Message::Text(json!({"type": "eof"}).to_string().into())).await;
                 }
             },
+            () = tokio::time::sleep(QUIET_INPUT), if say_quiet && stdin_open => {
+                say_quiet = false;
+                crate::errln!(
+                    "forge: the input is approved with the command, so it has to end first; still reading it \
+                     (--no-stdin sends none)"
+                );
+            }
         }
     };
 
@@ -203,7 +215,7 @@ pub(super) async fn run(g: &Global, t: &Target, api: &mut Api, a: &ExecArgs, nod
     }
 
     let mut output = Output { keep: g.output.is_machine(), out: Vec::new(), err: Vec::new() };
-    let ended = relay(&mut ws, &mut gate, piped_input(a.nodes.is_empty()), &mut output).await?;
+    let ended = relay(&mut ws, &mut gate, piped_input(a.nodes.is_empty() && !a.no_stdin), &mut output).await?;
     let _ = ws.close(None).await;
 
     if ended.code.is_none() && ended.reason != "exited" {

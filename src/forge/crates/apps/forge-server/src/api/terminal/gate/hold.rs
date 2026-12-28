@@ -65,11 +65,11 @@ struct SendInput {}
 
 /// The next text or binary frame; pings are answered on the way. A changed
 /// window size says nothing yet: the client sends its size again once it is
-/// ready.
-async fn next(socket: &mut WebSocket, within: Duration) -> Result<Message, Stop> {
+/// ready. `late` is the end when nothing comes `within` that time.
+async fn next(socket: &mut WebSocket, within: Duration, late: Stop) -> Result<Message, Stop> {
     loop {
         match tokio::time::timeout(within, socket.recv()).await {
-            Err(_) => return Err(Stop::new(error_codes::REASON_REQUIRED, "nobody answered in time")),
+            Err(_) => return Err(late),
             Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str(&t) {
                 Ok(Control::Ping { t }) => {
                     let _ = send_status(socket, audit_value(&Pong { t })).await;
@@ -99,7 +99,12 @@ async fn read_input(socket: &mut WebSocket) -> Result<Vec<u8>, Stop> {
     let mut input = Vec::new();
 
     loop {
-        match next(socket, INPUT_TIME).await? {
+        let late = Stop::new(
+            error_codes::TIMEOUT,
+            "the input did not end in time; it is approved with the command, so close it or send none",
+        );
+
+        match next(socket, INPUT_TIME, late).await? {
             Message::Binary(b) if input.len() + b.len() > MOST_INPUT => {
                 return Err(Stop::new(
                     error_codes::TOO_LARGE,
@@ -143,7 +148,8 @@ impl Gate<'_> {
             return Err(Stop::Gone);
         }
 
-        let answer = match next(socket, ANSWER_TIME).await? {
+        let late = Stop::new(error_codes::REASON_REQUIRED, "nobody answered in time");
+        let answer = match next(socket, ANSWER_TIME, late).await? {
             Message::Text(t) => serde_json::from_str(&t).ok().map(|Reply::Answer(a)| a),
             _ => None,
         };

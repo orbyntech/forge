@@ -2360,7 +2360,7 @@ an MFA-verified session when the server requires MFA. Audited as
 **Synopsis**
 
 ```text
-forge nodes exec [-l <LOGIN>] [--shell] [-t] [--propagate-exit-code]
+forge nodes exec [-l <LOGIN>] [--shell] [-t | -n] [--propagate-exit-code]
     [--reason <TEXT>] [--no-wait | --break-glass]
     (<NODE> | --nodes <NODE,…> [--keep-going]) -- <ARGV>...
 ```
@@ -2376,6 +2376,7 @@ forge nodes exec [-l <LOGIN>] [--shell] [-t] [--propagate-exit-code]
 | `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account that runs the command | `--login deploy` |
 | `--shell` | flag | off | no | Joins the words with spaces and sends them as one shell command line, so pipes, `&&`, redirections and `$VARS` work | `--shell -- 'df -h \| grep /var'` |
 | `-t`, `--tty` | flag | off | no | Gives the command a terminal of your window's size. Needs a terminal on both ends and does not work with `-o json`. Output and errors arrive as one stream | `-t -- top` |
+| `-n`, `--no-stdin` | flag | off | no | Sends the command no input. For scripts and CI jobs whose own input stays open: a command that needs an approval waits for the end of its input, which is approved with it | `--no-stdin` |
 | `--propagate-exit-code` | flag | off | no | Exits with the remote command's status. Without it, `forge` exits `0` once the command ran and prints a non-zero status on stderr | `--propagate-exit-code` |
 | `--reason <TEXT>` | one line | asked for on a terminal | when a rule or window asks | Why you need this. Approvers and the audit log see it | `--reason CHG-1042` |
 | `--no-wait` | flag | off | no | If it needs an approval, asks for it and ends with `5`. Once it is approved, run the same again | `--no-wait` |

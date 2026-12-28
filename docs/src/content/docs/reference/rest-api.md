@@ -3407,7 +3407,8 @@ session that a rule stops, before anything reaches the node:
    `approval_pending`.
 3. For the approval of a command without a terminal, the server sends
    `{"type":"send_input"}`. The client sends all input as binary frames, at most
-   10 MB, and `{"type":"eof"}`. The input is approved with the command.
+   10 MB, and `{"type":"eof"}`. The input is approved with the command. When
+   nothing comes for 60 seconds, the session ends with the code `timeout`.
 4. The server sends `{"type":"waiting","request":…,"expires_at":…,"approved":n,"needed":n}`,
    again every 20 seconds, until somebody decides.
 5. Then `ready` follows, or `error` with the code `approval_denied`,
