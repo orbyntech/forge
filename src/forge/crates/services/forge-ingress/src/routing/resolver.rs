@@ -31,6 +31,9 @@ pub struct Upstream {
     pub state: Option<String>,
     /// Relative weight (100 unless a rollout shifts traffic between copies).
     pub weight: u32,
+    /// Its node reports the copy unhealthy, so it is left out while another
+    /// copy serves (D-330).
+    pub held: bool,
 }
 
 /// Upstreams for Nginx: active and standby addresses, and the weights of
@@ -71,6 +74,16 @@ impl Resolved {
 
         r
     }
+}
+
+/// `hops` without the held copies. When only held copies are left, they stay:
+/// an unhealthy copy may still answer, an empty list never does.
+fn without_held(hops: Vec<Upstream>) -> Vec<Upstream> {
+    if hops.iter().all(|h| h.held) {
+        return hops;
+    }
+
+    hops.into_iter().filter(|h| !h.held).collect()
 }
 
 /// Address book for one resolution pass.
@@ -189,9 +202,12 @@ impl Resolver {
                     return self.swarm_upstreams(routing, cluster, *port, standby).await;
                 }
 
+                let held = routing.traffic.service_traffic(id).await?.held;
+
                 for i in routing.services.list_instances(id).await? {
                     let sid = i.server_id.to_string();
                     let Some(host) = self.addr(&sid) else { continue };
+                    let held = held.iter().any(|h| h.server_id == i.server_id);
                     let copies: Vec<&forge_core::deploy::SlotRecord> =
                         slots.iter().filter(|s| s.server_id == i.server_id).collect();
 
@@ -202,6 +218,7 @@ impl Resolver {
                             server_id: Some(sid),
                             state: i.state.clone(),
                             weight: 100,
+                            held,
                         });
                         continue;
                     }
@@ -221,6 +238,7 @@ impl Resolver {
                             server_id: Some(sid.clone()),
                             state: i.state.clone(),
                             weight: c.weight,
+                            held,
                         });
                     }
                 }
@@ -240,7 +258,7 @@ impl Resolver {
                     _ => None,
                 };
 
-                Ok(vec![Upstream { address: a, standby, server_id, state: None, weight: 100 }])
+                Ok(vec![Upstream { address: a, standby, server_id, state: None, weight: 100, held: false }])
             }
         }
     }
@@ -270,6 +288,7 @@ impl Resolver {
                 server_id: Some(sid),
                 state: None,
                 weight: 100,
+                held: false,
             });
         }
 
@@ -326,7 +345,7 @@ impl Resolver {
             }
         }
 
-        Ok(Resolved::of(hops))
+        Ok(Resolved::of(without_held(hops)))
     }
 
     /// The address the edges (when set) use for a node.
@@ -347,7 +366,7 @@ mod tests {
     use super::*;
 
     fn hop(address: &str, standby: bool, weight: u32) -> Upstream {
-        Upstream { address: address.into(), standby, server_id: None, state: None, weight }
+        Upstream { address: address.into(), standby, server_id: None, state: None, weight, held: false }
     }
 
     #[test]
@@ -365,6 +384,16 @@ mod tests {
         let r = Resolved::of(vec![hop("b:1", false, 100), hop("a:1", true, 90), hop("b:1", true, 100)]);
         assert_eq!((r.active, r.standby), (vec!["b:1".to_owned()], vec!["a:1".to_owned()]));
         assert!(r.weights.is_empty());
+    }
+
+    #[test]
+    fn held_copies_are_left_out_while_another_copy_serves() {
+        let held = |address| Upstream { held: true, ..hop(address, false, 100) };
+        let left = |hops| Resolved::of(without_held(hops)).active;
+
+        assert_eq!(left(vec![hop("a:1", false, 100), held("b:1")]), ["a:1"]);
+        assert_eq!(left(vec![hop("a:1", true, 100), held("b:1")]), ["a:1"], "a standby takes over");
+        assert_eq!(left(vec![held("a:1"), held("b:1")]), ["a:1", "b:1"], "never empty");
     }
 
     /// Issue #18: an edge outside the targets' fabric gets their LAN address.

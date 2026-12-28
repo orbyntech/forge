@@ -369,9 +369,10 @@ the package is busy there; `9` server unreachable.
 
 ### forge packages updates
 
-Lists, for each installation from a package repository (apt, dnf or winget),
-the installed build, the build the node's repositories offer, the version the
-running service reports, and the vendor's release line. Needs `view` on each
+Lists the installations from a package repository (apt, dnf or winget) that
+have a newer build: the installed build, the build the node's repositories offer, the version the
+running service reports, and the vendor's release line. `--current` adds the
+installations that are up to date. Needs `view` on each
 node; other nodes' installations are left out.
 
 **Synopsis**
@@ -387,27 +388,30 @@ forge packages updates [OPTIONS]
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 | `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
+| `--current` | flag | off | no | Also list installations without a newer build | `--current` |
 
 **Examples**
 
 ```sh
-# Installed and available builds
+# Installations with a newer build
 forge packages updates
-# Installations with a newer build available
-forge -o json packages updates | jq -r '.result[] | select(.kind != null) | "\(.installation_id) \(.package) \(.installed) -> \(.candidate)"'
+# Every installation, up to date or not
+forge packages updates --current
+# One line per update, for a script
+forge -o json packages updates | jq -r '.result[] | "\(.installation_id) \(.package) \(.installed) -> \(.candidate)"'
 ```
 
 **Output**
 
 ```text
-$ forge packages updates
+$ forge packages updates --current
 INSTALLATION                          PACKAGE  INSTALLED                    CANDIDATE                     SIZE   HIDDEN  STATE
 01900000-0000-7000-8000-000000000041  docker   5:29.9.3-1~debian.13~trixie  5:29.10.2-1~debian.13~trixie  minor  no      running
 01900000-0000-7000-8000-000000000043  nginx    1.26.3-3+deb13u10            1.26.3-3+deb13u10             -      no      running
 ```
 
 ```json
-$ forge -o json packages updates
+$ forge -o json packages updates --current
 {
   "result": [
     {

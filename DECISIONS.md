@@ -129,7 +129,7 @@ many of them read:
 | D-097 | Elevated tokens: per-token MFA powers for automation (amends D-021, D-064, D-086) | In force |
 | D-098 | Version choice for self-update, upgrades only, agents follow, migration guard (amends D-037) | In force |
 | D-099 | `forge-server enroll-token`: local enrollment for the installer | In force |
-| D-100 | Service-scoped port tunnels replace WireGuard remote access | In force |
+| D-100 | Service-scoped port tunnels replace WireGuard remote access | Amended by D-332 |
 | D-101 | Container page: shell inside a container without MFA, environment values with MFA | In force |
 | D-102 | Applications group environments (app_groups) | In force |
 | D-103 | Replica or standby when a service runs on several nodes; ingress from the service page | In force |
@@ -143,7 +143,7 @@ many of them read:
 | D-111 | Command health checks run in the root helper by reference; vault header values are fetched per check; target rules hold at probe time (issue #12, slice 3b-3) | In force |
 | D-112 | Silences and maintenance windows hold back notifications, never evaluation (issue #11, slice 4) | In force |
 | D-113 | Email notifications via lettre; allow 0BSD for quoted_printable only (issue #11) | In force |
-| D-114 | Container shells run through the agent link and the root helper | In force |
+| D-114 | Container shells run through the agent link and the root helper | Amended by D-332 |
 | D-115 | Postgres runs a patched copy of migration 1, with the original checksum | In force |
 | D-116 | Local-names sync: debounced passes, shared lists, batched reads (amends D-084) | In force |
 | D-117 | Policy recipients: email people by user and role, resolved per alarm (issue #11) | In force |
@@ -205,7 +205,7 @@ many of them read:
 | D-174 | forge.stack.yaml and the stack.rollout job | In force |
 | D-175 | Cluster names for stack services and replicas, served by forge-dns on every fabric node | In force |
 | D-176 | Service orchestration in native mode, step 1: a complete, typed container spec | In force |
-| D-177 | Service orchestration in native mode, step 2: the service reconciler and node drain | In force |
+| D-177 | Service orchestration in native mode, step 2: the service reconciler and node drain | Amended by D-329 |
 | D-178 | Service orchestration in native mode, step 3: Compose / Swarm format services files | In force |
 | D-179 | Service orchestration in native mode, step 3a: secrets and configs as files from the credential vault | In force |
 | D-180 | Object Storage removed; any running container can be adopted as a service | In force |
@@ -964,7 +964,7 @@ many of them read:
 
 ## D-100 Service-scoped port tunnels replace WireGuard remote access
 
-**Status.** In force. Replaces the WireGuard remote access of D-045 and D-092 and reworks the tunnels of D-091.
+**Status.** In force. Amended by D-332. Replaces the WireGuard remote access of D-045 and D-092 and reworks the tunnels of D-091.
 **Decision.**
 - Remote access is removed: tables `remote_access` and `access_profiles` (migration `0003_tunnel_grants`), `forge_core::remote_access`, `forge_catalog::access`, proto `AccessAction` (tag 23 retired), the helper's `access-watchdog`, and Cedar actions `network.connect`, `network.access` and `network.manage`. `[remote_access]` is ignored with a warning. The cluster network (D-030) stays.
 - A tunnel targets an `app`, a `stack` service, a `package`, a node's `ssh` port or a `raw` port. `forge-server/src/service_ports.rs` (`GET /service-ports`, `GET /servers/{id}/service-ports`) gives each port's `dial_ip`, which the agent dials only when it is loopback or its own address (`TunnelOpen` tag 7).
@@ -1132,7 +1132,7 @@ many of them read:
 
 ## D-114 Container shells run through the agent link and the root helper
 
-**Status.** In force.
+**Status.** In force. Amended by D-332.
 **Decision.**
 - A signed `ContainerExecOpen` (proto tag 39; 35 stays reserved, 36 and 37 are skipped) asks the agent for a shell. Its allow-list name is `container_exec`: new enrollments allow it, existing agents must add it.
 - The agent forwards the signed command to the root helper, which verifies it with its own pin, refuses replays by operation id, and enforces `idle_secs`, `lifetime_secs` and `expires_at_ms` itself. A helper without a pin refuses.
@@ -1653,7 +1653,7 @@ many of them read:
 
 ## D-177 Service orchestration in native mode, step 2: the service reconciler and node drain
 
-**Status.** In force.
+**Status.** Amended by D-329.
 **Decision.** A `ServiceReconciler` (`src/forge/crates/apps/forge-server/src/reconcile.rs`, ports and the `Clock` only) keeps native services in their desired state.
 - Agents push native service containers (label `forge.app`) in `Heartbeat.app_states` (tag 13) on change and report the fact `app_states`.
 - Migration 0006 adds `service_instances.desired` (`running`/`stopped`), `deployed_release`, `exit_code` and `servers.drained`.
@@ -2293,3 +2293,31 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Removing a service from a node re-applies its endpoints, unless a release drained the node first (D-309). The removal succeeds even when an edge cannot be reached. A copy that was placed but never deployed gets no local name. The helper writes a logrotate rule for `/var/log/nginx/forge` once, when it applies a site, and never changes an existing one.
 **Why.** Edges kept a removed copy until the next deploy and hid it by retrying. The nginx package rotates the files in `/var/log/nginx`, not in its folders, so site logs grew without limit.
 **Notes.** The endpoint keeps its last configuration when the only copy is removed. Rotation reaches a node when a site is next applied there with a current agent.
+
+## D-329 The reconciler follows the restart policy
+
+**Status.** In force. Amends D-177.
+**Decision.** The service reconciler reads the service's restart policy. `no` leaves a stopped or missing copy alone, `on-failure` starts one that ended with an error, and `always`, `unless-stopped` or no policy start it again as before. Containers and systemd services are treated alike.
+**Why.** Docker obeyed the policy and Forge undid it 15 seconds later, so a job that should run once ran again and again.
+**Notes.** Moving copies off a lost or drained node does not depend on the policy.
+
+## D-330 Unhealthy copies leave the endpoints, per service
+
+**Status.** In force. Extends D-309 and D-328.
+**Decision.** A switch per service, off by default, takes a copy whose health checks fail out of the service's endpoints and puts it back when they pass. A loop in `forge-ingress` compares the reports every 10 seconds, changes a service at most once in 30 seconds and applies the sites again. It never takes out the last healthy copy, and a copy without a fresh report stays as it is.
+**Why.** nginx only notices refused connections. Off by default, because a wrong check would otherwise remove working copies after an update.
+**Notes.** The held copies are stored (`service_traffic_holds`), so every later apply leaves them out too.
+
+## D-331 A deploy checks the node's networks and addresses; `mesh:` ports
+
+**Status.** In force.
+**Decision.** Before anything changes, a deploy asks each node for its Docker networks and addresses and is refused when the service names one the node lacks; placing a service only warns. `mesh:8080:80` publishes on the node's own cluster network address and on `127.0.0.1`. The server fills the address in per node, so agents need no change for it.
+**Why.** A service with one node's address in its ports, or a network made by hand, failed on the second node halfway through a release. Creating networks stays manual, because Forge cannot know their driver or subnet.
+**Notes.** A node that does not answer is not refused. The agent reports every address in the fact `addresses`; the older `interfaces` fact leaves out bridges and IPv6.
+
+## D-332 Container shells need MFA, system folders are read-only, and nothing runs unaudited
+
+**Status.** In force. Amends D-100 and D-114.
+**Decision.** `container.exec` joins the MFA guardrail. File operations read `sudo`, cron, systemd, sign-in and library-loading files on Linux nodes but never change them, whatever the role; `.ssh` is protected in every folder. A terminal, a single command and a container shell start only after their audit entry is stored.
+**Why.** A shell in many containers is root on the node, so it deserves the same check as a terminal. What is written to the system folders runs as root later, without a trace; a terminal records it as a command.
+**Notes.** The list is in `forge-core/src/files/system_paths.rs`; the server and the agent both check it. It does not apply inside containers.

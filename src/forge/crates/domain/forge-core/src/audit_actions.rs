@@ -324,6 +324,10 @@ pub const SERVICE_DEPLOY: &str = "service.deploy";
 pub const SERVICE_HEALTH_UPDATE: &str = "service.health.update";
 /// `service.place`.
 pub const SERVICE_PLACE: &str = "service.place";
+/// `service.traffic`: whether unhealthy copies leave the endpoints.
+pub const SERVICE_TRAFFIC: &str = "service.traffic";
+/// `service.traffic.copies`: unhealthy copies left the endpoints or came back.
+pub const SERVICE_TRAFFIC_COPIES: &str = "service.traffic.copies";
 /// `session.revoke`.
 pub const SESSION_REVOKE: &str = "session.revoke";
 /// `settings.delete`.

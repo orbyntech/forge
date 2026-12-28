@@ -48,6 +48,7 @@ pub mod public_address;
 pub mod registries;
 pub mod remote;
 pub mod reserved_ports;
+pub mod service_traffic;
 pub mod shown_time;
 pub mod sign_in;
 pub mod silences;

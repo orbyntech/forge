@@ -337,6 +337,8 @@
     "POST /api/v1/services/{id}/rollback": "forge deploy rollback",
     "GET /api/v1/services/{id}/slots": "forge deploy slots",
     "PUT /api/v1/services/{id}/deploy-strategy": "forge deploy strategy",
+    "PUT /api/v1/services/{id}/traffic": "forge services traffic",
+    "POST /api/v1/services/{id}/node-check": "forge services place",
     "GET /api/v1/clusters/{id}/swarm": "forge clusters swarm status",
     "POST /api/v1/clusters/{id}/swarm/members": "forge clusters swarm join",
     "PATCH /api/v1/clusters/{id}/swarm/members/{server}": "forge clusters swarm node",

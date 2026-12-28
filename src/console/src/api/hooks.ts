@@ -56,6 +56,8 @@ import type {
   TunnelTarget,
   DeployStrategy,
   DeployStrategyInput,
+  NodeGap,
+  ServiceTraffic,
 } from "./types";
 import { errorText } from "../lib/errors";
 import { busyStatus, rolling } from "../lib/pods";
@@ -1004,6 +1006,11 @@ export const useDeployService = () => useAction((id: string) => post<Job[]>(`/ap
 /** Whether ordinary deploys use the release strategy, which one and its timings. */
 export const useSetDeployStrategy = () =>
   useAction(({ id, ...input }: DeployStrategyInput & { id: string }) => api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, input), serviceKeys);
+/** Whether a copy whose checks fail leaves the service's endpoints. */
+export const useSetServiceTraffic = () =>
+  useAction(({ id, ...input }: { id: string; take_out_unhealthy: boolean }) => api<ServiceTraffic>("PUT", `/api/v1/services/${enc(id)}/traffic`, input), serviceKeys);
+/** The Docker networks and addresses a service names and these nodes lack. */
+export const checkNodes = (id: string, servers: string[]) => post<NodeGap[]>(`/api/v1/services/${enc(id)}/node-check`, { server_ids: servers });
 /** One action on one placement. `run` no longer exists. */
 export type ServiceAction = "prepare" | "deploy" | "start" | "stop" | "restart" | "status" | "logs" | "follow" | "remove";
 export const useServiceAction = () =>

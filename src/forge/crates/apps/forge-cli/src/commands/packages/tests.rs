@@ -9,6 +9,12 @@ use super::*;
 mod package_tests {
     use super::*;
 
+    #[test]
+    fn only_a_row_with_a_newer_build_is_an_update() {
+        assert!(has_update(&json!({ "installed": "1.27.4-1", "candidate": "1.28.0-1", "kind": "minor" })));
+        assert!(!has_update(&json!({ "installed": "1.28.0-1", "candidate": "1.28.0-1", "kind": null })));
+    }
+
     /// Issue #64: the lifecycle status has its own column next to the service state.
     #[test]
     fn installed_packages_show_status_and_state() {

@@ -662,6 +662,19 @@ export interface DeployStrategyInput extends Partial<Pick<DeployStrategy, "strat
   allow_name_change?: boolean;
 }
 
+/** Whether a copy whose checks fail leaves the endpoints, and the copies that are out. */
+export interface ServiceTraffic {
+  take_out_unhealthy: boolean;
+  taken_out?: { server_id: string; since: number }[];
+}
+
+/** One Docker network or address a service names and a node lacks. */
+export interface NodeGap {
+  server_id: string;
+  kind: "network" | "address" | "mesh_address";
+  message: string;
+}
+
 export interface Service {
   id: string;
   workspace_id: string;
@@ -684,6 +697,8 @@ export interface Service {
   secrets_changed_at?: number | null;
   /** `GET /services/{id}` only: whether ordinary deploys use the release strategy. Absent on older servers. */
   deploy_strategy?: DeployStrategy | null;
+  /** `GET /services/{id}` only. Absent on older servers. */
+  traffic?: ServiceTraffic | null;
   /** `GET /services/{id}` only: the **Open console** URLs; absent without a console link. */
   console_urls?: ConsoleUrl[];
   /** `GET /services/{id}` only: where **Open shell** goes, per node the caller may open one on. */

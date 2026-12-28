@@ -5,7 +5,8 @@
 //!   ([`ServiceReconciler::observe_node`]); a container that runs another
 //!   release than the last deploy marks its instance `drifted`.
 //! * Every [`TICK`] the reconciler restarts exited containers (and
-//!   redeploys missing ones) on online nodes, at most once per
+//!   redeploys missing ones) on online nodes when the service's restart
+//!   policy allows it ([`restarts`]), at most once per
 //!   [`RETRY_GAP_MS`] and [`MAX_ATTEMPTS`] times per [`ATTEMPT_WINDOW_MS`];
 //!   then it gives up and marks the instance `failed`.
 //! * An instance whose node has been offline longer than the grace period
@@ -21,6 +22,7 @@
 //! and instances that are busy, are left alone.
 
 mod acting;
+mod restarts;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -43,6 +45,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use self::acting::Acting;
+pub use self::restarts::{Restarts, restarts};
 use crate::service_jobs::{AppActionRequest, app_action_job};
 
 /// How often the reconciler looks at every instance.
@@ -198,6 +201,8 @@ pub struct Situation<'a> {
     /// The node pushes container states ([`APP_STATES_FACT`]).
     pub reports_states: bool,
     pub policy: NodeFailurePolicy,
+    /// What the service's own restart policy allows.
+    pub restarts: Restarts,
     /// Another instance of the service is not stranded and its node is
     /// online and not drained.
     pub other_active: bool,
@@ -250,8 +255,10 @@ pub fn decide(s: &Situation<'_>) -> Decision {
 
     match (s.container, i.state.as_deref()) {
         (true, _) if !s.reports_states => Decision::Nothing,
-        (true, Some(STATE_MISSING)) => Decision::Deploy,
-        (true, Some("exited" | "dead")) | (false, Some("failed" | "inactive")) => Decision::Start,
+        // A finished one-off job whose container was pruned must not run again.
+        (true, Some(STATE_MISSING)) if s.restarts != Restarts::Never => Decision::Deploy,
+        (true, Some("exited" | "dead")) if s.restarts.allow(i.exit_code != Some(0)) => Decision::Start,
+        (false, Some(unit @ ("failed" | "inactive"))) if s.restarts.allow(unit == "failed") => Decision::Start,
         _ => Decision::Nothing,
     }
 }
@@ -571,6 +578,7 @@ impl ServiceReconciler {
             container: app.runtime == forge_core::model::Runtime::Container,
             reports_states: fleet.reports.contains(&i.server_id),
             policy: policy(app),
+            restarts: restarts(app),
             other_active,
             now: fleet.now,
             grace_ms: fleet.grace_ms,
@@ -920,6 +928,7 @@ mod tests {
             container: true,
             reports_states: true,
             policy: NodeFailurePolicy::Move,
+            restarts: Restarts::Always,
             other_active: false,
             now: Timestamp(1_000_000),
             grace_ms: GRACE,
@@ -959,6 +968,21 @@ mod tests {
         let unit = instance("deployed", Some("failed"));
         let s = Situation { container: false, reports_states: false, ..situation(&unit, &node) };
         assert_eq!(decide(&s), Decision::Start, "a failed systemd unit is started");
+    }
+
+    #[test]
+    fn a_stopped_instance_starts_only_as_its_restart_policy_says() {
+        let node = server(ServerId::new(), AgentStatus::Online, 1_000_000);
+        let ended = |state: &str, code| ServiceInstance { exit_code: code, ..instance("deployed", Some(state)) };
+        let with = |i: &ServiceInstance, restarts| decide(&Situation { restarts, ..situation(i, &node) });
+
+        for i in [ended("exited", Some(0)), ended("exited", Some(1)), ended(STATE_MISSING, None)] {
+            assert_eq!(with(&i, Restarts::Never), Decision::Nothing, "{:?}", i.state);
+        }
+
+        assert_eq!(with(&ended("exited", Some(0)), Restarts::AfterFailure), Decision::Nothing, "it finished");
+        assert_eq!(with(&ended("exited", Some(1)), Restarts::AfterFailure), Decision::Start);
+        assert_eq!(with(&ended(STATE_MISSING, None), Restarts::AfterFailure), Decision::Deploy);
     }
 
     #[test]

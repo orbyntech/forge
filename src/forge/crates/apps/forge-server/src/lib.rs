@@ -207,6 +207,7 @@ impl App {
         )));
         tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
+        tasks.push(tokio::spawn(state.workloads.unhealthy.clone().run(rx.clone())));
         let updates = state.nodes.package_updates.clone();
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));

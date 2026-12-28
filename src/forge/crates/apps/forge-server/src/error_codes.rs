@@ -96,6 +96,8 @@ pub const SFTP_DISABLED: &str = "sftp_disabled";
 pub const SIGNAL_LIMIT: &str = "signal_limit";
 /// `signal_name_taken`.
 pub const SIGNAL_NAME_TAKEN: &str = "signal_name_taken";
+/// `node_lacks`: a node has no Docker network or address the service names.
+pub const NODE_LACKS: &str = "node_lacks";
 /// `stale_version`.
 pub const STALE_VERSION: &str = "stale_version";
 /// `reason_required`.

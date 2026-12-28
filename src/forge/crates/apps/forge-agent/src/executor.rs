@@ -186,6 +186,8 @@ impl LocalExecutor {
                 // IPv4 interface addresses the node is reachable on (shown
                 // in the console; tunnels may dial them, D-100).
                 "interfaces": interface_addresses(),
+                // Every address a container port can be published on (D-331).
+                "addresses": all_addresses(),
                 // Container shells through the helper, no terminal account
                 // (D-114), and whether the node can update its own agent.
                 "container_exec": caps.container_exec,
@@ -393,6 +395,17 @@ fn interface_addresses() -> Vec<Value> {
         })
         .collect();
     out.sort_by_key(ToString::to_string);
+
+    out
+}
+
+/// Every address of every interface of the node.
+fn all_addresses() -> Vec<String> {
+    let nets = sysinfo::Networks::new_with_refreshed_list();
+    let mut out: Vec<String> =
+        nets.values().flat_map(|d| d.ip_networks().iter().map(|n| n.addr.to_canonical().to_string())).collect();
+    out.sort_unstable();
+    out.dedup();
 
     out
 }

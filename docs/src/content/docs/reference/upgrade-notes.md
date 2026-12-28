@@ -11,6 +11,40 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Stopped services follow their restart policy
+
+Forge used to start every copy that stopped by itself again, whatever the
+service's restart policy said. It now leaves a copy stopped when the policy is
+`no`, and with `on-failure` starts only one that ended with an error. Services
+without a policy are restarted as before. Set the policy to `unless-stopped` on
+a service that relied on the old behaviour.
+
+## Deploys check the node first
+
+A deploy is refused with `node_lacks` when a node does not have a Docker
+network or an address the service names. It used to fail on that node, after
+other nodes had changed. Update the agents to have addresses checked too.
+
+## Container shells need MFA
+
+`container.exec` now needs an MFA-verified session, like a terminal on the
+node. That covers container shells, and exec, attach, archive and export calls
+through the [Docker Engine API](/docs/concepts/docker-engine-api/). A script
+that makes those calls needs an elevated API key.
+
+## System folders are read-only in the file explorer
+
+The file explorer and SFTP can no longer change `sudo`, cron, systemd and
+sign-in files on Linux nodes; the
+[full list](/docs/concepts/file-explorer/#system-folders-are-read-only) is in
+the file explorer's page. Change them in a terminal. `.ssh` folders are
+protected wherever they are. Update the agents too.
+
+## `forge packages updates` lists updates only
+
+Installations that are up to date are left out, in the JSON output too. A
+script that reads every installation needs `--current`.
+
 ## Terminal commands are recorded
 
 Forge now records the commands run in terminals that are opened through it, on

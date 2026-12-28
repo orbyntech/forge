@@ -11,6 +11,7 @@ use forge_core::ports::{
     ClusterProfileRepository, ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, SiteRepository,
     TenancyRepository,
 };
+use forge_core::service_traffic::ServiceTrafficRepository;
 use forge_core::swarm::SwarmRepository;
 
 use crate::node_addresses::NodeAddresses;
@@ -33,4 +34,6 @@ pub struct Routing {
     pub swarms: Arc<dyn SwarmRepository>,
     pub sites: Arc<dyn SiteRepository>,
     pub profiles: Arc<dyn ClusterProfileRepository>,
+    /// Which copies are unhealthy and held out of the endpoints (D-330).
+    pub traffic: Arc<dyn ServiceTrafficRepository>,
 }

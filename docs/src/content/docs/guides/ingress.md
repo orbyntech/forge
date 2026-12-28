@@ -657,7 +657,9 @@ Nginx state), target service and its internal name
 forwards to, with each placement's last state and role. Offline nodes and
 stopped services are dimmed. An endpoint shows **degraded** when some
 upstreams are down and **down** when none is up. These states come from the
-agents, not health checks; Nginx may still try a dimmed upstream.
+agents, not health checks; Nginx may still try a dimmed upstream. To keep
+requests away from replicas that fail their checks, see
+[Take unhealthy replicas out](/docs/guides/services/#take-unhealthy-replicas-out).
 
 Every edge also logs one short line per proxied request to
 `/var/log/nginx/forge-traffic.log`. The agent sums the last minute, so

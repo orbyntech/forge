@@ -29,6 +29,7 @@ use forge_core::model::{AuditEvent, AuditOutcome, Service, SlotState};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
 use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, JobId, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
+use forge_nodes::node_fit::Needs;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -282,6 +283,7 @@ impl DeployJob {
         let server: ServerId =
             t.server_id.parse().map_err(|_| StepError::Fatal(format!("invalid node id `{}`", t.server_id)))?;
         self.runner.attach_mesh(&r.app, &mut spec, server).await?;
+        self.runner.bind_mesh_ports(&mut spec, server).await?;
 
         Ok((spec, map))
     }
@@ -312,6 +314,8 @@ impl DeployJob {
         let server = server_of(&t.server_id)?;
         let (spec, map) = self.copy_spec(r, t).await?;
         self.runner.runtimes_ready(&spec, server).await?;
+        let named = super::app::build_spec(&release_app(&r.app, &r.release), None).map_err(Stop::Failed)?;
+        self.runner.require_fit(&Needs::of(&named), server, &r.principal).await?;
         let roots = forge_core::stacks::bind_roots(self.runner.files.as_ref(), server).await;
 
         if let Some(v) =

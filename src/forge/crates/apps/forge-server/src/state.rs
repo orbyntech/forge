@@ -408,6 +408,13 @@ impl Services {
         });
         let rollout_effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>> =
             Arc::new(std::sync::OnceLock::new());
+        let node_rpc =
+            forge_nodes::node_rpc::NodeRpc { hub: hub.clone(), signer: signer.clone(), clock: clock.clone() };
+        let node_fit = forge_nodes::node_fit::NodeFit {
+            rpc: node_rpc.clone(),
+            servers: Arc::new(store.clone()),
+            fabrics: Arc::new(store.clone()),
+        };
         let app_job = Arc::new(crate::jobs::AppJob {
             hub: hub.clone(),
             signer: signer.clone(),
@@ -426,11 +433,10 @@ impl Services {
             facts: Arc::new(store.clone()),
             registries: registries.clone(),
             logs: logs.clone(),
+            fit: node_fit.clone(),
             effects: rollout_effects.clone(),
         });
         registry.register(app_job.clone());
-        let node_rpc =
-            forge_nodes::node_rpc::NodeRpc { hub: hub.clone(), signer: signer.clone(), clock: clock.clone() };
         let endpoints = Arc::new(forge_ingress::endpoints::EndpointService { files: Arc::new(store.clone()) });
         let docker_resources = Arc::new(crate::docker_resources::DockerResources {
             rpc: node_rpc.clone(),
@@ -1136,6 +1142,7 @@ impl Services {
             swarms: Arc::new(platform.store.clone()),
             sites: Arc::new(platform.store.clone()),
             profiles: Arc::new(platform.store.clone()),
+            traffic: Arc::new(platform.store.clone()),
         });
         let sites = Arc::new(forge_ingress::sites::Sites {
             sites: Arc::new(platform.store.clone()),
@@ -1148,6 +1155,20 @@ impl Services {
             node_jobs: Arc::new(platform.node_job_runner()),
             audit: audit.clone(),
             clock: platform.clock.clone(),
+        });
+        let unhealthy = Arc::new(forge_ingress::unhealthy::UnhealthyCopies {
+            traffic: Arc::new(platform.store.clone()),
+            health: Arc::new(forge_health::copy_health::CopyHealthService {
+                observations: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            }),
+            services: Arc::new(platform.store.clone()),
+            deployments: Arc::new(platform.store.clone()),
+            sites: sites.clone(),
+            audit: audit.clone(),
+            clock: platform.clock.clone(),
+            changed: std::sync::Mutex::default(),
         });
         let ingress = crate::api::areas::IngressState::new(crate::api::areas::IngressArea {
             clock: platform.clock.clone(),
@@ -1217,6 +1238,8 @@ impl Services {
             environments: environments.clone(),
             service_files,
             service_adopt,
+            unhealthy,
+            node_fit,
             docker_resources,
             container_reads: forge_nodes::container_reads::ContainerReads { rpc: node_rpc.clone() },
             webhooks,

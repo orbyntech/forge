@@ -2587,7 +2587,7 @@ stored on the service (`spec.console`) and never sent to a node.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `console_urls` | `[{server_id, hostname, url}]` | Where **Open console** goes. When an ingress endpoint of the workspace routes to the service at `console.port` (a typed `app` target, in the default rule or a path rule), one entry per such endpoint: its first non-wildcard domain, with its scheme (`https` with TLS) and port, and `server_id: null`. Otherwise one entry per node the service is placed on: the node's address (where its agent connects from, else its saved facts, else its host name) at `console.port`. Forge builds the URL only: no proxy, no sign-in |
-| `shell_targets` | `[{server_id, container}]` | Where **Open shell** goes, for each node the caller holds `container.exec` (container service) or `terminal.open` (native service) on. `container` is the container name for the existing container shell (`/servers/{id}/containers/{container_id}/shell`); `null` for a native service, which opens the node terminal. Empty for a Swarm service. A hint: the shell endpoints authorize and audit each session |
+| `shell_targets` | `[{server_id, container}]` | Where **Open shell** goes, for each node the caller holds `container.exec` (container service) or `terminal.open` (native service) on, now or once they verify their second factor. `container` is the container name for the existing container shell (`/servers/{id}/containers/{container_id}/shell`); `null` for a native service, which opens the node terminal. Empty for a Swarm service. A hint: the shell endpoints authorize and audit each session |
 
 The list endpoint leaves both out.
 
@@ -2866,6 +2866,23 @@ set here (otherwise it is the last release's, or `rolling`). While it is active,
 [container name](/docs/concepts/deployments/#the-container-name-changes-once)
 that the first side-by-side release takes away. Send `allow_name_change: true`
 to go on.
+
+### Unhealthy copies
+
+| Method | Path | Description |
+| --- | --- | --- |
+| PUT | `/services/{id}/traffic` | `deploy` on the service — `{take_out_unhealthy}` → `{take_out_unhealthy, taken_out: [{server_id, since}]}`. With `true`, a copy whose health checks fail leaves the service's endpoints until they pass again; the last healthy copy is never taken out. `false` puts every copy back. Audited as `service.traffic`; each change of the copies is audited as `service.traffic.copies` by `system:ingress` |
+
+`GET /services/{id}` returns the same object as `traffic`. `since` is in epoch ms.
+
+### What a node lacks
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/services/{id}/node-check` | `deploy` on the environment and `server.manage` on each node — `{server_ids}` (at most 100) → `[{server_id, kind, name?, message}]`: the Docker networks (`network`) and addresses (`address`) the service names and the node does not have, and `mesh_address` when a `mesh:` port needs a cluster network address the node has not got. Empty when nothing is missing. A node that does not answer is left out. Changes nothing |
+
+A deploy, rollout or rollback answers `409` with the title `node_lacks` for the same gaps, before anything
+changes on a node.
 
 ### Deployment object
 
@@ -3162,7 +3179,7 @@ grant's open sessions at once. Other changes apply to new sessions.
 | POST | `/servers/{id}/containers` with `{op: "runtime", ids}` | `server.manage` on the node — reads the network addresses, CPU and memory of 1–100 containers (`ids`: ids or names) in one call: one container list plus at most 8 stats reads at a time on the node. `result` is `[{id, running, network_ips: [{name, ip}], cpu_percent?, memory_bytes?, memory_limit?}]`; a container that is not running has `running: false` and no figures. `400` for an empty or longer list or an invalid id. Agents that predate it answer `failed` with `unknown container operation` |
 | POST | `/servers/{id}/containers` with `{op: "inspect", id}` | `server.manage` on the node — `result` describes one container: `id`, `name`, `image`, `state`, `restart_policy`, `ports`, `mounts` (`[{type, name, source, destination, mode, rw}]`; `name` is set for named volumes), `networks` (names), `network_ips` (`[{name, ip}]`), `mesh_ip`, `env_keys`, `labels`, `user` and `created`. The entrypoint and command are left out, because their arguments can hold passwords. Agents that predate it leave out `network_ips` and a mount's `type`, `name` and `rw` |
 | POST | `/servers/{id}/containers` with `{op: "inspect", id, reveal_env: true}` | `container.inspect_env` (MFA) — `inspect` normally returns `env_keys` only. With `reveal_env` the result also carries `env: [{key, value}]`. The values are not stored with the job. Audited as `container.env.reveal` with the node and container id, never the values. `409` with code `agent_update_required` when the node's agent predates this. Denials and MFA step-up come back as `403` before any job runs |
-| GET (WebSocket) | `/servers/{id}/containers/{container_id}/shell?cols=&rows=&login=` | `container.exec` (no MFA) — an interactive shell inside a running container, same frames as [`/servers/{id}/terminal`](#terminal-browser-ssh). **Without `login`** (the default) it runs through the node's agent and root helper: no terminal account is needed; the shell runs as the image's default user with `bash`, or `sh` when the image has no bash. `ready` carries `session`, `container` and `path: "agent"`; `closed` adds `exit_code` (number, or `null` when unknown); a node-side failure (for example `no container `<id>` on this node`, or Docker refusing a stopped container) arrives as `error`. `409` when the node runs Windows (`container shell is not supported on Windows nodes`), is offline, has not reported its facts yet, runs an agent without container shells (code `agent_update_required`), or when you (8) or the node (8) are at the limit; an agent that does not answer within 15 s gives `error` `the agent did not answer: update the agent …`. **With `login=<account>`** it takes the SSH path instead: Forge logs in as that account and runs `sudo -n docker exec -it <id>`; without passwordless `sudo` the shell prints the reason and exits; `ready` carries `login`, `host` and `session`. `container_id` is a Docker id or name (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, `400` otherwise). Sessions appear in `/terminal-sessions` with kind `container`. Audited as `container.exec` and `container.exec_close` |
+| GET (WebSocket) | `/servers/{id}/containers/{container_id}/shell?cols=&rows=&login=` | `container.exec` (MFA) — an interactive shell inside a running container, same frames as [`/servers/{id}/terminal`](#terminal-browser-ssh). **Without `login`** (the default) it runs through the node's agent and root helper: no terminal account is needed; the shell runs as the image's default user with `bash`, or `sh` when the image has no bash. `ready` carries `session`, `container` and `path: "agent"`; `closed` adds `exit_code` (number, or `null` when unknown); a node-side failure (for example `no container `<id>` on this node`, or Docker refusing a stopped container) arrives as `error`. `409` when the node runs Windows (`container shell is not supported on Windows nodes`), is offline, has not reported its facts yet, runs an agent without container shells (code `agent_update_required`), or when you (8) or the node (8) are at the limit; an agent that does not answer within 15 s gives `error` `the agent did not answer: update the agent …`. **With `login=<account>`** it takes the SSH path instead: Forge logs in as that account and runs `sudo -n docker exec -it <id>`; without passwordless `sudo` the shell prints the reason and exits; `ready` carries `login`, `host` and `session`. `container_id` is a Docker id or name (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, `400` otherwise). Sessions appear in `/terminal-sessions` with kind `container`. Audited as `container.exec` and `container.exec_close` |
 | GET | `/servers/{id}/containers/{container_id}/shell/check?cols=&rows=&login=` | Same checks as opening the shell, as JSON: `200 {ok, path: "agent"}` without `login`, `200 {ok, path: "ssh", host, port, login}` with it; or `400` (invalid id), `403` (denied), `409` (the agent-path reasons above, or SSH endpoint conflicts) |
 
 ## Docker Engine API
@@ -3344,7 +3361,7 @@ are under `/api/v1`.
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/command-log/sessions` | `audit.read` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, started_at, ended_at?}` |
-| GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it |
+| GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it. An item with an empty `command` counts those missing at the end of the terminal |
 | POST | `/command-log/preview` | `audit.read` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
 
 Query of both lists: `workspace`, `mine`, `user`, `server`, `session`,

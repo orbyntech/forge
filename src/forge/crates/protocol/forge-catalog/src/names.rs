@@ -186,6 +186,8 @@ pub fn published_port(p: &str) -> Option<PublishedPort> {
     let parts: Vec<&str> = body.split(':').collect();
     let (bind, port, target) = match parts.as_slice() {
         [h, c] => (None, num(h)?, num(c)?),
+        // The node's own mesh address and `127.0.0.1`: see `apps::mesh_ports`.
+        [crate::apps::MESH_HOST, h, c] => (None, num(h)?, num(c)?),
         [ip, h, c] => (Some(ip.parse::<IpAddr>().ok()?), num(h)?, num(c)?),
         _ => return None,
     };

@@ -8,7 +8,7 @@ import { HOST_RE, NETWORK_RE, PORT_RE, ipOk } from "./sections";
 export function NetworkSection({ value, set }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void }) {
   return (
     <Grid>
-      <SubBlock title="Published ports" hint="host:container or ip:host:container[/udp]. Bind to 127.0.0.1 when only the node's ingress should reach it. The first port is the default target of an ingress endpoint.">
+      <SubBlock title="Published ports" hint="host:container or ip:host:container[/udp]. Bind to 127.0.0.1 when only the node's ingress should reach it, or to mesh when nodes of the same cluster should: each node then uses its own cluster network address. The first port is the default target of an ingress endpoint.">
         <ListEditor label="Port" values={value.ports} onChange={(ports) => set({ ports })} placeholder="127.0.0.1:8080:80" validate={(v) => PORT_RE.test(v)} addLabel="Add port" />
       </SubBlock>
       {!value.swarm && (

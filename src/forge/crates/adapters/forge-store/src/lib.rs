@@ -44,6 +44,7 @@ mod resolver;
 mod row;
 mod secrets;
 mod servers;
+mod service_traffic;
 mod services;
 mod settings;
 mod silences;

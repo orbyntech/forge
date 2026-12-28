@@ -48,6 +48,8 @@ fn listed(action: &str) -> Option<(Cat, Severity, &'static str)> {
         "service.scale" => (Cat::Config, Info, "Service {} was scaled"),
         "service.place" => (Cat::Config, Info, "The nodes of service {} were changed"),
         "service.deploy_strategy" => (Cat::Config, Info, "The release strategy of {} was changed"),
+        "service.traffic" => (Cat::Config, Info, "What happens to unhealthy copies of {} was changed"),
+        "service.traffic.copies" => (Cat::Config, Info, "Unhealthy copies of {} left the endpoints or came back"),
         "service.adopt" => (Cat::Config, Info, "Service {} was adopted"),
         "service.convert_to_stack" => (Cat::Config, Info, "Service {} was turned into a stack"),
         "stack.create" => (Cat::Config, Info, "Stack {} was created"),

@@ -131,12 +131,27 @@ their data; Forge only balances the connections. Use the engine's own
 replication, or run one replica and one standby that share storage.
 :::
 
-:::caution
-Forge does not yet take a replica out of the endpoint when its health check
-fails. Nginx skips an upstream after `max_fails` connection failures and
-retries it later; a replica that answers but is unhealthy keeps receiving
-requests until you stop it or change its role.
-:::
+Before you add a node, create the Docker networks the service lists under
+**Extra networks** there. Forge asks the node when you place the service and
+warns when a network or an address is missing. A deploy is refused, before
+any copy changes, until the node has it.
+
+### Take unhealthy replicas out
+
+Nginx skips a replica that refuses connections. A replica that answers but
+fails its [health checks](/docs/guides/health-checks/) keeps getting requests
+unless you turn this on:
+
+1. On the service page, open **Settings → Unhealthy copies**.
+2. Turn on **Take unhealthy copies out of the endpoints**.
+
+Or run `forge services traffic <service> --unhealthy take-out`.
+
+Within about 10 seconds of a failed check, Forge applies the service's
+endpoints again without that replica, and puts it back when its checks pass.
+It changes the endpoints of a service at most once every 30 seconds. The last
+healthy replica is never taken out: when every replica fails, all of them keep
+getting requests. A replica whose node does not report is left as it is.
 
 When you remove a service from a node, Forge applies its endpoints again, so
 the edges stop sending requests there. If an edge cannot be reached, the
@@ -456,6 +471,20 @@ An entry without an address opens the port on every address of the node and
 replaces entries for single addresses on the same host port. In a Docker
 Swarm cluster, an entry with an address is refused, because Swarm publishes
 on every address.
+
+### Publish on each node's own private address
+
+A service on several nodes cannot name one address, because each node has its
+own. Write `mesh` in its place:
+
+```sh
+forge services update <service> --port mesh:8080:80 --yes
+```
+
+Every node then publishes the port on its own
+[cluster network](/docs/guides/cluster-network/) address and on `127.0.0.1`,
+and on no public address. The edges must be in the same cluster network. A
+deploy to a node without a cluster network address is refused.
 
 ## Host ports Forge reserves
 
@@ -832,6 +861,9 @@ service while a deployment of it runs. Each action is a job under
   and gives up after 5 tries in 30 minutes: the instance turns `failed` with
   the reason. Start or deploy it by hand after you fix the cause. Systemd
   services are started again when their last reported state is `failed`.
+- **Restart policy.** Forge follows the service's restart policy here too.
+  With `no`, a copy that stopped stays stopped until you start or deploy it.
+  With `on-failure`, only a copy that ended with an error is started again.
 - **Drift.** A container that runs another release than the last deploy
   marks the instance `drifted`. Forge does not redeploy on its own.
 - **Lost node.** When a node is offline longer than
