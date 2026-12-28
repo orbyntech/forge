@@ -152,6 +152,7 @@ impl Env {
                 services: self.store.clone(),
                 stacks: self.store.clone(),
                 tenancy: self.store.clone(),
+                nodes: self.store.clone(),
             },
             containers: Arc::new(Docker(c)),
             watcher: self.rules.clone(),

@@ -147,8 +147,15 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
 
             let mut api = Api::with_context(t.server.clone(), t.ca_file.as_deref(), name.clone(), tokens.clone())?;
             let me = api.get("/api/v1/me").await?;
-            let ws = api.get("/api/v1/workspace").await?;
-            let instance = ws["id"].as_str().map(str::to_owned);
+
+            // Somebody without a role cannot see the workspace; they are signed
+            // in all the same.
+            let instance = match api.get("/api/v1/workspace").await {
+                Ok(ws) => ws["id"].as_str().map(str::to_owned),
+                Err(e) if e.exit == Exit::Denied => None,
+                Err(e) => return Err(e),
+            };
+
             if let (Some(recorded), Some(now)) = (&t.instance_id, &instance)
                 && recorded != now
             {
@@ -164,7 +171,7 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
             let user = me["user"]["username"].as_str().or(me["user"]["email"].as_str()).map(str::to_owned);
             ctx::Config::update(|c| {
                 if let Some(e) = c.contexts.get_mut(&name) {
-                    e.instance_id = instance.clone();
+                    e.instance_id = instance.clone().or(e.instance_id.take());
                     e.user = user.clone();
                 }
 
@@ -172,6 +179,11 @@ pub async fn auth(g: &Global, cmd: AuthCmd) -> Result<()> {
             })?;
             let stored = if store == creds::Store::Keyring { "OS credential store" } else { "owner-only file" };
             crate::errln!("Signed in to `{name}` as {} (token kept in the {stored}).", user.as_deref().unwrap_or("?"));
+
+            if instance.is_none() {
+                crate::errln!("This account has no access yet. Ask an administrator for a role.");
+            }
+
             show(g, &json!({ "context": name, "user": user, "instance_id": instance, "mfa": me["mfa"] }), None)
         }
         AuthCmd::Logout => {

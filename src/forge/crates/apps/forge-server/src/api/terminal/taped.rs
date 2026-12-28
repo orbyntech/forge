@@ -58,7 +58,7 @@ impl Taped {
     pub(crate) async fn start(state: &RemoteState, caller: &Caller, to: ToTape<'_>) -> Result<Self, Stop> {
         let recordings = state.command_log.recordings.clone();
         let policy = recordings.policy().await?;
-        let (_, protected) = state.rules.environments_of(to.workspace, to.server_id).await?;
+        let (_, protected) = state.rules.environments_of(to.server_id).await?;
 
         let wanted = match to.keep {
             Keep::Shell => Recordings::wanted(policy, protected),

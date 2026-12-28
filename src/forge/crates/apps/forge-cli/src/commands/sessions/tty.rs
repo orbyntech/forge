@@ -34,7 +34,8 @@ pub(super) enum Input {
 
 /// Reads the local terminal. Unix: raw bytes from stdin (exact, including
 /// pastes), size polled. Windows: console key events translated to xterm
-/// sequences, since the console does not deliver escape sequences.
+/// sequences, since the console does not deliver escape sequences; keys that
+/// came together are sent together.
 pub(super) fn spawn_input() -> tokio::sync::mpsc::Receiver<Input> {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     #[cfg(not(windows))]
@@ -78,20 +79,33 @@ pub(super) fn spawn_input() -> tokio::sync::mpsc::Receiver<Input> {
     #[cfg(windows)]
     {
         std::thread::spawn(move || {
-            use crossterm::event::{Event, KeyEventKind, read};
+            use crossterm::event::{poll, read};
+
+            // A size or an end that came while keys were gathered.
+            let mut kept = None;
 
             loop {
-                let msg = match read() {
-                    Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => match super::keys::encode(&k) {
-                        Some(b) => Input::Bytes(b),
-                        None => continue,
-                    },
-                    Ok(Event::Resize(c, r)) => Input::Resize(c, r),
-                    Ok(_) => continue,
-                    Err(_) => Input::Closed,
+                let msg = match kept.take().or_else(|| input_of(read())) {
+                    Some(Input::Bytes(first)) => Input::Bytes(super::burst::gather(first, |wait| {
+                        if !poll(wait).unwrap_or(false) {
+                            return None;
+                        }
+
+                        match input_of(read()) {
+                            Some(Input::Bytes(more)) => Some(more),
+                            None => Some(Vec::new()),
+                            other => {
+                                kept = other;
+                                None
+                            }
+                        }
+                    })),
+                    Some(other) => other,
+                    None => continue,
                 };
 
                 let closed = matches!(msg, Input::Closed);
+
                 if tx.blocking_send(msg).is_err() || closed {
                     break;
                 }
@@ -99,4 +113,17 @@ pub(super) fn spawn_input() -> tokio::sync::mpsc::Receiver<Input> {
         });
     }
     rx
+}
+
+/// What a console event means for the remote terminal; `None`: nothing.
+#[cfg(windows)]
+fn input_of(event: std::io::Result<crossterm::event::Event>) -> Option<Input> {
+    use crossterm::event::{Event, KeyEventKind};
+
+    match event {
+        Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => super::keys::encode(&k).map(Input::Bytes),
+        Ok(Event::Resize(c, r)) => Some(Input::Resize(c, r)),
+        Ok(_) => None,
+        Err(_) => Some(Input::Closed),
+    }
 }

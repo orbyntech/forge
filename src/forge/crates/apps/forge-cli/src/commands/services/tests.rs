@@ -8,14 +8,26 @@ use super::*;
 
 #[test]
 fn the_only_node_is_picked_and_several_are_listed() {
+    let names = [("s1".to_owned(), "lab-a".to_owned())].into();
     let one = json!({ "instances": [{ "server_id": "s1" }] });
-    assert_eq!(only_node(&one, "web").ok().as_deref(), Some("s1"));
+    assert_eq!(only_node(&one, "web", &names).ok().as_deref(), Some("s1"));
 
     let two = json!({ "instances": [{ "server_id": "s1" }, { "server_id": "s2" }] });
-    let e = only_node(&two, "web").err().map(|e| e.message).unwrap_or_default();
-    assert!(e.contains("s1, s2") && e.contains("--node"), "{e}");
+    let e = only_node(&two, "web", &names).err().map(|e| e.message).unwrap_or_default();
+    assert!(e.contains("lab-a, s2") && e.contains("--node"), "{e}");
 
-    assert!(only_node(&json!({ "instances": [] }), "web").is_err());
+    assert!(only_node(&json!({ "instances": [] }), "web", &names).is_err());
+}
+
+#[test]
+fn a_delete_says_where_the_service_still_is() {
+    let names = [("s1".to_owned(), "lab-a".to_owned()), ("s2".to_owned(), "lab-b".to_owned())].into();
+    let on = |status: &str| json!({ "instances": [{ "server_id": "s1", "status": status }, { "server_id": "s2", "status": "pending" }] });
+    let e = not_deletable(&on("deployed"), "web", &names).unwrap();
+    assert_eq!(e.exit, crate::error::Exit::Conflict);
+    assert_eq!(e.message, "web is still on lab-a; take it off first:\n  forge services remove web --node lab-a");
+    assert!(not_deletable(&on("pending"), "web", &names).is_none());
+    assert!(not_deletable(&json!({}), "web", &names).is_none());
 }
 
 #[test]

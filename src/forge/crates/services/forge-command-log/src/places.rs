@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use forge_core::activity::NamedRef;
 use forge_core::command_log::ContainerIdentity;
+use forge_core::node_environments::NodeEnvironments;
 use forge_core::ports::{ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::stacks::StackRepository;
-use forge_core::{DomainError, DomainResult, EnvironmentId, ServerId};
+use forge_core::{DomainResult, EnvironmentId, ServerId};
 
 /// Where the names come from.
 #[derive(Debug, Clone)]
@@ -17,6 +18,7 @@ pub struct Places {
     pub services: Arc<dyn ServiceRepository>,
     pub stacks: Arc<dyn StackRepository>,
     pub tenancy: Arc<dyn TenancyRepository>,
+    pub nodes: Arc<dyn NodeEnvironments>,
 }
 
 /// A service or stack that runs on a node.
@@ -72,21 +74,9 @@ impl Places {
 
     /// Every environment with something on the node, by name.
     pub(crate) async fn environments(&self, node: ServerId) -> DomainResult<Vec<NamedRef>> {
-        let mut by_id: BTreeMap<String, NamedRef> =
-            self.workloads(node).await?.into_iter().map(|w| (w.environment.id.clone(), w.environment)).collect();
+        let on = self.nodes.environments_on(node).await?;
 
-        if let Some(id) = self.servers.get_server(node).await?.environment_id {
-            match self.tenancy.get_environment(id).await {
-                Ok(e) => drop(by_id.insert(id.to_string(), NamedRef::new(id, e.name))),
-                Err(DomainError::NotFound(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
-
-        let mut all: Vec<NamedRef> = by_id.into_values().collect();
-        all.sort_by(|a, b| a.name.cmp(&b.name));
-
-        Ok(all)
+        Ok(on.into_iter().map(|e| NamedRef::new(e.id, e.name)).collect())
     }
 
     /// The service or stack the container belongs to, and its environment.

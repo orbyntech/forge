@@ -22,6 +22,8 @@ struct World {
     workspace: WorkspaceId,
     environment: EnvironmentId,
     node: ResourceRef,
+    /// Of what runs on the node.
+    environments: Vec<ResourceRef>,
     accounts: NodeAccounts,
     user: UserId,
     groups: Vec<GroupId>,
@@ -38,6 +40,7 @@ fn world() -> World {
         workspace,
         environment,
         node: ResourceRef::new(EntityRef::server(ServerId::new()), vec![env, EntityRef::workspace(workspace)]),
+        environments: Vec::new(),
         accounts: NodeAccounts { logins: vec!["app".into(), "deploy".into()], privileged: Some(vec![deploy]) },
         user: UserId::new(),
         groups: vec![GroupId::new()],
@@ -72,6 +75,7 @@ impl World {
     fn judge(&self, rules: &[RemoteRule], account: &str, attempt: Attempt<'_>) -> Verdict {
         let place = Place {
             node: &self.node,
+            environments: &self.environments,
             protected: self.protected,
             accounts: &self.accounts,
             user: self.user,
@@ -260,6 +264,33 @@ fn a_rule_holds_only_where_for_whom_and_when_it_says() {
     assert_eq!(w.line(&[guarded], "app", "id").result, RuleResult::Allow);
 }
 
+/// A node of a cluster has no environment of its own: what runs on it counts.
+#[test]
+fn an_environment_reaches_the_nodes_its_services_run_on() {
+    let mut w = world();
+    let environment = |id| EntityRef::new(forge_core::EntityKind::Environment, id);
+    let on = |id| ResourceRef::new(environment(id), vec![EntityRef::workspace(w.workspace)]);
+    let (production, staging) = (EnvironmentId::new(), EnvironmentId::new());
+    let both = vec![on(production), on(staging)];
+    let only = vec![on(staging)];
+    w.node = ResourceRef::new(w.node.entity.clone(), vec![EntityRef::workspace(w.workspace)]);
+
+    let block = RemoteRule { scope: environment(production), ..w.rule("b", RuleMatch::Any, RuleResult::Block) };
+    assert_eq!(w.line(std::slice::from_ref(&block), "app", "id").result, RuleResult::Allow);
+    w.environments = both.clone();
+    assert_eq!(w.line(&[block], "app", "id").result, RuleResult::Block);
+
+    // What staging allows is not allowed where production runs as well.
+    let look = program(&["uptime"], None);
+    let allow =
+        RemoteRule { scope: environment(staging), keep_output: true, ..w.rule("look", look, RuleResult::Allow) };
+    let rules = [allow, w.rule("rest", RuleMatch::Unknown, RuleResult::Approve)];
+    let v = w.line(&rules, "app", "uptime");
+    assert!(v.result == RuleResult::Approve && v.keep_output, "{v:?}");
+    w.environments = only;
+    assert_eq!(w.line(&rules, "app", "uptime").result, RuleResult::Allow);
+}
+
 #[test]
 fn shells_have_rules_of_their_own() {
     let w = world();
@@ -344,6 +375,7 @@ fn a_pattern_that_cannot_be_read_is_an_error_and_not_a_pass() {
     let analysis = analyse(Sent::Line("rm a"));
     let place = Place {
         node: &w.node,
+        environments: &[],
         protected: false,
         accounts: &w.accounts,
         user: w.user,

@@ -1,7 +1,9 @@
 //! Recordings of terminals (D-337): what is recorded, who may watch it, and
 //! what happens when recording fails.
 
-use forge_core::ServerId;
+use forge_core::model::{InstanceDesired, InstanceRole, InstanceStatus, ServiceInstance};
+use forge_core::ports::ServiceRepository;
+use forge_core::{ServerId, Timestamp};
 use futures::{SinkExt, StreamExt};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -231,4 +233,66 @@ async fn the_space_for_recordings_has_a_limit() {
     assert!(v["used_bytes"].as_u64().unwrap() > 0, "{v}");
     let bad = json!({ "record": "everywhere", "keep_days": 30, "required": false, "max_gb": 0 });
     assert_eq!(t.admin.put(POLICY, bad).await.0, StatusCode::BAD_REQUEST);
+}
+
+/// The node has no environment of its own, as in most clusters.
+#[tokio::test]
+async fn a_protected_service_on_the_node_is_enough_for_rules_and_recordings() {
+    let t = stage().await;
+    let post = async |path: &str, body: Value| {
+        let (s, v) = t.admin.post(path, body).await;
+        assert!(s.is_success(), "{path}: {v}");
+
+        v
+    };
+    let cluster = post("/api/v1/clusters", json!({ "name": "shop" })).await;
+    let project = post("/api/v1/projects", json!({ "name": "shop" })).await;
+    let env = json!({
+        "name": "production", "cluster_id": cluster["id"], "project_id": project["id"], "protected": true,
+    });
+    let env = post("/api/v1/environments", env).await;
+    let place = json!({ "cluster_id": cluster["id"] });
+    let (s, v) = t.admin.call(reqwest::Method::PATCH, &format!("/api/v1/servers/{}", t.web), Some(place)).await;
+    assert!(s.is_success(), "{v}");
+    let service = json!({
+        "environment_id": env["id"], "name": "web", "runtime": "systemd", "command": "x", "listen_port": 8080,
+    });
+    let service = post("/api/v1/services", service).await;
+
+    let rules = [("protected only", json!("workspace"), true), ("by environment", env["id"].clone(), false)];
+
+    for (name, of, protected_only) in &rules {
+        let mut rule = json!({
+            "name": name, "result": "block", "protected_only": protected_only,
+            "matches": { "kind": "program", "names": [if *protected_only { "halt" } else { "reboot" }] },
+        });
+
+        if !protected_only {
+            rule["scope"] = json!(format!("environment:{}", of.as_str().unwrap()));
+        }
+
+        post("/api/v1/remote-access/rules", rule).await;
+    }
+
+    let blocked =
+        async |c: &str| run(&t.h, &t.token, t.web, "deploy", command(c), b"").await.reason() == "blocked_by_rule";
+    assert!(!blocked("halt").await && !blocked("reboot").await, "nothing of it runs there yet");
+    assert!(!t.shell("before").await.output.contains(BANNER));
+
+    let instance = ServiceInstance {
+        service_id: service["id"].as_str().unwrap().parse().unwrap(),
+        server_id: t.web,
+        role: InstanceRole::Active,
+        status: InstanceStatus::Deployed,
+        state: Some("running".into()),
+        last_job_id: None,
+        last_error: None,
+        updated_at: Timestamp(1),
+        desired: InstanceDesired::Running,
+        deployed_release: None,
+        exit_code: None,
+    };
+    t.h.app.state.store.put_instance(&instance).await.unwrap();
+    assert!(blocked("halt").await && blocked("reboot").await);
+    assert!(t.shell("after").await.output.starts_with(BANNER));
 }
