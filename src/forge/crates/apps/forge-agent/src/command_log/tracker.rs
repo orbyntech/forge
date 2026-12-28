@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use forge_proto::messages::SessionCommand;
 
-use super::redact;
+use forge_secrets::redact;
 
 /// Longest command line read from a process, in bytes.
 pub(super) const MAX_CMDLINE: usize = 32 * 1024;

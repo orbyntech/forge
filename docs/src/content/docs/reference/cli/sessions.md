@@ -96,28 +96,30 @@ Exit codes:
 
 ### forge sessions history
 
-Lists terminals that were opened, newest first. Needs `audit.read` on the
-workspace, for example **Auditor**; with `--mine` any signed-in user can list
+Lists terminals that were opened and commands that were sent, newest first.
+Needs `remote.history` on the workspace, for example **Auditor**; with `--mine` any signed-in user can list
 their own.
 
 **Synopsis**
 
 ```text
-forge sessions history [--mine] [--user <id>] [--node <node>] [--environment <id>] [--kind <kind>] [--since <when>] [--until <when>]
+forge sessions history [--search <text>] [--failed] [--mine] [--user <person>] [--node <node>] [--environment <id>] [--kind <kind>] [--since <when>] [--until <when>]
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
+| `--search <text>`, `--contains <text>` | string | — | no | Only sessions that sent a command with this text in it, in any case | `--search systemctl` |
+| `--failed` | flag | off | no | Only commands sent that did not end with exit status 0, or whose result is not known | `--failed` |
 | `--mine` | flag | off | no | Only your own terminals | `--mine` |
-| `--user <id>` | id | everyone | no | Only this person's terminals | `--user <user-id>` |
+| `--user <person>` | name, email or id | everyone | no | Only this person's terminals | `--user ann@example.com` |
 | `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
 | `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
 | `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
 | `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
-| `--since <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
-| `--until <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
 | `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
@@ -136,15 +138,17 @@ forge sessions history --node <node-name> --kind container
 **Output**
 
 The table shows `STARTED`, `ENDED`, `PERSON`, `KIND`, `NODE`, `CONTAINER`,
-`LOGIN`, `RECORDED` and `ID`. `RECORDED` says whether the node records
-commands. JSON carries every field of the
+`LOGIN`, `SENT`, `EXIT`, `RECORDED` and `ID`. `SENT` is the command of
+`forge nodes exec` and of an exec through the Docker API, `EXIT` its exit
+status; both are empty for a shell. `RECORDED` says whether the node records
+the commands that run. JSON carries every field of the
 [API](/docs/reference/rest-api/#command-log).
 
 Exit codes:
 
 - `0`: success.
 - `3`: not signed in.
-- `4`: without `audit.read` and without `--mine`.
+- `4`: without `remote.history` and without `--mine`.
 
 **See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).
 
@@ -156,7 +160,7 @@ Lists commands run in terminals, newest first, with the same permission as
 **Synopsis**
 
 ```text
-forge sessions commands [--search <text>] [--started] [--mine] [--user <id>] [--node <node>] [--environment <id>] [--session <id>] [--since <when>] [--until <when>]
+forge sessions commands [--search <text>] [--started] [--mine] [--user <person>] [--node <node>] [--environment <id>] [--session <id>] [--since <when>] [--until <when>]
 ```
 
 **Arguments and flags**
@@ -166,13 +170,13 @@ forge sessions commands [--search <text>] [--started] [--mine] [--user <id>] [--
 | `--search <text>` | string | — | no | Only commands with this text in them, in any case | `--search systemctl` |
 | `--started` | flag | off | no | Also commands that scripts and other commands started | `--started` |
 | `--mine` | flag | off | no | Only your own terminals | `--mine` |
-| `--user <id>` | id | everyone | no | Only this person's terminals | `--user <user-id>` |
+| `--user <person>` | name, email or id | everyone | no | Only this person's terminals | `--user ann@example.com` |
 | `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
 | `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
 | `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
 | `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
-| `--since <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
-| `--until <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
 | `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |

@@ -90,6 +90,12 @@ impl Caller {
         &self.sign_in
     }
 
+    /// The address the request came from, when it is known.
+    #[must_use]
+    pub fn source_ip(&self) -> Option<&str> {
+        self.source_ip.as_deref()
+    }
+
     /// Whether this request is an approved connector request being replayed
     /// with the approver's session (D-073): the approver's roles apply, and
     /// the audit names the connector.

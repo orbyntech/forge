@@ -2328,3 +2328,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `terminal.open` says who may connect to a node; a login grant narrows it to accounts on a scope, for a person or group, with an optional command list and expiry. The server checks it when a terminal opens, per command, on every recheck and for tunnels to the SSH port. A wildcard never covers accounts the agent reports as privileged. Updated installations start in a mode that only reports; new ones enforce.
 **Why.** Every operator could be `root` everywhere. Grants are data in `forge-remote-policy`, not Cedar, because accounts are strings a node reports, not entities.
 **Notes.** Reports come from `sudo -l` and the groups; a node that says nothing counts as fully privileged.
+
+## D-334 The history keeps the command as it was sent and how it ended
+
+**Status.** In force. Extends D-325; reading it needs `remote.history` instead of `audit.read`.
+**Decision.** A session's record also holds the source address, the login grant, the command sent (masked, cut at 4,000 characters, with length and SHA-256), and its outcome: exit status, bytes, reason. An exec or attach through the Docker API is recorded too. Kept 180 days.
+**Why.** Nodes report what ran, not what somebody asked for or whether it worked. An unknown result stays unknown: no exit status, never "failed".
+**Notes.** The hash is of the masked command, and an input under 1 KiB is not hashed at all, because a hash lets somebody test guesses of a password. The masking code moved to `forge-secrets`, shared by agent and server.
+
+## D-335 An access window belongs to an assignment and is decided in the engine
+
+**Status.** In force. Extends D-086.
+**Decision.** An assignment can carry a window: days, start, end, IANA zone, first and last day. The authorization engine links the assignment only while the window is open, so every enforcement point follows it. A shell is warned 10 and 1 minutes before and then closed; a single command may finish within the window's minutes (15 by default). Only a closed window gives those minutes, never access that was taken away.
+**Why.** A check in the terminal alone would leave deploys and the API open. The engine already unlinks expired assignments the same way.
+**Notes.** Other access is not limited; the effective view and `--at` show both. Changing a window means a new assignment, so the audit log shows both.

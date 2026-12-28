@@ -7,6 +7,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::session::status_of;
 use super::tty::{Input, RawMode, spawn_input};
+use super::unfinished::{LOST, notice, unfinished};
 use crate::Global;
 use crate::error::{CliError, Exit, Result};
 use crate::support::Ws;
@@ -37,6 +38,7 @@ pub(super) async fn run(ws: &mut Ws) -> Result<u32> {
     let mut input = spawn_input();
     let mut stdout = std::io::stdout();
     let mut status = None;
+    let mut session = None;
 
     let ended = loop {
         tokio::select! {
@@ -53,17 +55,20 @@ pub(super) async fn run(ws: &mut Ws) -> Result<u32> {
                         Some("exit") => status = v["code"].as_u64().and_then(|c| u32::try_from(c).ok()),
                         Some("error") => break Err(general(v["message"].as_str().unwrap_or("exec failed"), "error")),
                         Some("closed") => break Ok(v["reason"].as_str().unwrap_or("closed").to_owned()),
+                        Some("ready") => session = v["session"].as_str().map(str::to_owned),
+                        Some("notice") => notice(&v, true),
                         _ => {}
                     }
                 }
-                Some(Ok(Message::Close(_))) | None => break Ok("closed".to_owned()),
+                Some(Ok(Message::Close(_))) | None => break Ok(LOST.to_owned()),
                 Some(Ok(_)) => {}
+                Some(Err(_)) if session.is_some() => break Ok(LOST.to_owned()),
                 Some(Err(e)) => break Err(CliError::new(Exit::Transport, e.to_string())),
             },
             inp = input.recv() => match inp {
                 Some(Input::Bytes(b)) => {
                     if ws.send(Message::Binary(b.into())).await.is_err() {
-                        break Ok("closed".to_owned());
+                        break Ok(LOST.to_owned());
                     }
                 }
                 Some(Input::Resize(cols, rows)) => {
@@ -80,8 +85,7 @@ pub(super) async fn run(ws: &mut Ws) -> Result<u32> {
 
     match (ended?, status) {
         (_, Some(code)) => Ok(code),
-        (reason, None) if reason == "revoked" => Err(general("the session was revoked", "revoked")),
         (reason, None) if reason == "exited" => Ok(255),
-        (reason, None) => Err(general(&format!("the command did not finish ({reason})"), &reason)),
+        (reason, None) => Err(unfinished(&reason, session.as_deref())),
     }
 }

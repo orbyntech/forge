@@ -40,27 +40,18 @@ fn revision_row(r: &AnyRow) -> DomainResult<ProfileRevision> {
     })
 }
 
-fn assignment_row(r: &AnyRow) -> DomainResult<ProfileAssignment> {
-    Ok(ProfileAssignment {
-        id: parsed(r, "id")?,
-        user_id: Some(parsed(r, "user_id")?),
-        group_id: None,
-        profile_id: parsed(r, "profile_id")?,
-        scope: text(r, "scope")?.parse().map_err(DomainError::internal)?,
-        expires_at: opt_ts(r, "expires_at")?,
-        created_by: text(r, "created_by")?,
-        created_at: ts(r, "created_at")?,
-    })
-}
+/// A row of `profile_assignments`, or of `group_assignments` for a group.
+fn assignment_row(r: &AnyRow, group: bool) -> DomainResult<ProfileAssignment> {
+    let hours = opt_text(r, "open_hours")?;
 
-fn group_assignment_row(r: &AnyRow) -> DomainResult<ProfileAssignment> {
     Ok(ProfileAssignment {
         id: parsed(r, "id")?,
-        user_id: None,
-        group_id: Some(parsed(r, "group_id")?),
+        user_id: if group { None } else { Some(parsed(r, "user_id")?) },
+        group_id: if group { Some(parsed(r, "group_id")?) } else { None },
         profile_id: parsed(r, "profile_id")?,
         scope: text(r, "scope")?.parse().map_err(DomainError::internal)?,
         expires_at: opt_ts(r, "expires_at")?,
+        window: hours.map(|h| serde_json::from_str(&h)).transpose().map_err(DomainError::internal)?,
         created_by: text(r, "created_by")?,
         created_at: ts(r, "created_at")?,
     })
@@ -263,18 +254,12 @@ impl PermissionRepository for Store {
     }
 
     async fn list_assignments(&self) -> DomainResult<Vec<ProfileAssignment>> {
-        let rows = sqlx::query("SELECT * FROM profile_assignments ORDER BY created_at")
-            .fetch_all(self.pool())
-            .await
-            .map_err(db_err)?;
-        let mut out = rows.iter().map(assignment_row).collect::<DomainResult<Vec<_>>>()?;
-        let rows = sqlx::query("SELECT * FROM group_assignments ORDER BY created_at")
-            .fetch_all(self.pool())
-            .await
-            .map_err(db_err)?;
+        let mut out = Vec::new();
 
-        for r in &rows {
-            out.push(group_assignment_row(r)?);
+        for (sql, group) in [("SELECT * FROM profile_assignments", false), ("SELECT * FROM group_assignments", true)] {
+            for r in sqlx::query(sql).fetch_all(self.pool()).await.map_err(db_err)? {
+                out.push(assignment_row(&r, group)?);
+            }
         }
 
         out.sort_by_key(|a| a.created_at);
@@ -287,15 +272,15 @@ impl PermissionRepository for Store {
         // of the group wins instead of leaving an orphan grant.
         let (sql, who) = match a.assignee() {
             Some(Assignee::User(u)) => (
-                "INSERT INTO profile_assignments (id, user_id, profile_id, scope, expires_at, created_by, created_at)
-                 SELECT $1, $2, $3, $4, $5, $6, $7
+                "INSERT INTO profile_assignments (id, user_id, profile_id, scope, expires_at, created_by, created_at,
+                 open_hours) SELECT $1, $2, $3, $4, $5, $6, $7, $9
                  WHERE EXISTS (SELECT 1 FROM permission_profiles
                                WHERE id = $3 AND archived_at IS NULL AND revision = $8)",
                 u.to_string(),
             ),
             Some(Assignee::Group(g)) => (
-                "INSERT INTO group_assignments (id, group_id, profile_id, scope, expires_at, created_by, created_at)
-                 SELECT $1, $2, $3, $4, $5, $6, $7
+                "INSERT INTO group_assignments (id, group_id, profile_id, scope, expires_at, created_by, created_at,
+                 open_hours) SELECT $1, $2, $3, $4, $5, $6, $7, $9
                  WHERE EXISTS (SELECT 1 FROM permission_profiles
                                WHERE id = $3 AND archived_at IS NULL AND revision = $8)
                    AND EXISTS (SELECT 1 FROM access_groups WHERE id = $2)",
@@ -313,6 +298,7 @@ impl PermissionRepository for Store {
             .bind(&a.created_by)
             .bind(a.created_at.0)
             .bind(i64::from(revision))
+            .bind(a.window.as_ref().map(serde_json::to_string).transpose().map_err(DomainError::internal)?)
             .execute(self.pool())
             .await
             .map_err(db_err)?;

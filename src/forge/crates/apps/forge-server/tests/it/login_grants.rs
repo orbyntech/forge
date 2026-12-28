@@ -20,7 +20,7 @@ const POLICY: &str = "/api/v1/remote-access/login-policy";
 const ACCESS: &str = "/api/v1/remote-access/access";
 
 /// A node with the ordinary account `deploy` and the privileged `admin`.
-async fn node(h: &Harness, name: &str) -> ServerId {
+pub(crate) async fn node(h: &Harness, name: &str) -> ServerId {
     let server = test_node(h, name, NodeRole::Worker, AgentStatus::Online);
     let store = &h.app.state.store;
     store.create_server(&server).await.unwrap();
@@ -43,15 +43,15 @@ async fn node(h: &Harness, name: &str) -> ServerId {
 }
 
 /// Without a required second factor, which these tests are not about.
-async fn start() -> Harness {
+pub(crate) async fn start() -> Harness {
     start_with(|c| c.security.require_mfa = false).await
 }
 
-async fn operator(h: &Harness, admin: &Client, email: &str) -> Client {
+pub(crate) async fn operator(h: &Harness, admin: &Client, email: &str) -> Client {
     user_with_role(h, admin, email, "operator", &format!("workspace:{}", h.default_org)).await
 }
 
-async fn admin(h: &Harness) -> Client {
+pub(crate) async fn admin(h: &Harness) -> Client {
     Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await
 }
 

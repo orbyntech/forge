@@ -16,7 +16,9 @@ mod manage;
 mod session;
 mod terminal;
 mod tty;
+mod unfinished;
 
 pub use exec::*;
+pub use history::{ExecHistoryArgs, exec_history};
 pub use manage::*;
 pub use terminal::*;

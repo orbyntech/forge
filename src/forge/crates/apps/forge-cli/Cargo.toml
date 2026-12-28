@@ -29,7 +29,7 @@ url.workspace = true
 hex.workspace = true
 # Local UTC offset for date-times in human output (adds the tiny
 # `num_threads` on Unix; MIT/Apache-2.0).
-time = { workspace = true, features = ["local-offset"] }
+time = { workspace = true, features = ["local-offset", "parsing"] }
 # Shell completion scripts generated from the command definitions (MIT/Apache-2.0).
 clap_complete = "4.5"
 # OS credential stores: Windows Credential Manager, macOS Keychain, Secret

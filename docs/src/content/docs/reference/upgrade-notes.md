@@ -34,6 +34,14 @@ grant covers. Add the grants you want, then
 Creating a terminal account with `sudo` now needs `remote.grant` besides
 `server.command`, which leaves it to administrators.
 
+## The command log has its own permission
+
+Reading other people's terminals and commands now needs `remote.history`
+instead of `audit.read`. **Platform admin**, **Admin** and **Auditor** have it.
+Add it to an access profile of your own that relied on `audit.read`. Terminals
+and commands are kept for 180 days instead of 90, unless you set
+[`audit.command_days`](/docs/reference/configuration/#audit-log).
+
 ## Container shells need MFA
 
 `container.exec` now needs an MFA-verified session, like a terminal on the
@@ -57,8 +65,8 @@ script that reads every installation needs `--current`.
 ## Terminal commands are recorded
 
 Forge now records the commands run in terminals that are opened through it, on
-every environment, for 90 days. People with `audit.read` on the workspace can
-read them. Tell the people who use terminals.
+every environment, for 180 days. People with `remote.history` on the workspace
+can read them. Tell the people who use terminals.
 
 - **Update the agents** to record commands. Until then only the terminal itself
   is recorded.

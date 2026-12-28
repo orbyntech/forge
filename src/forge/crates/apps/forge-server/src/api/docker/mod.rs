@@ -42,6 +42,7 @@ use crate::state::AppState;
 
 mod endpoint;
 mod engine;
+mod watched;
 
 pub use endpoint::*;
 pub use engine::*;

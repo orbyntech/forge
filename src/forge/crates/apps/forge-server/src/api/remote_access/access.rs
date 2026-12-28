@@ -3,8 +3,9 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use forge_api_types::remote_access::{AccessReport, Named, NodeAccess};
+use forge_core::access_windows::AccessTimes;
 use forge_core::login_grants::GrantMode;
-use forge_core::{AccessRequest, Action, AuthzContext, EntityRef, Principal, ServerId};
+use forge_core::{AccessRequest, Action, AuthzContext, EntityRef, Principal, ServerId, UserId};
 use serde::Deserialize;
 
 use super::place;
@@ -22,6 +23,29 @@ pub struct AccessQuery {
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub server: Option<ServerId>,
+}
+
+/// The nodes that are open, or will be when a window opens, with when the
+/// access begins and ends.
+async fn with_times(
+    state: &RemoteState,
+    user: UserId,
+    nodes: Vec<(ServerId, bool)>,
+) -> ApiResult<(Vec<ServerId>, Vec<AccessTimes>)> {
+    let mut out = (Vec::new(), Vec::new());
+
+    for (node, open) in nodes {
+        let mfa = AuthzContext { mfa: true };
+        let ask = AccessRequest::new(Principal::User(user), Action::TerminalOpen, EntityRef::server(node), mfa);
+        let times = state.authz.access_times(&ask).await?;
+
+        if open || !times.closed.is_empty() {
+            out.0.push(node);
+            out.1.push(times);
+        }
+    }
+
+    Ok(out)
 }
 
 /// `GET /remote-access/access`: the nodes the person has `terminal.open` on,
@@ -57,19 +81,22 @@ pub async fn access_report(
         state.authz.is_allowed_many(&refs.into_iter().map(ask).collect::<Vec<_>>()).await
     };
 
-    let nodes: Vec<ServerId> = nodes.into_iter().zip(open).filter(|(_, ok)| *ok).map(|(n, _)| n).collect();
+    let (nodes, times) = with_times(&state, user, nodes.into_iter().zip(open).collect()).await?;
     let access = state.logins.access(user, &nodes).await?;
     let names = state.directory.names().await?;
     let nodes = nodes
         .iter()
         .zip(access)
-        .map(|(n, a)| NodeAccess {
+        .zip(times)
+        .map(|((n, a), t)| NodeAccess {
             node: place(&names, &EntityRef::server(*n)),
             accounts: a.accounts,
             default_account: a.default_account,
             commands: a.commands,
             shell: a.shell,
             ssh_tunnel: a.ssh_tunnel,
+            ends_at: t.ends().map(|e| e.ends_at.0),
+            closed: t.closed.into_iter().next().filter(|_| !t.standing && t.open.is_empty()).map(|c| c.text),
         })
         .collect();
 

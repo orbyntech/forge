@@ -2362,6 +2362,7 @@ dependencies = [
  "async-trait",
  "cedar-policy",
  "forge-core",
+ "jiff",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -2418,6 +2419,7 @@ version = "0.1.5"
 dependencies = [
  "async-trait",
  "forge-core",
+ "forge-secrets",
  "forge-store",
  "tempfile",
  "tokio",
@@ -2770,6 +2772,7 @@ version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "hex",
+ "regex",
  "ring",
  "subtle",
  "tempfile",

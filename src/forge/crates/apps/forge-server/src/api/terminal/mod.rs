@@ -55,6 +55,7 @@ mod recording;
 mod relay;
 mod session;
 mod ssh;
+mod watch;
 
 pub(crate) use agent_shell::*;
 pub use container::*;
@@ -65,6 +66,7 @@ pub(crate) use recording::*;
 pub(crate) use relay::*;
 pub(crate) use session::*;
 pub use ssh::*;
+pub(crate) use watch::*;
 
 #[cfg(test)]
 mod exec_tests {

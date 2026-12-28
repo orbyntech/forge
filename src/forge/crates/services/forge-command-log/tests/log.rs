@@ -172,6 +172,9 @@ impl Env {
             login: "root".into(),
             container: container.map(str::to_owned),
             recorded: true,
+            source_ip: None,
+            login_grant: None,
+            sent: None,
         })
         .await;
 

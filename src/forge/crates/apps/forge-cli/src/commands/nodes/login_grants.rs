@@ -44,6 +44,7 @@ const ACCESS_COLS: &[Col] = &[
     ("COMMANDS", "/commands"),
     ("SHELL", "/shell"),
     ("SSH TUNNEL", "/ssh_tunnel"),
+    ("WHEN", "/when"),
 ];
 
 /// A grant, or what the grants give on one node, as a table shows it.
@@ -58,6 +59,8 @@ struct Row {
     shell: bool,
     ssh_tunnel: bool,
     expires: String,
+    /// When the access holds.
+    when: String,
 }
 
 /// What a removal prints.
@@ -159,6 +162,7 @@ impl From<&LoginGrant> for Row {
                 Some(t) => out::local_datetime(t),
                 None => "never".to_owned(),
             },
+            ..Self::default()
         }
     }
 }
@@ -172,6 +176,11 @@ impl From<&NodeAccess> for Row {
             commands: listed(&n.commands, "any"),
             shell: n.shell,
             ssh_tunnel: n.ssh_tunnel,
+            when: match (&n.closed, n.ends_at) {
+                (Some(text), _) => format!("not now: {text}"),
+                (None, Some(t)) => format!("until {}", out::local_datetime(t)),
+                (None, None) => "always".to_owned(),
+            },
             ..Self::default()
         }
     }

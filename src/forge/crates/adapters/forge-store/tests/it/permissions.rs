@@ -101,6 +101,7 @@ async fn assignments_and_service_accounts_round_trip() {
         profile_id: p.id,
         scope: EntityRef::new(EntityKind::Environment, EnvironmentId::new()),
         expires_at: Some(Timestamp(100)),
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(1),
     };
@@ -186,6 +187,7 @@ async fn groups_hold_members_and_assignments_and_delete_atomically() {
         profile_id: p.id,
         scope: EntityRef::new(EntityKind::Cluster, ClusterId::new()),
         expires_at: None,
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(4),
     };

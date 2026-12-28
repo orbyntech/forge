@@ -31,7 +31,7 @@ fn command(session: &str, seq: u64, text: &str) -> Reported {
 }
 
 /// Asks until `ok` accepts the answer.
-async fn until(c: &Client, path: &str, ok: impl Fn(&Value) -> bool) -> Value {
+pub(crate) async fn until(c: &Client, path: &str, ok: impl Fn(&Value) -> bool) -> Value {
     for _ in 0..200 {
         let (s, v) = c.get(path).await;
         assert_eq!(s, StatusCode::OK, "{v}");
@@ -94,7 +94,7 @@ async fn a_terminal_and_its_commands_are_recorded_and_watched() {
         admin.post("/api/v1/command-log/preview", json!({"spec": {"conditions": [on("command", "^rm")]}})).await;
     assert_eq!((s, &p["compared"], &p["matched"]), (StatusCode::OK, &json!(2), &json!(1)), "{p}");
 
-    // Somebody without `audit.read` reads only their own terminals.
+    // Somebody without `remote.history` reads only their own terminals.
     let scope = format!("workspace:{}", h.default_org);
     let ops = user_with_role(&h, &admin, "ops@example.com", "operator", &scope).await;
     assert_eq!(ops.get("/api/v1/command-log/commands").await.0, StatusCode::FORBIDDEN);

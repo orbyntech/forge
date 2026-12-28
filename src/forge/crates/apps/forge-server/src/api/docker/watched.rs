@@ -1,0 +1,170 @@
+//! Commands run through a node's Docker API, in the command history (D-334).
+//!
+//! `docker exec` first creates an exec and then starts it by its id. The
+//! daemon is asked what the exec is, so nothing has to be remembered between
+//! the two calls, and an exec created elsewhere is named as well.
+
+use std::time::Duration;
+
+use forge_core::command_log::{Outcome, SentCommand, SessionKind};
+use forge_core::model::Server;
+use forge_docker::client::Target;
+use serde::Deserialize;
+
+use crate::api::areas::RemoteState;
+use crate::api::terminal::{DOCKER_API, Opened, Recording, command_line};
+use crate::auth::Caller;
+
+const ASK: Duration = Duration::from_secs(5);
+
+/// The parts of the daemon's answer to `GET /exec/{id}/json` that matter.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Exec {
+    #[serde(rename = "ContainerID")]
+    container: String,
+    exit_code: Option<i64>,
+    process_config: Process,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Process {
+    entrypoint: String,
+    arguments: Vec<String>,
+    tty: bool,
+}
+
+impl Exec {
+    fn sent(&self) -> Option<SentCommand> {
+        let p = &self.process_config;
+
+        (!p.entrypoint.is_empty()).then(|| {
+            let line = command_line(std::iter::once(&p.entrypoint).chain(&p.arguments));
+
+            forge_command_log::sent(&line, p.tty)
+        })
+    }
+}
+
+/// A command or an attached program, followed to its end.
+#[derive(Debug)]
+pub(super) struct Watched {
+    recording: Recording,
+    target: Target,
+    /// The exec's id; `None` for an attach, which joins what runs already.
+    exec: Option<String>,
+}
+
+/// `id` in `/exec/{id}/start` or `/containers/{id}/attach…`.
+fn id_in(path: &str) -> Option<&str> {
+    path.split('/').nth(2).filter(|id| !id.is_empty())
+}
+
+async fn ask(target: &Target, exec: &str) -> Exec {
+    match target.get_json(&format!("/exec/{exec}/json"), ASK).await {
+        // An answer in another shape: the entry then names no command.
+        Ok((200, v)) => serde_json::from_value(v).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the daemon's answer about an exec could not be read");
+
+            Exec::default()
+        }),
+        Ok((status, _)) => {
+            tracing::debug!(status, "the daemon does not know the exec");
+            Exec::default()
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "the daemon did not say what an exec runs");
+            Exec::default()
+        }
+    }
+}
+
+impl Watched {
+    /// Enters it in the history. `path` is the Engine API path.
+    pub(super) async fn start(
+        state: &RemoteState,
+        caller: &Caller,
+        server: &Server,
+        target: Target,
+        path: &str,
+    ) -> Self {
+        let id = id_in(path).unwrap_or("").to_owned();
+        let exec = path.starts_with("/exec/").then(|| id.clone());
+        let (container, sent) = match &exec {
+            Some(exec) => {
+                let e = ask(&target, exec).await;
+                let sent = e.sent();
+
+                (e.container, sent)
+            }
+            None => (id, None),
+        };
+
+        let opened = Opened {
+            id: &hex::encode(forge_secrets::crypto::random_bytes::<16>()),
+            workspace: server.workspace_id,
+            server_id: server.id,
+            kind: SessionKind::Container,
+            client: DOCKER_API,
+            login: "",
+            container: (!container.is_empty()).then_some(container.as_str()),
+            login_grant: None,
+            sent,
+        };
+
+        Self { recording: Recording::start(state, caller, opened).await, target, exec }
+    }
+
+    /// It did not start, or runs on without a connection.
+    pub(super) fn without_stream(mut self, reason: &str) {
+        self.recording.unstarted(reason);
+    }
+
+    /// The stream ended after this many bytes each way.
+    pub(super) async fn ended(mut self, bytes_in: u64, bytes_out: u64) {
+        let exit = match &self.exec {
+            Some(exec) => ask(&self.target, exec).await.exit_code,
+            None => None,
+        };
+
+        let reason = if exit.is_some() { "exited" } else { "client_closed" };
+
+        self.recording.finish(Outcome {
+            reason: reason.into(),
+            exit_status: exit.and_then(|c| u32::try_from(c).ok()),
+            bytes_in,
+            bytes_out,
+            stdin_sha256: None,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_exec_is_named_from_the_daemons_answer() {
+        let e: Exec = serde_json::from_value(json!({
+            "ID": "e1", "Running": false, "ExitCode": 3, "ContainerID": "abc",
+            "ProcessConfig": {"tty": true, "entrypoint": "sh", "arguments": ["-c", "echo a b; PGPASSWORD=hunter2 psql"]}
+        }))
+        .unwrap();
+        let sent = e.sent().unwrap();
+
+        assert!(sent.text.starts_with("sh -c 'echo a b; ") && sent.tty, "{}", sent.text);
+        assert!(!sent.text.contains("hunter2"), "{}", sent.text);
+        assert_eq!((e.container.as_str(), e.exit_code), ("abc", Some(3)));
+        assert!(Exec::default().sent().is_none());
+    }
+
+    #[test]
+    fn the_id_is_read_from_the_path() {
+        assert_eq!(id_in("/exec/e1/start"), Some("e1"));
+        assert_eq!(id_in("/containers/web-1/attach/ws"), Some("web-1"));
+        assert_eq!(id_in("/exec"), None);
+    }
+}

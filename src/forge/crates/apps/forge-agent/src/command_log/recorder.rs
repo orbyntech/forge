@@ -9,7 +9,6 @@ use super::{
     buffer::Buffer,
     events::{ProcEvent, ProcEvents},
     procfs::ProcFs,
-    redact,
     tracker::Tracker,
 };
 
@@ -67,7 +66,7 @@ impl CommandLog {
     /// root, an unusual kernel) goes on without a command log.
     pub fn start(&self) {
         // Before the first event: a short command is gone while it waits.
-        redact::prepare();
+        forge_secrets::redact::prepare();
 
         let events = match ProcEvents::listen() {
             Ok(e) => e,

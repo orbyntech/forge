@@ -147,6 +147,7 @@ impl WebhookRunAs {
             profile_id: profile.id,
             scope: req.scope.clone(),
             expires_at: None,
+            window: None,
             created_by: req.by.to_string(),
             created_at: now,
         };

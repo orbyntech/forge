@@ -151,6 +151,9 @@ pub enum NodeExtraCmd {
     /// Run one command on the node without a terminal (MFA). Arguments
     /// after `--` are passed as they are; piped stdin is forwarded.
     Exec(crate::commands::sessions::ExecArgs),
+    /// Commands sent with `forge nodes exec`: who, from where, and how each
+    /// ended. Your own with `--mine`; everybody's needs `remote.history`.
+    ExecHistory(crate::commands::sessions::ExecHistoryArgs),
 }
 
 /// The process's start time (given, or from the node's list) and its name.
@@ -203,6 +206,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         NodeExtraCmd::Health { node, prefix, history, limit } => return health(g, node, prefix, history, limit).await,
         NodeExtraCmd::Terminal { node, login } => return crate::commands::sessions::terminal(g, &node, login).await,
         NodeExtraCmd::Exec(a) => return crate::commands::sessions::exec(g, a).await,
+        NodeExtraCmd::ExecHistory(a) => return crate::commands::sessions::exec_history(g, a).await,
         NodeExtraCmd::Access { user, node } => return super::access(g, user, node).await,
         NodeExtraCmd::LoginGrants(cmd) => return super::login_grants(g, cmd).await,
         other => other,
@@ -303,6 +307,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         | NodeExtraCmd::LoginGrants(_)
         | NodeExtraCmd::Health { .. }
         | NodeExtraCmd::Terminal { .. }
+        | NodeExtraCmd::ExecHistory(_)
         | NodeExtraCmd::Exec(_) => Ok(()),
     }
 }

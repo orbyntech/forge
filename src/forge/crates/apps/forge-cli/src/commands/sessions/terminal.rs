@@ -8,6 +8,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::session::{pick_login, precheck, status_of};
 use super::tty::{Input, RawMode, spawn_input, term_size};
+use super::unfinished::notice;
 use crate::error::{CliError, Exit, Result};
 use crate::support::lookup::enc;
 use crate::support::{open_ws, resolve_node};
@@ -58,6 +59,7 @@ pub async fn terminal(g: &Global, node: &str, login: Option<String>) -> Result<(
                             outcome = Ok(v["reason"].as_str().unwrap_or("closed").to_owned());
                             break;
                         }
+                        Some("notice") => notice(&v, true),
                         _ => {}
                     }
                 }
@@ -89,6 +91,7 @@ pub async fn terminal(g: &Global, node: &str, login: Option<String>) -> Result<(
         Ok(reason) => {
             match reason.as_str() {
                 "shell_exited" | "client_closed" | "closed" => crate::errln!("\r\nConnection closed."),
+                "window_closed" => crate::errln!("\r\nConnection closed: your access window closed."),
                 "revoked" => return Err(CliError::new(Exit::General, "the session was revoked").with_code("revoked")),
                 other => crate::errln!("\r\nConnection closed ({other})."),
             }

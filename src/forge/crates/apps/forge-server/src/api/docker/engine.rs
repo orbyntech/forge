@@ -11,8 +11,10 @@ use forge_docker::guard;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
+use super::watched::Watched;
 use super::{action_for, class_name};
-use crate::api::areas::{Remote, RemoteState};
+use crate::api::areas::RemoteState;
+use crate::api::terminal::CONNECT_FAILED;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
@@ -89,7 +91,13 @@ pub async fn engine(
     }
 }
 
-async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req: &mut Request) -> ApiResult<Response> {
+async fn forward(
+    state: &RemoteState,
+    caller: &Caller,
+    id: ServerId,
+    path: &str,
+    req: &mut Request,
+) -> ApiResult<Response> {
     let method = req.method().as_str().to_owned();
     let matched = catalog::lookup(&method, path).map_err(|e| match e {
         catalog::MatchError::Unknown { .. } => {
@@ -187,16 +195,23 @@ async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req:
         })
     };
 
+    let mut watched = None;
+
     // A command inside a container never runs without its entry (D-332).
     if STARTS_COMMAND.contains(&endpoint.op) {
         let mut starting = details(0);
         starting["status"] = serde_json::Value::from("starting");
         caller.audit_first(AUDIT_API, &resource, Some(server.workspace_id), starting).await?;
+        watched = Some(Watched::start(state, caller, &server, target.clone(), &matched.path).await);
     }
 
     let resp = match target.send(upstream).await {
         Ok(r) => r,
         Err(e) => {
+            if let Some(w) = watched {
+                w.without_stream(CONNECT_FAILED);
+            }
+
             if audit {
                 caller.audit_failed(AUDIT_API, &resource, Some(server.workspace_id), details(0), &e.to_string()).await;
             }
@@ -216,7 +231,12 @@ async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req:
     // 6. Upgraded streams: join the two connections.
     if let Some(client_upgrade) = client_upgrade {
         if status != StatusCode::SWITCHING_PROTOCOLS {
-            // The daemon refused (no such container, …): pass its answer on.
+            // The daemon refused (no such container, …) or runs it detached:
+            // pass its answer on.
+            if let Some(w) = watched {
+                w.without_stream(if status.is_success() { "detached" } else { "refused" });
+            }
+
             return Ok(passthrough(&parts, Body::new(body)));
         }
 
@@ -237,8 +257,16 @@ async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req:
 
             let mut up = hyper_util::rt::TokioIo::new(up);
             let mut down = hyper_util::rt::TokioIo::new(down);
-            if let Err(e) = tokio::io::copy_bidirectional(&mut up, &mut down).await {
-                tracing::debug!(error = %e, "docker stream ended");
+            let (sent, received) = match tokio::io::copy_bidirectional(&mut down, &mut up).await {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    tracing::debug!(error = %e, "docker stream ended");
+                    (0, 0)
+                }
+            };
+
+            if let Some(w) = watched {
+                w.ended(sent, received).await;
             }
         });
 

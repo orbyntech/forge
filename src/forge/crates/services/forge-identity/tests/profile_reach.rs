@@ -131,6 +131,7 @@ async fn assign(s: &Store, profile: PermissionProfileId, scope: EntityRef, g: Gr
         profile_id: profile,
         scope,
         expires_at: g.expires_at,
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(1),
     };

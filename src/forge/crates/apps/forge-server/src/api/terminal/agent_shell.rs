@@ -45,7 +45,7 @@ pub(crate) struct ExecClosed<'a> {
     pub(crate) duration_secs: u64,
     pub(crate) bytes_in: u64,
     pub(crate) bytes_out: u64,
-    pub(crate) reason: &'static str,
+    pub(crate) reason: &'a str,
     pub(crate) exit_code: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<&'a str>,
@@ -87,7 +87,7 @@ impl AgentShell {
             return;
         }
 
-        let recording = Recording::start(
+        let mut recording = Recording::start(
             &self.state,
             &self.caller,
             Opened {
@@ -98,6 +98,8 @@ impl AgentShell {
                 client: self.client,
                 login: "",
                 container: Some(&self.container),
+                login_grant: None,
+                sent: None,
             },
         )
         .await;
@@ -106,6 +108,7 @@ impl AgentShell {
         let opened = ExecOpened { container: &self.container, client: self.client, session: &reg.id, path: "agent" };
 
         if let Err(e) = self.caller.audit_first(EXEC_OPEN, &resource, workspace, audit_value(&opened)).await {
+            recording.unstarted(NOT_AUDITED);
             return refuse_unaudited(&mut socket, &e).await;
         }
 
@@ -125,7 +128,7 @@ impl AgentShell {
             login: None,
         };
 
-        let (bytes_in, bytes_out, reason, end) = match self.state.container_shells.open(&request).await {
+        let (mut how, end) = match self.state.container_shells.open(&request).await {
             Ok(shell) => {
                 let ready = json!({"type": "ready", "container": self.container, "session": reg.id, "path": "agent",
                                    "recorded": recording.commands});
@@ -136,15 +139,15 @@ impl AgentShell {
                 }
 
                 let end = shell.end.clone();
-                let (i, o, r) =
+                let how =
                     relay(&mut socket, Box::new(shell.reader), Box::new(shell.writer), &recheck, &mut reg.revoked)
                         .await;
                 let end = end.lock().ok().and_then(|e| e.clone());
-                (i, o, r, end)
+                (how, end)
             }
             Err(e) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
-                (0, 0, "connect_failed", Some(ShellEnd::Error(e.to_string())))
+                (not_connected(), Some(ShellEnd::Error(e.to_string())))
             }
         };
 
@@ -154,24 +157,26 @@ impl AgentShell {
             None => (None, None),
         };
 
-        if reason != "connect_failed"
+        if how.reason != CONNECT_FAILED
             && let Some(m) = error
         {
             let _ = send_status(&mut socket, json!({"type": "error", "message": m})).await;
         }
 
-        let _ = send_status(&mut socket, json!({"type": "closed", "reason": reason, "exit_code": exit_code})).await;
+        let _ = send_status(&mut socket, json!({"type": "closed", "reason": how.reason, "exit_code": exit_code})).await;
         let closed = ExecClosed {
             opened,
             duration_secs: started.elapsed().as_secs(),
-            bytes_in,
-            bytes_out,
-            reason,
+            bytes_in: how.bytes_in,
+            bytes_out: how.bytes_out,
+            reason: &how.reason,
             exit_code,
             error,
         };
         self.caller
             .audit(forge_core::audit_actions::CONTAINER_EXEC_CLOSE, &resource, workspace, audit_value(&closed))
             .await;
+        how.exit_status = exit_code.and_then(|c| u32::try_from(c).ok());
+        recording.finish(how);
     }
 }

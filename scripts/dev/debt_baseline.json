@@ -51,7 +51,7 @@
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "json_macro": 292,
+    "json_macro": 290,
     "result_string": 3,
     "system_clock": 20,
     "unwrap_or_default": 202
@@ -153,8 +153,8 @@
   },
   "forge-server": {
     "allow_attributes": 10,
-    "files_over_limit": 20,
-    "json_macro": 554,
+    "files_over_limit": 18,
+    "json_macro": 548,
     "json_value": 154,
     "map_err_to_string": 25,
     "result_string": 31,
@@ -180,7 +180,7 @@
     "unwrap_or_default": 9
   },
   "forge-store": {
-    "files_over_limit": 3,
+    "files_over_limit": 2,
     "json_macro": 3,
     "result_string": 1,
     "unwrap_or_default": 15

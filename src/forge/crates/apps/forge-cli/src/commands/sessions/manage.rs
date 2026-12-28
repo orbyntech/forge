@@ -4,7 +4,7 @@
 use clap::Subcommand;
 use serde_json::json;
 
-use super::history::{self, CommandArgs, HistoryArgs};
+use super::history::{self, CommandArgs, SessionArgs};
 use crate::error::Result;
 use crate::out::{self, Col};
 use crate::support::lookup::enc;
@@ -23,7 +23,7 @@ pub enum SessionsCmd {
     },
     /// Terminals that were opened, newest first (needs audit.read, or
     /// `--mine`).
-    History(HistoryArgs),
+    History(SessionArgs),
     /// Commands run in terminals, newest first (needs audit.read, or
     /// `--mine`).
     Commands(CommandArgs),

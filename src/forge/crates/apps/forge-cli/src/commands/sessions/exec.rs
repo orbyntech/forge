@@ -10,6 +10,7 @@ use tokio::io::AsyncReadExt;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::session::{exec_precheck, pick_login, status_of};
+use super::unfinished::{LOST, notice, unfinished};
 use crate::error::{CliError, Exit, Result};
 use crate::out;
 use crate::support::lookup::enc;
@@ -173,17 +174,19 @@ pub async fn exec(g: &Global, a: ExecArgs) -> Result<()> {
                             return Err(CliError::new(Exit::General, v["message"].as_str().unwrap_or("exec failed").to_owned()));
                         }
                         Some("closed") => break v["reason"].as_str().unwrap_or("closed").to_owned(),
+                        Some("notice") => notice(&v, false),
                         _ => {}
                     }
                 }
-                Some(Ok(Message::Close(_))) | None => break "closed".to_owned(),
+                Some(Ok(Message::Close(_))) | None => break LOST.to_owned(),
                 Some(Ok(_)) => {}
+                Some(Err(_)) if ready => break LOST.to_owned(),
                 Some(Err(e)) => return Err(CliError::new(Exit::Transport, e.to_string())),
             },
             chunk = stdin_rx.recv(), if ready && stdin_open => match chunk {
                 Some(Some(b)) => {
                     if ws.send(Message::Binary(b.into())).await.is_err() {
-                        break "client_gone".to_owned();
+                        break LOST.to_owned();
                     }
                 }
                 Some(None) | None => {
@@ -196,12 +199,8 @@ pub async fn exec(g: &Global, a: ExecArgs) -> Result<()> {
 
     let _ = ws.close(None).await;
 
-    if reason == "revoked" {
-        return Err(CliError::new(Exit::General, "the session was revoked").with_code("revoked"));
-    }
-
     if code.is_none() && reason != "exited" {
-        return Err(CliError::new(Exit::General, format!("the command did not finish ({reason})")).with_code(reason));
+        return Err(unfinished(&reason, session.as_str()));
     }
 
     let status = code.unwrap_or(255);

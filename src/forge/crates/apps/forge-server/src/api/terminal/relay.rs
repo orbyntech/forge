@@ -1,10 +1,14 @@
 //! Relaying frames between the WebSocket and a shell or exec.
 
 use axum::extract::ws::{Message, WebSocket};
+use forge_command_log::HASHED_INPUT;
+use forge_core::command_log::Outcome;
 use forge_core::remote::{ExecEvent, ExecReader, ShellReader, ShellWriter, TermSize};
+use forge_secrets::crypto::Sha256Stream;
 use serde_json::json;
 
 use super::*;
+use crate::api::audit_value::audit_value;
 
 /// Keeps the SSH connection alive for as long as its shell is read.
 pub(crate) struct Holder {
@@ -25,21 +29,22 @@ pub(crate) async fn relay(
     writer: Box<dyn ShellWriter>,
     session: &Recheck<'_>,
     revoked: &mut tokio::sync::watch::Receiver<bool>,
-) -> (u64, u64, &'static str) {
+) -> Outcome {
     let (mut bytes_in, mut bytes_out) = (0u64, 0u64);
     let deadline = tokio::time::Instant::now() + MAX_LIFETIME;
-    let mut recheck = tokio::time::interval(RECHECK);
-    recheck.tick().await;
+    let mut watch = Watch::new(session, AtClose::End);
 
     let reason = loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => break "max_lifetime",
             _ = revoked.changed() => break "revoked",
-            _ = recheck.tick() => {
-                if !session.still_allowed().await {
-                    break "session_ended";
+            () = watch.due() => match watch.look().await {
+                Step::Go => {}
+                Step::Tell(notice) => {
+                    let _ = send_status(socket, audit_value(&notice)).await;
                 }
-            }
+                Step::End(reason) => break reason,
+            },
             out = reader.recv() => match out {
                 Some(data) => {
                     bytes_out += data.len() as u64;
@@ -74,33 +79,35 @@ pub(crate) async fn relay(
 
     writer.close().await;
 
-    (bytes_in, bytes_out, reason)
+    Outcome { reason: reason.into(), bytes_in, bytes_out, ..Outcome::default() }
 }
 
 /// Relays one exec session: stdin in, tagged stdout/stderr out, then the
-/// exit status. Returns `(exit status, bytes in, bytes out, reason)`.
+/// exit status.
 pub(crate) async fn relay_exec(
     socket: &mut WebSocket,
     mut reader: Box<dyn ExecReader>,
     writer: Box<dyn ShellWriter>,
     session: &Recheck<'_>,
     revoked: &mut tokio::sync::watch::Receiver<bool>,
-) -> (Option<u32>, u64, u64, &'static str) {
-    let (mut bytes_in, mut bytes_out, mut status) = (0u64, 0u64, None);
+) -> Outcome {
+    let (mut bytes_in, mut bytes_out, mut exit_status) = (0u64, 0u64, None);
+    let mut input = Sha256Stream::default();
     let deadline = tokio::time::Instant::now() + MAX_LIFETIME;
-    let mut recheck = tokio::time::interval(RECHECK);
-    recheck.tick().await;
+    let mut watch = Watch::new(session, AtClose::Finish);
     let mut input_open = true;
 
     let reason = loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => break "max_lifetime",
             _ = revoked.changed() => break "revoked",
-            _ = recheck.tick() => {
-                if !session.still_allowed().await {
-                    break "session_ended";
+            () = watch.due() => match watch.look().await {
+                Step::Go => {}
+                Step::Tell(notice) => {
+                    let _ = send_status(socket, audit_value(&notice)).await;
                 }
-            }
+                Step::End(reason) => break reason,
+            },
             ev = reader.recv() => match ev {
                 Some(ExecEvent::Stdout(d) | ExecEvent::Stderr(d)) if d.is_empty() => {}
                 Some(ExecEvent::Stdout(d)) => {
@@ -122,7 +129,7 @@ pub(crate) async fn relay_exec(
                     }
                 }
                 Some(ExecEvent::Exit(code)) => {
-                    status = Some(code);
+                    exit_status = Some(code);
                     let _ = send_status(socket, json!({"type": "exit", "code": code})).await;
                 }
                 None => break "exited",
@@ -130,6 +137,7 @@ pub(crate) async fn relay_exec(
             msg = socket.recv(), if input_open => match msg {
                 Some(Ok(Message::Binary(data))) => {
                     bytes_in += data.len() as u64;
+                    input.update(&data);
                     if writer.write(&data).await.is_err() {
                         break "write_failed";
                     }
@@ -155,5 +163,7 @@ pub(crate) async fn relay_exec(
 
     writer.close().await;
 
-    (status, bytes_in, bytes_out, reason)
+    let stdin_sha256 = (bytes_in >= HASHED_INPUT).then(|| input.finish_hex());
+
+    Outcome { reason: reason.into(), exit_status, bytes_in, bytes_out, stdin_sha256 }
 }

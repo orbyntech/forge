@@ -540,7 +540,8 @@
     "GET /api/v1/access/effective": {
       "user_id": "the <user> argument (an id)",
       "login": "the <user> argument (a username or email)",
-      "scope": "the <scope> argument"
+      "scope": "the <scope> argument",
+      "at": "--at"
     },
     "GET /api/v1/services": {
       "environment_id": "--environment",
@@ -594,13 +595,14 @@
     },
     "GET /api/v1/command-log/sessions": {
       "server": "--node",
-      "q": "only read by /command-log/commands",
+      "q": "--search",
       "started": "only read by /command-log/commands",
       "before": "followed until the requested page is covered"
     },
     "GET /api/v1/command-log/commands": {
       "server": "--node",
       "q": "--search",
+      "failed": "only read by /command-log/sessions",
       "before": "followed until the requested page is covered"
     },
     "GET /api/v1/files/grants": {

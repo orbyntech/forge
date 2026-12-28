@@ -67,10 +67,15 @@ pub(crate) fn sh_quote(arg: &str) -> String {
     if plain { arg.to_owned() } else { format!("'{}'", arg.replace('\'', "'\\''")) }
 }
 
+/// Arguments as one line a POSIX shell reads back as the same arguments.
+pub(crate) fn command_line<'a>(args: impl IntoIterator<Item = &'a String>) -> String {
+    args.into_iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ")
+}
+
 /// The command line an exec frame asks for.
 pub(crate) fn exec_command(argv: Option<Vec<String>>, command: Option<String>) -> Result<String, &'static str> {
     let cmd = match (argv, command) {
-        (Some(a), None) if !a.is_empty() => a.iter().map(|x| sh_quote(x)).collect::<Vec<_>>().join(" "),
+        (Some(a), None) if !a.is_empty() => command_line(&a),
         (None, Some(c)) if !c.trim().is_empty() => c,
         _ => return Err("send either argv (a non-empty list) or command"),
     };

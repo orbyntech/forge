@@ -54,6 +54,7 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes ssh`](#forge-nodes-ssh) | Shows a node's SSH endpoint and pinned host key |
 | [`forge nodes terminal`](#forge-nodes-terminal) | Opens an interactive shell on a node |
 | [`forge nodes exec`](#forge-nodes-exec) | Runs one command on a node without a terminal |
+| [`forge nodes exec-history`](#forge-nodes-exec-history) | Lists the commands sent to nodes, and how they ended |
 
 ### forge nodes list
 
@@ -1890,10 +1891,11 @@ forge nodes access --user <user-name> --node <node>
 **Output**
 
 A table with the node, accounts, default account, allowed commands (`any`
-without a limit), and whether a shell and SSH port tunnels are allowed. While
-grants only report, a line on stderr says that every account still works. With
+without a limit), whether a shell and SSH port tunnels are allowed, and when:
+`always`, until when, or the [access window](/docs/guides/access-windows/) that
+opens later. While grants only report, a line on stderr says that every account still works. With
 `-o json`: `{user, enforced, nodes: [{node, accounts, default_account,
-commands, shell, ssh_tunnel}]}`.
+commands, shell, ssh_tunnel, ends_at?, closed?}]}`.
 
 Exit codes:
 
@@ -2440,3 +2442,56 @@ them apart.
 **See also**: [Browser terminal (SSH)](/docs/guides/terminal/#open-a-session-from-the-command-line),
 [`forge sessions`](/docs/reference/cli/sessions/),
 [`forge nodes terminal`](#forge-nodes-terminal).
+
+### forge nodes exec-history
+
+Lists the commands people sent with [`forge nodes exec`](#forge-nodes-exec),
+newest first: who, from which address, on which node and account, and how each
+ended. Needs `remote.history` on the workspace, for example **Auditor**; with
+`--mine` any signed-in user can list their own.
+
+**Synopsis**
+
+```text
+forge nodes exec-history [--search <text>] [--failed] [--mine] [--user <person>] [--node <node>] [--since <when>] [--until <when>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--search <text>`, `--contains <text>` | string | — | no | Only commands with this text in them, in any case | `--search systemctl` |
+| `--failed` | flag | off | no | Only commands that did not end with exit status 0, or whose result is not known | `--failed` |
+| `--mine` | flag | off | no | Only your own | `--mine` |
+| `--user <person>` | name, email or id | everyone | no | Only this person's | `--user ann@example.com` |
+| `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
+| `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
+| `--session <id>` | id | all | no | Only one session: the `session` that `forge nodes exec -o json` prints | `--session <session-id>` |
+| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
+| `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
+| `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
+| `--all` | flag | off | no | Every row, on one page | `--all` |
+
+**Examples**
+
+```sh
+# What failed on a node this week
+forge nodes exec-history --node <node> --since 7d --failed
+
+# Who restarted something
+forge nodes exec-history --search 'systemctl restart'
+```
+
+**Output**
+
+The table shows `STARTED`, `PERSON`, `FROM`, `NODE`, `LOGIN`, `EXIT`,
+`ENDED BY` and `COMMAND`. `EXIT` is empty when the result is not known, for
+example because the connection was lost; `ENDED BY` then says why. Secrets in a
+command are masked. JSON carries every field of the
+[API](/docs/reference/rest-api/#command-log).
+
+Exit codes are those of [`forge sessions history`](/docs/reference/cli/sessions/#forge-sessions-history).
+
+**See also**: [See and watch terminal commands](/docs/guides/watch-terminals/).

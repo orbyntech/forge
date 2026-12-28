@@ -111,9 +111,18 @@ pub struct NodeAccess {
     /// Whether an interactive shell is allowed.
     pub shell: bool,
     pub ssh_tunnel: bool,
+    /// When the access ends by itself: an expiry, or a window that closes
+    /// (epoch ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<i64>,
+    /// Set while there is no access: the window that would give it and when
+    /// it opens, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
 }
 
-/// `GET /remote-access/access`: the nodes a person may connect to.
+/// `GET /remote-access/access`: the nodes a person may connect to, now or
+/// when an access window opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AccessReport {

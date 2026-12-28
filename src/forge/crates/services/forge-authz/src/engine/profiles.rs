@@ -1,5 +1,5 @@
 //! Access profiles in the engine (D-086): role action lists, one template
-//! per profile revision, one link per assignment, and assignment expiry.
+//! per profile revision and one link per assignment.
 
 use std::collections::HashMap;
 
@@ -7,8 +7,10 @@ use cedar_policy::{PolicyId, PolicySet, SlotId, Template, ValidationMode, Valida
 use forge_core::permissions::{Assignee, ProfileAssignment};
 use forge_core::{Action, PermissionProfileId, Principal, ProfileAssignmentId};
 
+use super::timed::TimedLink;
 use super::{AuthzError, NAMESPACE, PolicyEngine};
 use crate::uids::{action_group_uid, action_uid, entity_uid, group_uid, principal_uid};
+use crate::windows::Schedule;
 
 impl PolicyEngine {
     /// The actions a built-in role grants, read from the schema's action
@@ -93,57 +95,40 @@ impl PolicyEngine {
         let template = Self::profile_template_id(assignment.profile_id, revision);
         let link_id = Self::assignment_link_id(assignment.id);
 
-        let who = match assignment.assignee() {
-            Some(Assignee::User(u)) => principal_uid(&Principal::User(u))?,
-            Some(Assignee::Group(g)) => group_uid(g)?,
-            None => return Err(AuthzError::Policy("an assignment names exactly one user or group".into())),
+        let Some(assignee) = assignment.assignee() else {
+            return Err(AuthzError::Policy("an assignment names exactly one user or group".into()));
         };
 
-        let vals = HashMap::from([(SlotId::principal(), who), (SlotId::resource(), entity_uid(&assignment.scope)?)]);
-
-        if assignment.expires_at.is_some_and(|e| e <= self.clock.now()) {
-            return self.unlink_assignment(assignment.id);
-        }
-
-        {
-            let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
-            let _ = set.unlink(link_id.clone());
-            set.link(template, link_id, vals).map_err(|e| AuthzError::Policy(e.to_string()))?;
-        }
-
-        if let Some(at) = assignment.expires_at {
-            let mut ex = self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            ex.retain(|_, id| *id != assignment.id);
-            ex.insert((at.0, assignment.id.to_string()), assignment.id);
-        }
-
-        Ok(())
-    }
-
-    /// Unlinks every assignment whose expiry is at or before `now`.
-    pub(super) fn drop_expired(&self, now: i64) {
-        let due: Vec<ProfileAssignmentId> = {
-            let mut ex = self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some((&(first, _), _)) = ex.first_key_value() else { return };
-            if first > now {
-                return;
-            }
-
-            let later = ex.split_off(&(now.saturating_add(1), String::new()));
-            let due = std::mem::replace(&mut *ex, later);
-            due.into_values().collect()
+        let who = match assignee {
+            Assignee::User(u) => principal_uid(&Principal::User(u))?,
+            Assignee::Group(g) => group_uid(g)?,
         };
 
-        let mut set = self.policies.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slots = HashMap::from([(SlotId::principal(), who), (SlotId::resource(), entity_uid(&assignment.scope)?)]);
 
-        for id in due {
-            let _ = set.unlink(Self::assignment_link_id(id));
-        }
+        let timed = TimedLink {
+            id: assignment.id,
+            link: link_id,
+            template,
+            slots,
+            who: assignee,
+            expires_at: assignment.expires_at,
+            // A window that cannot be read must not become access without
+            // one: the assignment is refused.
+            schedule: assignment
+                .window
+                .as_ref()
+                .map(Schedule::new)
+                .transpose()
+                .map_err(|e| AuthzError::Policy(e.to_string()))?,
+        };
+
+        self.link_timed(timed)
     }
 
     /// Removes an assignment's link. Unknown ids are ignored (idempotent).
     pub fn unlink_assignment(&self, id: ProfileAssignmentId) -> Result<(), AuthzError> {
-        self.expiries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|_, x| *x != id);
+        self.forget_timed(id);
         let mut set = self.policies.write().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
         let _ = set.unlink(Self::assignment_link_id(id));
 

@@ -13,7 +13,7 @@ Commands are recorded, not blocked.
 
 ## Before you begin
 
-- Reading everyone's terminals needs `audit.read` on the workspace
+- Reading everyone's terminals needs `remote.history` on the workspace
   (**Auditor**, **Admin** or **Platform admin**). Everyone can read their
   own with the CLI (`--mine`).
 - Alert rules need `alert.manage` on the workspace.
@@ -36,6 +36,17 @@ With the CLI:
 forge sessions history --since 7d
 forge sessions commands --node <node-name> --search "systemctl"
 forge sessions commands --mine
+```
+
+Commands sent with `forge nodes exec` are kept as they were sent, with the
+address they came from, the exit status and the amount of data each way. An
+exec started through a node's
+[Docker API](/docs/concepts/docker-engine-api/) is listed the same way, as a
+container session of the client `docker`.
+
+```sh
+forge nodes exec-history --node <node-name> --failed
+forge nodes exec-history --search "systemctl restart" --since 30d
 ```
 
 ## Get an alert
@@ -64,7 +75,7 @@ forge sessions commands --mine
    | `kind` | `terminal`, `container` or `exec` |
 
 4. For a command rule, select **Try it** to see which recent commands it would
-   have matched, on every node. This needs `audit.read`.
+   have matched, on every node. This needs `remote.history`.
 5. Select **Save**. To be told about alarms, set up a
    [notification policy](/docs/guides/alarm-notifications/).
 
@@ -136,7 +147,7 @@ a command. It cannot know every form. Pass secrets on stdin or in a file, never
 as an argument.
 :::
 
-Commands are kept for 90 days. Change it with
+Terminals and commands are kept for 180 days. Change it with
 [`audit.command_days`](/docs/reference/configuration/#audit-log).
 
 ## Verify

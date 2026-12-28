@@ -15,7 +15,7 @@
 //! seen; each command carries its working directory instead. Whoever is
 //! root on the node can get around this, so it is a record, not a barrier.
 //!
-//! Secrets are masked here ([`redact`]), before a command leaves the node.
+//! Secrets are masked here ([`forge_secrets::redact`]), before a command leaves the node.
 
 #[cfg(target_os = "linux")]
 mod buffer;
@@ -28,7 +28,6 @@ mod recorder;
 #[cfg(not(target_os = "linux"))]
 #[path = "unsupported.rs"]
 mod recorder;
-pub mod redact;
 #[cfg(target_os = "linux")]
 mod tracker;
 

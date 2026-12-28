@@ -764,8 +764,8 @@ request is queued; the audit log keeps the record.
 | PUT | `/access/profiles/{id}` | `access.manage` (MFA) — `{actions, expected_revision}`: publishes the next revision; every assignment moves to it. `?dry_run=true` returns `{added, removed, assignments, users, blocked}` and changes nothing; `users` counts the people reached directly and through groups. `409` for built-in or archived profiles, a stale `expected_revision`, or `escalation` when you lack an added action at an assigned scope (listed in `blocked`). Audited (`access.profile.publish`) |
 | DELETE | `/access/profiles/{id}` | `access.manage` (MFA) — archives: its assignments stop granting at once → `{archived, assignments_unlinked}`. `409` for built-ins. Audited (`access.profile.archive`) |
 | POST | `/access/profiles/{id}/duplicate` | `access.manage` (MFA) — `{name}`: an editable copy of the current actions. Audited with the source profile and revision |
-| GET | `/access/assignments` | assignments at scopes where you hold `user.manage`, your own, and those of groups you are in. Each is `{id, user_id, group_id, profile_id, scope, expires_at, created_by, created_at}`; exactly one of `user_id` and `group_id` is set, the other is `null` |
-| POST | `/access/assignments` | `user.manage` on the scope **and** an MFA-verified session (`403` `step_up_required`) — `{user_id or login or group_id, profile_id, scope, expires_in_minutes?}`. `group_id` gives the profile to every member of the group and cannot be combined with `user_id` or `login` (`400`); `404` for an unknown user or group. `scope` is `workspace:`, `cluster:`, `project:`, `environment:`, `server:` or `service:<id>` (`422` otherwise). You must hold every action of the profile over the scope (`403` `escalation`); see [Held over a scope](/docs/concepts/authorization/#held-over-a-scope). `409` when the profile was archived or published meanwhile. Expired assignments stop granting at once and are removed within 30 s. Audited (`access.assign`, with `user` or `group`) |
+| GET | `/access/assignments` | assignments at scopes where you hold `user.manage`, your own, and those of groups you are in. Each is `{id, user_id, group_id, profile_id, scope, expires_at, window?, window_status?, created_by, created_at}`; exactly one of `user_id` and `group_id` is set, the other is `null`. `window_status` is `{open, changes_at?, openings}`, with the openings of the next seven days as `{from, until}` |
+| POST | `/access/assignments` | `user.manage` on the scope **and** an MFA-verified session (`403` `step_up_required`) — `{user_id or login or group_id, profile_id, scope, expires_in_minutes?, window?}`. `window` limits it to [certain hours](/docs/guides/access-windows/): `{name, start, end, zone, days?, first_day?, last_day?, finish_minutes?, reason_required?, skip_approval?}`, with `start` and `end` as `HH:MM`, `zone` an IANA name and `days` from `mon` to `sun`. `skip_approval` needs `remote.rules` on the scope. `group_id` gives the profile to every member of the group and cannot be combined with `user_id` or `login` (`400`); `404` for an unknown user or group. `scope` is `workspace:`, `cluster:`, `project:`, `environment:`, `server:` or `service:<id>` (`422` otherwise). You must hold every action of the profile over the scope (`403` `escalation`); see [Held over a scope](/docs/concepts/authorization/#held-over-a-scope). `409` when the profile was archived or published meanwhile. Expired assignments stop granting at once and are removed within 30 s. Audited (`access.assign`, with `user` or `group`) |
 | DELETE | `/access/assignments/{id}` | `user.manage` on its scope; no MFA. Audited (`access.unassign`) |
 | GET | `/access/groups` | `view` on the workspace — every group: `{id, name, description, created_by, created_at, members}`; `members` is an array of user ids |
 | POST | `/access/groups` | `access.manage` (MFA) on the workspace — `{name, description?}`: `name` 1–80 characters, unique ignoring case (`409` otherwise); `description` up to 500 characters, default empty. → `201` with the group and `members: []`. A new group grants nothing. Audited (`access.group.create`) |
@@ -773,7 +773,7 @@ request is queued; the audit log keeps the record.
 | DELETE | `/access/groups/{id}` | `access.manage` (MFA) on the workspace → `204`. Deletes the group, its memberships and its assignments in one transaction; every member loses access through it at once. Audited (`access.group.delete`, with `assignments_removed`) |
 | PUT | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace **and** an MFA-verified session → `204`; idempotent. You must hold every action the group holds over each scope where it is assigned (`403` `escalation`, naming the scope and the missing actions; the denial is audited). `404` for an unknown group or user. Audited (`access.group.member.add`) |
 | DELETE | `/access/groups/{id}/members/{user_id}` | `user.manage` on the workspace; no MFA → `204`; idempotent. Access through the group ends at once. Audited (`access.group.member.remove`) |
-| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>`, `/access/effective?login=<username-or-email>&scope=…` | `user.manage` on the scope, unless the user is yourself. Name the user by `user_id` or by `login`, exactly one (`422` otherwise); an unknown login is `404` only for a caller who passed the check, anyone else gets `403`. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). → `{user_id, scope, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name}` with `via` `direct` or `group`. Role bindings are counted in `actions` but not listed in `sources` |
+| GET | `/access/effective?user_id=<id>&scope=<kind>:<id>`, `/access/effective?login=<username-or-email>&scope=…` | `user.manage` on the scope, unless the user is yourself. Name the user by `user_id` or by `login`, exactly one (`422` otherwise); an unknown login is `404` only for a caller who passed the check, anyone else gets `403`. `scope` takes the assignable kinds (`422` otherwise; `404` when it does not exist). `at` (epoch ms) asks about another time. → `{user_id, scope, at, actions, sources}`: `actions` is every action as `{action, allowed}`, judged over the scope and everything beneath it as if the session were MFA-verified; `sources` lists the unexpired assignments on the scope or its ancestors that reach the user, as `{assignment_id, profile_id, profile_name, scope, via, group_id, group_name, open, window?, expires_at?}` with `via` `direct` or `group`; `open` is `false` while its window is closed. Role bindings are counted in `actions` but not listed in `sources` |
 | GET | `/service-accounts` | `view` on the workspace — `{id, name, description, disabled, owner_id, owner, owner_inactive, tokens, last_used_at, created_by, created_at}` |
 | POST | `/service-accounts` | `access.manage` (MFA), not with an API key — `{name, description?, owner?}`: user `svc-<name>`, no sign-in factors. Audited (`service_account.create`) |
 | PATCH | `/service-accounts/{id}` | `access.manage` (MFA) — `{disabled}`: disabling revokes all its tokens and ends its sessions and streams at once; enabling does not restore tokens. `404` for people. Audited (`service_account.disable` / `.enable`) |
@@ -3368,7 +3368,7 @@ without a grant answer `403` `login_not_granted`, audited as a denial.
 | DELETE | `/remote-access/login-grants/{id}` | `user.manage` on the scope → `204`. Audited as `remote.login_grant.delete` |
 | GET | `/remote-access/login-policy` | `user.manage` on the workspace — `{mode, findings}`. `mode` is `report` or `enforce`; `findings` are the logins that enforcing would refuse: `{user, node, account, reason, count, first_at, last_at}`, at most 500 |
 | PUT | `/remote-access/login-policy` | `remote.grant` on the workspace (MFA) — `{mode}`. Enforcing clears the findings. Audited as `remote.login_policy.update` |
-| GET | `/remote-access/access?user=&server=` | signed in for yourself, `user.manage` on the workspace for somebody else — `{user, enforced, nodes: [{node, accounts, default_account, commands, shell, ssh_tunnel}]}`: the nodes with `terminal.open` and what the grants give there |
+| GET | `/remote-access/access?user=&server=` | signed in for yourself, `user.manage` on the workspace for somebody else — `{user, enforced, nodes: [{node, accounts, default_account, commands, shell, ssh_tunnel, ends_at?, closed?}]}`: the nodes with `terminal.open` and what the grants give there. `ends_at` (epoch ms) is set when the access ends by itself; `closed` says when an [access window](/docs/guides/access-windows/) opens that would give it, for a node without access now |
 
 **Grant fields:** `id`, `grantee` and `scope` (`{kind, id, name}`),
 `accounts`, `any_account`, `default_account`, `commands`, `ssh_tunnel`,
@@ -3384,15 +3384,26 @@ are under `/api/v1`.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/command-log/sessions` | `audit.read` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, started_at, ended_at?}` |
+| GET | `/command-log/sessions` | `remote.history` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, source_ip?, login_grant?, sent?, started_at, ended_at?, outcome?}`. `client` is `console`, `cli` or `docker` (the Docker API) |
 | GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it. An item with an empty `command` counts those missing at the end of the terminal |
-| POST | `/command-log/preview` | `audit.read` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
+| POST | `/command-log/preview` | `remote.history` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
 
 Query of both lists: `workspace`, `mine`, `user`, `server`, `session`,
 `environment` (ids), `kind` (`terminal`, `container` or `exec`), `since` and
 `until` (epoch ms), `before` (the `next` of the previous page) and `limit`
-(1–500, default `100`). For commands also `q` (text in the command) and
-`started=true` (also commands that other commands started).
+(1–500, default `100`), and `q`: text in the command, for sessions in the
+command that was sent. `user` takes a name or email too. For sessions also
+`failed=true` (sent commands that did not end with exit status 0, or whose
+result is not known), for commands `started=true` (also commands that other
+commands started).
+
+`sent` is the one command a session was opened for: `{text, length, sha256,
+truncated, tty}`. Secrets in `text` are masked and it is cut after 4,000
+characters; `length` is the number of bytes sent and `sha256` the hash of the
+whole masked command. `outcome` is `{reason, exit_status?, bytes_in,
+bytes_out, stdin_sha256?}`. A missing `exit_status` means that the result is
+not known. `stdin_sha256` is left out for an input under 1 KiB, because it may
+be a password.
 
 ## Port tunnels
 

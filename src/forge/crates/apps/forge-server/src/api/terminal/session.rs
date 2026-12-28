@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
-use forge_core::command_log::SessionKind;
+use forge_core::command_log::{Outcome, SentCommand, SessionKind};
 use forge_core::login_grants::LoginUse;
 use forge_core::model::SessionKind as SignInKind;
 use forge_core::model::SshEndpoint;
@@ -59,9 +59,12 @@ async fn end_unstarted(socket: &mut WebSocket, e: &ApiError, reason: &'static st
     }
 }
 
+/// The reason of a session that nothing would show had started.
+pub(crate) const NOT_AUDITED: &str = "not_audited";
+
 /// Ends a session that never started, because nothing would show it did.
 pub(crate) async fn refuse_unaudited(socket: &mut WebSocket, e: &ApiError) {
-    end_unstarted(socket, e, "not_audited").await;
+    end_unstarted(socket, e, NOT_AUDITED).await;
 }
 
 /// Cookie sessions prove the console with a CSRF token in the first frame
@@ -113,29 +116,42 @@ pub(crate) fn register(
     })
 }
 
-/// What an open session re-checks every [`RECHECK`].
-pub(crate) struct Recheck<'a> {
-    pub(crate) state: &'a Remote,
-    pub(crate) caller: &'a Caller,
-    pub(crate) action: Action,
-    pub(crate) server_id: ServerId,
-    /// The account and what it is used for; `None` for a container shell
-    /// through the agent, which uses no account.
-    pub(crate) login: Option<Login<'a>>,
+/// Longest command shown in the audit log, in characters. The history keeps
+/// more of it.
+const AUDITED_COMMAND: usize = 1_000;
+
+/// What `terminal.exec` records: the command with secrets masked, and the
+/// length and hash of the whole when it was cut.
+#[derive(Debug, Serialize)]
+struct ExecAudit<'a> {
+    login: &'a str,
+    host: &'a str,
+    port: u16,
+    client: &'static str,
+    session: &'a str,
+    command: String,
+    command_truncated: bool,
+    command_length: u64,
+    command_sha256: &'a str,
+    login_grant: Option<LoginGrantId>,
+    tty: bool,
 }
 
-impl Recheck<'_> {
-    /// Whether the sign-in session still exists and still allows the
-    /// session's action (`terminal.open` or `container.exec`), and a login
-    /// grant still covers the account.
-    pub(crate) async fn still_allowed(&self) -> bool {
-        self.state.sign_ins.still_signed_in(&self.caller.session.session, self.caller.sign_in()).await
-            && self.caller.can(self.action, EntityRef::server(self.server_id)).await
-            && match &self.login {
-                Some(login) => self.state.logins.still(login).await,
-                None => true,
-            }
-    }
+/// What `terminal.exec_close` records.
+#[derive(Debug, Serialize)]
+struct ExecEnd<'a> {
+    #[serde(flatten)]
+    started: ExecAudit<'a>,
+    duration_secs: u64,
+    #[serde(flatten)]
+    how: &'a Outcome,
+}
+
+/// The reason of a session that did not reach the node.
+pub(crate) const CONNECT_FAILED: &str = "connect_failed";
+
+pub(crate) fn not_connected() -> Outcome {
+    Outcome { reason: CONNECT_FAILED.into(), ..Outcome::default() }
 }
 
 impl Session {
@@ -172,15 +188,17 @@ impl Session {
         if self.container.is_some() { SessionKind::Container } else { SessionKind::Terminal }
     }
 
-    async fn recording(&self, id: &str, kind: SessionKind) -> Recording {
+    async fn recording(&self, id: &str, grant: Option<LoginGrantId>, sent: Option<SentCommand>) -> Recording {
         let opened = Opened {
             id,
             workspace: self.workspace,
             server_id: self.server_id,
-            kind,
+            kind: if sent.is_some() { SessionKind::Exec } else { self.session_kind() },
             client: self.client,
             login: &self.login,
             container: self.container.as_deref(),
+            login_grant: grant,
+            sent,
         };
 
         Recording::start(&self.state, &self.caller, opened).await
@@ -197,7 +215,7 @@ impl Session {
         };
 
         let mut reg = self.register(kind);
-        let recording = self.recording(&reg.id, self.session_kind()).await;
+        let mut recording = self.recording(&reg.id, self.grant, None).await;
 
         let started = Instant::now();
         let resource = EntityRef::server(self.server_id);
@@ -211,10 +229,11 @@ impl Session {
         }
 
         if let Err(e) = self.caller.audit_first(opened, &resource, Some(self.workspace), details.clone()).await {
+            recording.unstarted(NOT_AUDITED);
             return refuse_unaudited(&mut socket, &e).await;
         }
 
-        let (bytes_in, bytes_out, reason) = match self.connect(&reg.id).await {
+        let how = match self.connect(&reg.id).await {
             Ok((reader, writer)) => {
                 let ready = json!({"type": "ready", "login": self.login, "host": self.endpoint.host, "session": reg.id,
                            "recorded": recording.commands});
@@ -228,16 +247,17 @@ impl Session {
             }
             Err(e) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
-                (0, 0, "connect_failed")
+                not_connected()
             }
         };
 
-        let _ = send_status(&mut socket, json!({"type": "closed", "reason": reason})).await;
+        let _ = send_status(&mut socket, json!({"type": "closed", "reason": how.reason})).await;
         let mut end = details;
         end["duration_secs"] = json!(started.elapsed().as_secs());
-        end["bytes_in"] = json!(bytes_in);
-        end["bytes_out"] = json!(bytes_out);
-        end["reason"] = json!(reason);
+        end["bytes_in"] = json!(how.bytes_in);
+        end["bytes_out"] = json!(how.bytes_out);
+        end["reason"] = json!(how.reason);
+        recording.finish(how);
         self.caller.audit(closed, &resource, Some(self.workspace), end).await;
     }
 
@@ -316,22 +336,36 @@ impl Session {
         };
 
         let mut reg = self.register("exec");
-        let _recording = self.recording(&reg.id, SessionKind::Exec).await;
+        let sent = forge_command_log::sent(&command, tty);
+        let mut recording = self.recording(&reg.id, grant, Some(sent.clone())).await;
         let started = Instant::now();
         let resource = EntityRef::server(self.server_id);
-
-        // The command is audited (truncated): pass secrets on stdin, not in arguments.
-        let shown: String = command.chars().take(1000).collect();
-        let details = json!({
-            "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
-            "client": self.client, "session": reg.id, "command": shown, "login_grant": grant, "tty": tty,
-        });
+        let shown: String = sent.text.chars().take(AUDITED_COMMAND).collect();
+        let details = ExecAudit {
+            login: &self.login,
+            host: &self.endpoint.host,
+            port: self.endpoint.port,
+            client: self.client,
+            session: &reg.id,
+            command_truncated: sent.truncated || shown.len() < sent.text.len(),
+            command: shown,
+            command_length: sent.length,
+            command_sha256: &sent.sha256,
+            login_grant: grant,
+            tty,
+        };
         let audited = self
             .caller
-            .audit_first(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
+            .audit_first(
+                forge_core::audit_actions::TERMINAL_EXEC,
+                &resource,
+                Some(self.workspace),
+                audit_value(&details),
+            )
             .await;
 
         if let Err(e) = audited {
+            recording.unstarted(NOT_AUDITED);
             return refuse_unaudited(&mut socket, &e).await;
         }
 
@@ -349,7 +383,7 @@ impl Session {
 
         let opened = opened.await;
 
-        let (status, bytes_in, bytes_out, reason) = match opened {
+        let how = match opened {
             Ok((_remote, reader, writer)) => {
                 if !send_status(&mut socket, json!({"type": "ready", "session": reg.id})).await {
                     writer.close().await;
@@ -361,17 +395,15 @@ impl Session {
             }
             Err(e) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
-                (None, 0, 0, "connect_failed")
+                not_connected()
             }
         };
 
-        let _ = send_status(&mut socket, json!({"type": "closed", "reason": reason})).await;
-        let mut end = details;
-        end["duration_secs"] = json!(started.elapsed().as_secs());
-        end["bytes_in"] = json!(bytes_in);
-        end["bytes_out"] = json!(bytes_out);
-        end["exit_status"] = json!(status);
-        end["reason"] = json!(reason);
-        self.caller.audit(forge_core::audit_actions::TERMINAL_EXEC_CLOSE, &resource, Some(self.workspace), end).await;
+        let _ = send_status(&mut socket, json!({"type": "closed", "reason": how.reason})).await;
+        let end = ExecEnd { started: details, duration_secs: started.elapsed().as_secs(), how: &how };
+        self.caller
+            .audit(forge_core::audit_actions::TERMINAL_EXEC_CLOSE, &resource, Some(self.workspace), audit_value(&end))
+            .await;
+        recording.finish(how);
     }
 }

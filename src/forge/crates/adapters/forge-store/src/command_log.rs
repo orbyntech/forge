@@ -10,7 +10,43 @@ use crate::row::*;
 use crate::{Store, db_err};
 
 const SESSION: &str = "s.id AS sid, s.workspace_id, s.user_id, s.person, s.kind, s.client, s.server_id, s.server_name,
-    s.login, s.container, s.service_id, s.service_name, s.environments, s.recorded, s.started_at, s.ended_at";
+    s.login, s.container, s.service_id, s.service_name, s.environments, s.recorded, s.started_at, s.ended_at,
+    s.source_ip, s.login_grant, s.sent, s.sent_length, s.sent_sha256, s.sent_truncated, s.tty,
+    s.reason, s.exit_status, s.bytes_in, s.bytes_out, s.stdin_sha256";
+
+/// A count that came from a `u64`, or 0 for a row from before migration 0030.
+fn count(r: &AnyRow, col: &str) -> DomainResult<u64> {
+    Ok(opt_int(r, col)?.and_then(|n| u64::try_from(n).ok()).unwrap_or(0))
+}
+
+/// `n` as SQL keeps it.
+fn as_int(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn sent(r: &AnyRow) -> DomainResult<Option<SentCommand>> {
+    let Some(command) = opt_text(r, "sent")? else { return Ok(None) };
+
+    Ok(Some(SentCommand {
+        text: command,
+        length: count(r, "sent_length")?,
+        sha256: text(r, "sent_sha256")?,
+        truncated: count(r, "sent_truncated")? != 0,
+        tty: count(r, "tty")? != 0,
+    }))
+}
+
+fn outcome(r: &AnyRow) -> DomainResult<Option<Outcome>> {
+    let Some(reason) = opt_text(r, "reason")? else { return Ok(None) };
+
+    Ok(Some(Outcome {
+        reason,
+        exit_status: opt_int(r, "exit_status")?.and_then(|n| u32::try_from(n).ok()),
+        bytes_in: count(r, "bytes_in")?,
+        bytes_out: count(r, "bytes_out")?,
+        stdin_sha256: opt_text(r, "stdin_sha256")?,
+    }))
+}
 
 fn session(r: &AnyRow) -> DomainResult<TerminalSession> {
     let service = match (opt_text(r, "service_id")?, opt_text(r, "service_name")?) {
@@ -31,8 +67,12 @@ fn session(r: &AnyRow) -> DomainResult<TerminalSession> {
         service,
         environments: serde_json::from_value(json(r, "environments")?).map_err(DomainError::internal)?,
         recorded: flag(r, "recorded")?,
+        source_ip: opt_text(r, "source_ip")?,
+        login_grant: opt_parsed(r, "login_grant")?,
+        sent: sent(r)?,
         started_at: ts(r, "started_at")?,
         ended_at: opt_ts(r, "ended_at")?,
+        outcome: outcome(r)?,
     })
 }
 
@@ -105,8 +145,10 @@ impl CommandLogRepository for Store {
     async fn add_session(&self, s: &TerminalSession) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO terminal_sessions (id, workspace_id, user_id, person, kind, client, server_id, server_name,
-             login, container, service_id, service_name, environments, recorded, started_at, ended_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+             login, container, service_id, service_name, environments, recorded, started_at, ended_at,
+             source_ip, login_grant, sent, sent_length, sent_sha256, sent_truncated, tty)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+             $17, $18, $19, $20, $21, $22, $23)",
         )
         .bind(&s.id)
         .bind(s.workspace_id.to_string())
@@ -124,6 +166,13 @@ impl CommandLogRepository for Store {
         .bind(b(s.recorded))
         .bind(s.started_at.0)
         .bind(s.ended_at.map(|t| t.0))
+        .bind(s.source_ip.clone())
+        .bind(s.login_grant.map(|g| g.to_string()))
+        .bind(s.sent.as_ref().map(|c| c.text.clone()))
+        .bind(s.sent.as_ref().map(|c| as_int(c.length)))
+        .bind(s.sent.as_ref().map(|c| c.sha256.clone()))
+        .bind(s.sent.as_ref().map(|c| b(c.truncated)))
+        .bind(s.sent.as_ref().map(|c| b(c.tty)))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -148,23 +197,34 @@ impl CommandLogRepository for Store {
         Ok(())
     }
 
-    async fn end_session(&self, id: &str, at: Timestamp) -> DomainResult<()> {
-        sqlx::query("UPDATE terminal_sessions SET ended_at = $2 WHERE id = $1 AND ended_at IS NULL")
-            .bind(id)
-            .bind(at.0)
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
+    async fn end_session(&self, id: &str, at: Timestamp, how: &Outcome) -> DomainResult<()> {
+        sqlx::query(
+            "UPDATE terminal_sessions SET ended_at = $2, reason = $3, exit_status = $4, bytes_in = $5,
+             bytes_out = $6, stdin_sha256 = $7 WHERE id = $1 AND ended_at IS NULL",
+        )
+        .bind(id)
+        .bind(at.0)
+        .bind(&how.reason)
+        .bind(how.exit_status.map(i64::from))
+        .bind(as_int(how.bytes_in))
+        .bind(as_int(how.bytes_out))
+        .bind(how.stdin_sha256.clone())
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
 
         Ok(())
     }
 
     async fn end_sessions_before(&self, at: Timestamp) -> DomainResult<u64> {
-        let done = sqlx::query("UPDATE terminal_sessions SET ended_at = $1 WHERE ended_at IS NULL AND started_at < $1")
-            .bind(at.0)
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
+        let done = sqlx::query(
+            "UPDATE terminal_sessions SET ended_at = $1, reason = $2 WHERE ended_at IS NULL AND started_at < $1",
+        )
+        .bind(at.0)
+        .bind(SERVER_RESTARTED)
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
 
         Ok(done.rows_affected())
     }
@@ -180,7 +240,17 @@ impl CommandLogRepository for Store {
     }
 
     async fn sessions(&self, f: &CommandLogFilter, limit: u32) -> DomainResult<Vec<TerminalSession>> {
-        let (cond, values, times) = conditions(f, "s.started_at", "s.id");
+        let (mut cond, mut values, times) = conditions(f, "s.started_at", "s.id");
+
+        if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
+            values.push(contains(&t.to_lowercase()));
+            cond.push_str(&format!(" AND LOWER(s.sent) LIKE ${} ESCAPE '\\'", values.len() + 3));
+        }
+
+        if f.failed {
+            cond.push_str(" AND s.sent IS NOT NULL AND s.ended_at IS NOT NULL AND COALESCE(s.exit_status, -1) <> 0");
+        }
+
         let sql = format!(
             "SELECT {SESSION} FROM terminal_sessions s WHERE {cond} ORDER BY s.started_at DESC, s.id DESC LIMIT {}",
             limit.clamp(1, MAX_PAGE)

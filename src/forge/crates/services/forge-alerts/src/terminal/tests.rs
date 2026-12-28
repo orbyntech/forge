@@ -38,6 +38,10 @@ fn session(ws: WorkspaceId) -> TerminalSession {
         recorded: true,
         started_at: Timestamp(1),
         ended_at: None,
+        source_ip: None,
+        login_grant: None,
+        sent: None,
+        outcome: None,
     }
 }
 
@@ -278,7 +282,7 @@ async fn an_open_terminal_fires_until_it_ends() {
     let alarms = e.alarms().await;
     assert_eq!((alarms.len(), alarms[0].state), (1, AlarmState::Firing), "the rule for another node stays silent");
 
-    e.store.end_session(&s.id, Timestamp(9)).await.unwrap();
+    e.store.end_session(&s.id, Timestamp(9), &Outcome::default()).await.unwrap();
     e.rules.settle().await.unwrap();
     assert_eq!(e.alarms().await[0].state, AlarmState::Resolved);
 }
