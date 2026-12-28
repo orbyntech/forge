@@ -108,6 +108,29 @@ fn a_spec_without_options_adds_nothing() {
 }
 
 #[test]
+fn a_container_between_two_restarts_is_not_ready() {
+    let state = |more: Value| {
+        let mut s = json!({ "Status": "running", "Running": true, "Restarting": false, "ExitCode": 0,
+                            "StartedAt": "2026-01-01T10:00:00.5Z" });
+        s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        container_state(&json!({ "State": s }))
+    };
+
+    let ready = state(json!({}));
+    assert_eq!((ready.failing, ready.run.as_deref()), (None, Some("2026-01-01T10:00:00.5Z")));
+
+    // Docker says `Running: true` here too.
+    let looping = state(json!({ "Status": "restarting", "Restarting": true, "ExitCode": 3 }));
+    assert!(looping.failing.as_deref().unwrap().contains("exit code 3"), "{looping:?}");
+
+    let ended = state(json!({ "Status": "exited", "Running": false }));
+    assert_eq!(ended.failing.as_deref(), Some("the container is exited"));
+    let sick = state(json!({ "Health": { "Status": "unhealthy" } }));
+    assert_eq!(sick.failing.as_deref(), Some("the image HEALTHCHECK reports unhealthy"));
+    assert!(state(json!({ "Health": { "Status": "healthy" } })).failing.is_none());
+}
+
+#[test]
 fn only_network_blips_are_pulled_again() {
     assert!(transient_pull_error(
         "Docker: Get \"https://registry-1.docker.io/v2/\": net/http: request canceled (Client.Timeout exceeded while awaiting headers) (HTTP 500)"

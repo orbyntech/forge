@@ -14,14 +14,18 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::app_health_status::InstanceHealth;
+use crate::unpublished_ports::unpublished_ports;
 
 /// Something the operator should know about the checks.
 #[derive(Debug, Serialize)]
 pub struct HealthWarning {
     /// `ambiguous_listen_port`: another app on the node declares the same
-    /// port, so the default TCP check is off there.
+    /// port, so the default TCP check is off there. `unpublished_port`: a
+    /// check asks a port of the node the container does not publish.
     pub code: &'static str,
-    pub server_id: forge_core::ServerId,
+    /// The node it is about; `None`: every node of the service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<forge_core::ServerId>,
     pub message: String,
 }
 
@@ -63,9 +67,24 @@ impl HealthChecks {
         .await
     }
 
+    /// What the operator should know about `app`'s checks under `policy`.
+    pub async fn warnings(&self, app: &Service, policy: &HealthPolicy) -> DomainResult<Vec<HealthWarning>> {
+        let mut out = self.shared_ports(app).await?;
+
+        if app.runtime == forge_core::model::Runtime::Container {
+            out.extend(unpublished_ports(&app.spec, policy).into_iter().map(|message| HealthWarning {
+                code: "unpublished_port",
+                server_id: None,
+                message,
+            }));
+        }
+
+        Ok(out)
+    }
+
     /// Apps on the same node that declare the same listening port (D-085): the
     /// default TCP check is off there, and nothing may be wired to that port.
-    pub async fn warnings(&self, app: &Service) -> DomainResult<Vec<HealthWarning>> {
+    async fn shared_ports(&self, app: &Service) -> DomainResult<Vec<HealthWarning>> {
         let Some(port) = app.spec.get("listen_port").and_then(Value::as_u64) else { return Ok(Vec::new()) };
 
         if app.runtime != forge_core::model::Runtime::Systemd {
@@ -93,7 +112,7 @@ impl HealthChecks {
                 others.sort();
                 out.push(HealthWarning {
                     code: "ambiguous_listen_port",
-                    server_id: server,
+                    server_id: Some(server),
                     message: format!(
                         "port {port} is also declared by {} on this node; the default TCP check is off there",
                         others.join(", ")

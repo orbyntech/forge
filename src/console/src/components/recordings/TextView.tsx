@@ -9,6 +9,7 @@ import { useToast } from "../../app/toast";
 import { copyText } from "../../lib/clipboard";
 import { SEARCH_DECORATIONS } from "../terminal/themes";
 import type { Cast } from "./cast";
+import { keepEnd } from "./keepEnd";
 import { tookScreen } from "./pace";
 import { Painter } from "./painter";
 import { Drawing, newScreen, useScreenColors } from "./screen";
@@ -65,18 +66,20 @@ export default function TextView({ cast, plainLines }: { cast: Cast; plainLines:
       if (row) t.resize(t.cols, Math.max(5, Math.floor(el.clientHeight / row)));
     };
     const seen = new ResizeObserver(() => fit());
-    void p.show(cast.events.length).then(() => {
+    const draw = async () => {
+      await p.show(cast.events.length);
       if (gone) return;
       setFull(t.buffer.normal.baseY >= LINES);
       // The cursor of a session that is over says nothing.
-      t.write("\x1b[?1049l\x1b[?25l", () => {
-        if (gone) return;
-        fit();
-        t.scrollToTop();
-        seen.observe(el);
-        setReady(true);
-      });
-    });
+      t.write("\x1b[?25l");
+      await keepEnd(t);
+      if (gone) return;
+      fit();
+      t.scrollToTop();
+      seen.observe(el);
+      setReady(true);
+    };
+    void draw();
     term.current = t;
     search.current = s;
     return () => {

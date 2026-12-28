@@ -2391,3 +2391,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The console groups processes by app: Forge service, container, systemd unit or Orbyn Forge. The agent reads container and unit from `/proc/<pid>/cgroup`. CPU is shown as part of the machine; the API keeps percent of one core. The live list and the minute history keep their own last reading. Heartbeats measure CPU and network over a second at least, count hardware interfaces only, and look at the containers' states every 10 seconds at most, or right after a command that may change them.
 **Why.** Sharing one reading gave 8% for a busy core. Every heartbeat listed all containers, which costs Docker a fifth of a core at one a second: watching a node loaded it, and the list showed that.
 **Notes.** A process of a container shows the uid, since the node's names do not apply there.
+
+## D-343 A failed release without a document rolls back too
+
+**Status.** In force. Extends D-313.
+**Decision.** Deploys that follow the release strategy without a document have automatic rollback on, as a document does by default. A document's `rollback.automatic: false` is kept by the deploys after it. Nothing is rolled back when the node refused the new container before it stopped the old one: the running copy goes back on record instead. A copy counts as stable only while its program does not restart.
+**Why.** With `recreate` the old copy stops first, so a failure left the service down until a person acted. A container that ended at once passed the readiness gate, because Docker calls one that waits for its next restart running.
+**Notes.** Releases from before 0.1.9 do not say whether someone chose the setting. Without a document, they count as not chosen.

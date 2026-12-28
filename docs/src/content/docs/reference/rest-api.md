@@ -2724,7 +2724,7 @@ policy's fields are listed in [Health policy](/docs/reference/health-policy/).
 - `instances` has one entry per node the service is placed on: `{server_id, status, checks}`. `status` is `healthy`, `degraded`, `unhealthy` or `unknown` (see [Status per node](/docs/concepts/health-checks/#status-per-node)). Each check is `{purpose, name, state, reason, detail, stale, default, received_at}`; `state` reads `unknown` once stale, and `reason` is `node_offline` after the node went offline. Configured checks are listed even before the node reports them: `state` is `unknown` (or `disabled`) and `received_at` is `null`. Results of checks the policy no longer has are left out.
 - `PUT` sends the saved policy to every node the service is placed on, with the signed app command `health`. A node that reports results under another policy revision gets the policy again, at most once every 10 minutes per node and service. A node that reports results for a policy with an `exec` or `shell` check, or with a probe of a remote host, gets it again every 10 minutes. See [Policy delivery](/docs/reference/health-policy/#policy-delivery).
 - Each check's `detail` holds the output of a failed `exec` or `shell` run only when that check has `show_output: true`; otherwise it reads `exit code <n>`.
-- `warnings` lists `{code, server_id, message}`. `ambiguous_listen_port`: another service on that node declares the same listening port, so the default TCP check is off there.
+- `warnings` lists `{code, server_id?, message}`; without `server_id` it is about every node of the service. `ambiguous_listen_port`: another service on that node declares the same listening port, so the default TCP check is off there. `unpublished_port`: a check asks a port of the node that the service's container does not publish.
 - `legacy_healthcheck` is the container's Docker `HEALTHCHECK`, if any. Docker runs it; Forge doesn't convert it.
 - `can_configure` and `can_command` say whether you may save HTTP/TCP checks (`health.configure`) and exec/shell checks (`health.command`). With MFA required, `can_command` is `true` only in an MFA-verified session.
 - `validate` reports unknown fields and wrong types as an error with an empty `field`, instead of a `400`.
@@ -2752,7 +2752,7 @@ curl -s -X POST -H "Authorization: Bearer <api-key>" -H "Content-Type: applicati
       "purpose": "readiness",
       "name": "api",
       "enabled": true,
-      "summary": "Check GET http://the workload:8080/ready every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success."
+      "summary": "Check GET /ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success."
     }
   ],
   "runs_code": false

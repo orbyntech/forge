@@ -240,7 +240,7 @@ fn the_summary_reads_like_the_issue_example() {
     c.success_threshold = 2;
     assert_eq!(
         summary(Purpose::Readiness, &c),
-        "Check GET http://the workload:8080/health/ready every 10 s (timeout 2 s). \
+        "Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). \
          Mark unready after 3 consecutive failures; ready again after 2 successes."
     );
     assert!(summary(Purpose::Liveness, &c).ends_with("Do not restart."));

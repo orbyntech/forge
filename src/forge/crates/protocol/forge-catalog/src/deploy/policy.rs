@@ -23,6 +23,10 @@ pub struct RolloutPolicy {
     pub stabilization_secs: u64,
     pub drain_secs: u64,
     pub auto_rollback: bool,
+    /// A document turned `auto_rollback` off (`rollback.automatic: false`),
+    /// so later deploys without a document leave it off too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rollback_declined: bool,
     pub retain_releases: u32,
 }
 
@@ -39,7 +43,8 @@ impl Default for RolloutPolicy {
             startup_timeout_secs: 300,
             stabilization_secs: 5,
             drain_secs: 10,
-            auto_rollback: false,
+            auto_rollback: true,
+            rollback_declined: false,
             retain_releases: 20,
         }
     }
@@ -111,6 +116,15 @@ impl RolloutPolicy {
             drain_secs: c.drain_secs.unwrap_or(p.drain_secs),
             ..p
         }
+    }
+
+    /// The policy of the next deploy without a document. Releases made that
+    /// way before 0.1.9 have automatic rollback off though nobody chose so.
+    #[must_use]
+    pub fn for_next_deploy(self, from_document: bool) -> Self {
+        let rollback_declined = !self.auto_rollback && (self.rollback_declined || from_document);
+
+        Self { auto_rollback: !rollback_declined, rollback_declined, ..self }
     }
 
     /// This policy with `strategy` instead of its own: the timings, batches

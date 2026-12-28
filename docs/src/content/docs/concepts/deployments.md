@@ -277,8 +277,9 @@ for the regular health cycle. The probe runs the default check (unit active
 or container running, plus a TCP connect to the listen port) and each
 required HTTP and TCP readiness check of the workload, moved to the slot's
 ports. A copy passes when it is ready and then stays ready for
-`stabilizationPeriod`. If it is not ready and stable within
-`startupTimeout`, the step fails.
+`stabilizationPeriod`. A program that ends and is started again is not ready
+in between, and each restart begins the period again. If the copy is not ready
+and stable within `startupTimeout`, the step fails.
 
 Forge asks every second. For a container with a Docker health check, the node
 has Docker run the first checks 2 seconds apart instead of waiting for the
@@ -323,14 +324,27 @@ When a step fails, or someone aborts or rejects the deployment:
 
 1. New copies that never took traffic are stopped and removed. When the old
    copy still serves, the service stays `deployed` and Forge keeps it running;
-   the deployment carries the error.
+   the deployment carries the error. That is also so when a container is
+   replaced in place and the node refuses the new one before it stops the old
+   one, for example because the image cannot be downloaded.
 2. The deployment ends `failed` or `aborted`.
 3. Forge starts an automatic rollback to `from_release` when all of these
    hold: the deployment failed (not aborted or rejected),
    `rollback.automatic` is true, it was an `apply` (not itself a rollback),
-   a release served before, and at least one copy of the new release took
-   traffic. The failed deployment then ends `rolled_back`, and a new
-   `auto_rollback` deployment appears in the history.
+   another release served before, and at least one copy of the new release took
+   traffic or replaced the old copy in place, as `recreate` does. The failed
+   deployment then ends `rolled_back`, and a new `auto_rollback` deployment
+   appears in the history.
+
+Deploys without a document (**Deploy**, a webhook, a watched tag) that follow
+the release strategy roll back in the same way. If the service's last document
+sets `rollback.automatic: false`, they do not. When a copy is gone and Forge
+does not roll back, the deployment's events say why.
+
+A rollback also restores the service's saved definition. Without one, the
+definition stays as you saved it, so the next **Deploy** tries the release that
+failed again. Change the definition first, or roll back. A new tag from a
+webhook is saved only once its release is live.
 
 A rollback is an ordinary deployment of the older release, with that
 release's own rollout policy, on the service's current nodes.

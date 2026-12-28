@@ -135,9 +135,15 @@ liveness checks turn passing after one success; readiness checks can ask for
 more.
 
 The console shows a plain-language summary of each check, built from the
-same settings, for example: "Check GET http://the workload:8080/health/ready
-every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready
-again after 2 successes."
+same settings, for example: "Check GET /health/ready on the node's port 8080
+(http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures;
+ready again after 2 successes."
+
+The port of an HTTP or TCP check is the port on the node, not the one inside
+the container. With `8080:80`, check port 8080. When a check asks a port the
+container does not publish, the console and `forge services set-health` warn:
+nothing answers there, or another program does and the check says nothing about
+your service.
 
 Several checks of one purpose combine: an instance is ready when all
 **required** readiness checks pass. An optional readiness check that fails
