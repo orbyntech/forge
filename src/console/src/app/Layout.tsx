@@ -92,7 +92,8 @@ function Shell() {
         <div className="navscrim" onClick={() => setMobileNavAt(null)} aria-hidden="true" />
         <div className="main flex h-screen flex-col">
           <Header onJobs={openJobs} onMobileNav={() => setMobileNavAt(path)} onSearch={() => setPalette(true)} />
-          <main className="min-h-0 flex-1 overflow-y-auto">
+          {/* `relative`: hidden text for screen readers (`sr-only`) scrolls with the page instead of making the window taller. */}
+          <main className="relative min-h-0 flex-1 overflow-y-auto">
             <div className="page mx-auto">
               {workspace.isError ? (
                 <p className="text-muted">You don&apos;t have access to this control plane yet. Ask an administrator to grant you a role.</p>
