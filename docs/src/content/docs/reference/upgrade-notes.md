@@ -49,7 +49,8 @@ first line. [Turn it off or record more](/docs/guides/watch-terminals/#choose-wh
 with `forge sessions recordings`. Tell the people who use terminals, and
 make sure that the Forge server's data folder has room: up to
 [10 GB](/docs/guides/watch-terminals/#choose-what-is-recorded) for all recordings
-together.
+together. If they already take more, Forge deletes the oldest ones when it starts;
+download the ones you need before you update.
 
 ## Rules and recordings follow what runs on a node
 
