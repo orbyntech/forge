@@ -124,7 +124,8 @@ fn cut(s: String, max: usize) -> (String, bool) {
 }
 
 /// The session in a terminal certificate's key id,
-/// `forge:<principal>:<node>:<session>`.
+/// `forge:<principal>:<node>:<person>:<session>`; servers before 0.1.6 leave
+/// the person out.
 fn session_of(key_id: &str) -> Option<&str> {
     let session = key_id.strip_prefix("forge:")?.rsplit(':').next()?;
 

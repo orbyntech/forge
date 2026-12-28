@@ -74,7 +74,7 @@ impl Processes for Node {
 fn signed_in() -> (Node, Tracker<Node>) {
     let n = Node::default();
     n.run(10, 1, 10, &["/usr/sbin/sshd-session"]);
-    n.run(11, 10, 10, &[HELPER, "ssh-principals", "ann", &format!("forge:user:7:node:{S}")]);
+    n.run(11, 10, 10, &[HELPER, "ssh-principals", "ann", &format!("forge:user:7:node:ann@example.com:{S}")]);
 
     // sshd asks with the rights of `nobody`.
     n.0.borrow_mut().get_mut(&10).unwrap().acts_as = Some(65_534);

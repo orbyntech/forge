@@ -371,6 +371,7 @@ impl Services {
             envelope: envelope.clone(),
             clock: clock.clone(),
             sites: Arc::new(store.clone()),
+            facts: Arc::new(store.clone()),
             authz: authz.clone(),
             ttl: Duration::from_secs(120),
         }));

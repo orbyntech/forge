@@ -317,12 +317,14 @@ impl Session {
 
     /// An SSH connection to the node as `login`, with a fresh short-lived certificate.
     /// The certificate names the terminal session, which is how the node
-    /// knows whose commands it records (D-325).
+    /// knows whose commands it records (D-325), and the person, for the log
+    /// of `sshd`.
     pub(crate) async fn remote(
         &self,
         session: &str,
     ) -> forge_core::DomainResult<Box<dyn forge_core::remote::RemoteSession>> {
-        let key_id = format!("forge:{}:{}:{session}", self.caller.principal(), self.server_id);
+        let who = name_in_key(&self.caller.session.user);
+        let key_id = format!("forge:{}:{}:{who}:{session}", self.caller.principal(), self.server_id);
 
         // A node that reports node-bound certificates gets one only it
         // accepts (D-069); older nodes still take the bare login, never root.

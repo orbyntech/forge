@@ -14,6 +14,10 @@ use crate::service::ServiceManager;
 
 /// Package recipes can take a while (downloads, database initialisation).
 pub(crate) const PACKAGE_TIMEOUT: Duration = Duration::from_secs(50 * 60);
+/// How long after its start the agent expects that the helper, which starts
+/// with it, may not be there yet; and how long it then waits.
+const STARTING: Duration = Duration::from_secs(120);
+const HELPER_START: Duration = Duration::from_secs(15);
 /// Large copies, moves to the trash and commit hashing can take minutes;
 /// file commands run in the background, so this never holds the link.
 const FILES_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -161,13 +165,20 @@ impl LocalExecutor {
         match cmd {
             Command::Ping(_) => Ok(json!({ "pong": true, "uptime_secs": self.started.elapsed().as_secs() })),
             Command::CollectFacts(_) => {
+                // Both start together, and the first question comes at once.
+                if self.started.elapsed() < STARTING {
+                    crate::helper::wait_until_up(HELPER_START).await;
+                }
+
                 let (caps, helper_ok) = helper_capabilities().await;
                 Ok(json!({
                 // Accounts the browser terminal can log in as (D-078).
                 "login_accounts": login_accounts().await,
                 // Those that are root in practice (D-333); absent when the
                 // helper does not say.
-                "privileged_accounts": privileged_accounts().await,
+                "privileged_accounts": asked(&HelperRequest::PrivilegedAccounts {}).await,
+                // Those that can log in without Forge (D-338); absent likewise.
+                "direct_logins": asked(&HelperRequest::DirectLogins {}).await,
                 "hostname": sysinfo::System::host_name(),
                 "os": std::env::consts::OS,
                 "os_version": sysinfo::System::long_os_version(),
@@ -306,13 +317,13 @@ async fn login_accounts() -> Vec<String> {
     }
 }
 
-/// The accounts that are root in practice, from the helper. `None`: unknown.
-async fn privileged_accounts() -> Option<Value> {
+/// What the helper says about this node's accounts. `None`: unknown.
+async fn asked(about: &HelperRequest) -> Option<Value> {
     if !cfg!(unix) {
         return None;
     }
 
-    let r = crate::helper::call(&HelperRequest::PrivilegedAccounts {}, Duration::from_secs(30)).await;
+    let r = crate::helper::call(about, Duration::from_secs(30)).await;
 
     r.data.filter(|_| r.ok)
 }
