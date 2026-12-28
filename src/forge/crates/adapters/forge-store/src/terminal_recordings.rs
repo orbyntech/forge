@@ -117,6 +117,18 @@ impl RecordingRepository for Store {
         rows.iter().map(|r| text(r, "session")).collect()
     }
 
+    async fn oldest_recordings(&self, limit: u32) -> DomainResult<Vec<TerminalRecording>> {
+        let rows = sqlx::query(
+            "SELECT * FROM terminal_recordings WHERE ended_at IS NOT NULL ORDER BY ended_at, session LIMIT $1",
+        )
+        .bind(i64::from(limit))
+        .fetch_all(self.pool())
+        .await
+        .map_err(db_err)?;
+
+        rows.iter().map(recording).collect()
+    }
+
     async fn remove_recording(&self, session: &str) -> DomainResult<()> {
         sqlx::query("DELETE FROM terminal_recordings WHERE session = $1")
             .bind(session)

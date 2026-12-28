@@ -2527,7 +2527,7 @@ ended. Needs `remote.history` on the workspace, for example **Auditor**; with
 **Synopsis**
 
 ```text
-forge nodes exec-history [--search <text>] [--failed] [--mine] [--user <person>] [--node <node>] [--since <when>] [--until <when>]
+forge nodes exec-history [--search <text>] [--failed] [--with-recording] [--mine] [--user <person>] [--node <node>] [--since <when>] [--until <when>]
 ```
 
 **Arguments and flags**
@@ -2536,6 +2536,7 @@ forge nodes exec-history [--search <text>] [--failed] [--mine] [--user <person>]
 | --- | --- | --- | --- | --- | --- |
 | `--search <text>`, `--contains <text>` | string | — | no | Only commands with this text in them, in any case | `--search systemctl` |
 | `--failed` | flag | off | no | Only commands that did not end with exit status 0, or whose result is not known | `--failed` |
+| `--with-recording` | flag | off | no | Only commands with a [recording](/docs/guides/watch-terminals/#watch-a-recording), or kept output, that can be watched | `--with-recording` |
 | `--mine` | flag | off | no | Only your own | `--mine` |
 | `--user <person>` | name, email or id | everyone | no | Only this person's | `--user ann@example.com` |
 | `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |

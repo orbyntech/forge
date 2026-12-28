@@ -66,7 +66,7 @@ export default function CommandLog({ tab, tabs }: { tab: AuditTab; tabs: ReactNo
   const go = (f: CommandLogFilter, to: AuditTab = tab) =>
     void navigate({
       to: "/audit",
-      search: { ...f, tab: to, q: f.q?.trim() || undefined, started: f.started || undefined, failed: f.failed || undefined, since: f.range ? undefined : f.since, until: f.range ? undefined : f.until },
+      search: { ...f, tab: to, q: f.q?.trim() || undefined, started: f.started || undefined, failed: f.failed || undefined, recording: f.recording || undefined, since: f.range ? undefined : f.since, until: f.range ? undefined : f.until },
       replace: to === tab,
     });
   const places = useLogPlaces();
@@ -148,7 +148,9 @@ function Terminals({ filter, places, go }: TabProps) {
   return (
     <>
       <div className="mb-3">
-        <Filters filter={filter} go={go} seen={rows} />
+        <Filters filter={filter} go={go} seen={rows}>
+          <Switch checked={!!filter.recording} onChange={(recording) => go({ ...filter, recording })} label={<span className="text-xs">Only with a recording</span>} title="Terminals whose recording can be watched" />
+        </Filters>
       </div>
       {blocked ?? (
         <>

@@ -42,6 +42,9 @@ pub struct SentArgs {
     /// result is not known.
     #[arg(long)]
     failed: bool,
+    /// Only those with a recording, or kept output, that can be watched.
+    #[arg(long)]
+    with_recording: bool,
 }
 
 /// `forge nodes exec-history`.
@@ -165,6 +168,10 @@ fn sent_query(q: &mut String, a: &SentArgs) {
 
     if a.failed {
         q.push_str("&failed=true");
+    }
+
+    if a.with_recording {
+        q.push_str("&recording=true");
     }
 }
 

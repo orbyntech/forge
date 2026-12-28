@@ -15,9 +15,12 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+# Recordings are packed before they are encrypted (D-339); already in the tree.
+zstd.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+forge-audit.workspace = true
 forge-store.workspace = true
 tempfile.workspace = true
 

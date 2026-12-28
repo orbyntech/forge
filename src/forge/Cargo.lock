@@ -2418,6 +2418,7 @@ name = "forge-command-log"
 version = "0.1.6"
 dependencies = [
  "async-trait",
+ "forge-audit",
  "forge-core",
  "forge-secrets",
  "forge-store",
@@ -2426,6 +2427,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]

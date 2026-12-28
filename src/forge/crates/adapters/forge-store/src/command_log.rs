@@ -253,6 +253,14 @@ impl CommandLogRepository for Store {
             cond.push_str(" AND s.sent IS NOT NULL AND s.ended_at IS NOT NULL AND COALESCE(s.exit_status, -1) <> 0");
         }
 
+        // One that ended without showing anything cannot be watched.
+        if f.recording {
+            cond.push_str(
+                " AND EXISTS (SELECT 1 FROM terminal_recordings r WHERE r.session = s.id
+                  AND (r.ended_at IS NULL OR r.bytes > 0 OR r.cut IS NOT NULL))",
+            );
+        }
+
         let sql = format!(
             "SELECT {SESSION} FROM terminal_sessions s WHERE {cond} ORDER BY s.started_at DESC, s.id DESC LIMIT {}",
             limit.clamp(1, MAX_PAGE)

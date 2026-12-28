@@ -136,6 +136,12 @@ async fn a_shell_in_production_is_recorded_and_watching_it_is_a_right() {
     let (_, log) = t.admin.get("/api/v1/audit?action=terminal.replay").await;
     assert_eq!(log[0]["details"]["session"], id, "{log}");
 
+    // The shell on staging was not recorded.
+    let (_, all) = t.admin.get(SESSIONS).await;
+    let (_, taped) = t.admin.get(&format!("{SESSIONS}?recording=true")).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 2, "{all}");
+    assert_eq!((taped["items"].as_array().unwrap().len(), &taped["items"][0]["id"]), (1, &json!(id)), "{taped}");
+
     // The file says nothing to who only has the disk.
     let folder = &t.h.app.state.remote.command_log.recordings.folder;
     let file = std::fs::read_to_string(folder.join(format!("{id}.rec"))).unwrap();
@@ -202,4 +208,27 @@ async fn a_shell_that_cannot_be_recorded_is_refused_or_reported() {
     }
 
     panic!("nobody was told");
+}
+
+#[tokio::test]
+async fn the_space_for_recordings_has_a_limit() {
+    let t = stage().await;
+    let (_, v) = t.admin.get(POLICY).await;
+    assert_eq!((&v["max_gb"], &v["used_bytes"]), (&json!(10), &json!(0)), "{v}");
+
+    let new = json!({ "record": "everywhere", "keep_days": 30, "required": false, "max_gb": 5 });
+    assert_eq!(t.admin.put(POLICY, new).await.0, StatusCode::OK);
+
+    // A client that does not know the limit does not change it.
+    t.record("everywhere", false).await;
+    let (_, v) = t.admin.get(POLICY).await;
+    assert_eq!(v["max_gb"], 5, "{v}");
+    let (_, log) = t.admin.get("/api/v1/audit?action=remote.recordings.update").await;
+    assert_eq!(log[0]["details"]["to"]["max_gb"], 5, "{log}");
+
+    t.entry(t.shell("seen").await.session()).await;
+    let (_, v) = t.admin.get(POLICY).await;
+    assert!(v["used_bytes"].as_u64().unwrap() > 0, "{v}");
+    let bad = json!({ "record": "everywhere", "keep_days": 30, "required": false, "max_gb": 0 });
+    assert_eq!(t.admin.put(POLICY, bad).await.0, StatusCode::BAD_REQUEST);
 }

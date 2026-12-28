@@ -127,6 +127,8 @@ export interface CommandLogFilter {
   started?: boolean;
   /** Only sent commands that did not end with 0, or whose result is not known. Sessions only. */
   failed?: boolean;
+  /** Only those with a recording, or kept output, that can be watched. Sessions only. */
+  recording?: boolean;
   /** A key of `AUDIT_RANGES`, `all`, or undefined for a custom window (`since`/`until`). */
   range?: string;
   since?: number;
@@ -211,7 +213,7 @@ export function normCommand(v: unknown): CommandRow {
 }
 
 /** Parses the page's URL search; unknown values are dropped. The default window is 24 hours, or all time for one terminal. */
-export function parseCommandLogSearch(s: { q?: string; person?: string; node?: string; env?: string; kind?: string; session?: string; started?: boolean; failed?: boolean; range?: string; since?: number; until?: number }): CommandLogFilter {
+export function parseCommandLogSearch(s: { q?: string; person?: string; node?: string; env?: string; kind?: string; session?: string; started?: boolean; failed?: boolean; recording?: boolean; range?: string; since?: number; until?: number }): CommandLogFilter {
   const range = s.range === "all" || AUDIT_RANGES.some((r) => r.key === s.range) ? s.range : undefined;
   return {
     q: s.q || undefined,
@@ -222,6 +224,7 @@ export function parseCommandLogSearch(s: { q?: string; person?: string; node?: s
     session: s.session || undefined,
     started: s.started || undefined,
     failed: s.failed || undefined,
+    recording: s.recording || undefined,
     range: range ?? (s.since || s.until ? undefined : s.session ? "all" : "24h"),
     since: range ? undefined : s.since,
     until: range ? undefined : s.until,
@@ -246,13 +249,14 @@ export function commandLogParams(what: "sessions" | "commands", f: CommandLogFil
   put("q", f.q?.trim());
   if (what === "commands" && f.started) p.set("started", "true");
   if (what === "sessions" && f.failed) p.set("failed", "true");
+  if (what === "sessions" && f.recording) p.set("recording", "true");
   put("before", before);
   return p.toString();
 }
 
 const commandLogKeys = {
   list: (what: "sessions" | "commands", f: CommandLogFilter) =>
-    ["command-log", what, f.q?.trim() ?? "", f.person ?? "", f.node ?? "", f.env ?? "", f.kind ?? "", f.session ?? "", !!f.started, !!f.failed, f.range ?? "", f.since ?? 0, f.until ?? 0] as const,
+    ["command-log", what, f.q?.trim() ?? "", f.person ?? "", f.node ?? "", f.env ?? "", f.kind ?? "", f.session ?? "", !!f.started, !!f.failed, !!f.recording, f.range ?? "", f.since ?? 0, f.until ?? 0] as const,
   session: (id: string | undefined) => ["command-log", "session", id ?? ""] as const,
 };
 

@@ -26,7 +26,7 @@ export interface TabProps {
 
 const windowOf = (f: CommandLogFilter): CommandLogFilter => ({ range: f.range, since: f.since, until: f.until });
 /** Whether anything but the time window limits the list. */
-export const isFiltered = (f: CommandLogFilter) => !!(f.q || f.person || f.node || f.env || f.kind || f.failed);
+export const isFiltered = (f: CommandLogFilter) => !!(f.q || f.person || f.node || f.env || f.kind || f.failed || f.recording);
 
 /** Instead of the table: the reader has no right to the log, or the server has none. */
 export function refusal(e: unknown): ReactNode {

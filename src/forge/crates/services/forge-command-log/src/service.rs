@@ -17,6 +17,8 @@ use crate::recordings::Recordings;
 /// How long commands wait until it is known whose container they ran in.
 const PLACE_WAIT: Duration = Duration::from_secs(15);
 const SWEEP_EVERY: Duration = Duration::from_secs(3600);
+/// How often recordings are held against the space they may take.
+const ROOM_EVERY: Duration = Duration::from_secs(300);
 const DAY_MS: i64 = 86_400_000;
 
 /// A terminal somebody just opened.
@@ -271,7 +273,8 @@ impl CommandLog {
     }
 
     /// Ends the record of terminals that a restart closed (`started`: when
-    /// the server started), then deletes what is too old, once an hour.
+    /// the server started). Then deletes what is too old, once an hour, and
+    /// recordings that take too much space, every five minutes.
     pub async fn run(self: Arc<Self>, started: Timestamp, mut shutdown: watch::Receiver<bool>) {
         if let Err(e) = self.log.end_sessions_before(started).await {
             tracing::warn!(error = %e, "ending the record of closed terminals failed");
@@ -282,25 +285,42 @@ impl CommandLog {
         }
 
         let mut tick = tokio::time::interval(SWEEP_EVERY);
+        let mut room = tokio::time::interval(ROOM_EVERY);
 
         loop {
             tokio::select! {
-                _ = tick.tick() => {}
+                _ = tick.tick() => self.sweep().await,
+                _ = room.tick() => self.make_room().await,
                 _ = shutdown.changed() => break,
             }
+        }
+    }
 
-            let before = Timestamp(self.clock.now().0 - i64::from(self.keep_days) * DAY_MS);
-            match self.log.sweep_commands(before).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(removed = n, "old terminal commands removed"),
-                Err(e) => tracing::warn!(error = %e, "removing old terminal commands failed"),
-            }
+    async fn make_room(&self) {
+        match self.recordings.make_room().await {
+            Ok(made) if made.removed == 0 => {}
+            Ok(made) => tracing::warn!(
+                removed = made.removed,
+                bytes = made.bytes,
+                max_gb = made.max_gb,
+                "recordings deleted before their time: together they took too much space"
+            ),
+            Err(e) => tracing::warn!(error = %e, "holding recordings to their space failed"),
+        }
+    }
 
-            match self.recordings.sweep().await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(removed = n, "old recordings removed"),
-                Err(e) => tracing::warn!(error = %e, "removing old recordings failed"),
-            }
+    async fn sweep(&self) {
+        let before = Timestamp(self.clock.now().0 - i64::from(self.keep_days) * DAY_MS);
+        match self.log.sweep_commands(before).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(removed = n, "old terminal commands removed"),
+            Err(e) => tracing::warn!(error = %e, "removing old terminal commands failed"),
+        }
+
+        match self.recordings.sweep().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(removed = n, "old recordings removed"),
+            Err(e) => tracing::warn!(error = %e, "removing old recordings failed"),
         }
     }
 }

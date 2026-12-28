@@ -313,6 +313,8 @@ export interface AuditSearch {
   started?: boolean;
   /** Sent commands: only those that failed, or whose result is not known. */
   failed?: boolean;
+  /** Terminals and sent commands: only those of which something can be watched. */
+  recording?: boolean;
 }
 const COMMAND_LOG_TABS = ["commands", "sent", "terminals"] as const;
 export type AuditTab = (typeof COMMAND_LOG_TABS)[number];
@@ -335,6 +337,7 @@ const audit = createRoute({
     session: optStr(s.session),
     started: s.started === true || undefined,
     failed: s.failed === true || undefined,
+    recording: s.recording === true || undefined,
   }),
   component: lazyRouteComponent(() => import("../pages/Audit"), "Audit"),
 });

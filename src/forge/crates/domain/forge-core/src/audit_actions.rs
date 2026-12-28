@@ -412,6 +412,8 @@ pub const TERMINAL_REVOKE: &str = "terminal.revoke";
 pub const TERMINAL_REPLAY: &str = "terminal.replay";
 /// A session that has to be recorded could not be.
 pub const TERMINAL_UNRECORDED: &str = "terminal.unrecorded";
+/// Recordings were deleted before their time, to make room.
+pub const TERMINAL_RECORDINGS_REMOVED: &str = "terminal.recordings.removed";
 /// What is recorded changed.
 pub const REMOTE_RECORDINGS_UPDATE: &str = "remote.recordings.update";
 /// `user.create`.

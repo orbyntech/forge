@@ -47,8 +47,9 @@ What a shell shows is now recorded on nodes where something of a **protected**
 environment runs, for 30 days. What people type is not. The shell says so in its
 first line. [Turn it off or record more](/docs/guides/watch-terminals/#choose-what-is-recorded)
 with `forge sessions recordings`. Tell the people who use terminals, and
-make sure that the Forge server's data folder has room: a busy shell takes up
-to about 40 MB.
+make sure that the Forge server's data folder has room: up to
+[10 GB](/docs/guides/watch-terminals/#choose-what-is-recorded) for all recordings
+together.
 
 ## The command log has its own permission
 

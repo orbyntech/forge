@@ -8,7 +8,7 @@ import { errorText, useToast } from "../../app/toast";
 import { sentence } from "../../lib/format";
 import { useForm } from "../../lib/useForm";
 import { Button, Field, Input, Modal, Select, Switch } from "../ui";
-import { type PolicyForm, WHERE, policyOf, policyText } from "./policy";
+import { type PolicyForm, WHERE, policyOf, policyText, spaceText } from "./policy";
 
 /** `noRight`: why the setting cannot be changed. */
 export function PolicyStrip({ noRight }: { noRight?: string }) {
@@ -22,7 +22,7 @@ export function PolicyStrip({ noRight }: { noRight?: string }) {
       <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 text-sm-dense">
         <span className="min-w-0 flex-1 basis-64 text-muted">
           {policy ? (
-            policyText(policy)
+            `${policyText(policy)} ${spaceText(policy)}`
           ) : q.isPending ? (
             "Where shells are recorded…"
           ) : (
@@ -40,14 +40,14 @@ export function PolicyStrip({ noRight }: { noRight?: string }) {
 }
 
 function PolicyDialog({ policy, onClose }: { policy: RecordingPolicy; onClose: () => void }) {
-  const [form, set] = useForm<PolicyForm>({ record: policy.record, keep: String(policy.keep_days), required: policy.required });
+  const [form, set] = useForm<PolicyForm>({ record: policy.record, keep: String(policy.keep_days), max: policy.max_gb === null ? null : String(policy.max_gb), required: policy.required });
   const save = useSetRecordingPolicy();
   const toast = useToast();
   const next = policyOf(form);
   const problem = typeof next === "string" ? next : null;
 
   return (
-    <Modal open onOpenChange={(o) => !o && !save.isPending && onClose()} title="Recording of shells" description="Holds for shells that open from now on.">
+    <Modal open onOpenChange={(o) => !o && !save.isPending && onClose()} title="Recording of shells" description="Holds for shells that open from now on. Only the limit on space holds at once.">
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -73,6 +73,11 @@ function PolicyDialog({ policy, onClose }: { policy: RecordingPolicy; onClose: (
         <Field label="Days to keep" hint="Then a recording is deleted; 1 to 365.">
           <Input inputMode="numeric" className="block w-24 tabular-nums" value={form.keep} onChange={(e) => set({ keep: e.target.value })} />
         </Field>
+        {form.max !== null && (
+          <Field label="Space for all recordings, in GiB" hint="When it is used up, the oldest recordings are deleted before their time, and the audit log says so.">
+            <Input inputMode="numeric" className="block w-24 tabular-nums" value={form.max} onChange={(e) => set({ max: e.target.value })} />
+          </Field>
+        )}
         <div>
           <Switch checked={form.required} onChange={(required) => set({ required })} label="No recording, no shell" />
           <p className="text-xs text-faint">
