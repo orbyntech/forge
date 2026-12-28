@@ -48,7 +48,7 @@ environment, not nodes where its services happen to run. For a node of a
 cluster, give access to the node itself:
 
 ```sh
-forge access assignments add <person> <profile> server:<server-id>
+forge access assignments add <person> <profile> server:<node-name>
 ```
 
 :::caution

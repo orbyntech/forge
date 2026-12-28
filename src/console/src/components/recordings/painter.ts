@@ -17,7 +17,7 @@ const CANCEL = "\x18";
 export class Painter {
   private shown = 0;
   private wanted = 0;
-  private running = false;
+  private running: Promise<void> | null = null;
   private stopped = false;
 
   constructor(
@@ -29,10 +29,11 @@ export class Painter {
     this.resize(cast.size);
   }
 
-  /** Shows the first `count` events. */
-  show(count: number): void {
+  /** Shows the first `count` events; done when they are drawn. */
+  show(count: number): Promise<void> {
     this.wanted = Math.min(Math.max(count, 0), this.cast.events.length);
-    if (!this.running && this.shown !== this.wanted) void this.run();
+    if (!this.running && this.shown !== this.wanted) this.running = this.run();
+    return this.running ?? Promise.resolve();
   }
 
   stop(): void {
@@ -48,7 +49,6 @@ export class Painter {
   }
 
   private async run() {
-    this.running = true;
     const started = performance.now();
     let behind = false;
     while (!this.stopped && this.shown !== this.wanted) {
@@ -67,7 +67,7 @@ export class Painter {
       this.shown = next;
       if (!behind && performance.now() - started > 300) this.onBehind?.((behind = true));
     }
-    this.running = false;
+    this.running = null;
     if (behind && !this.stopped) this.onBehind?.(false);
   }
 

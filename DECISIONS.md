@@ -2377,3 +2377,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Rules, recordings, approvals and the command log ask one port, `NodeEnvironments`: the node's own environment, those of its services and stacks, and in a Swarm cluster those of everything in the cluster. A rule that asks or blocks holds when any of them is in its scope. A rule that allows vouches for a command only when its scope covers all of them.
 **Why.** Nodes of a cluster usually have no environment of their own, while a shell on a node reaches everything that runs there.
 **Notes.** Roles and login grants still follow the node's own place. Giving access to a node because one service of an environment runs there would also open the other environments on it.
+
+## D-341 The Windows CLI passes on what the console sends, and recordings play at one pace
+
+**Status.** In force. Extends D-337.
+**Decision.** In a terminal, `forge` on Windows turns on virtual terminal input and passes the characters of the console's key records on, as `ssh` does. It keeps no key table of its own. Recordings play at an even pace in the console and the CLI: about three lines a second, pauses of one second at most, 20 seconds at most for one long output. The original timing is a choice, and so is plain text.
+**Why.** The console answers questions of a remote program with characters that have no key code. A reader that goes by keys loses the Escape, and `vi` writes the rest into the file. With the original timing, a short session is over before anybody can read it.
+**Notes.** Tried in a ConPTY console on Windows Server 2022 and 2025. The rules for the pace exist twice, `pace.ts` and `pace.rs`, with the same test cases.

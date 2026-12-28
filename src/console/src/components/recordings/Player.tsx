@@ -1,21 +1,17 @@
 // Plays a recording (D-337). What it shows is untrusted output of a node: it
 // goes only into xterm, links in it do nothing, and nothing xterm would answer
 // is sent anywhere, because nobody listens to its data. Loaded when needed.
-import "@xterm/xterm/css/xterm.css";
-
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { Terminal } from "@xterm/xterm";
-import { Loader2, Pause, Play, RotateCcw } from "lucide-react";
+import type { Terminal } from "@xterm/xterm";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { usePrefs } from "../../app/prefs";
-import { loadTermPrefs } from "../../app/terminals";
-import { termColors } from "../terminal/themes";
 import { Switch } from "../ui";
-import { type Cast, clock, samePlace, shownAt, timesOf } from "./cast";
+import { type Cast, clock, samePlace, shownAt } from "./cast";
+import { evenTimes, realTimes } from "./pace";
 import { Painter } from "./painter";
+import { Drawing, newScreen, useScreenColors } from "./screen";
 
-const SPEEDS = [1, 2, 4, 8] as const;
+const SPEEDS = [0.5, 1, 2, 4, 8] as const;
 const STEP = 5_000;
 /** A tab in the background draws nothing, so the time stands still there too. */
 const LONGEST_FRAME = 250;
@@ -29,11 +25,11 @@ interface Props {
 
 export default function Player({ cast, plainLines }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  const [skip, setSkip] = useState(true);
+  const [real, setReal] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const [playing, setPlaying] = useState(true);
   const [at, setAt] = useState(0);
-  const times = useMemo(() => timesOf(cast, skip), [cast, skip]);
+  const times = useMemo(() => (real ? realTimes : evenTimes)(cast), [cast, real]);
   const end = times.at(-1) ?? 0;
   const ended = at >= end;
   const running = playing && !ended;
@@ -99,13 +95,13 @@ export default function Player({ cast, plainLines }: Props) {
           ))}
         </div>
         <Switch
-          checked={skip}
+          checked={real}
           onChange={(on) => {
-            setAt(samePlace(times, timesOf(cast, on), at));
-            setSkip(on);
+            setAt(samePlace(times, (on ? realTimes : evenTimes)(cast), at));
+            setReal(on);
           }}
-          label={<span className="text-xs">Skip long pauses</span>}
-          title="Pauses last 2 seconds at most"
+          label={<span className="text-xs">Real timing</span>}
+          title="On: as fast as it happened, with every pause. Off: every session at the same pace, about 3 lines a second"
         />
       </div>
     </div>
@@ -119,28 +115,12 @@ function Screen({ cast, plainLines, shown }: Props & { shown: number }) {
   const term = useRef<Terminal | null>(null);
   const painter = useRef<Painter | null>(null);
   const [behind, setBehind] = useState(false);
-  const [themeId] = useState(() => loadTermPrefs().themeId);
-  const colors = termColors(themeId, usePrefs().theme);
+  const colors = useScreenColors();
 
   useEffect(() => {
     const [outer, el] = [box.current, host.current];
     if (!outer || !el) return;
-    const t = new Terminal({
-      allowProposedApi: true,
-      convertEol: plainLines,
-      cursorBlink: false,
-      disableStdin: true,
-      fontFamily: '"JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace',
-      fontSize: LARGEST,
-      lineHeight: 1.15,
-      // What a node sent does not belong in the browser's console either.
-      logLevel: "off",
-      scrollback: 10_000,
-    });
-    t.loadAddon(new Unicode11Addon());
-    t.unicode.activeVersion = "11";
-    // Links (OSC 8) stay text.
-    t.parser.registerOscHandler(8, () => true);
+    const t = newScreen(plainLines, { fontSize: LARGEST, scrollback: 0 });
     // Keys belong to the player.
     t.attachCustomKeyEventHandler(() => false);
     t.open(el);
@@ -182,16 +162,12 @@ function Screen({ cast, plainLines, shown }: Props & { shown: number }) {
     if (term.current) term.current.options.theme = colors;
   }, [colors, cast, plainLines]);
 
-  useEffect(() => painter.current?.show(shown), [shown, cast, plainLines]);
+  useEffect(() => void painter.current?.show(shown), [shown, cast, plainLines]);
 
   return (
-    <div ref={box} role="img" aria-label="What the terminal showed" className="relative h-[min(58vh,640px)] overflow-auto px-2 py-1.5" style={{ background: colors.background }}>
+    <div ref={box} role="img" aria-label="What the terminal showed" className="relative h-[min(52vh,640px)] overflow-auto px-2 py-1.5" style={{ background: colors.background }}>
       <div ref={host} className="w-max" />
-      {behind && (
-        <span role="status" className="absolute top-2 right-2 inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 text-xs text-muted">
-          <Loader2 aria-hidden className="size-3.5 animate-spin" /> Drawing
-        </span>
-      )}
+      {behind && <Drawing />}
     </div>
   );
 }
