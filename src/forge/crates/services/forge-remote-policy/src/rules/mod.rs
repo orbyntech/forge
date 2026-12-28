@@ -185,7 +185,10 @@ impl RulePolicy {
 
     /// What the rules would say if all of them were switched on.
     pub async fn judge_by_all(&self, asked: &Asked<'_>) -> DomainResult<Verdict> {
-        self.judge_by(&self.list(asked.workspace).await?, asked).await
+        let mut rules = self.list(asked.workspace).await?;
+        rules.iter_mut().for_each(|r| r.enabled = true);
+
+        self.judge_by(&rules, asked).await
     }
 
     async fn judge_by(&self, rules: &[RemoteRule], asked: &Asked<'_>) -> DomainResult<Verdict> {

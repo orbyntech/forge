@@ -352,6 +352,14 @@ async fn rules_are_kept_by_those_who_may_and_can_be_tried() {
     let (s, examples) = t.admin.post(&format!("{RULES}/examples"), Value::Null).await;
     assert_eq!(s, StatusCode::OK);
     assert!(examples.as_array().unwrap().iter().all(|r| r["enabled"] == false), "{examples}");
+
+    // As they are they say nothing; switched on, one of them would.
+    let mut delete = json!({ "server_id": t.web, "account": "root", "command": "rm -rf /srv/shop" });
+    let (_, now) = t.admin.post(&format!("{RULES}/test"), delete.clone()).await;
+    delete["all_rules"] = json!(true);
+    let (_, all) = t.admin.post(&format!("{RULES}/test"), delete).await;
+    assert_eq!(now["result"], "allow", "{now}");
+    assert_ne!(all["result"], "allow", "{all}");
     let (_, g) = t.admin.post("/api/v1/access/groups", json!({ "name": "Leads" })).await;
     let mut rule = needs_approval();
     rule["approver_group"] = json!("Leads");
@@ -386,4 +394,54 @@ async fn nothing_runs_that_the_audit_log_cannot_name() {
     let ran = run(&t.h, &t.token, t.web, "deploy", command("uptime"), b"").await;
     assert_eq!(ran.reason(), "not_audited", "{ran:?}");
     assert!(t.asked.all().is_empty());
+}
+
+#[tokio::test]
+async fn a_rule_can_hold_for_one_node() {
+    let t = stage().await;
+    let other = node(&t.h, "web-2").await;
+    let mut rule = needs_approval();
+    rule["scope"] = json!(format!("server:{other}"));
+    let r = t.rule(rule).await;
+    assert_eq!(r["scope"]["id"], other.to_string(), "{r}");
+
+    for (server, result) in [(other, "approve"), (t.web, "allow")] {
+        let test = json!({ "server_id": server, "account": "deploy", "command": "cat /etc/hosts" });
+        assert_eq!(t.admin.post(&format!("{RULES}/test"), test).await.1["result"], result);
+    }
+
+    let (s, v) = t
+        .ops
+        .post(
+            RULES,
+            json!({ "name": "x", "result": "allow", "scope": format!("server:{other}"), "matches": { "kind": "any" } }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+}
+
+/// A client that tells its window size while it is held asked for nothing.
+#[tokio::test]
+async fn only_an_answer_answers() {
+    let t = stage().await;
+    t.rule(needs_approval()).await;
+    let sees = |v: Value| v["approvals"] == true;
+    assert!(sees(t.admin.get("/api/v1/me/capabilities").await.1), "an approver");
+    assert!(!sees(t.ops.get("/api/v1/me/capabilities").await.1));
+
+    let mut ws = t.send("cat /etc/hosts").await;
+    say(&mut ws, json!({ "type": "resize", "cols": 100, "rows": 40 })).await;
+    say(&mut ws, json!({ "type": "eof" })).await;
+    let mut ran = Ran::default();
+    follow(&mut ws, &mut ran, None, b"").await;
+    assert_eq!(frame(&ran, "error")["code"], "reason_required", "{ran:?}");
+    assert_eq!(t.admin.get(REQUESTS).await.1, json!([]));
+
+    // The size alone is read over, and the answer still counts.
+    let mut ws = t.send("cat /etc/hosts").await;
+    say(&mut ws, json!({ "type": "resize", "cols": 100, "rows": 40 })).await;
+    let mut ran = Ran::default();
+    follow(&mut ws, &mut ran, Some(&answer("look at the names")), b"").await;
+    assert_eq!(t.admin.get(REQUESTS).await.1.as_array().unwrap().len(), 1, "{ran:?}");
+    assert!(sees(t.ops.get("/api/v1/me/capabilities").await.1), "a request of their own");
 }

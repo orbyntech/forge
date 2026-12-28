@@ -152,6 +152,7 @@ async fn caps(f: &Fixture, user: UserId) -> ConsoleCapabilities {
         servers: store,
         connectors: store,
         approvals: store,
+        requests: store,
     };
 
     access.for_user(user, f.ws, NOW).await.unwrap()

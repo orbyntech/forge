@@ -70,9 +70,7 @@ async fn capabilities_follow_each_role_and_scope() {
 
     // Platform admin, signed in without MFA: everything (the MFA guardrail
     // is not a reason to hide an entry).
-    // Approvals wait for a connector.
-    let all: Vec<&str> = FIELDS.into_iter().filter(|f| *f != "approvals").collect();
-    assert_eq!(caps(&admin).await, only(&all));
+    assert_eq!(caps(&admin).await, only(&FIELDS));
 
     let wsa = user_with_role(&h, &admin, "wsa@example.com", "workspace_admin", &ws).await;
     assert_eq!(
@@ -85,6 +83,7 @@ async fn capabilities_follow_each_role_and_scope() {
             "nodes_view",
             "jobs_view",
             "logs_view",
+            "approvals",
             "terminal",
             "package_install",
             "software_updates",

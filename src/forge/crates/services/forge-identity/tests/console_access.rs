@@ -96,6 +96,7 @@ async fn audit_caps(allowed: Vec<EntityRef>, ws: WorkspaceId) -> (bool, bool) {
         servers: &store,
         connectors: &store,
         approvals: &store,
+        requests: &store,
     };
     let caps = access.for_user(UserId::new(), ws, forge_core::Timestamp(1)).await.unwrap();
 

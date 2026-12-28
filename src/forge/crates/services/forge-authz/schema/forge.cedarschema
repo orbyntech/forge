@@ -228,10 +228,10 @@ namespace Forge {
   // connect; these say who narrows, approves and reads it. Login grants,
   // windows and command rules are data, not policies.
   action "remote.grant" in ["role:platform_admin", "role:workspace_admin"]
-    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+    appliesTo { principal: [User], resource: [Workspace, Project, Environment, Cluster, Server], context: RequestContext };
 
   action "remote.rules" in ["role:platform_admin", "role:workspace_admin"]
-    appliesTo { principal: [User], resource: [Workspace], context: RequestContext };
+    appliesTo { principal: [User], resource: [Workspace, Project, Environment, Cluster, Server], context: RequestContext };
 
   action "remote.approve" in ["role:platform_admin", "role:workspace_admin"]
     appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };

@@ -33,6 +33,7 @@ pub async fn capabilities(
         servers: store,
         connectors: store,
         approvals: store,
+        requests: store,
     };
     let capabilities = access.for_user(caller.session.user.id, ws, state.clock.now()).await?;
 

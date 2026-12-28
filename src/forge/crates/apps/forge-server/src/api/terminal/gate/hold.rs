@@ -36,9 +36,15 @@ struct Held<'a> {
     shell: bool,
 }
 
-/// The client's answer to `held`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(tag = "type", rename = "answer")]
+/// The client's answer to `held`. An enum, because serde checks the tag of a
+/// struct only when it writes one.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Reply {
+    Answer(Answer),
+}
+
+#[derive(Debug, Deserialize)]
 struct Answer {
     #[serde(default)]
     reason: Option<String>,
@@ -57,18 +63,20 @@ struct Answer {
 #[serde(tag = "type", rename = "send_input")]
 struct SendInput {}
 
-/// The next text or binary frame; pings are answered on the way.
+/// The next text or binary frame; pings are answered on the way. A changed
+/// window size says nothing yet: the client sends its size again once it is
+/// ready.
 async fn next(socket: &mut WebSocket, within: Duration) -> Result<Message, Stop> {
     loop {
         match tokio::time::timeout(within, socket.recv()).await {
             Err(_) => return Err(Stop::new(error_codes::REASON_REQUIRED, "nobody answered in time")),
-            Ok(Some(Ok(Message::Text(t)))) => {
-                if let Ok(Control::Ping { t }) = serde_json::from_str(&t) {
+            Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str(&t) {
+                Ok(Control::Ping { t }) => {
                     let _ = send_status(socket, audit_value(&Pong { t })).await;
-                } else {
-                    return Ok(Message::Text(t));
                 }
-            }
+                Ok(Control::Resize { .. }) => {}
+                _ => return Ok(Message::Text(t)),
+            },
             Ok(Some(Ok(Message::Binary(b)))) => return Ok(Message::Binary(b)),
             Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => return Err(Stop::Gone),
             Ok(Some(Ok(_))) => {}
@@ -136,7 +144,7 @@ impl Gate<'_> {
         }
 
         let answer = match next(socket, ANSWER_TIME).await? {
-            Message::Text(t) => serde_json::from_str::<Answer>(&t).ok(),
+            Message::Text(t) => serde_json::from_str(&t).ok().map(|Reply::Answer(a)| a),
             _ => None,
         };
 
