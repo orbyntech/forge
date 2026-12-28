@@ -11,6 +11,7 @@ import { sentence } from "../../lib/format";
 import { hoursText } from "../access/windows";
 import { type ScopeIndex, ScopeLink, kindLabel, scopePath, useScopeIndex } from "../access/scopes";
 import { minutesText } from "../approvals/requests";
+import { PolicyStrip } from "../recordings/PolicyStrip";
 import { Confirm, RowMenu, Skeleton, Switch } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { FEmpty, Hint } from "../ui/forge";
@@ -72,6 +73,7 @@ export function CommandRulesTab() {
           </button>
         </div>
       </section>
+      <PolicyStrip noRight={mayAll ? undefined : NO_RIGHT} />
 
       {open?.kind === "edit" && <RuleDrawer id={open.id} initial={open.form} idx={idx} onClose={close} />}
       {open?.kind === "remove" && <RemoveRule rule={open.rule} onClose={close} />}
@@ -131,6 +133,11 @@ function RulesTable({ rules, error, idx, mayAll, onNew, onEdit, onCopy, onRemove
           {r.approver_group && (
             <span className="block max-w-36 truncate text-2xs text-faint" title={r.approver_group.name}>
               by {r.approver_group.name}
+            </span>
+          )}
+          {r.keep_output && (
+            <span className="block text-2xs text-faint" title="What a matching command prints is kept, at most 256 KB">
+              output kept
             </span>
           )}
         </span>

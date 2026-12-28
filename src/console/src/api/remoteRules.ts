@@ -54,6 +54,8 @@ export interface CommandRule {
   result: RuleResult | null;
   approvers: number;
   approver_group: Named | null;
+  /** The output of a command it matches is kept (D-337). */
+  keep_output: boolean;
   created_by: string;
   updated_at: number | null;
 }
@@ -76,6 +78,8 @@ export interface NewRule {
   approvers?: number;
   /** With `approve` only: a group id. */
   approver_group?: string;
+  /** Left out means no. */
+  keep_output?: true;
 }
 
 /** Body of `POST /rules/test`: one of `command` and `shell`. */
@@ -165,6 +169,7 @@ export function normRules(raw: unknown): CommandRule[] {
         result: toResult(o.result),
         approvers: num(o.approvers) ?? 0,
         approver_group: o.approver_group ? toNamed(o.approver_group) : null,
+        keep_output: o.keep_output === true,
         created_by: str(o.created_by),
         updated_at: num(o.updated_at),
       },

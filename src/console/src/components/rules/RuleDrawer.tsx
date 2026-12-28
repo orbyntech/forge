@@ -77,6 +77,12 @@ export function RuleDrawer({ id, initial, idx, onClose }: Props) {
         <MatchFields form={form} set={set} />
         <ResultFields form={form} set={set} />
         <div className="field">
+          <Switch checked={form.keepOutput} onChange={(keepOutput) => set({ keepOutput })} label="Keep the output of a matching command" />
+          <span className="help">
+            {form.match === "shell" ? "Nothing to keep for a shell: whether shells are recorded is set below the list of rules." : "At most 256 KB, encrypted, for as long as recordings. It can hold secrets, so use it for commands you know. Not for commands sent through the Docker API."}
+          </span>
+        </div>
+        <div className="field">
           <label>Where</label>
           <ScopePicker idx={idx} value={form.scope} onChange={(scope) => set({ scope })} height={160} kinds={GRANT_SCOPES} />
           <span className="help flex h-5 min-w-0 items-center">{form.scope && <ScopeLabel idx={idx} scope={{ kind, id: scopeId }} />}</span>

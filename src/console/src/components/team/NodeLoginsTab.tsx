@@ -1,5 +1,5 @@
 // Team › Node logins (D-333): whether login grants are enforced, the logins
-// no grant covered, and the grants themselves.
+// no grant covered, the grants themselves, and the accounts that need none.
 import { useState } from "react";
 
 import { type Named, useLoginGrants, useLoginPolicy } from "../../api/loginGrants";
@@ -7,6 +7,7 @@ import { useScopeIndex } from "../access/scopes";
 import { ErrorNote, Skeleton } from "../ui";
 import { Hint } from "../ui/forge";
 import { AddLoginGrantDrawer } from "./AddLoginGrantDrawer";
+import { DirectLoginsTable } from "./DirectLoginsTable";
 import { type GrantForm, formForFinding } from "./loginGrants";
 import { LoginFindings } from "./LoginFindings";
 import { LoginGrantsTable } from "./LoginGrantsTable";
@@ -29,6 +30,7 @@ export function NodeLoginsTab() {
         <LoginFindings findings={policy.data.findings} onGrant={(f) => setAdding({ form: formForFinding(f), person: f.user })} />
       )}
       <LoginGrantsTable grants={grants.data?.items ?? []} error={grants.data ? null : grants.error} idx={idx} enforced={policy.data?.mode === "enforce"} onAdd={() => setAdding({})} />
+      <DirectLoginsTable />
       {adding && <AddLoginGrantDrawer initial={adding.form} person={adding.person} onClose={() => setAdding(null)} />}
     </div>
   );

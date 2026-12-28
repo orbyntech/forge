@@ -29,7 +29,7 @@ describe("a rule in words", () => {
 describe("the form", () => {
   it("saves a rule that is there unchanged", () => {
     const hours = { days: ["fri", "sat"], start: "18:00", end: "08:00", zone: "Europe/Berlin" };
-    const r = rule({ hours, protected_only: true, who: [{ kind: "group", id: "g1", name: "ops" }, { kind: "user", id: "u1", name: "ada" }], accounts: ["root"], approver_group: { kind: "group", id: "g2", name: "dba" } });
+    const r = rule({ hours, protected_only: true, who: [{ kind: "group", id: "g1", name: "ops" }, { kind: "user", id: "u1", name: "ada" }], accounts: ["root"], approver_group: { kind: "group", id: "g2", name: "dba" }, keep_output: true });
     expect(ruleBody(formOf(r))).toEqual({
       name: "Restart",
       enabled: true,
@@ -44,7 +44,13 @@ describe("the form", () => {
       result: "approve",
       approvers: 2,
       approver_group: "g2",
+      keep_output: true,
     });
+  });
+
+  it("keeps no output unless the rule says so", () => {
+    expect(ruleBody(formOf(rule()))).not.toHaveProperty("keep_output");
+    expect(ruleBody({ ...formOf(rule({ keep_output: true })), enabled: false }).keep_output).toBe(true);
   });
 
   it("sends only what belongs to the chosen kind and result", () => {

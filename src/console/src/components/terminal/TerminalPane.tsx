@@ -1,12 +1,3 @@
-/** A short note over the terminal ("Copied"). */
-function flash(text: string) {
-  const el = document.createElement("div");
-  el.textContent = text;
-  el.className = "pointer-events-none fixed bottom-6 left-1/2 z-[100] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-xs text-white shadow";
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 1200);
-}
-
 import "@xterm/xterm/css/xterm.css";
 import { COPY_BLOCKED, copyText } from "../../lib/clipboard";
 
@@ -18,80 +9,18 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import { ClipboardCopy, ClipboardPaste, Clock, Eraser, TextSelect, X } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { PointerMenu, type PointerMenuState, time } from "../ui";
+import { PointerMenu, type PointerMenuState } from "../ui";
 
 import { ApiError, csrfToken, get } from "../../api/client";
 import { usePrefs } from "../../app/prefs";
 import { AskMoreTime } from "../approvals/AskMoreTime";
-import { endsAtText } from "./accountChoice";
 import { HeldPane } from "./HeldPane";
 import { type Hold, type HoldAnswer, closedLine, endsWithApproval, toHold } from "./hold";
+import { PaneNotice } from "./PaneNotice";
+import { flash, paneActions } from "./paneMenu";
+import type { Notice, PaneStatus, RelayMsg, TerminalHandle } from "./paneTypes";
 import { SEARCH_DECORATIONS, termColors } from "./themes";
-
-/** `held`: a command rule asks something first. `waiting`: for somebody's approval. */
-export type ConnState = "connecting" | "held" | "waiting" | "ready" | "closed" | "error";
-
-export interface PaneStatus {
-  state: ConnState;
-  message?: string;
-  latencyMs?: number;
-  cols?: number;
-  rows?: number;
-  /** The node records the commands of this session (the command log, D-325). */
-  recorded?: boolean;
-  /** Something to know while the session goes on, or why it ended. */
-  notice?: Notice;
-  /** What a command rule asks before the shell starts (D-336). */
-  hold?: Hold;
-}
-
-interface Notice {
-  message: string;
-  /** When the session will be ended (epoch ms). */
-  endsAt?: number;
-  /** More time can be asked for: an access window ends it, not an approval. */
-  extend?: boolean;
-}
-
-export interface TerminalHandle {
-  focus(): void;
-  reconnect(): void;
-  findNext(q: string): boolean;
-  findPrevious(q: string): boolean;
-  clearSearch(): void;
-  clear(): void;
-  copySelection(): Promise<void>;
-  paste(): Promise<void>;
-  /** Plain-text dump of the scrollback (for "Save transcript"). */
-  transcript(): string;
-}
-
-/**
- * Messages on the per-session BroadcastChannel between the window that owns
- * the WebSocket and a pop-out window mirroring it.
- */
-export type RelayMsg =
-  | { type: "hello" }
-  | { type: "snapshot"; data: string; status: PaneStatus }
-  | { type: "out"; data: Uint8Array }
-  | { type: "status"; status: PaneStatus }
-  | { type: "in"; data: string }
-  | { type: "resize"; cols: number; rows: number }
-  | { type: "reconnect" }
-  /** Pop-out → owner: the answer to a held shell. */
-  | { type: "answer"; answer: HoldAnswer }
-  /** Pop-out → owner: start again on the break-glass step. */
-  | { type: "glass" }
-  /** Pop-out → owner: put the session back in the dock (window closing). */
-  | { type: "attach" }
-  /** Pop-out → owner: end the session. */
-  | { type: "terminate" }
-  /** Owner → pop-out: the owner window is going away / session closed. */
-  | { type: "gone"; reason: string };
-
-export const relayName = (key: string) => `forge-term:${key}`;
 
 interface Props {
   serverId: string;
@@ -141,40 +70,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
   openMenu.current = (x, y) => {
     const t = term.current;
     if (!t) return;
-    const canRead = !!navigator.clipboard?.readText && window.isSecureContext;
-    setMenu({
-      x,
-      y,
-      label: "Terminal",
-      actions: [
-        {
-          label: "Copy",
-          icon: ClipboardCopy,
-          disabled: !t.hasSelection(),
-          hint: t.hasSelection() ? "Ctrl+C" : "Select text first",
-          onSelect: () => {
-            void copyText(t.getSelection()).then((ok) => flash(ok ? "Copied" : COPY_BLOCKED));
-            t.clearSelection();
-            t.focus();
-          },
-        },
-        {
-          label: "Paste",
-          icon: ClipboardPaste,
-          disabled: !canRead,
-          hint: canRead ? "Ctrl+V" : "Use Ctrl+V (the browser blocks menu paste over plain HTTP)",
-          onSelect: () => {
-            void navigator.clipboard
-              .readText()
-              .then((txt) => txt && t.paste(txt))
-              .catch(() => flash("Paste with Ctrl+V"))
-              .finally(() => t.focus());
-          },
-        },
-        { label: "Select all", icon: TextSelect, hint: "Ctrl+Shift+A", onSelect: () => t.selectAll() },
-        { label: "Clear screen", icon: Eraser, onSelect: () => { t.clear(); t.focus(); } },
-      ],
-    });
+    setMenu({ x, y, label: "Terminal", actions: paneActions(t) });
   };
   const fit = useRef<FitAddon | null>(null);
   const search = useRef<SearchAddon | null>(null);
@@ -239,7 +135,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         relayChan.current?.postMessage({ type: "out", data: bytes } satisfies RelayMsg);
         return;
       }
-      const msg = JSON.parse(m.data as string) as { type: string; message?: string; code?: string; reason?: string; t?: number; recorded?: boolean; ends_at?: number };
+      const msg = JSON.parse(m.data as string) as { type: string; message?: string; code?: string; reason?: string; t?: number; recorded?: boolean; recording?: boolean; ends_at?: number };
       const note = (line: string) => {
         t.writeln(line);
         relayChan.current?.postMessage({ type: "out", data: encoder.encode(`${line}\r\n`) } satisfies RelayMsg);
@@ -254,7 +150,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
         report({ state: held.phase, hold: held });
       } else if (msg.type === "ready") {
         approvedUntil.current = minutes.current === null ? null : Date.now() + minutes.current * 60_000;
-        report({ state: "ready", hold: undefined, message: undefined, cols: t.cols, rows: t.rows, recorded: msg.recorded === true });
+        report({ state: "ready", hold: undefined, message: undefined, cols: t.cols, rows: t.rows, recorded: msg.recorded === true, recording: msg.recording === true });
         // The size may have changed since the address was made.
         if (qs.get("cols") !== String(t.cols) || qs.get("rows") !== String(t.rows)) ws.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
         if (!relayChan.current) t.focus();
@@ -301,7 +197,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
       return;
     }
     socket.current?.close();
-    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined, notice: undefined, hold: undefined });
+    report({ state: "connecting", message: undefined, latencyMs: undefined, recorded: undefined, recording: undefined, notice: undefined, hold: undefined });
     mayGlass.current = false;
     minutes.current = null;
     approvedUntil.current = null;
@@ -581,28 +477,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col">
-      {notice && (
-        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-warn-soft px-3 py-1 text-xs text-warn">
-          <Clock aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">
-            {notice.message}
-            {notice.endsAt && (
-              <span className="opacity-80" title={time(notice.endsAt)}>
-                {" "}
-                Ends {endsAtText(notice.endsAt, Date.now())}.
-              </span>
-            )}
-          </span>
-          {notice.extend && (
-            <button type="button" className="shrink-0 rounded font-medium underline underline-offset-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" onClick={() => setAsking(true)}>
-              Ask for more time
-            </button>
-          )}
-          <button type="button" aria-label="Hide this notice" title="Hide" className="grid size-5 shrink-0 place-items-center rounded hover:bg-panel focus-visible:outline-2 focus-visible:outline-accent" onClick={() => setNotice(undefined)}>
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
+      {notice && <PaneNotice notice={notice} onAsk={() => setAsking(true)} onHide={() => setNotice(undefined)} />}
       {/* The fit addon counts its parent's padding as room for text, so the
           padding sits one element further out: otherwise the last row is cut. */}
       <div className="relative min-h-0 w-full flex-1 overflow-hidden px-2 py-1.5" style={{ background: colors.background }}>

@@ -8,6 +8,7 @@ import { loginOf } from "../../api/users";
 import { errorText } from "../../app/toast";
 import { sentence } from "../../lib/format";
 import { useForm } from "../../lib/useForm";
+import { CodeText } from "../CodeText";
 import { Input, Select, Switch } from "../ui";
 import { Card } from "../ui/forge";
 import { ResultPill } from "./parts";
@@ -133,7 +134,7 @@ function Verdict({ v, command }: { v: RuleVerdict; command: boolean }) {
       )}
       {v.unknown && (
         <p className="text-xs text-warn">
-          Forge cannot be sure what it does: {v.unknown}. A rule for commands no other rule names holds it too, unless a rule allows this exact line.
+          Forge cannot be sure what it does: <CodeText text={v.unknown.trim()} />. A rule for commands no other rule names holds it too, unless a rule allows this exact line.
         </p>
       )}
     </div>

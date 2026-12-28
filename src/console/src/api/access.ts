@@ -22,7 +22,7 @@ export interface ConsoleCapabilities {
   jobs_view: boolean;
   /** `log.read` anywhere. */
   logs_view: boolean;
-  /** You have an AI connector, or a request from one. */
+  /** An AI connector or a request of your own, or `remote.approve` anywhere. */
   approvals: boolean;
   terminal: boolean;
   package_install: boolean;
@@ -36,6 +36,8 @@ export interface ConsoleCapabilities {
   audit_view: boolean;
   /** `remote.history` on the workspace: everybody's terminals and commands. */
   history_view: boolean;
+  /** `remote.replay` on the workspace: watch and download recordings. */
+  recordings_view: boolean;
   /** `audit.read` on the platform: the whole log and chain verification. */
   audit_platform: boolean;
   users_manage: boolean;
@@ -71,6 +73,7 @@ const FIELDS: Capability[] = [
   "notifications_manage",
   "audit_view",
   "history_view",
+  "recordings_view",
   "audit_platform",
   "users_manage",
   "access_manage",
@@ -102,6 +105,7 @@ export const NONE = (): ConsoleCapabilities => ({
   notifications_manage: false,
   audit_view: false,
   history_view: false,
+  recordings_view: false,
   audit_platform: false,
   users_manage: false,
   access_manage: false,

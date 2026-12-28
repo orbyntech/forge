@@ -9,6 +9,7 @@ import { CopyIcon, ago, stamp, time } from "../ui";
 import type { Column } from "../ui/datatable";
 import { Pill } from "../ui/forge";
 import { uptime } from "../../lib/format";
+import { NotComplete, RecordingSize, type Watch, WatchButton } from "../recordings/Watch";
 import { outcomeReason } from "./outcome";
 
 const nf = new Intl.NumberFormat();
@@ -179,7 +180,7 @@ export function OpenFor({ s, now = Date.now() }: { s: TerminalSession; now?: num
     );
   return (
     <Pill tone="ok" title={`Open since ${time(s.started_at)}`}>
-      open now · {seconds(now - s.started_at)}
+      open · {seconds(now - s.started_at)}
     </Pill>
   );
 }
@@ -190,7 +191,7 @@ export const NOT_RECORDED = "Commands are recorded on Linux nodes with a current
 function Kind({ s }: { s: TerminalSession }) {
   if (!s.sent) return <span className="sm">{KIND_LABEL[s.kind]}</span>;
   return (
-    <span className="block max-w-36 min-w-0">
+    <span className="block max-w-28 min-w-0">
       <span className="sm block">{s.kind === "container" ? "Container command" : KIND_LABEL[s.kind]}</span>
       <code className="block truncate font-mono text-2xs text-faint" title={s.sent.text}>
         {s.sent.text || "—"}
@@ -199,21 +200,44 @@ function Kind({ s }: { s: TerminalSession }) {
   );
 }
 
-export function terminalColumns(places: LogPlaces): Column<TerminalSession>[] {
+export function terminalColumns(places: LogPlaces, watch: Watch): Column<TerminalSession>[] {
   return [
     { id: "started", header: "Started", sort: (s) => -s.started_at, cell: (s) => <When at={s.started_at} /> },
     { id: "person", header: "Person", sort: (s) => s.person, cell: (s) => <Person s={s} /> },
     { id: "kind", header: "Kind", sort: (s) => s.kind, cell: (s) => <Kind s={s} /> },
     { id: "where", header: "Where", sort: (s) => `${s.node.name} ${s.container ?? ""}`, cell: (s) => <Where s={s} places={places} /> },
     { id: "env", header: "Environment", hidden: true, cell: (s) => <Environments list={s.environments} places={places} /> },
-    { id: "login", header: "Login", sort: (s) => s.login, cell: (s) => <span className="mono xs">{s.login || "—"}</span> },
-    { id: "client", header: "Client", sort: (s) => s.client, cell: (s) => <span className="sm muted">{clientLabel(s.client)}</span> },
+    {
+      id: "login",
+      header: "Login",
+      sort: (s) => s.login,
+      cell: (s) => (
+        <span className="block">
+          <span className="mono xs block">{s.login || "—"}</span>
+          <span className="block text-2xs whitespace-nowrap text-faint" title="What it was opened with">
+            {clientLabel(s.client)}
+          </span>
+        </span>
+      ),
+    },
     { id: "open", header: "Open for", sort: (s) => (s.ended_at ?? Date.now()) - s.started_at, cell: (s) => <OpenFor s={s} /> },
     {
       id: "recorded",
       header: "Commands",
       sort: (s) => (s.recorded ? 0 : 1),
       cell: (s) => (s.recorded ? <Pill tone="ok">recorded</Pill> : <Pill tone="line" title={NOT_RECORDED}>not recorded</Pill>),
+    },
+    {
+      id: "recording",
+      header: "Recording",
+      sort: (s) => (s.recording ? -s.recording.bytes : 1),
+      cell: (s) => (
+        <span className="flex w-28 flex-wrap items-center gap-x-2 whitespace-nowrap">
+          <RecordingSize s={s} />
+          <WatchButton s={s} watch={watch} />
+          <NotComplete s={s} />
+        </span>
+      ),
     },
   ];
 }

@@ -81,6 +81,8 @@ export interface RuleForm {
   approvers: number;
   /** A group id, or empty: anybody who may approve. */
   approverGroup: string;
+  /** Keep the output of a command it matches. */
+  keepOutput: boolean;
 }
 
 export const emptyRuleForm = (scope = ""): RuleForm => ({
@@ -100,6 +102,7 @@ export const emptyRuleForm = (scope = ""): RuleForm => ({
   hours: { start: "18:00", end: "08:00", zone: browserZone() || "UTC", days: [...DAYS] },
   approvers: 1,
   approverGroup: "",
+  keepOutput: false,
 });
 
 /** The form of a rule that is there. */
@@ -123,6 +126,7 @@ export function formOf(r: CommandRule): RuleForm {
     hours: r.hours ?? form.hours,
     approvers: Math.min(Math.max(r.approvers, 1), MOST_APPROVERS),
     approverGroup: r.approver_group?.id ?? "",
+    keepOutput: r.keep_output,
   };
 }
 
@@ -180,6 +184,7 @@ export function ruleBody(f: RuleForm): NewRule {
     matches: matchOf(f),
     result: f.result,
     ...(f.result === "approve" ? { approvers: f.approvers, ...(f.approverGroup ? { approver_group: f.approverGroup } : {}) } : {}),
+    ...(f.keepOutput ? { keep_output: true } : {}),
   };
 }
 

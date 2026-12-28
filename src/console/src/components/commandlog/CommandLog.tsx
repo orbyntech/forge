@@ -10,6 +10,7 @@ import { useStacks } from "../../api/stacks";
 import { useCrumbs } from "../../app/crumbs";
 import type { AuditTab } from "../../app/router";
 import { QueryInput } from "../filters/QueryInput";
+import { NotComplete, RecordingSize, WatchButton, useWatch } from "../recordings/Watch";
 import { Switch, short, time } from "../ui";
 import { DataTable } from "../ui/datatable";
 import { FEmpty, PageHead } from "../ui/forge";
@@ -139,7 +140,8 @@ function Terminals({ filter, places, go }: TabProps) {
   const q = useTerminalSessions(filter);
   // A command sent through a node's Docker API; a shell opens its commands instead.
   const [open, setOpen] = useState<TerminalSession | null>(null);
-  const columns = useMemo(() => terminalColumns(places), [places]);
+  const watch = useWatch();
+  const columns = terminalColumns(places, watch);
   const rows = q.data?.pages.flatMap((p) => p.items) ?? [];
   const blocked = refusal(q.error);
 
@@ -175,12 +177,14 @@ function Terminals({ filter, places, go }: TabProps) {
         </>
       )}
       {open && <SentDrawer s={open} places={places} onClose={() => setOpen(null)} />}
+      {watch.dialog}
     </>
   );
 }
 
 /** Which terminal the list is limited to. */
 function OneTerminal({ id, s, loading, places, onClose }: { id: string; s: TerminalSession | null | undefined; loading: boolean; places: LogPlaces; onClose: () => void }) {
+  const watch = useWatch();
   return (
     <div className="mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-1.5 text-xs">
       <SquareTerminal aria-hidden className="size-3.5 shrink-0 text-accent" />
@@ -199,6 +203,14 @@ function OneTerminal({ id, s, loading, places, onClose }: { id: string; s: Termi
             </Link>
           )}
           {!s.recorded && <span className="text-warn">Its commands are not recorded.</span>}
+          {s.recording && (
+            <span className="inline-flex items-center gap-2">
+              <span className="text-muted">{s.sent && !s.sent.tty ? "Output" : "Recording"}</span>
+              <RecordingSize s={s} />
+              <NotComplete s={s} />
+              <WatchButton s={s} watch={watch} />
+            </span>
+          )}
         </>
       ) : (
         <span className="text-muted">
@@ -209,6 +221,7 @@ function OneTerminal({ id, s, loading, places, onClose }: { id: string; s: Termi
       <button type="button" className="ml-auto inline-flex items-center gap-1 text-accent hover:underline" onClick={onClose}>
         <X aria-hidden className="size-3.5" /> All terminals
       </button>
+      {watch.dialog}
     </div>
   );
 }

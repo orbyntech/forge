@@ -13,6 +13,7 @@ import {
   type AlertRule,
   type Severity,
   APPROVAL_NEEDED,
+  SESSION_UNRECORDED,
   isAskedSubject,
   isTerminalSubject,
   subjectName,
@@ -338,6 +339,14 @@ function TerminalLink({ alarm }: { alarm: { subject: string; events: AlarmEvent[
   const allowed = useMyCapabilities().data?.history_view;
   const session = (Array.isArray(alarm.events) ? alarm.events : []).find((e) => e.detail?.session)?.detail.session;
   // These alarms do not say which request or session they are about.
+  if (alarm.subject === SESSION_UNRECORDED)
+    return allowed ? (
+      <p className="sm mb">
+        <Link to="/audit" search={{ tab: "terminals" }} className="text-accent hover:underline">
+          Show the terminals
+        </Link>
+      </p>
+    ) : null;
   if (isAskedSubject(alarm.subject)) {
     const asked = alarm.subject === APPROVAL_NEEDED;
     return (

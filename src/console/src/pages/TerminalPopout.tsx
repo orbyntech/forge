@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { loadTermPrefs } from "../app/terminals";
 import { stateDot, stateWord } from "../components/terminal/TerminalDock";
 import { RecordedMark } from "../components/terminal/RecordedMark";
-import { TerminalPane, relayName, type PaneStatus, type RelayMsg } from "../components/terminal/TerminalPane";
+import { type PaneStatus, type RelayMsg, relayName } from "../components/terminal/paneTypes";
+import { TerminalPane } from "../components/terminal/TerminalPane";
 import { Badge, Button } from "../components/ui";
 
 /**

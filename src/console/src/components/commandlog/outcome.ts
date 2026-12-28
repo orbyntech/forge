@@ -20,6 +20,7 @@ const REASONS: Record<string, string> = {
   revoked: "Somebody ended the session.",
   connect_failed: "The node could not be reached, so it did not start.",
   not_audited: "It could not be entered in the audit log, so it did not start.",
+  not_recorded: "It had to be recorded and could not be, so it did not start or was ended.",
   refused: "Docker refused to start it.",
   detached: "It was started in the background, and Forge did not follow it.",
   server_restarted: "The Forge server restarted while it ran.",

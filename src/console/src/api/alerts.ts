@@ -33,8 +33,10 @@ export const TERMINAL_COMMAND = "terminal.command";
 export const APPROVAL_NEEDED = "terminal.request";
 /** Somebody used break-glass (D-336). */
 export const BREAK_GLASS_USED = "terminal.break_glass";
-/** Whether a rule about `subject` has no condition, only nodes: it waits for a person's decision. */
-export const isAskedSubject = (subject: string) => subject === APPROVAL_NEEDED || subject === BREAK_GLASS_USED;
+/** A shell that should be recorded is not (D-337). */
+export const SESSION_UNRECORDED = "terminal.unrecorded";
+/** Whether a rule about `subject` has no condition, only nodes: Forge itself says when it fires. */
+export const isAskedSubject = (subject: string) => subject === APPROVAL_NEEDED || subject === BREAK_GLASS_USED || subject === SESSION_UNRECORDED;
 /** Whether a rule about `subject` has a `TerminalSpec` as its condition (D-325). */
 export const isTerminalSubject = (subject: string) => subject === TERMINAL_OPEN || subject === TERMINAL_COMMAND || isAskedSubject(subject);
 
@@ -237,6 +239,7 @@ const SUBJECT_NAMES: Record<string, string> = {
   [TERMINAL_COMMAND]: "Command run in a terminal",
   [APPROVAL_NEEDED]: "Approval needed",
   [BREAK_GLASS_USED]: "Break-glass used",
+  [SESSION_UNRECORDED]: "Session not recorded",
 };
 
 /** A plain name for a rule subject; one without a name keeps its id. */

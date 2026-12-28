@@ -109,6 +109,7 @@ const CLOSED: Record<string, string> = {
   approval_expired: "Nobody answered the request in time.",
   approval_cancelled: "The request was taken back.",
   approval_used: "The approval was used already. Ask again.",
+  not_recorded: "This session has to be recorded, and it cannot be.",
 };
 
 /** A `closed` frame's reason in words. */

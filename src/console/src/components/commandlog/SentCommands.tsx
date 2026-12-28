@@ -1,6 +1,6 @@
 // The Sent commands tab: single commands somebody ran on a node with
 // `forge nodes exec`, and what became of them.
-import { SquareChevronRight } from "lucide-react";
+import { FileVideo, SquareChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { type TerminalSession, useTerminalSessions } from "../../api/commandLog";
@@ -126,6 +126,11 @@ function SentText({ s }: { s: TerminalSession }) {
         <Pill tone="warn" title="The command was longer than Forge keeps">
           cut short
         </Pill>
+      )}
+      {s.recording && (
+        <span className="shrink-0 text-faint" role="img" aria-label="What it showed is kept" title="What it showed is kept; select the row to watch it">
+          <FileVideo aria-hidden className="size-3.5" />
+        </span>
       )}
       {s.sent.text && <CopyIcon text={s.sent.text} label="Copy command" className="-my-1" />}
     </span>

@@ -43,6 +43,16 @@ interface SessionOutcome {
   stdin_sha256: string;
 }
 
+/** What the session showed, kept as a recording (D-337). */
+export interface SessionRecording {
+  /** 0 while the session runs. */
+  bytes: number;
+  /** Why it does not hold everything: `too_large`, `failed` or `server_stopped`; empty when it does. */
+  cut: string;
+  /** When it is deleted (epoch ms). */
+  expires_at: number | null;
+}
+
 /** One terminal somebody opened; names are the ones it had then. */
 export interface TerminalSession {
   id: string;
@@ -73,6 +83,8 @@ export interface TerminalSession {
   ended_at: number | null;
   /** `null` while it is open, and for entries of an older server. */
   outcome: SessionOutcome | null;
+  /** `null` when nothing it showed is kept. */
+  recording: SessionRecording | null;
 }
 
 /** One command, with its terminal. Secrets were masked on the node. */
@@ -149,6 +161,12 @@ function normOutcome(v: unknown): SessionOutcome | null {
   };
 }
 
+function normRecording(v: unknown): SessionRecording | null {
+  if (!v) return null;
+  const r = rec(v);
+  return { bytes: num(r.bytes), cut: str(r.cut), expires_at: num(r.expires_at) || null };
+}
+
 /** Defaults every field, so a partial answer cannot break the page. */
 export function normSession(v: unknown): TerminalSession {
   const s = rec(v);
@@ -171,6 +189,7 @@ export function normSession(v: unknown): TerminalSession {
     started_at: num(s.started_at),
     ended_at: num(s.ended_at) || null,
     outcome: normOutcome(s.outcome),
+    recording: normRecording(s.recording),
   };
 }
 

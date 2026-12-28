@@ -1,9 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { LoginPicker, type PickNode, rememberLogin } from "../components/terminal/LoginPicker";
-import type { RelayMsg } from "../components/terminal/TerminalPane";
+import { Boundary } from "../components/Boundary";
+import type { PickNode } from "../components/terminal/LoginPicker";
+import type { RelayMsg } from "../components/terminal/paneTypes";
+import { rememberLogin } from "../components/terminal/recentLogins";
 import { useStepUp } from "./stepUp";
 import { readJsonPref, writeJsonPref } from "./prefs";
+
+const LoginPicker = lazy(() => import("../components/terminal/LoginPicker").then((m) => ({ default: m.LoginPicker })));
 
 /**
  * Terminal sessions live at the application-shell level, so they survive
@@ -273,15 +277,20 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   return (
     <TerminalsContext.Provider value={value}>
       {children}
-      <LoginPicker
-        node={picking}
-        onClose={() => setPicking(null)}
-        onPick={(login) => {
-          const n = picking;
-          setPicking(null);
-          if (n) open(n, login);
-        }}
-      />
+      {picking && (
+        <Boundary label="the account picker">
+          <Suspense>
+            <LoginPicker
+              node={picking}
+              onClose={() => setPicking(null)}
+              onPick={(login) => {
+                setPicking(null);
+                open(picking, login);
+              }}
+            />
+          </Suspense>
+        </Boundary>
+      )}
     </TerminalsContext.Provider>
   );
 }

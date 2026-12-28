@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { APPROVAL_NEEDED, BREAK_GLASS_USED, TERMINAL_COMMAND, TERMINAL_OPEN, type TerminalSpec } from "../../api/alerts";
+import { APPROVAL_NEEDED, BREAK_GLASS_USED, SESSION_UNRECORDED, TERMINAL_COMMAND, TERMINAL_OPEN, type TerminalSpec } from "../../api/alerts";
 import { type TerminalForm, conditionsFor, terminalFields, terminalRuleText, terminalSummary, toTerminalSpec, valueText } from "./terminalRule";
 
 const spec: TerminalSpec = {
@@ -85,6 +85,14 @@ describe("rules about approvals and break-glass", () => {
       expect(conditionsFor(subject, spec.conditions)).toEqual([]);
       expect(toTerminalSpec(subject, form({ quiet: "x" }))).toEqual({ conditions: [], include_started: false, show_command: false, quiet_minutes: 15 });
     }
+  });
+
+  it("keep the minutes of a session that is not recorded, which ends by itself", () => {
+    expect(conditionsFor(SESSION_UNRECORDED, spec.conditions)).toEqual([]);
+    expect(toTerminalSpec(SESSION_UNRECORDED, form({ quiet: "60" }))).toEqual({ conditions: [], include_started: false, show_command: false, quiet_minutes: 60 });
+    expect(toTerminalSpec(SESSION_UNRECORDED, form({ quiet: "0" }))).toMatch(/quiet time/);
+    expect(terminalRuleText({ subject: SESSION_UNRECORDED, spec: {} })).toBe("A shell that should be recorded is not");
+    expect(terminalSummary(SESSION_UNRECORDED, terminalFields({}), "any node")).toBe("Fires when a shell on any node should be recorded and is not; resolves after 15 minutes.");
   });
 
   it("say who ends the alarm", () => {

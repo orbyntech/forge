@@ -26,8 +26,13 @@ describe("command log rows", () => {
     expect(normSession({ sent: { text: "ls" } }).sent).toEqual({ text: "ls", length: 0, sha256: "", truncated: false, tty: false });
   });
 
+  it("tells a recording that runs or was cut from none", () => {
+    expect(normSession({ recording: { bytes: 0, expires_at: 9 } }).recording).toEqual({ bytes: 0, cut: "", expires_at: 9 });
+    expect(normSession({ recording: { bytes: 5, cut: "too_large" } }).recording).toEqual({ bytes: 5, cut: "too_large", expires_at: null });
+  });
+
   it("defaults every missing field", () => {
     expect(normCommand(null)).toMatchObject({ command: "", typed: true, truncated: false, skipped: 0, session: { recorded: false, environments: [] } });
-    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null, source_ip: "", login_grant: "", approval: "", sent: null, outcome: null });
+    expect(normSession({ environments: [null, { id: "e1", name: "prod" }], kind: "new" })).toMatchObject({ kind: "terminal", environments: [{ id: "e1", name: "prod" }], ended_at: null, container: null, source_ip: "", login_grant: "", approval: "", sent: null, outcome: null, recording: null });
   });
 });

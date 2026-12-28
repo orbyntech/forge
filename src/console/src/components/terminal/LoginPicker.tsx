@@ -14,25 +14,14 @@ import { saveServerLogins, serverLoginsKey, useServerLogins } from "../../api/ho
 import { useMyNodeAccess } from "../../api/loginGrants";
 import { errorText, useToast } from "../../app/toast";
 import { Button, Modal } from "../ui";
-import { readJsonPref, writeJsonPref } from "../../app/prefs";
 import { VALID_LOGIN, accountChoice } from "./accountChoice";
 import { AccessEnds, LoginBlocked } from "./LoginBlocked";
+import { recentLogins, rememberLogin } from "./recentLogins";
 
 export interface PickNode {
   id: string;
   hostname: string;
   display_name?: string | null;
-}
-
-const RECENT_KEY = (id: string) => `forge-term-recent:${id}`;
-
-export function recentLogins(nodeId: string): string[] {
-  const v = readJsonPref<unknown>(RECENT_KEY(nodeId), []);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 8) : [];
-}
-
-export function rememberLogin(nodeId: string, login: string) {
-  writeJsonPref(RECENT_KEY(nodeId), [login, ...recentLogins(nodeId).filter((l) => l !== login)].slice(0, 8));
 }
 
 export function LoginPicker({ node, onPick, onClose }: { node: PickNode | null; onPick: (login: string) => void; onClose: () => void }) {

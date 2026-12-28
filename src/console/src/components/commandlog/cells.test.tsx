@@ -14,7 +14,7 @@ const places = { projects: new Map<string, string>(), services: new Set<string>(
 const session = { id: "s1", person: "ann", kind: "container", client: "cli", node: { id: "n1", name: "lab-a" }, container: "web-1", environments: [{ id: "e1", name: "prod" }, { id: "e2", name: "test" }], recorded: true, started_at: 1_000 };
 const commands = (...rows: object[]) =>
   renderToStaticMarkup(<DataTable rows={rows.map((r, i) => normCommand({ id: `c${i}`, at: 2_000, command: "ls", session, ...r }))} rowKey={(c) => c.id} columns={commandColumns(places)} />);
-const terminals = (row: object) => renderToStaticMarkup(<DataTable rows={[normSession({ ...session, ...row })]} rowKey={(s) => s.id} columns={terminalColumns(places)} />);
+const terminals = (row: object, may = true) => renderToStaticMarkup(<DataTable rows={[normSession({ ...session, ...row })]} rowKey={(s) => s.id} columns={terminalColumns(places, { start: vi.fn(), busy: undefined, allowed: may, dialog: null })} />);
 
 describe("commands table", () => {
   it("says how many commands were left out", () => {
@@ -50,11 +50,40 @@ describe("terminals table", () => {
 
   it("shows whether it is open and whether commands are recorded", () => {
     const open = terminals({ recorded: false });
-    expect(open).toContain("open now");
+    expect(open).toContain("open · ");
     expect(open).toContain("not recorded");
     const ended = terminals({ ended_at: 66_000 });
     expect(ended).toContain("1m");
-    expect(ended).not.toMatch(/open now|not recorded/);
+    expect(ended).not.toMatch(/open · |not recorded/);
+  });
+});
+
+describe("recordings of terminals", () => {
+  const recording = { bytes: 2_048, expires_at: 9_000 };
+
+  it("shows the size, and why it is not complete", () => {
+    expect(terminals({ ended_at: 5_000 })).not.toContain("Watch");
+    const row = terminals({ ended_at: 5_000, recording });
+    for (const text of ["2.0 KiB", "Watch"]) expect(row).toContain(text);
+    expect(row).not.toContain("not complete");
+    expect(terminals({ ended_at: 5_000, recording: { ...recording, cut: "server_stopped" } })).toContain("The Forge server stopped while it was written.");
+  });
+
+  it("says that a session is being recorded, unless that stopped", () => {
+    expect(terminals({ recording: { bytes: 0 } })).toContain("recording now");
+    expect(terminals({ recording: { bytes: 0, cut: "failed" } })).not.toContain("recording now");
+  });
+
+  it("offers nothing to watch where nothing was shown", () => {
+    const row = terminals({ ended_at: 5_000, recording: { bytes: 0 } });
+    expect(row).toContain("empty");
+    expect(row).not.toContain("Watch");
+    expect(terminals({ ended_at: 5_000, recording: { bytes: 0, cut: "server_stopped" } })).toContain("Watch");
+  });
+
+  it("says which right is missing", () => {
+    expect(terminals({ recording }, false)).toMatch(/<button[^>]*disabled[^>]*remote\.replay/);
+    expect(terminals({ recording })).not.toContain("remote.replay");
   });
 });
 
