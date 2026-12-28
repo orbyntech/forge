@@ -2384,3 +2384,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** In a terminal, `forge` on Windows turns on virtual terminal input and passes the characters of the console's key records on, as `ssh` does. It keeps no key table of its own. Recordings play at an even pace in the console and the CLI: about three lines a second, pauses of one second at most, 20 seconds at most for one long output. The original timing is a choice, and so is plain text.
 **Why.** The console answers questions of a remote program with characters that have no key code. A reader that goes by keys loses the Escape, and `vi` writes the rest into the file. With the original timing, a short session is over before anybody can read it.
 **Notes.** Tried in a ConPTY console on Windows Server 2022 and 2025. The rules for the pace exist twice, `pace.ts` and `pace.rs`, with the same test cases.
+
+## D-342 The task manager shows apps, and watching a node costs it little
+
+**Status.** In force. Extends D-080.
+**Decision.** The console groups processes by app: Forge service, container, systemd unit or Orbyn Forge. The agent reads container and unit from `/proc/<pid>/cgroup`. CPU is shown as part of the machine; the API keeps percent of one core. The live list and the minute history keep their own last reading. Heartbeats measure CPU and network over a second at least, count hardware interfaces only, and look at the containers' states every 10 seconds at most, or right after a command that may change them.
+**Why.** Sharing one reading gave 8% for a busy core. Every heartbeat listed all containers, which costs Docker a fifth of a core at one a second: watching a node loaded it, and the list showed that.
+**Notes.** A process of a container shows the uid, since the node's names do not apply there.

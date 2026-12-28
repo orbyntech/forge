@@ -80,6 +80,69 @@ fn snapshot_lists_this_process_and_respects_limit_and_filter() {
     }
 }
 
+/// A process that keeps one core busy shows that in the first list that has
+/// it, also right after the scan for the node history, and its CPU time is
+/// not the time since it started.
+#[test]
+fn a_busy_process_is_shown_as_busy() {
+    let mut cmd = std::process::Command::new(if cfg!(windows) { "powershell" } else { "sh" });
+
+    if cfg!(windows) {
+        cmd.args(["-NoProfile", "-Command", "while ($true) {}"]);
+    } else {
+        cmd.args(["-c", "while :; do :; done"]);
+    }
+
+    let Ok(mut busy) = cmd.spawn() else { panic!("could not start a busy process") };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+
+    // Other tests share the machine: a tenth of a core is proof enough.
+    let row = loop {
+        let _ = top(5);
+        let all = snapshot("cpu", MAX_LIMIT, "");
+        let row = all["processes"].as_array().and_then(|p| p.iter().find(|r| r["pid"] == busy.id()).cloned());
+
+        if row.as_ref().is_some_and(|r| r["cpu"].as_f64() > Some(10.0) && r["cpu_time"].as_u64() > Some(0)) {
+            assert!(all["summary"]["cpu_processes"].as_f64() > Some(0.0));
+            break row;
+        }
+
+        if std::time::Instant::now() > deadline {
+            break row.filter(|_| false);
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+
+    let _ = busy.kill();
+    let _ = busy.wait();
+    let row = row.expect("the busy process was never shown as busy");
+    assert!(row["cpu_time"].as_u64() <= row["time"].as_u64().map(|t| t + 2), "{row}");
+}
+
+#[test]
+fn a_cut_name_is_completed_from_the_command_line() {
+    let full = |name, program| sampler::uncut(name, program);
+    assert_eq!(full("forge-agent-hel", "/usr/local/bin/forge-agent-helper").as_deref(), Some("forge-agent-helper"));
+    assert_eq!(full("nginx", "/usr/sbin/nginx-debug"), None, "not cut");
+    assert_eq!(full("systemd-journal", "/usr/lib/systemd/systemd-journald").as_deref(), Some("systemd-journald"));
+    assert_eq!(full("a-worker-thread", "/usr/bin/other"), None, "a name the process gave itself");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_user_of_a_container_is_not_looked_up_on_the_node() {
+    let users = std::collections::HashMap::from([
+        ("0".to_owned(), "root".to_owned()),
+        ("999".to_owned(), "somebody-else".to_owned()),
+    ]);
+    let name = |uid: &str, inside| uid.parse().map(|u| sampler::owner(&users, &u, inside)).expect("a uid");
+    assert_eq!(name("999", false), "somebody-else");
+    assert_eq!(name("999", true), "999");
+    assert_eq!(name("0", true), "root");
+    assert_eq!(name("1234", false), "1234");
+}
+
 #[test]
 fn nice_is_field_19_even_with_odd_command_names() {
     let stat = "4242 (a) b (c)) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 5 1 0 12345 0 0";

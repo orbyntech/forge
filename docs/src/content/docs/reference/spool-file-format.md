@@ -122,7 +122,7 @@ A node's resources over one minute: the averages of its samples.
 | `cpu_avg`, `cpu_max` | number | Percent |
 | `mem_used`, `mem_total`, `swap_used` | integer | Bytes |
 | `disk_used`, `disk_total` | integer | Bytes |
-| `rx`, `tx` | integer | Network bytes per second, averaged |
+| `rx`, `tx` | integer | Network bytes per second, averaged. On Linux, of the hardware interfaces; on a node without any, of all but loopback, bridges and tunnels |
 | `load1` | number | One-minute load average |
 | `samples` | integer | Samples averaged |
 

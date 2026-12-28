@@ -2,9 +2,10 @@
 //! read-only, run by the agent), and process actions (`ProcessAction`,
 //! D-080): end a process or a process tree, or change its priority.
 //!
-//! One long-lived sampler keeps the previous reading, so per-process CPU %
-//! is the usage since the last call (htop semantics: 100 % = one core).
-//! The first call after start reports 0 % until the next one.
+//! Per-process CPU is the use between two readings of the process's total
+//! CPU time, in percent of one core (htop semantics). The live list and the
+//! per-minute node history each keep their own last reading, and the first
+//! live list measures for half a second before it answers (D-342).
 //!
 //! Actions run with the node's highest privilege: on Linux in the root
 //! helper, which derives them from the signed command only (D-068); on
@@ -15,6 +16,7 @@
 
 mod act;
 mod ops;
+mod placement;
 #[cfg(target_os = "linux")]
 mod platform_linux;
 #[cfg(not(any(target_os = "linux", windows)))]
@@ -23,6 +25,7 @@ mod platform_other;
 mod platform_windows;
 mod sampler;
 mod snapshot;
+mod usage;
 
 pub use act::*;
 pub use ops::*;

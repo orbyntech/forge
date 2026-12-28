@@ -15,11 +15,18 @@ export interface Proc {
   user: string;
   /** htop letter on Linux; null on Windows. */
   state: string | null;
+  /** Percent of one core; `cpuShare` gives the part of the machine. */
   cpu: number;
   mem: number;
   virt: number;
   mem_pct: number;
+  /** Seconds since it started. */
   time: number;
+  /** Seconds of CPU time used; null from agents before 0.1.9. */
+  cpu_time: number | null;
+  /** The container's id and the systemd unit it runs in, when the agent says so (Linux). */
+  container: string | null;
+  unit: string | null;
   /** Start time, epoch seconds: actions name it so a reused PID is never hit. */
   started: number;
   /** Linux only. */
@@ -42,12 +49,16 @@ export interface ProcessSnapshot {
     os?: string;
     cpus: number[];
     cpu_total: number;
+    /** What all processes together use, in percent of the machine; null from agents before 0.1.9. */
+    cpu_processes: number | null;
     /** Null on Windows, which has no load average. */
     load: [number, number, number] | null;
     mem_total: number;
     mem_used: number;
     swap_total: number;
     swap_used: number;
+    /** Processes on the node, whatever the filter; null from agents before 0.1.9. */
+    processes: number | null;
     tasks: number;
     running: number;
     uptime: number;
@@ -58,6 +69,8 @@ export interface ProcessSnapshot {
 }
 
 const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 function normProc(v: unknown): Proc | null {
@@ -74,6 +87,9 @@ function normProc(v: unknown): Proc | null {
     virt: n0(o.virt),
     mem_pct: n0(o.mem_pct),
     time: n0(o.time),
+    cpu_time: num(o.cpu_time),
+    container: str(o.container),
+    unit: str(o.unit),
     started: n0(o.started),
     nice: typeof o.nice === "number" ? o.nice : null,
     name,
@@ -93,11 +109,13 @@ function normSnapshot(v: unknown): ProcessSnapshot {
       os: typeof s.os === "string" ? s.os : undefined,
       cpus: Array.isArray(s.cpus) ? s.cpus.map(n0) : [],
       cpu_total: n0(s.cpu_total),
+      cpu_processes: num(s.cpu_processes),
       load,
       mem_total: n0(s.mem_total),
       mem_used: n0(s.mem_used),
       swap_total: n0(s.swap_total),
       swap_used: n0(s.swap_used),
+      processes: num(s.processes),
       tasks: n0(s.tasks),
       running: n0(s.running),
       uptime: n0(s.uptime),
@@ -107,6 +125,12 @@ function normSnapshot(v: unknown): ProcessSnapshot {
     actions: a ? { signals: strs(a.signals), tree: a.tree === true, nice: a.nice === true, priority_classes: strs(a.priority_classes) } : undefined,
   };
 }
+
+/** A process's CPU use as a part of the whole machine, so the list adds up to the node's CPU figure. */
+export const cpuShare = (cpu: number, cores: number) => cpu / Math.max(1, cores);
+
+/** Most processes a node sends at once. */
+const LIMIT = 500;
 
 /** Query keys of process snapshots. */
 const processKeys = {
@@ -121,7 +145,7 @@ const processKeys = {
 export const useProcesses = (serverId: string, sort: SortKey, filter: string, interval: number | false) =>
   useQuery({
     queryKey: processKeys.list(serverId, sort, filter),
-    queryFn: () => get<unknown>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=150&filter=${encodeURIComponent(filter)}`).then(normSnapshot),
+    queryFn: () => get<unknown>(`/api/v1/servers/${serverId}/processes?sort=${sort}&limit=${LIMIT}&filter=${encodeURIComponent(filter)}`).then(normSnapshot),
     enabled: interval !== false,
     refetchInterval: interval,
     placeholderData: (prev) => prev,

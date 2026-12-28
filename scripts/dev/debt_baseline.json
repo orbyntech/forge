@@ -1,7 +1,7 @@
 {
   "forge-agent": {
     "allow_attributes": 20,
-    "json_macro": 268,
+    "json_macro": 266,
     "result_string": 4,
     "system_clock": 44,
     "too_many_arguments": 2,

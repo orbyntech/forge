@@ -139,25 +139,48 @@ workers *and* the control-plane node, which takes part in every cluster.
 
 The **Task manager** tab shows a live badge and a **Refresh** interval
 (**1 s**, **2 s** (default), **5 s** or **Paused**; this browser remembers
-it), then a strip with CPU (and load average), memory, disk use, network
-throughput and the process count with uptime, each with a sparkline. Values
-update in place, so search, filters, sort and paging keep their state.
+it), then a strip with CPU (and load average), memory, disk space, network
+throughput and the process count with uptime. Values update in place, so
+search, filters and sort keep their state.
 
-**Processes** is a table nested by owner: **Forge & system (protected)**, one
-group per Forge service (container processes are matched through their
-`containerd-shim`, native daemons by their own Linux user), and **System**.
-Each group header shows its total CPU and memory; a child whose parent is in
-the same group is indented. Columns are Name (with the command line), PID,
-CPU, Memory, User and State; **Mem %**, **Virtual**, **CPU time** and **Nice**
-are in the **View** menu. Filter by state with the pills, or by **User** and
-**Owner** under **Filters**. Select a row for the process drawer: facts,
-resources, child processes, priority, signals and **End**.
+**Processes** has one row per app, with the CPU and memory of all its
+processes, sorted by CPU. Select an app to see its processes; a search opens
+the matching ones. An app is one of these:
+
+| Kind | One row for |
+| --- | --- |
+| **Services** | Each Forge service, with its project and environment: the processes of its container, or those of its own Linux user |
+| **Containers** | Each container Forge did not create |
+| **System** | Each systemd service, such as `nginx` or `docker`, and one row for **Signed-in users**. On Windows, each program name |
+| **Forge** | Orbyn Forge itself: the agent, its helper and a server on the same node |
+
+**CPU** is the part of the whole machine, so the rows add up to the CPU
+figure at the top. Point at a value to see the part of one core: on a node
+with 8 cores, `12.5%` is one busy core. The line under the list says how much
+went to the kernel and to programs that ran only for a moment between two
+readings, such as health checks; no list can show those.
+
+The order stays still while the pointer is on the list, so a row does not
+move away while you select it. The pills above the list choose a kind;
+**Filters** has **User** and **State**. **State**, **Mem %**, **Virtual**,
+**CPU time** (the processor time a process has used since it started) and
+**Nice** are columns in the **View** menu. **Flat** there shows all processes
+in one list, where the **App** column says what each belongs to. A state that
+needs attention, such as `zombie` or `disk wait`, always shows next to the
+name. Select a process for its drawer: facts, resources, child processes,
+priority, signals and **End**.
+
+A node sends its 500 busiest processes. On a node with more, a search looks
+through all of them.
 
 **Performance** shows per-core CPU, the CPU, memory (with swap) and network
-charts, and the disks. **Ports**, **Sessions** and **Startup** say that the
-agent does not report them yet. Neither does it report threads, disk I/O
-rates, open files, sockets, environment variables, CPU affinity or dumps,
-and processes cannot be suspended yet.
+charts, and the disks.
+
+:::note
+Groups by systemd service, **CPU time** and full names of more than 15
+characters need agent 0.1.9 or later. With an older agent, processes are
+grouped by the program that started them.
+:::
 
 It needs `server.manage` on the node because command lines can carry
 sensitive arguments. The tab polls only while it is open and the browser tab
@@ -168,9 +191,9 @@ What the panel shows and offers depends on the node's OS:
 
 | | Linux | Windows |
 | --- | --- | --- |
-| User | The owner's name from `/etc/passwd`, else the uid | `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name. Other owners, such as domain accounts, show as the SID (`S-1-5-21-…`) |
-| State (S column) | The htop letter: `R`, `S`, `D`, `Z`, `T`, `X` or `?` | Hidden. Windows has no such states |
-| **Load average** | Shown in the header | Hidden. Windows has no load average; the header shows CPU instead |
+| User | The owner's name from `/etc/passwd`, else the uid. For a process in a container, the uid inside it (or `root`): the node's names do not apply there | `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name. Other owners, such as domain accounts, show as the SID (`S-1-5-21-…`) |
+| State | `running`, `sleeping` (waiting for work, the normal state of a service), `disk wait`, `stopped`, `zombie` or `dead` | Always `running`. Windows has no such states |
+| **Load average** | Shown under CPU | Not shown. Windows has no load average |
 | Priority | The nice value of each process | Not shown. Forge does not read priority classes on Windows |
 | Actions | **Send SIGTERM**, **Send SIGKILL**, **Send SIGHUP**, **Send SIGINT** (each optionally with child processes), **Renice…** | **End task**, **End process**, **End process tree**, **Priority class…** |
 | How actions run | The node's root helper runs them, derived only from the signed command | The agent (LocalSystem) runs `taskkill.exe` and the built-in Windows PowerShell by absolute path, with fixed arguments |

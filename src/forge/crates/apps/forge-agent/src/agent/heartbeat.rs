@@ -1,24 +1,33 @@
 //! One heartbeat: report, long-poll and the container and stack state pushes.
 
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use forge_proto::messages::{CommandResult, Heartbeat, HeartbeatResponse};
 use forge_proto::paths;
 use prost::Message;
 
-use super::{Agent, CONTAINER_POLL, MAX_RESULTS, STACK_PUSH_GAP, jitter};
+use super::{Agent, CONTAINER_CHECK_GAP, CONTAINER_POLL, MAX_RESULTS, STACK_PUSH_GAP, jitter};
 
 impl Agent {
     /// One heartbeat round trip. Returns how long to wait before the next one.
     pub async fn heartbeat(&mut self) -> anyhow::Result<Duration> {
         while let Ok(r) = self.background.1.try_recv() {
             self.pending_results.push(r);
+            self.recheck_containers.store(true, Ordering::Relaxed);
         }
 
         let results: Vec<CommandResult> = std::mem::take(&mut self.pending_results);
         let containers = self.poll_containers().await;
-        let (stack_states, stack_hash) = self.poll_stack_states().await.unzip();
-        let (app_states, app_hash) = self.poll_app_states().await.unzip();
+
+        let (stack_states, app_states) = if self.container_check_due() {
+            (self.poll_stack_states().await, self.poll_app_states().await)
+        } else {
+            (None, None)
+        };
+
+        let (stack_states, stack_hash) = stack_states.unzip();
+        let (app_states, app_hash) = app_states.unzip();
         let container_exits = self.poll_container_exits().await;
         let last_exit = container_exits.last().map(|e| e.at_ms);
         let session_commands = self.poll_session_commands().await;
@@ -137,6 +146,23 @@ impl Agent {
         Ok(jitter(Duration::from_secs(u64::from(resp.next_interval_secs))))
     }
 
+    /// Whether to ask Docker for the containers' states with this heartbeat:
+    /// after a command that may have changed them, else at most every
+    /// [`CONTAINER_CHECK_GAP`]. Listing containers costs Docker a good part
+    /// of a second of CPU time, and heartbeats follow each other closely
+    /// while somebody watches the node (D-342).
+    fn container_check_due(&mut self) -> bool {
+        let now = self.started.elapsed();
+        let changed = self.recheck_containers.swap(false, Ordering::Relaxed);
+        let due = check_due(self.containers_checked, now, changed);
+
+        if due {
+            self.containers_checked = Some(now);
+        }
+
+        due
+    }
+
     /// The compose container rows to push with this heartbeat and their
     /// hash, when they changed since the last delivered push and the gap
     /// has passed. The caller records the hash once the heartbeat succeeds.
@@ -206,6 +232,11 @@ impl Agent {
     }
 }
 
+/// See [`Agent::container_check_due`]; both times count from the agent's start.
+fn check_due(last: Option<Duration>, now: Duration, changed: bool) -> bool {
+    changed || last.is_none_or(|at| now.saturating_sub(at) >= CONTAINER_CHECK_GAP)
+}
+
 /// A list from the helper. Empty without a helper or from one that does not
 /// know the request: this is best effort.
 async fn ask_helper<T: serde::de::DeserializeOwned>(req: crate::helper::HelperRequest) -> Vec<T> {
@@ -264,4 +295,18 @@ async fn poll_states(req: crate::helper::HelperRequest, last: (u64, Option<Insta
     }
 
     Some((states_json, h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn containers_are_checked_after_a_change_and_now_and_then() {
+        let s = Duration::from_secs;
+        assert!(check_due(None, s(0), false), "the first heartbeat");
+        assert!(!check_due(Some(s(100)), s(101), false), "a watched node's next heartbeat");
+        assert!(check_due(Some(s(100)), s(101), true), "a command may have changed them");
+        assert!(check_due(Some(s(100)), s(100) + CONTAINER_CHECK_GAP, false));
+    }
 }
