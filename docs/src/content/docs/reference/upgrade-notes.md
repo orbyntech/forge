@@ -51,6 +51,15 @@ make sure that the Forge server's data folder has room: up to
 [10 GB](/docs/guides/watch-terminals/#choose-what-is-recorded) for all recordings
 together.
 
+## Rules and recordings follow what runs on a node
+
+A rule for an environment, or for protected ones, and the recording of protected
+environments hold on every node where something of the environment runs. In a
+Swarm cluster that is every node. After the update, look through your
+[rules](/docs/guides/command-rules/) with this in mind: a shell may ask for a
+reason or an approval, or be recorded, on more nodes than before. Tell the people
+who use terminals there.
+
 ## The command log has its own permission
 
 Reading other people's terminals and commands now needs `remote.history`
