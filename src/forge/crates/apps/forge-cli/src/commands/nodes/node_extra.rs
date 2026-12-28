@@ -141,19 +141,26 @@ pub enum NodeExtraCmd {
     /// SSH settings of the node (host key, broker access).
     Ssh { node: String },
     /// An interactive shell on the node through Forge's SSH broker (MFA).
-    Terminal {
-        node: String,
-        /// OS login. Default: your login grant's default account, else the
-        /// node's first saved login you may use, else root.
-        #[arg(long, short = 'l')]
-        login: Option<String>,
-    },
+    Terminal(crate::commands::sessions::TerminalArgs),
     /// Run one command on the node without a terminal (MFA). Arguments
     /// after `--` are passed as they are; piped stdin is forwarded.
     Exec(crate::commands::sessions::ExecArgs),
     /// Commands sent with `forge nodes exec`: who, from where, and how each
     /// ended. Your own with `--mine`; everybody's needs `remote.history`.
     ExecHistory(crate::commands::sessions::ExecHistoryArgs),
+    /// Rules for commands and shells on nodes: which need a reason or an
+    /// approval, and which are blocked.
+    #[command(subcommand)]
+    ExecRules(super::ExecRulesCmd),
+    /// Commands and shells that wait for somebody's approval.
+    #[command(subcommand)]
+    Requests(super::RequestsCmd),
+    /// Ask for more time on a node whose access window closes, or closed
+    /// within the last hour.
+    Extend(super::ExtendArgs),
+    /// Where somebody went past an approval in an emergency.
+    #[command(subcommand)]
+    BreakGlass(super::BreakGlassCmd),
 }
 
 /// The process's start time (given, or from the node's list) and its name.
@@ -204,9 +211,13 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         NodeExtraCmd::Metrics { node } => return metrics(g, node).await,
         NodeExtraCmd::EnrollToken { action: Some(a), .. } => return super::enroll_tokens(g, a).await,
         NodeExtraCmd::Health { node, prefix, history, limit } => return health(g, node, prefix, history, limit).await,
-        NodeExtraCmd::Terminal { node, login } => return crate::commands::sessions::terminal(g, &node, login).await,
+        NodeExtraCmd::Terminal(a) => return crate::commands::sessions::terminal(g, a).await,
         NodeExtraCmd::Exec(a) => return crate::commands::sessions::exec(g, a).await,
         NodeExtraCmd::ExecHistory(a) => return crate::commands::sessions::exec_history(g, a).await,
+        NodeExtraCmd::ExecRules(cmd) => return super::exec_rules(g, cmd).await,
+        NodeExtraCmd::Requests(cmd) => return super::requests(g, cmd).await,
+        NodeExtraCmd::Extend(a) => return super::extend(g, a).await,
+        NodeExtraCmd::BreakGlass(cmd) => return super::break_glass(g, cmd).await,
         NodeExtraCmd::Access { user, node } => return super::access(g, user, node).await,
         NodeExtraCmd::LoginGrants(cmd) => return super::login_grants(g, cmd).await,
         other => other,
@@ -308,6 +319,10 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         | NodeExtraCmd::Health { .. }
         | NodeExtraCmd::Terminal { .. }
         | NodeExtraCmd::ExecHistory(_)
+        | NodeExtraCmd::ExecRules(_)
+        | NodeExtraCmd::Requests(_)
+        | NodeExtraCmd::Extend(_)
+        | NodeExtraCmd::BreakGlass(_)
         | NodeExtraCmd::Exec(_) => Ok(()),
     }
 }

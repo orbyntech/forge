@@ -178,6 +178,7 @@ impl App {
         };
         tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
         tasks.push(tokio::spawn(state.remote.command_log.clone().run(state.clock.now(), rx.clone())));
+        tasks.push(tokio::spawn(state.remote.approvals.clone().run(rx.clone())));
         let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
         tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {

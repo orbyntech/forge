@@ -2342,3 +2342,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** An assignment can carry a window: days, start, end, IANA zone, first and last day. The authorization engine links the assignment only while the window is open, so every enforcement point follows it. A shell is warned 10 and 1 minutes before and then closed; a single command may finish within the window's minutes (15 by default). Only a closed window gives those minutes, never access that was taken away.
 **Why.** A check in the terminal alone would leave deploys and the API open. The engine already unlinks expired assignments the same way.
 **Notes.** Other access is not limited; the effective view and `--at` show both. Changing a window means a new assignment, so the audit log shows both.
+
+## D-336 Rules look at the text of a command and never replace access control
+
+**Status.** In force. Extends D-333.
+**Decision.** Before a command or shell starts, the strictest matching rule decides: allow, reason, approve or block. What the parser cannot be sure of is unknown and only an exact rule allows it. An approval covers one person, node, account, command and input, is used once in one SQL statement, and access and rules are checked again. Requester, their service accounts, API keys and connectors cannot approve. Break-glass goes past approvals, not blocks, and stays open until somebody else reviews it. Clients opt in with `ask=true`; others are refused.
+**Why.** Text matching stops mistakes, not attackers, so grants and accounts stay the boundary.
+**Notes.** No rules by default.

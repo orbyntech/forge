@@ -65,6 +65,10 @@ that no grant covers.
 New installations enforce grants from the start. The first administrator gets
 a grant for `root` and every ordinary account.
 
+Grants say who gets in and as whom. To ask for a reason or an approval before
+certain commands, add [rules](/docs/guides/command-rules/); to limit access to
+certain hours, use an [access window](/docs/guides/access-windows/).
+
 ## Add a grant
 
 ```sh

@@ -76,7 +76,9 @@ pub fn parse_spec(spec: &serde_json::Value) -> Result<RuleSpec, String> {
 /// Checks the condition of a rule about `subject` and puts it in words.
 pub fn describe_spec(subject: &str, spec: &serde_json::Value) -> DomainResult<String> {
     if terminal::is_terminal(subject) {
-        return Ok(terminal::TerminalRule::parse(subject, spec)?.describe());
+        let rule = terminal::TerminalRule::parse(subject, spec)?;
+
+        return Ok(terminal::asked_for(subject).map_or_else(|| rule.describe(), str::to_owned));
     }
 
     parse_spec(spec).map(|s| s.describe()).map_err(DomainError::Invalid)

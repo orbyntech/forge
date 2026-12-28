@@ -29,6 +29,10 @@ pub struct ContainerShellQuery {
     pub cols: u32,
     #[serde(default = "default_rows")]
     pub rows: u32,
+    /// The client answers `held` frames: it can ask the person for a reason
+    /// and wait for an approval.
+    #[serde(default)]
+    pub ask: bool,
 }
 
 /// The fixed command a container shell runs on the node: `docker exec` into
@@ -157,7 +161,8 @@ pub async fn container_shell(
         ShellPath::Ssh(login) => login,
         ShellPath::Agent => {
             let target = agent_shell_target(&state, &caller, id).await?;
-            let session = AgentShell { state, caller, server_id: id, target, container: container_id, size, client };
+            let session =
+                AgentShell { state, caller, server_id: id, target, container: container_id, size, client, asks: q.ask };
 
             return Ok(ws.max_message_size(256 * 1024).on_upgrade(move |socket| session.run(socket)));
         }
@@ -176,6 +181,7 @@ pub async fn container_shell(
         size,
         client,
         container: Some(container_id),
+        asks: q.ask,
     };
 
     Ok(ws.max_message_size(256 * 1024).on_upgrade(move |socket| session.run(socket)))
@@ -250,8 +256,19 @@ pub async fn exec(
     let Prepared { workspace, endpoint, grant } = prepare(&state, &caller, id, &ask).await?;
     let size = TermSize { cols: q.cols, rows: q.rows }.clamped();
     let login = q.login;
-    let session =
-        Session { state, caller, server_id: id, workspace, endpoint, login, grant, size, client, container: None };
+    let session = Session {
+        state,
+        caller,
+        server_id: id,
+        workspace,
+        endpoint,
+        login,
+        grant,
+        size,
+        client,
+        container: None,
+        asks: q.ask,
+    };
 
     Ok(ws.max_message_size(1024 * 1024).on_upgrade(move |socket| session.run_exec(socket)))
 }

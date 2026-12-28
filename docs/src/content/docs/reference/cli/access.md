@@ -924,6 +924,7 @@ $ forge -o json access effective alice service:<service-id> --allowed
   "result": {
     "user_id": "<user-id>",
     "scope": { "kind": "service", "id": "<service-id>" },
+    "at": 1798455470837,
     "actions": [
       { "action": "view", "allowed": true },
       { "action": "job.create", "allowed": true },
@@ -937,7 +938,8 @@ $ forge -o json access effective alice service:<service-id> --allowed
         "scope": { "kind": "service", "id": "<service-id>" },
         "via": "direct",
         "group_id": null,
-        "group_name": null
+        "group_name": null,
+        "open": true
       }
     ]
   },
@@ -945,7 +947,10 @@ $ forge -o json access effective alice service:<service-id> --allowed
 }
 ```
 
-`via` is `direct` or `group`. `sources` lists access profile assignments on the scope or above it; role bindings count in `actions` but are not listed. Shape from the server's schema; not captured on a live system.
+`at` is the time the answer is for. An assignment with a
+[window](/docs/guides/access-windows/) also has `window`; `open` is `false`
+while that window is closed, and the assignment then gives nothing. `via` is
+`direct` or `group`. `sources` lists access profile assignments on the scope or above it; role bindings count in `actions` but are not listed. Shape from the server's schema; not captured on a live system.
 
 Exit codes:
 

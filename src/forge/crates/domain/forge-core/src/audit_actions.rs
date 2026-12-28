@@ -384,6 +384,26 @@ pub const TERMINAL_EXEC_CLOSE: &str = "terminal.exec_close";
 pub const REMOTE_LOGIN_GRANT_CREATE: &str = "remote.login_grant.create";
 /// `remote.login_grant.delete`.
 pub const REMOTE_LOGIN_GRANT_DELETE: &str = "remote.login_grant.delete";
+/// `remote.rule.create`.
+pub const REMOTE_RULE_CREATE: &str = "remote.rule.create";
+/// `remote.rule.update`.
+pub const REMOTE_RULE_UPDATE: &str = "remote.rule.update";
+/// `remote.rule.delete`.
+pub const REMOTE_RULE_DELETE: &str = "remote.rule.delete";
+/// `remote.request.create`: somebody asks others to decide.
+pub const REMOTE_REQUEST_CREATE: &str = "remote.request.create";
+/// `remote.request.approve`.
+pub const REMOTE_REQUEST_APPROVE: &str = "remote.request.approve";
+/// `remote.request.deny`.
+pub const REMOTE_REQUEST_DENY: &str = "remote.request.deny";
+/// `remote.request.cancel`.
+pub const REMOTE_REQUEST_CANCEL: &str = "remote.request.cancel";
+/// `remote.break_glass`: somebody goes past the approvals.
+pub const REMOTE_BREAK_GLASS: &str = "remote.break_glass";
+/// `remote.break_glass.review`.
+pub const REMOTE_BREAK_GLASS_REVIEW: &str = "remote.break_glass.review";
+/// `remote.approval_times.update`.
+pub const REMOTE_APPROVAL_TIMES_UPDATE: &str = "remote.approval_times.update";
 /// `remote.login_policy.update`.
 pub const REMOTE_LOGIN_POLICY_UPDATE: &str = "remote.login_policy.update";
 /// `terminal.revoke`.

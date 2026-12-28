@@ -79,6 +79,8 @@ pub struct ConsoleCapabilities {
     pub audit_view: bool,
     /// `audit.read` on the platform: the whole log and chain verification.
     pub audit_platform: bool,
+    /// `remote.history` on the workspace: everybody's terminals and commands.
+    pub history_view: bool,
     /// `user.manage` on the workspace: Members & roles.
     pub users_manage: bool,
     /// `access.manage` on the workspace: access profiles, service accounts.
@@ -140,7 +142,7 @@ impl Grants {
 }
 
 /// Exact probes, in the order [`ConsoleAccess::for_user`] reads them.
-const EXACT: [(Action, Scope); 11] = [
+const EXACT: [(Action, Scope); 12] = [
     (Action::AlertView, Scope::Workspace),
     (Action::AlertManage, Scope::Workspace),
     (Action::NotificationManage, Scope::Workspace),
@@ -152,6 +154,7 @@ const EXACT: [(Action, Scope); 11] = [
     (Action::View, Scope::Platform),
     (Action::AuditRead, Scope::WorkspaceAudit),
     (Action::AnalyticsQuery, Scope::Workspace),
+    (Action::RemoteHistory, Scope::Workspace),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -413,6 +416,7 @@ impl ConsoleAccess<'_> {
             notifications_manage: at(2),
             audit_view: audit_platform || at(9),
             audit_platform,
+            history_view: at(11),
             users_manage: at(4),
             access_manage,
             // The vault endpoints check for a platform_admin binding.

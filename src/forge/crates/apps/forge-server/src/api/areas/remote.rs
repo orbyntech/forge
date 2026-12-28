@@ -58,6 +58,10 @@ pub struct Remote {
     pub remote_sessions: RemoteSessions,
     /// Which accounts people may use on nodes (D-333).
     pub logins: Arc<forge_remote_policy::LoginPolicy>,
+    /// Rules for commands and shells (D-336).
+    pub rules: Arc<forge_remote_policy::rules::RulePolicy>,
+    /// What waits for other people, and break-glass.
+    pub approvals: Arc<forge_remote_policy::Approvals>,
     /// Names of people, groups and places.
     pub directory: Arc<forge_remote_policy::Directory>,
     pub authz: Arc<dyn forge_core::ports::Authorizer>,

@@ -8,7 +8,7 @@ use forge_core::command_log::{
     CommandLogFilter, CommandLogRepository, CommandRow, ContainerLookup, Outcome, SentCommand, SessionKind,
     TerminalCommand, TerminalSession, TerminalWatcher,
 };
-use forge_core::{Clock, DomainResult, LoginGrantId, ServerId, Timestamp, UserId, WorkspaceId};
+use forge_core::{Clock, DomainResult, LoginGrantId, RemoteRequestId, ServerId, Timestamp, UserId, WorkspaceId};
 use tokio::sync::watch;
 
 use crate::Places;
@@ -34,6 +34,8 @@ pub struct NewTerminal {
     pub recorded: bool,
     pub source_ip: Option<String>,
     pub login_grant: Option<LoginGrantId>,
+    /// The approval it uses (D-336).
+    pub approval: Option<RemoteRequestId>,
     /// The one command it is opened for.
     pub sent: Option<SentCommand>,
 }
@@ -151,6 +153,7 @@ impl CommandLog {
             recorded: t.recorded,
             source_ip: t.source_ip,
             login_grant: t.login_grant,
+            approval: t.approval,
             sent: t.sent,
             started_at: self.clock.now(),
             ended_at: None,

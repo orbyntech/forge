@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const FIELDS: [&str; 26] = [
+const FIELDS: [&str; 27] = [
     "fleet_view",
     "services_view",
     "projects_view",
@@ -24,6 +24,7 @@ const FIELDS: [&str; 26] = [
     "notifications_manage",
     "audit_view",
     "audit_platform",
+    "history_view",
     "users_manage",
     "access_manage",
     "vault",
@@ -92,6 +93,7 @@ async fn capabilities_follow_each_role_and_scope() {
             "alerts_manage",
             "notifications_manage",
             "audit_view",
+            "history_view",
             "users_manage",
             "access_manage",
             "analytics_query",
@@ -125,8 +127,11 @@ async fn capabilities_follow_each_role_and_scope() {
     assert_eq!(
         caps(&auditor).await,
         only(
-            &[&in_environment[..], &["infrastructure_view", "nodes_view", "logs_view", "alerts_view", "audit_view"]]
-                .concat()
+            &[
+                &in_environment[..],
+                &["infrastructure_view", "nodes_view", "logs_view", "alerts_view", "audit_view", "history_view"],
+            ]
+            .concat()
         )
     );
 

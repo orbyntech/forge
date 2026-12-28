@@ -167,6 +167,22 @@
     "GET /api/v1/remote-access/login-policy": "forge nodes login-grants findings",
     "PUT /api/v1/remote-access/login-policy": "forge nodes login-grants enforce / forge nodes login-grants report-only",
     "GET /api/v1/remote-access/access": "forge nodes access",
+    "GET /api/v1/remote-access/rules": "forge nodes exec-rules list",
+    "POST /api/v1/remote-access/rules": "forge nodes exec-rules add",
+    "POST /api/v1/remote-access/rules/examples": "forge nodes exec-rules add-examples",
+    "POST /api/v1/remote-access/rules/test": "forge nodes exec-rules test",
+    "PUT /api/v1/remote-access/rules/{id}": "forge nodes exec-rules update / forge nodes exec-rules enable / forge nodes exec-rules disable",
+    "DELETE /api/v1/remote-access/rules/{id}": "forge nodes exec-rules remove",
+    "GET /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "PUT /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "GET /api/v1/remote-access/requests": "forge nodes requests list",
+    "GET /api/v1/remote-access/requests/{id}": "forge nodes requests show",
+    "POST /api/v1/remote-access/requests/{id}/approve": "forge nodes requests approve",
+    "POST /api/v1/remote-access/requests/{id}/deny": "forge nodes requests deny",
+    "POST /api/v1/remote-access/requests/{id}/cancel": "forge nodes requests cancel",
+    "POST /api/v1/remote-access/extensions": "forge nodes extend",
+    "GET /api/v1/remote-access/break-glass": "forge nodes break-glass list",
+    "POST /api/v1/remote-access/break-glass/{session}/review": "forge nodes break-glass review",
     "GET /api/v1/servers/{id}/metrics": "forge nodes metrics <node>",
     "GET /api/v1/servers/{id}/history": "forge nodes history <node>",
     "GET /api/v1/servers/{id}/report": "forge nodes report <node>",
@@ -640,11 +656,13 @@
     },
     "GET /api/v1/servers/{id}/exec": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal/check": {
       "_command": "forge nodes terminal",

@@ -105,15 +105,26 @@ pub async fn update_group(
 }
 
 /// `DELETE /access/groups/{id}`: the group, its memberships and its
-/// assignments; every grant through it ends at once.
+/// assignments; every grant through it ends at once. Refused while a rule
+/// for commands asks the group for approvals: nobody could give them.
 pub async fn delete_group(
     State(state): State<AccessState>,
+    State(remote): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
     Path(id): Path<GroupId>,
 ) -> ApiResult<StatusCode> {
     caller.authorize(Action::AccessManage, EntityRef::workspace(ws)).await?;
     let g = load_group(&state, id).await?;
+    let asking = remote.rules.asking(id).await?;
+
+    if !asking.is_empty() {
+        return Err(ApiError::conflict(format!(
+            "rules for commands on nodes ask this group for approvals: {}. Change them first",
+            asking.join(", ")
+        )));
+    }
+
     let _serial = state.access_lock.lock().await;
     let n = forge_identity::access::delete_group(state.deps(), id).await?;
     caller

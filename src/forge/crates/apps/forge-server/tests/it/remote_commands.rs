@@ -15,7 +15,7 @@ use crate::common::*;
 
 /// A person whose only access to `node` ends in three seconds, with an API
 /// key. A window that would also give it closed within the past minute.
-async fn short_access(h: &Harness, admin: &Client, node: ServerId, finish_minutes: u32) -> (Client, String) {
+pub(crate) async fn short_access(h: &Harness, admin: &Client, node: ServerId, finish_minutes: u32) -> (Client, String) {
     let ops = operator(h, admin, "ops@example.com").await;
     let token = super::container_shell::api_key(&ops).await;
     let user: UserId = h.app.state.remote.directory.find_user("ops@example.com").await.unwrap();

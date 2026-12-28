@@ -31,6 +31,9 @@ pub(crate) struct Recheck<'a> {
     pub(crate) login: Option<Login<'a>>,
 }
 
+/// The reason of a shell that was approved for a time that passed.
+pub(crate) const APPROVAL_ENDED: &str = "approval_ended";
+
 /// Whether a session may go on.
 enum Standing {
     /// Yes; `Some` when the access ends by itself.
@@ -41,6 +44,11 @@ enum Standing {
 }
 
 impl Recheck<'_> {
+    /// Whether the person could start this now.
+    pub(crate) async fn holds(&self) -> bool {
+        matches!(self.standing().await, Standing::Holds(_))
+    }
+
     /// Whether the sign-in session still exists and still allows the
     /// session's action (`terminal.open` or `container.exec`), and a login
     /// grant still covers the account.
@@ -102,6 +110,8 @@ pub(crate) enum Step {
 pub(crate) struct Watch<'a> {
     check: &'a Recheck<'a>,
     at_close: AtClose,
+    /// When the approval of a shell ends.
+    until: Option<Timestamp>,
     next: Interval,
     /// The end that was announced, and at how many minutes before it.
     told: Option<(Timestamp, i64)>,
@@ -127,9 +137,9 @@ fn in_minutes(left: i64) -> String {
 }
 
 impl<'a> Watch<'a> {
-    pub(crate) fn new(check: &'a Recheck<'a>, at_close: AtClose) -> Self {
+    pub(crate) fn new(check: &'a Recheck<'a>, at_close: AtClose, until: Option<Timestamp>) -> Self {
         // The first look comes at once: the access may end within a minute.
-        Self { check, at_close, next: tokio::time::interval(RECHECK), told: None }
+        Self { check, at_close, until, next: tokio::time::interval(RECHECK), told: None }
     }
 
     /// Waits until it is time to look.
@@ -148,6 +158,16 @@ impl<'a> Watch<'a> {
         let standing = self.check.standing().await;
         let now = self.check.state.clock.now();
 
+        if self.until.is_some_and(|u| u <= now) {
+            return Step::End(APPROVAL_ENDED);
+        }
+
+        // Whichever ends first.
+        let ends_at = match &standing {
+            Standing::Holds(end) => end.as_ref().map(|e| e.ends_at).into_iter().chain(self.until).min(),
+            _ => None,
+        };
+
         match standing {
             Standing::Gone => Step::End("session_ended"),
             Standing::Closed(_) if self.at_close == AtClose::End => Step::End(WINDOW_CLOSED),
@@ -159,19 +179,20 @@ impl<'a> Watch<'a> {
 
                 self.tell(message, by, 0)
             }
-            Standing::Holds(None) => {
-                self.look_in(i64::MAX);
-                Step::Go
-            }
-            Standing::Holds(Some(end)) => {
-                let left = end.ends_at.0 - now.0;
+            Standing::Holds(_) => {
+                let Some(ends_at) = ends_at else {
+                    self.look_in(i64::MAX);
+                    return Step::Go;
+                };
+
+                let left = ends_at.0 - now.0;
                 self.look_in(until_change(left));
 
                 match mark(left) {
                     Some(m) if self.at_close == AtClose::End => {
                         let message = format!("Your access ends in {}, and this terminal with it.", in_minutes(left));
 
-                        self.tell(message, end.ends_at, m)
+                        self.tell(message, ends_at, m)
                     }
                     _ => Step::Go,
                 }

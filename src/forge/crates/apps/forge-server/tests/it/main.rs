@@ -87,6 +87,7 @@ mod process_actions;
 mod profile_reach;
 mod reconcile;
 mod remote_commands;
+mod remote_rules;
 mod resume;
 mod rollout_edges;
 mod rollout_slots;

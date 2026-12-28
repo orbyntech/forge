@@ -105,4 +105,8 @@ typed_id!(
     AnalyticsQueryId,
     /// Which accounts a person may use on which nodes (D-333).
     LoginGrantId,
+    /// Rule for commands on nodes (D-336).
+    RemoteRuleId,
+    /// Request that other people decide (D-336).
+    RemoteRequestId,
 );

@@ -6,12 +6,13 @@ use forge_api_types::remote_access::{AccessReport, LoginGrant, NewLoginGrant, No
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::PlaceArgs;
 use crate::api::Api;
 use crate::commands::tunnel::parse_lifetime;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::support::confirm;
-use crate::support::lookup::{cluster_id, enc, id_of, node_id, resolve};
+use crate::support::lookup::{enc, node_id};
 use crate::{Global, connect, target};
 
 const GRANTS: &str = "/api/v1/remote-access/login-grants";
@@ -77,15 +78,8 @@ pub struct NewGrantArgs {
     /// The access group: name or id.
     #[arg(long)]
     group: Option<String>,
-    /// Only on this node. Without a place, the grant is for every node.
-    #[arg(long, conflicts_with_all = ["environment", "cluster"])]
-    node: Option<String>,
-    /// Only on nodes of this environment (id or name).
-    #[arg(long, conflicts_with = "cluster")]
-    environment: Option<String>,
-    /// Only on nodes of this cluster (id, name or abbreviation).
-    #[arg(long)]
-    cluster: Option<String>,
+    #[command(flatten)]
+    place: PlaceArgs,
     /// An account they may use; repeat it for more.
     #[arg(long = "account", short = 'a')]
     accounts: Vec<String>,
@@ -136,7 +130,7 @@ pub enum LoginGrantsCmd {
     },
 }
 
-fn listed(items: &[String], none: &str) -> String {
+pub(super) fn listed(items: &[String], none: &str) -> String {
     if items.is_empty() { none.to_owned() } else { items.join(", ") }
 }
 
@@ -198,24 +192,6 @@ fn show_grants(g: &Global, answer: &Value, grants: &[LoginGrant]) -> Result<()> 
     Ok(())
 }
 
-async fn scope_of(api: &mut Api, a: &NewGrantArgs) -> Result<String> {
-    if let Some(n) = &a.node {
-        return Ok(format!("server:{}", node_id(api, n).await?));
-    }
-
-    if let Some(e) = &a.environment {
-        let env = resolve(api, "/api/v1/environments", "", &["name"], "environment", e).await?;
-
-        return Ok(format!("environment:{}", id_of(&env)));
-    }
-
-    if let Some(c) = &a.cluster {
-        return Ok(format!("cluster:{}", cluster_id(api, c).await?));
-    }
-
-    Ok(format!("workspace:{}", id_of(&api.get("/api/v1/workspace").await?)))
-}
-
 /// The body of `POST /api/v1/remote-access/login-grants`.
 pub(super) fn grant_body(a: NewGrantArgs, scope: String) -> Result<Value> {
     let bad = || CliError::usage("--expires-in: a duration of at least a minute, such as `8h` or `30d`");
@@ -267,7 +243,7 @@ pub async fn login_grants(g: &Global, cmd: LoginGrantsCmd) -> Result<()> {
             show_grants(g, &v, &Vec::<LoginGrant>::deserialize(&v)?)?;
         }
         LoginGrantsCmd::Add(a) => {
-            let scope = scope_of(&mut api, &a).await?;
+            let scope = a.place.scope(&mut api).await?;
             let v = api.post(GRANTS, &grant_body(a, scope)?).await?;
             show_grants(g, &v, &[LoginGrant::deserialize(&v)?])?;
         }

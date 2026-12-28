@@ -41,7 +41,7 @@ assignment grants nothing at all: no terminal, no deploy and no API call.
    | `--first-day`, `--last-day` | Opens only between these days, for work that happens once |
    | `--finish-minutes 0` | Ends a running command at once when the window closes |
    | `--reason-required` | Asks for a reason for every shell and command |
-   | `--skip-approval` | Rules that ask for an approval do not hold in the window. Needs `remote.rules` on the scope |
+   | `--skip-approval` | [Rules](/docs/guides/command-rules/) that ask for an approval do not hold in the window. Needs `remote.rules` on the scope |
 
 ## What happens when it closes
 
@@ -57,6 +57,20 @@ finish.
 
 When the clocks change, the window keeps its hours on the clock: it is an hour
 shorter or longer that night.
+
+## Ask for more time
+
+Work that runs late does not need a new assignment. Ask for more time while the
+window is open, or within an hour after it closed:
+
+```sh
+forge nodes extend <node-name> --minutes 30 --reason "migration runs late"
+```
+
+Somebody with `remote.approve` on that node decides
+(`forge nodes requests approve <request-id>`). You then have the same access
+for that many minutes, counted from the approval, on that node only. It ends by
+itself.
 
 ## Verify
 

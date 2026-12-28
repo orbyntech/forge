@@ -56,6 +56,9 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes exec`](#forge-nodes-exec) | Runs one command on a node without a terminal |
 | [`forge nodes exec-history`](#forge-nodes-exec-history) | Lists the commands sent to nodes, and how they ended |
 
+Rules, approvals and break-glass have
+[a page of their own](/docs/reference/cli/nodes-approvals/).
+
 ### forge nodes list
 
 Lists the nodes you can see, with their status, OS, hardware, agent version
@@ -2238,6 +2241,10 @@ forge nodes terminal [-l <LOGIN>] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node to open a shell on | `web-01` |
 | `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account to log in as. 1 to 32 letters, digits, `_`, `-` or `.`. The account must exist on the node | `--login deploy` |
+| `--minutes <N>` | 1 to 480 | `60` | no | If the shell needs an approval: how long you need it. It closes then | `--minutes 30` |
+| `--reason <TEXT>` | one line | asked for on a terminal | when a rule or window asks | Why you need this. Approvers and the audit log see it | `--reason CHG-1042` |
+| `--no-wait` | flag | off | no | If it needs an approval, asks for it and ends with `5`. Once it is approved, run the same again | `--no-wait` |
+| `--break-glass` | flag | off | no | Goes past an approval in an emergency. Needs `remote.break_glass` and `--reason`; it raises an alarm and is reviewed | `--break-glass` |
 
 How it works:
 
@@ -2252,6 +2259,8 @@ How it works:
 - The CLI sends its bearer token in a header over the WebSocket, never in the
   URL. The server signs a certificate for the login that is valid for five
   minutes; the CLI never sees an SSH key.
+- A [rule](/docs/guides/command-rules/) can ask for a reason or an approval
+  first, or block it. The CLI then asks you, and waits.
 - The session ends when the shell exits. The server also ends it after
   30 minutes without input, after 12 hours, within a minute of your sign-in
   session ending or `terminal.open` being withdrawn, or when someone revokes
@@ -2308,19 +2317,26 @@ an MFA-verified session when the server requires MFA. Audited as
 **Synopsis**
 
 ```text
-forge nodes exec [-l <LOGIN>] [--shell] [-t] [--propagate-exit-code] <NODE> -- <ARGV>...
+forge nodes exec [-l <LOGIN>] [--shell] [-t] [--propagate-exit-code]
+    [--reason <TEXT>] [--no-wait | --break-glass]
+    (<NODE> | --nodes <NODE,…> [--keep-going]) -- <ARGV>...
 ```
 
 **Arguments and flags**
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `<node>` | node id, host name or display name | — | yes | The node that runs the command | `web-01` |
+| `<node>` | node id, host name or display name | — | this or `--nodes` | The node that runs the command | `web-01` |
+| `--nodes <NODE,…>` | nodes with commas | — | this or `<node>` | Runs it on each of them, one after the other. They get no piped input, and `--tty` does not work with it | `--nodes web-01,web-02` |
+| `--keep-going` | flag | off | no | With `--nodes`: goes on when the command fails on one of them | `--keep-going` |
 | `<argv>` | words after `--` | — | yes | The command and its arguments. Each word is quoted for the remote POSIX shell on its own, so it reaches the command unchanged | `-- systemctl status nginx` |
 | `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account that runs the command | `--login deploy` |
 | `--shell` | flag | off | no | Joins the words with spaces and sends them as one shell command line, so pipes, `&&`, redirections and `$VARS` work | `--shell -- 'df -h \| grep /var'` |
 | `-t`, `--tty` | flag | off | no | Gives the command a terminal of your window's size. Needs a terminal on both ends and does not work with `-o json`. Output and errors arrive as one stream | `-t -- top` |
 | `--propagate-exit-code` | flag | off | no | Exits with the remote command's status. Without it, `forge` exits `0` once the command ran and prints a non-zero status on stderr | `--propagate-exit-code` |
+| `--reason <TEXT>` | one line | asked for on a terminal | when a rule or window asks | Why you need this. Approvers and the audit log see it | `--reason CHG-1042` |
+| `--no-wait` | flag | off | no | If it needs an approval, asks for it and ends with `5`. Once it is approved, run the same again | `--no-wait` |
+| `--break-glass` | flag | off | no | Goes past an approval in an emergency. Needs `remote.break_glass` and `--reason`; it raises an alarm and is reviewed | `--break-glass` |
 
 How it works:
 
@@ -2331,6 +2347,9 @@ How it works:
 - With `-o json`, the CLI collects the output and prints one object at the
   end (see **Output**). Each stream keeps at most 16 MiB; `truncated` is
   `true` when one was cut.
+- A [rule](/docs/guides/command-rules/) can ask for a reason or an approval
+  first, or block it. The CLI then asks you, and waits.
+  Piped input is approved together with the command, at most 10 MB.
 - The same checks, certificate and time limits as
   [`forge nodes terminal`](#forge-nodes-terminal) apply, except the idle
   timeout.
@@ -2357,6 +2376,9 @@ forge nodes exec <node> --tty -- top
 
 # Pass a secret on stdin instead of the command line
 printf '%s' "$DB_PASSWORD" | forge nodes exec <node> -- sh -c 'cat > /etc/myapp/db-password'
+
+# The same on several nodes; the exit code is 1 when it failed on one
+forge nodes exec --nodes web-01,web-02 --keep-going -- systemctl is-active nginx
 
 # Fail a script when the remote command fails
 forge nodes exec <node> --propagate-exit-code -- systemctl is-active nginx
@@ -2411,6 +2433,9 @@ forge: the remote command exited with status 3
 }
 ```
 
+With `--nodes`, `result` is a list with one such object for each node, or
+`{"node", "error", "code"}` where the command did not run to its end.
+
 `node` is the node's host name and `session` is the id that
 [`forge sessions list`](/docs/reference/cli/sessions/#forge-sessions-list) shows.
 When the node reports no status, `exit_code` is `255`.
@@ -2422,13 +2447,18 @@ Exit codes:
 - `1`–`255` with `--propagate-exit-code`: the remote command's non-zero
   status.
 - `1`: the session was revoked (code `revoked`), the command did not finish
-  (code `session_ended`, `max_lifetime` and similar), or the server could
-  not connect to the node.
+  (code `session_ended`, `window_closed`, `max_lifetime` and similar), or the
+  server could not connect to the node. With code `result_unknown` the
+  connection was lost while the command ran: it may have worked. With
+  `--nodes`, the command failed on at least one of them (`failed_on_nodes`).
 - `2`: no command after `--`, an invalid login name, or an ambiguous name.
 - `3`: not signed in.
-- `4`: you lack `terminal.open` on the node.
+- `4`: you lack `terminal.open` on the node, or a rule stopped the command
+  (`blocked_by_rule`, `reason_required`, `approval_denied`,
+  `approval_expired`, `approval_used`). It did not run.
 - `5`: an MFA-verified session is needed and the CLI cannot prompt (run
-  [`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up) first).
+  [`forge auth step-up`](/docs/reference/cli/auth/#forge-auth-step-up) first),
+  or the command waits for an approval (`approval_pending`). It did not run.
 - `6`: no such node.
 - `7`: the node has no SSH endpoint and did not report a host key.
 - `9`: the server cannot be reached, or the connection broke.

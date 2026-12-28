@@ -1,15 +1,27 @@
-//! Controlled access to nodes: who may use which account (D-333).
+//! Controlled access to nodes: who may use which account (D-333), and which
+//! commands need a reason or an approval (D-336).
 
 mod access;
+mod break_glass;
+mod extensions;
 mod grants;
 mod policy;
+mod requests;
+mod rules;
 
 pub use access::{AccessQuery, access_report};
+pub use break_glass::{BreakGlassQuery, list_break_glass, review_break_glass};
+pub use extensions::request_extension;
 pub use grants::{create_grant, list_grants, remove_grant};
 pub use policy::{get_policy, set_policy};
+pub use requests::{RequestsQuery, approve_request, cancel_request, deny_request, get_request, list_requests};
+pub use rules::{
+    add_example_rules, create_rule, get_approval_times, list_rules, remove_rule, set_approval_times, test_rules,
+    update_rule,
+};
 
 use axum::Router;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post, put};
 use forge_api_types::remote_access::Named;
 use forge_core::login_grants::Grantee;
 use forge_core::{Action, EntityRef, GroupId, ServerId};
@@ -26,6 +38,19 @@ pub fn routes() -> Router<AppState> {
         .route("/remote-access/login-grants/{id}", delete(remove_grant))
         .route("/remote-access/login-policy", get(get_policy).put(set_policy))
         .route("/remote-access/access", get(access_report))
+        .route("/remote-access/rules", get(list_rules).post(create_rule))
+        .route("/remote-access/rules/examples", post(add_example_rules))
+        .route("/remote-access/rules/test", post(test_rules))
+        .route("/remote-access/rules/{id}", put(update_rule).delete(remove_rule))
+        .route("/remote-access/approval-times", get(get_approval_times).put(set_approval_times))
+        .route("/remote-access/requests", get(list_requests))
+        .route("/remote-access/requests/{id}", get(get_request))
+        .route("/remote-access/requests/{id}/approve", post(approve_request))
+        .route("/remote-access/requests/{id}/deny", post(deny_request))
+        .route("/remote-access/requests/{id}/cancel", post(cancel_request))
+        .route("/remote-access/extensions", post(request_extension))
+        .route("/remote-access/break-glass", get(list_break_glass))
+        .route("/remote-access/break-glass/{session}/review", post(review_break_glass))
 }
 
 /// Refuses to add somebody to a group whose login grants the caller could

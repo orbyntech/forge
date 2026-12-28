@@ -48,6 +48,7 @@ use super::{containers, sites};
 
 mod agent_shell;
 mod container;
+mod gate;
 mod granted;
 mod open;
 mod reach;
@@ -59,6 +60,7 @@ mod watch;
 
 pub(crate) use agent_shell::*;
 pub use container::*;
+pub(crate) use gate::{Gate, Passed, Want};
 pub(crate) use granted::granted;
 pub use open::*;
 pub use reach::PlatformReach;

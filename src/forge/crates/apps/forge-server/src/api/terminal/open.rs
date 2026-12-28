@@ -27,6 +27,10 @@ pub struct TerminalQuery {
     pub cols: u32,
     #[serde(default = "default_rows")]
     pub rows: u32,
+    /// The client answers `held` frames: it can ask the person for a reason
+    /// and wait for an approval.
+    #[serde(default)]
+    pub ask: bool,
 }
 pub(crate) const fn default_cols() -> u32 {
     120
@@ -118,8 +122,19 @@ pub async fn open(
     let Prepared { workspace, endpoint, grant } = prepare(&state, &caller, id, &ask).await?;
     let size = TermSize { cols: q.cols, rows: q.rows }.clamped();
     let login = q.login;
-    let session =
-        Session { state, caller, server_id: id, workspace, endpoint, login, grant, size, client, container: None };
+    let session = Session {
+        state,
+        caller,
+        server_id: id,
+        workspace,
+        endpoint,
+        login,
+        grant,
+        size,
+        client,
+        container: None,
+        asks: q.ask,
+    };
 
     Ok(ws.max_message_size(256 * 1024).on_upgrade(move |socket| session.run(socket)))
 }

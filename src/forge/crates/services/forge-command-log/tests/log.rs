@@ -174,6 +174,7 @@ impl Env {
             recorded: true,
             source_ip: None,
             login_grant: None,
+            approval: None,
             sent: None,
         })
         .await;

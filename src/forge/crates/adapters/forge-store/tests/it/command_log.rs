@@ -23,6 +23,7 @@ fn session(id: &str, at: i64) -> TerminalSession {
         ended_at: None,
         source_ip: None,
         login_grant: None,
+        approval: None,
         sent: None,
         outcome: None,
     }

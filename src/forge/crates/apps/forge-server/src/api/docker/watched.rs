@@ -6,14 +6,16 @@
 
 use std::time::Duration;
 
-use forge_core::command_log::{Outcome, SentCommand, SessionKind};
+use forge_core::Action;
+use forge_core::command_log::{Outcome, SessionKind};
 use forge_core::model::Server;
 use forge_docker::client::Target;
 use serde::Deserialize;
 
 use crate::api::areas::RemoteState;
-use crate::api::terminal::{DOCKER_API, Opened, Recording, command_line};
+use crate::api::terminal::{DOCKER_API, Gate, Opened, Recheck, Recording, Want, command_line};
 use crate::auth::Caller;
+use crate::error::ApiResult;
 
 const ASK: Duration = Duration::from_secs(5);
 
@@ -36,14 +38,59 @@ struct Process {
 }
 
 impl Exec {
-    fn sent(&self) -> Option<SentCommand> {
+    /// The command line, as a shell would read it.
+    fn line(&self) -> Option<String> {
         let p = &self.process_config;
 
-        (!p.entrypoint.is_empty()).then(|| {
-            let line = command_line(std::iter::once(&p.entrypoint).chain(&p.arguments));
+        (!p.entrypoint.is_empty()).then(|| command_line(std::iter::once(&p.entrypoint).chain(&p.arguments)))
+    }
+}
 
-            forge_command_log::sent(&line, p.tty)
-        })
+/// What a call to the Docker API starts.
+#[derive(Debug)]
+pub(super) struct Starts {
+    target: Target,
+    /// The exec's id; `None` for an attach, which joins what runs already.
+    exec: Option<String>,
+    container: String,
+    line: Option<String>,
+    tty: bool,
+}
+
+impl Starts {
+    /// Asks the daemon. `path` is the Engine API path.
+    pub(super) async fn of(target: Target, path: &str) -> Self {
+        let id = id_in(path).unwrap_or("").to_owned();
+
+        if !path.starts_with("/exec/") {
+            return Self { target, exec: None, container: id, line: None, tty: true };
+        }
+
+        let e = ask(&target, &id).await;
+
+        Self { target, exec: Some(id), line: e.line(), tty: e.process_config.tty, container: e.container }
+    }
+
+    /// Refuses what a rule holds back (D-336). A Docker client cannot be
+    /// asked for a reason, nor wait for an approval.
+    pub(super) async fn check(&self, state: &RemoteState, caller: &Caller, server: &Server) -> ApiResult<()> {
+        let check = Recheck { state, caller, action: Action::ContainerExec, server_id: server.id, login: None };
+
+        let want = match &self.line {
+            Some(line) => Want::Command { line, words: None, tty: self.tty },
+            None => Want::Shell,
+        };
+
+        Gate {
+            check: &check,
+            workspace: server.workspace_id,
+            account: "",
+            container: Some(&self.container),
+            want,
+            asks: false,
+        }
+        .free()
+        .await
     }
 }
 
@@ -81,26 +128,9 @@ async fn ask(target: &Target, exec: &str) -> Exec {
 }
 
 impl Watched {
-    /// Enters it in the history. `path` is the Engine API path.
-    pub(super) async fn start(
-        state: &RemoteState,
-        caller: &Caller,
-        server: &Server,
-        target: Target,
-        path: &str,
-    ) -> Self {
-        let id = id_in(path).unwrap_or("").to_owned();
-        let exec = path.starts_with("/exec/").then(|| id.clone());
-        let (container, sent) = match &exec {
-            Some(exec) => {
-                let e = ask(&target, exec).await;
-                let sent = e.sent();
-
-                (e.container, sent)
-            }
-            None => (id, None),
-        };
-
+    /// Enters it in the history.
+    pub(super) async fn start(state: &RemoteState, caller: &Caller, server: &Server, what: Starts) -> Self {
+        let Starts { target, exec, container, line, tty } = what;
         let opened = Opened {
             id: &hex::encode(forge_secrets::crypto::random_bytes::<16>()),
             workspace: server.workspace_id,
@@ -110,7 +140,8 @@ impl Watched {
             login: "",
             container: (!container.is_empty()).then_some(container.as_str()),
             login_grant: None,
-            sent,
+            approval: None,
+            sent: line.map(|l| forge_command_log::sent(&l, tty)),
         };
 
         Self { recording: Recording::start(state, caller, opened).await, target, exec }
@@ -153,12 +184,12 @@ mod tests {
             "ProcessConfig": {"tty": true, "entrypoint": "sh", "arguments": ["-c", "echo a b; PGPASSWORD=hunter2 psql"]}
         }))
         .unwrap();
-        let sent = e.sent().unwrap();
+        let sent = forge_command_log::sent(&e.line().unwrap(), e.process_config.tty);
 
         assert!(sent.text.starts_with("sh -c 'echo a b; ") && sent.tty, "{}", sent.text);
         assert!(!sent.text.contains("hunter2"), "{}", sent.text);
         assert_eq!((e.container.as_str(), e.exit_code), ("abc", Some(3)));
-        assert!(Exec::default().sent().is_none());
+        assert!(Exec::default().line().is_none());
     }
 
     #[test]

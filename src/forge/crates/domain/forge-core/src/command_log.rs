@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::activity::NamedRef;
-use crate::{DomainResult, LoginGrantId, ServerId, Timestamp, UserId, WorkspaceId};
+use crate::{DomainResult, LoginGrantId, RemoteRequestId, ServerId, Timestamp, UserId, WorkspaceId};
 
 /// Most sessions or commands in one page.
 pub const MAX_PAGE: u32 = 500;
@@ -101,6 +101,9 @@ pub struct TerminalSession {
     /// The login grant that covered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login_grant: Option<LoginGrantId>,
+    /// The approval it used (D-336).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<RemoteRequestId>,
     /// The one command it was opened for; absent for a shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<SentCommand>,

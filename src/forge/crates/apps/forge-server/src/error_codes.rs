@@ -99,6 +99,20 @@ pub const SIGNAL_NAME_TAKEN: &str = "signal_name_taken";
 /// `login_not_granted`: no login grant covers the account, the command or
 /// the shell.
 pub const LOGIN_NOT_GRANTED: &str = "login_not_granted";
+/// `blocked_by_rule`: a rule blocks this command or shell (D-336).
+pub const BLOCKED_BY_RULE: &str = "blocked_by_rule";
+/// `approval_required`: a rule asks for an approval.
+pub const APPROVAL_REQUIRED: &str = "approval_required";
+/// `approval_pending`: asked for, and the client does not wait.
+pub const APPROVAL_PENDING: &str = "approval_pending";
+/// `approval_denied`.
+pub const APPROVAL_DENIED: &str = "approval_denied";
+/// `approval_expired`: nobody answered in time.
+pub const APPROVAL_EXPIRED: &str = "approval_expired";
+/// `approval_cancelled`: the requester took the request back.
+pub const APPROVAL_CANCELLED: &str = "approval_cancelled";
+/// `approval_used`: an approval is for one start.
+pub const APPROVAL_USED: &str = "approval_used";
 /// `node_lacks`: a node has no Docker network or address the service names.
 pub const NODE_LACKS: &str = "node_lacks";
 /// `stale_version`.

@@ -7,7 +7,9 @@
 //! login and relays bytes; the CLI never sees an SSH key.
 
 mod exec;
+mod exec_run;
 mod exec_tty;
+mod gate;
 mod history;
 /// Key events → the bytes an xterm sends (Windows console input).
 #[cfg_attr(not(windows), allow(dead_code, reason = "the key mapping is used only on Windows"))]

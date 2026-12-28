@@ -142,6 +142,8 @@ const DEFS: &[Def] = &[
         crate::terminal::TERMINAL_COMMAND,
         "Somebody runs a command in a terminal opened through Forge (Linux nodes with a current agent).",
     ),
+    event(crate::terminal::REMOTE_REQUEST, "A command, a shell or more time waits for somebody's approval."),
+    event(crate::terminal::BREAK_GLASS, "Somebody used break-glass to go past the approvals, until it is reviewed."),
     state(
         NODE_AGENT_STATUS,
         &["online", "offline", "pending"],

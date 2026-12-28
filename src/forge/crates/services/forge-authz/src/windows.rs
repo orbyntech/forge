@@ -2,6 +2,7 @@
 //! midnight and changes of the clock.
 
 use forge_core::access_windows::{AccessWindow, Day, MOST_FINISH_MINUTES, Opening, TimeOfDay};
+use forge_core::remote_rules::{Calendar, RuleHours};
 use forge_core::{DomainError, DomainResult, Timestamp};
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
@@ -11,6 +12,16 @@ use jiff::{ToSpan, Zoned};
 const MOST_NAME: usize = 80;
 /// Days looked at in each direction: every window opens again within a week.
 const WEEK: i64 = 8;
+
+/// Reads the hours of rules for commands (D-336).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Hours;
+
+impl Calendar for Hours {
+    fn covers(&self, hours: &RuleHours, at: Timestamp) -> DomainResult<bool> {
+        Ok(Schedule::new(&hours.window("hours"))?.at(at).open.is_some())
+    }
+}
 
 /// A window whose zone and days were read.
 #[derive(Debug, Clone)]

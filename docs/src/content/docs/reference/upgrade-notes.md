@@ -34,6 +34,13 @@ grant covers. Add the grants you want, then
 Creating a terminal account with `sudo` now needs `remote.grant` besides
 `server.command`, which leaves it to administrators.
 
+## Rules can ask for an approval before a command
+
+There are no [rules](/docs/guides/command-rules/) after the update, so scripts
+and terminals work as before. Before you add rules that ask for a reason or an
+approval, update the Forge CLI on the machines that use `forge nodes exec`: an
+older CLI cannot answer, and its command is refused.
+
 ## The command log has its own permission
 
 Reading other people's terminals and commands now needs `remote.history`

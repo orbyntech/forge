@@ -41,6 +41,8 @@ mod plugins;
 mod projects;
 pub mod provision;
 mod registries;
+mod remote_requests;
+mod remote_rules;
 mod resolver;
 mod row;
 mod secrets;

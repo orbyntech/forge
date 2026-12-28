@@ -11,7 +11,7 @@ use forge_docker::guard;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
-use super::watched::Watched;
+use super::watched::{Starts, Watched};
 use super::{action_for, class_name};
 use crate::api::areas::RemoteState;
 use crate::api::terminal::CONNECT_FAILED;
@@ -199,10 +199,12 @@ async fn forward(
 
     // A command inside a container never runs without its entry (D-332).
     if STARTS_COMMAND.contains(&endpoint.op) {
+        let what = Starts::of(target.clone(), &matched.path).await;
+        what.check(state, caller, &server).await?;
         let mut starting = details(0);
         starting["status"] = serde_json::Value::from("starting");
         caller.audit_first(AUDIT_API, &resource, Some(server.workspace_id), starting).await?;
-        watched = Some(Watched::start(state, caller, &server, target.clone(), &matched.path).await);
+        watched = Some(Watched::start(state, caller, &server, what).await);
     }
 
     let resp = match target.send(upstream).await {

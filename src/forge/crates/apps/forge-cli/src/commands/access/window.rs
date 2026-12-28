@@ -51,7 +51,7 @@ fn day(s: &str) -> Result<usize> {
 }
 
 /// `mon,wed` or `fri-mon`.
-fn days(s: &str) -> Result<Vec<Day>> {
+pub(crate) fn days(s: &str) -> Result<Vec<Day>> {
     let mut out = Vec::new();
 
     for part in s.split(',') {

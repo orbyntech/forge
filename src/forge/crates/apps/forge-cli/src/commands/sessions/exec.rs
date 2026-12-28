@@ -1,28 +1,25 @@
-//! `forge nodes exec`: one command on a node.
-
-use std::io::{IsTerminal, Write as _};
+//! `forge nodes exec`: one command on a node, or on several.
 
 use clap::Args;
-use futures::{SinkExt, StreamExt};
 use serde::Serialize;
-use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
-use tokio_tungstenite::tungstenite::Message;
 
-use super::session::{exec_precheck, pick_login, status_of};
-use super::unfinished::{LOST, notice, unfinished};
+use super::exec_run::{Done, run};
+use super::gate::GateArgs;
 use crate::error::{CliError, Exit, Result};
 use crate::out;
-use crate::support::lookup::enc;
-use crate::support::{open_ws, resolve_node};
 use crate::{Global, connect, target};
-
-/// Largest output kept for `--output json`.
-const MAX_JSON_OUTPUT: usize = 16 * 1024 * 1024;
 
 #[derive(Args, Debug)]
 pub struct ExecArgs {
-    pub node: String,
+    /// The node. Leave it out with `--nodes`.
+    #[arg(required_unless_present = "nodes", conflicts_with = "nodes")]
+    pub node: Option<String>,
+    /// Several nodes, one after the other: `web-1,web-2`. They get no piped input.
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["tty", "propagate_exit_code"])]
+    pub nodes: Vec<String>,
+    /// With `--nodes`: go on when the command fails on one of them.
+    #[arg(long, requires = "nodes")]
+    pub keep_going: bool,
     /// OS login. Default: your login grant's default account, else the
     /// node's first saved login you may use, else root.
     #[arg(long, short = 'l')]
@@ -36,34 +33,15 @@ pub struct ExecArgs {
     /// Exit with the remote command's status (default: 0 once it ran; the status is printed).
     #[arg(long)]
     pub propagate_exit_code: bool,
+    #[command(flatten)]
+    pub gate: GateArgs,
     /// The command and its arguments.
     #[arg(last = true, required = true)]
     pub argv: Vec<String>,
 }
 
-/// The first frame: the command, as words or as one shell line.
-#[derive(Debug, Serialize)]
-struct ExecFrame<'a> {
-    r#type: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    argv: Option<&'a [String]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    command: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    tty: bool,
-}
-
-fn exec_frame(a: &ExecArgs) -> ExecFrame<'_> {
-    ExecFrame {
-        r#type: "exec",
-        argv: (!a.shell).then_some(&a.argv),
-        command: a.shell.then(|| a.argv.join(" ")),
-        tty: a.tty,
-    }
-}
-
 /// Prints a status other than 0, or ends the CLI with it.
-pub(super) fn finish(status: u32, propagate: bool) {
+fn finish(status: u32, propagate: bool) {
     if status == 0 {
         return;
     }
@@ -73,6 +51,14 @@ pub(super) fn finish(status: u32, propagate: bool) {
     }
 
     crate::errln!("forge: the remote command exited with status {status}");
+}
+
+/// What happened on one of several nodes, for `-o json`.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum OnNode {
+    Ran(Done),
+    Failed { node: String, error: String, code: String },
 }
 
 /// `forge nodes exec`: one command; stdout and stderr apart unless it gets
@@ -88,140 +74,81 @@ pub async fn exec(g: &Global, a: ExecArgs) -> Result<()> {
 
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
-    let n = resolve_node(&mut api, &a.node).await?;
-    let id = n["id"].as_str().unwrap_or_default().to_owned();
-    let login = pick_login(&mut api, &id, a.login.clone()).await?;
-    exec_precheck(&mut api, &id, &login).await?;
-    let (cols, rows) = super::tty::term_size();
-    let path = format!("/api/v1/servers/{id}/exec?login={}&cols={cols}&rows={rows}", enc(&login));
-    let mut ws = open_ws(&mut api, &t, &path).await?;
-    ws.send(Message::Text(serde_json::to_string(&exec_frame(&a))?.into()))
-        .await
-        .map_err(|e| CliError::new(Exit::Transport, e.to_string()))?;
 
-    if a.tty {
-        finish(super::exec_tty::run(&mut ws).await?, a.propagate_exit_code);
+    let Some(node) = &a.node else { return many(g, &a).await };
 
-        return Ok(());
-    }
+    let done = run(g, &t, &mut api, &a, node).await?;
+    let status = done.exit_code;
 
-    let propagate = a.propagate_exit_code;
-    let json_mode = g.output.is_machine();
-    let (mut out_buf, mut err_buf) = (Vec::new(), Vec::new());
-    let mut code: Option<u32> = None;
-    let mut session = Value::Null;
+    if g.output.is_machine() {
+        out::result(g.output, &serde_json::to_value(done)?, None);
 
-    // Stdin: piped input is forwarded, then end-of-file; a terminal sends none.
-    let (stdin_tx, mut stdin_rx) = tokio::sync::mpsc::channel::<Option<Vec<u8>>>(16);
-
-    if std::io::stdin().is_terminal() {
-        let _ = stdin_tx.send(None).await;
-    } else {
-        tokio::spawn(async move {
-            let mut stdin = tokio::io::stdin();
-            let mut buf = vec![0u8; 64 * 1024];
-
-            loop {
-                match stdin.read(&mut buf).await {
-                    Ok(0) | Err(_) => {
-                        let _ = stdin_tx.send(None).await;
-                        break;
-                    }
-                    Ok(n) => {
-                        if stdin_tx.send(Some(buf[..n].to_vec())).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    let mut ready = false;
-    let mut stdin_open = true;
-
-    let reason = loop {
-        tokio::select! {
-            msg = ws.next() => match msg {
-                Some(Ok(Message::Binary(b))) if !b.is_empty() => {
-                    let (tag, data) = (b[0], &b[1..]);
-                    if json_mode {
-                        let buf = if tag == 2 { &mut err_buf } else { &mut out_buf };
-                        if buf.len() < MAX_JSON_OUTPUT {
-                            buf.extend_from_slice(data);
-                        }
-                    } else if tag == 2 {
-                        let mut e = std::io::stderr();
-                        crate::history::capture::tee(data);
-                        let _ = e.write_all(data);
-                        let _ = e.flush();
-                    } else {
-                        let mut o = std::io::stdout();
-                        crate::history::capture::tee(data);
-                        let _ = o.write_all(data);
-                        let _ = o.flush();
-                    }
-                }
-                Some(Ok(Message::Text(t))) => {
-                    let v = status_of(&t);
-                    match v["type"].as_str() {
-                        Some("ready") => {
-                            ready = true;
-                            session = v["session"].clone();
-                        }
-                        Some("exit") => code = v["code"].as_u64().and_then(|c| u32::try_from(c).ok()),
-                        Some("error") => {
-                            return Err(CliError::new(Exit::General, v["message"].as_str().unwrap_or("exec failed").to_owned()));
-                        }
-                        Some("closed") => break v["reason"].as_str().unwrap_or("closed").to_owned(),
-                        Some("notice") => notice(&v, false),
-                        _ => {}
-                    }
-                }
-                Some(Ok(Message::Close(_))) | None => break LOST.to_owned(),
-                Some(Ok(_)) => {}
-                Some(Err(_)) if ready => break LOST.to_owned(),
-                Some(Err(e)) => return Err(CliError::new(Exit::Transport, e.to_string())),
-            },
-            chunk = stdin_rx.recv(), if ready && stdin_open => match chunk {
-                Some(Some(b)) => {
-                    if ws.send(Message::Binary(b.into())).await.is_err() {
-                        break LOST.to_owned();
-                    }
-                }
-                Some(None) | None => {
-                    stdin_open = false;
-                    let _ = ws.send(Message::Text(json!({"type": "eof"}).to_string().into())).await;
-                }
-            },
-        }
-    };
-
-    let _ = ws.close(None).await;
-
-    if code.is_none() && reason != "exited" {
-        return Err(unfinished(&reason, session.as_str()));
-    }
-
-    let status = code.unwrap_or(255);
-
-    if json_mode {
-        out::result(
-            g.output,
-            &json!({
-                "node": n["hostname"], "login": login, "session": session, "exit_code": status,
-                "stdout": String::from_utf8_lossy(&out_buf), "stderr": String::from_utf8_lossy(&err_buf),
-                "truncated": out_buf.len() >= MAX_JSON_OUTPUT || err_buf.len() >= MAX_JSON_OUTPUT,
-            }),
-            None,
-        );
-
-        if propagate {
+        if a.propagate_exit_code {
             finish(status, true);
         }
     } else {
-        finish(status, propagate);
+        finish(status, a.propagate_exit_code);
     }
 
     Ok(())
+}
+
+/// The command on each node in turn. It fails when it failed on one.
+async fn many(g: &Global, a: &ExecArgs) -> Result<()> {
+    let t = target(g)?;
+    let mut api = connect(g, &t).await?;
+    let machine = g.output.is_machine();
+    let nodes: Vec<&str> = a.nodes.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).collect();
+    let (mut results, mut failed) = (Vec::new(), Vec::new());
+
+    for (i, node) in nodes.iter().enumerate() {
+        if !machine {
+            crate::errln!("== {node}");
+        }
+
+        let ran = run(g, &t, &mut api, a, node).await;
+        let ok = matches!(&ran, Ok(d) if d.exit_code == 0);
+
+        match ran {
+            Ok(done) => {
+                if !machine {
+                    finish(done.exit_code, false);
+                }
+
+                results.push(OnNode::Ran(done));
+            }
+            Err(e) => {
+                if !machine {
+                    crate::errln!("forge: {e}");
+                }
+
+                results.push(OnNode::Failed { node: (*node).to_owned(), error: e.message, code: e.code });
+            }
+        }
+
+        if !ok {
+            failed.push(*node);
+
+            if !a.keep_going {
+                let left = nodes.len() - i - 1;
+
+                if left > 0 {
+                    crate::errln!("forge: stopped; {left} node(s) were left out (--keep-going goes on)");
+                }
+
+                break;
+            }
+        }
+    }
+
+    if machine {
+        out::result(g.output, &serde_json::to_value(&results)?, None);
+    }
+
+    if failed.is_empty() {
+        return Ok(());
+    }
+
+    Err(CliError::new(Exit::General, format!("the command failed on: {}", failed.join(", ")))
+        .with_code("failed_on_nodes"))
 }

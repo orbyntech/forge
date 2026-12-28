@@ -16,3 +16,4 @@ use lookups::*;
 pub use profiles::*;
 pub use run::*;
 pub use window::WindowArgs;
+pub(crate) use window::days;

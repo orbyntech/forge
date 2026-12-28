@@ -23,7 +23,8 @@ Commands are recorded, not blocked.
 ## Read the record
 
 1. Open **Observe → Audit log**.
-2. Select **Commands** to see what was run, or **Terminals** to see who opened
+2. Select **Commands** to see what was run in terminals, **Sent commands** for
+   `forge nodes exec` and how each one ended, or **Terminals** to see who opened
    a terminal, where, and for how long.
 3. Narrow the list by person, node, environment, time or text.
 
@@ -58,6 +59,8 @@ forge nodes exec-history --search "systemctl restart" --since 30d
    | --- | --- |
    | **Terminal opened** (`terminal.open`) | Somebody opens a terminal |
    | **Command run in a terminal** (`terminal.command`) | Somebody runs a command that matches |
+   | **Approval needed** (`terminal.request`) | A [rule](/docs/guides/command-rules/) holds a command or shell until somebody approves it |
+   | **Break-glass used** (`terminal.break_glass`) | Somebody went past an approval in an emergency |
 
 3. Add conditions. **All** of them must hold. Each one compares a field with a
    regular expression:

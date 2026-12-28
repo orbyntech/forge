@@ -77,7 +77,7 @@ pub enum AssignmentsCmd {
         #[arg(long)]
         expires_in_minutes: Option<u32>,
         #[command(flatten)]
-        window: super::WindowArgs,
+        window: Box<super::WindowArgs>,
         /// The first argument names a group: every member gets the profile.
         #[arg(long)]
         group: bool,

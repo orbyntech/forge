@@ -2,7 +2,7 @@
 
 use forge_command_log::NewTerminal;
 use forge_core::command_log::{Outcome, SentCommand, SessionKind};
-use forge_core::{LoginGrantId, ServerId, WorkspaceId};
+use forge_core::{LoginGrantId, RemoteRequestId, ServerId, WorkspaceId};
 
 use crate::api::areas::RemoteState;
 use crate::auth::Caller;
@@ -32,6 +32,8 @@ pub(crate) struct Opened<'a> {
     pub(crate) login: &'a str,
     pub(crate) container: Option<&'a str>,
     pub(crate) login_grant: Option<LoginGrantId>,
+    /// The approval it uses.
+    pub(crate) approval: Option<RemoteRequestId>,
     /// The one command it is opened for.
     pub(crate) sent: Option<SentCommand>,
 }
@@ -62,6 +64,7 @@ impl Recording {
                 recorded: commands,
                 source_ip: caller.source_ip().map(str::to_owned),
                 login_grant: o.login_grant,
+                approval: o.approval,
                 sent: o.sent,
             })
             .await;

@@ -40,6 +40,7 @@ fn session(ws: WorkspaceId) -> TerminalSession {
         ended_at: None,
         source_ip: None,
         login_grant: None,
+        approval: None,
         sent: None,
         outcome: None,
     }
@@ -285,4 +286,37 @@ async fn an_open_terminal_fires_until_it_ends() {
     e.store.end_session(&s.id, Timestamp(9), &Outcome::default()).await.unwrap();
     e.rules.settle().await.unwrap();
     assert_eq!(e.alarms().await[0].state, AlarmState::Resolved);
+}
+
+#[tokio::test]
+async fn a_request_raises_an_alarm_without_a_rule_and_stays_until_it_is_settled() {
+    use forge_core::remote_requests::{RemoteAlarm, RemoteAlarms, RemoteEvent};
+
+    let e = env().await;
+    let alarm = RemoteAlarm {
+        event: RemoteEvent::Request,
+        key: "r1".into(),
+        workspace_id: e.ws,
+        server_id: Some(ServerId::new()),
+        user_id: UserId::new(),
+        text: "ann asks to run a command on lab-a".into(),
+    };
+    e.rules.raise(&alarm).await.unwrap();
+    e.rules.raise(&alarm).await.unwrap();
+    let made = e.store.list_rules(Some(e.ws)).await.unwrap();
+    assert_eq!((made.len(), made[0].subject.as_str()), (1, REMOTE_REQUEST), "made from the template, once");
+    assert_eq!((e.alarms().await.len(), e.alarms().await[0].state), (1, AlarmState::Firing));
+
+    // Not by time, and not by the answer to another request.
+    e.clock.0.store(60 * 24 * MIN, Ordering::SeqCst);
+    e.rules.settle().await.unwrap();
+    RemoteAlarms::settle(&e.rules, RemoteEvent::Request, e.ws, "r2", "approved").await.unwrap();
+    assert_eq!(e.alarms().await[0].state, AlarmState::Firing);
+    RemoteAlarms::settle(&e.rules, RemoteEvent::Request, e.ws, "r1", "approved").await.unwrap();
+    assert_eq!(e.alarms().await[0].state, AlarmState::Resolved);
+
+    // Somebody who switched the rule off is left alone.
+    e.store.update_rule(&AlertRule { enabled: false, revision: 2, ..made[0].clone() }).await.unwrap();
+    e.rules.raise(&RemoteAlarm { key: "r3".into(), ..alarm }).await.unwrap();
+    assert_eq!((e.alarms().await.len(), e.store.list_rules(Some(e.ws)).await.unwrap().len()), (1, 1));
 }

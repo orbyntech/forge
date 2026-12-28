@@ -1373,6 +1373,8 @@ impl Services {
             tunnels,
             remote_sessions: remote_sessions.clone(),
             logins: crate::remote_policy::logins(&platform),
+            rules: crate::remote_policy::rules(&platform),
+            approvals: crate::remote_policy::approvals(&platform),
             directory: crate::remote_policy::directory(&platform),
             authz: authz.clone(),
             command_log,

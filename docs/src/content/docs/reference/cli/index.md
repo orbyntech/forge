@@ -124,6 +124,7 @@ Anyone with root or your account on that machine can read the tokens.
 | [auth](/docs/reference/cli/auth/) | `login`, `step-up`, `logout`, `status`, `whoami`, `sessions list/revoke` | Sign-in, MFA step-up, your sessions |
 | [nodes](/docs/reference/cli/nodes/) | `list`, `get`, `tags`, `command`, `rename`, `revoke`, `enroll-token`, `metrics`, `processes`, `kill`, `priority`, `connectivity`, `logins`, `ssh`, `terminal`, `exec` | Nodes, shells and commands on them |
 | [nodes files](/docs/reference/cli/nodes-files/) | `roots`, `ls`, `stat`, `cat`, `download`, `upload`, `save`, `mkdir`, `mv`, `cp`, `rm`, `trash`, `search`, `chmod`, `chown`, `acl`, `compress`, `extract`, `archive`, `bulk`, `sftp` … | Files on nodes |
+| [nodes approvals](/docs/reference/cli/nodes-approvals/) | `exec-rules`, `requests`, `extend`, `break-glass` | Rules and approvals for commands on nodes |
 | [agents](/docs/reference/cli/agents/) | `versions` (alias `list`), `update`, `auto-update` | Agent versions and updates |
 | [jobs](/docs/reference/cli/jobs/) | `list`, `get`, `steps`, `wait`, `watch`, `cancel`, `retry` | Durable jobs |
 | [audit](/docs/reference/cli/audit/) | `list`, `export`, `verify` | The audit log |
@@ -602,6 +603,7 @@ still land here; each section moved:
 | <span id="forge-nodes"></span>`forge nodes` | [nodes](/docs/reference/cli/nodes/) |
 | <span id="forge-agents"></span>`forge agents` | [agents](/docs/reference/cli/agents/) |
 | <span id="forge-nodes-files"></span>`forge nodes files` | [nodes-files](/docs/reference/cli/nodes-files/) |
+| `forge nodes exec-rules`, `requests`, `extend`, `break-glass` | [nodes-approvals](/docs/reference/cli/nodes-approvals/) |
 | <span id="forge-jobs"></span>`forge jobs` | [jobs](/docs/reference/cli/jobs/) |
 | <span id="forge-stacks"></span>`forge stacks` | [stacks](/docs/reference/cli/stacks/) |
 | `forge projects` | [projects](/docs/reference/cli/projects/) |

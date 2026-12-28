@@ -3,8 +3,10 @@
 use std::io::{IsTerminal, Write as _};
 
 use futures::{SinkExt, StreamExt};
+use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
 
+use super::gate::refused;
 use super::session::status_of;
 use super::tty::{Input, RawMode, spawn_input};
 use super::unfinished::{LOST, notice, unfinished};
@@ -25,20 +27,16 @@ pub(super) fn check(g: &Global) -> Result<()> {
     Ok(())
 }
 
-fn general(message: &str, code: &str) -> CliError {
-    CliError::new(Exit::General, message.to_owned()).with_code(code.to_owned())
-}
-
 /// Connects the terminal to the running command until it ends; returns its
-/// exit status.
-pub(super) async fn run(ws: &mut Ws) -> Result<u32> {
+/// exit status. `first` is the frame that said it started.
+pub(super) async fn run(ws: &mut Ws, first: &Value) -> Result<u32> {
     #[cfg(windows)]
     let _ = crossterm::ansi_support::supports_ansi();
     let raw = RawMode::enable()?;
     let mut input = spawn_input();
     let mut stdout = std::io::stdout();
     let mut status = None;
-    let mut session = None;
+    let mut session = first["session"].as_str().map(str::to_owned);
 
     let ended = loop {
         tokio::select! {
@@ -53,7 +51,7 @@ pub(super) async fn run(ws: &mut Ws) -> Result<u32> {
 
                     match v["type"].as_str() {
                         Some("exit") => status = v["code"].as_u64().and_then(|c| u32::try_from(c).ok()),
-                        Some("error") => break Err(general(v["message"].as_str().unwrap_or("exec failed"), "error")),
+                        Some("error") => break Err(refused(&v)),
                         Some("closed") => break Ok(v["reason"].as_str().unwrap_or("closed").to_owned()),
                         Some("ready") => session = v["session"].as_str().map(str::to_owned),
                         Some("notice") => notice(&v, true),

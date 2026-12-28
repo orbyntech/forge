@@ -12,7 +12,7 @@ use crate::{Store, db_err};
 const SESSION: &str = "s.id AS sid, s.workspace_id, s.user_id, s.person, s.kind, s.client, s.server_id, s.server_name,
     s.login, s.container, s.service_id, s.service_name, s.environments, s.recorded, s.started_at, s.ended_at,
     s.source_ip, s.login_grant, s.sent, s.sent_length, s.sent_sha256, s.sent_truncated, s.tty,
-    s.reason, s.exit_status, s.bytes_in, s.bytes_out, s.stdin_sha256";
+    s.reason, s.exit_status, s.bytes_in, s.bytes_out, s.stdin_sha256, s.approval_id";
 
 /// A count that came from a `u64`, or 0 for a row from before migration 0030.
 fn count(r: &AnyRow, col: &str) -> DomainResult<u64> {
@@ -69,6 +69,7 @@ fn session(r: &AnyRow) -> DomainResult<TerminalSession> {
         recorded: flag(r, "recorded")?,
         source_ip: opt_text(r, "source_ip")?,
         login_grant: opt_parsed(r, "login_grant")?,
+        approval: opt_parsed(r, "approval_id")?,
         sent: sent(r)?,
         started_at: ts(r, "started_at")?,
         ended_at: opt_ts(r, "ended_at")?,
@@ -146,9 +147,9 @@ impl CommandLogRepository for Store {
         sqlx::query(
             "INSERT INTO terminal_sessions (id, workspace_id, user_id, person, kind, client, server_id, server_name,
              login, container, service_id, service_name, environments, recorded, started_at, ended_at,
-             source_ip, login_grant, sent, sent_length, sent_sha256, sent_truncated, tty)
+             source_ip, login_grant, sent, sent_length, sent_sha256, sent_truncated, tty, approval_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-             $17, $18, $19, $20, $21, $22, $23)",
+             $17, $18, $19, $20, $21, $22, $23, $24)",
         )
         .bind(&s.id)
         .bind(s.workspace_id.to_string())
@@ -173,6 +174,7 @@ impl CommandLogRepository for Store {
         .bind(s.sent.as_ref().map(|c| c.sha256.clone()))
         .bind(s.sent.as_ref().map(|c| b(c.truncated)))
         .bind(s.sent.as_ref().map(|c| b(c.tty)))
+        .bind(s.approval.map(|a| a.to_string()))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
