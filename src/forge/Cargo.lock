@@ -2384,11 +2384,13 @@ dependencies = [
 name = "forge-cli"
 version = "0.1.7"
 dependencies = [
+ "anstream",
  "anstyle-query",
  "base64 0.22.1",
  "clap",
  "clap_complete",
  "crossterm",
+ "crossterm_winapi",
  "forge-api-types",
  "forge-catalog",
  "forge-core",

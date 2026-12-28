@@ -1,6 +1,7 @@
-// Watching a recording (D-337): the button, and the dialog with the player.
+// Watching a recording (D-337): the button, and the dialog that plays it or
+// shows it as text.
 // It is fetched on the click and never before: each fetch is audited.
-import { Download, Loader2, Play } from "lucide-react";
+import { Download, FileText, Loader2, Play } from "lucide-react";
 import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
 import { useMyCapabilities } from "../../api/access";
@@ -15,6 +16,7 @@ import { FEmpty, Hint, Pill } from "../ui/forge";
 import { castName, cutText, keptUntil, parseCast } from "./cast";
 
 const Player = lazy(() => import("./Player"));
+const TextView = lazy(() => import("./TextView"));
 
 const NO_RIGHT = "Needs the right to watch recordings (remote.replay)";
 
@@ -122,6 +124,8 @@ function WatchDialog({ s, file, error, onRetry, onClose }: { s: TerminalSession;
   const where = s.container ? `${s.container} on ${s.node.name}` : `${s.login ? `${s.login}@` : ""}${s.node.name || "—"}`;
   // A command without a terminal.
   const plain = !!s.sent && !s.sent.tty;
+  // Output that came in one go is read, not watched.
+  const [asText, setAsText] = useState(plain);
   const known = error instanceof ApiError ? NOT_SHOWN[error.status] : undefined;
   const notes = [
     s.recording ? cutText(s.recording) : "",
@@ -148,9 +152,17 @@ function WatchDialog({ s, file, error, onRetry, onClose }: { s: TerminalSession;
       ) : (
         <div className="space-y-2.5">
           {cast?.events.length ? (
-            <Suspense fallback={<Skeleton rows={10} />}>
-              <Player cast={cast} plainLines={plain} />
-            </Suspense>
+            <>
+              <div className="seg" role="group" aria-label="Show as">
+                <button type="button" className={asText ? "" : "on"} aria-pressed={!asText} onClick={() => setAsText(false)}>
+                  <Play aria-hidden className="size-3.5" /> Play
+                </button>
+                <button type="button" className={asText ? "on" : ""} aria-pressed={asText} onClick={() => setAsText(true)}>
+                  <FileText aria-hidden className="size-3.5" /> Text
+                </button>
+              </div>
+              <Suspense fallback={<Skeleton rows={10} />}>{asText ? <TextView cast={cast} plainLines={plain} /> : <Player cast={cast} plainLines={plain} />}</Suspense>
+            </>
           ) : cast ? (
             <FEmpty icon={<Play className="i" />} title="Nothing to show">
               The screen showed nothing{s.ended_at ? "" : " yet"}.

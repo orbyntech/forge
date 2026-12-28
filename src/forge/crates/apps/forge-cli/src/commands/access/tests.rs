@@ -4,6 +4,7 @@
 use serde_json::json;
 
 use super::groups::{effective_path, group_body};
+use super::lookups::{Assignment, Names, named};
 use super::profiles::{duplicate_body, profile_body, publish_body};
 use super::run::{grant_body, role_id};
 use super::user_key;
@@ -76,4 +77,23 @@ fn effective_access_names_the_user_in_the_query() {
         "/api/v1/access/effective?login=bob%40example.com&scope=workspace%3Aw1"
     );
     assert_eq!(effective_path(ID, "service:s1"), format!("/api/v1/access/effective?user_id={ID}&scope=service%3As1"));
+}
+
+#[test]
+fn an_assignment_is_named_by_person_profile_and_node() {
+    let a = json!({ "id": "a1", "user_id": "u1", "group_id": null, "profile_id": "p1", "scope": { "kind": "server", "id": "n1" } });
+    let a: Assignment = serde_json::from_value(a).unwrap();
+    let names = Names {
+        users: json!([{ "id": "u1", "username": "ann" }]),
+        profiles: json!([{ "id": "p1", "name": "Operator" }]),
+        nodes: [("n1".to_owned(), "lab-a".to_owned())].into(),
+        ..Names::default()
+    };
+
+    let n = named(&a, &names);
+    assert_eq!((n.who.as_str(), n.what.as_str()), ("ann", "Operator on node lab-a"));
+
+    // Without the lists, ids.
+    let n = named(&a, &Names::default());
+    assert_eq!((n.who.as_str(), n.what.as_str()), ("u1", "p1 on node n1"));
 }

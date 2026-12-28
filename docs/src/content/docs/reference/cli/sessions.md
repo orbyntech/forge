@@ -217,7 +217,7 @@ Plays what a session showed, in your terminal, or saves it as an
 **Synopsis**
 
 ```text
-forge sessions replay [--file <FILE>] [--speed <N>] <SESSION>
+forge sessions replay [--file <FILE> | --text] [--speed <N>] [--real-time] <SESSION>
 ```
 
 **Arguments and flags**
@@ -226,7 +226,9 @@ forge sessions replay [--file <FILE>] [--speed <N>] <SESSION>
 | --- | --- | --- | --- | --- | --- |
 | `<session>` | id | — | yes | The session, from [`forge sessions history`](#forge-sessions-history) | `365286e7038834c998d3eec380bb1dc2` |
 | `--file <FILE>` | path | — | no | Writes the recording there instead of playing it. Only you can read the file | `--file session.cast` |
+| `--text` | flag | off | no | Prints everything the session showed as plain text, without playing it. Not with the other options | `--text` |
 | `--speed <N>` | number, 0.1 to 1000 | `1` | no | How many times faster it plays | `--speed 4` |
+| `--real-time` | flag | off | no | Plays as fast as it happened, with every pause | `--real-time` |
 
 **Examples**
 
@@ -234,14 +236,23 @@ forge sessions replay [--file <FILE>] [--speed <N>] <SESSION>
 # Watch a session at double speed
 forge sessions replay <session-id> --speed 2
 
+# Read it, or search in it
+forge sessions replay <session-id> --text | grep error
+
 # Keep it for another player
 forge sessions replay <session-id> --file session.cast
 ```
 
 **Output**
 
-What the session showed, with pauses of at most two seconds. With `--file` a
-line on standard error names the file.
+What the session showed. Every session plays at the same pace: about three lines
+a second, typing as it was typed, and pauses of at most one second. Output that
+came in one go takes at most 20 seconds, however long it is. `--real-time`
+keeps the original times instead.
+
+With `--text`, plain text without colours. What a program such as `top` drew
+over itself comes one after the other. With `--file` a line on standard error
+names the file.
 
 Exit codes:
 

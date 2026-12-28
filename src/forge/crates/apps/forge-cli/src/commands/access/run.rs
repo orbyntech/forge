@@ -54,7 +54,7 @@ pub enum AccessCmd {
     Effective {
         /// Username, email or id.
         user: String,
-        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>`.
+        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id|name>` or `service:<id>`.
         scope: String,
         /// List only the allowed actions.
         #[arg(long)]
@@ -120,12 +120,7 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
         }
         AccessCmd::Grant { user, role, scope, yes } => {
             let role = role_id(&role);
-
-            let scope = match scope.split_once(':') {
-                Some(("cluster", c)) => format!("cluster:{}", cluster_id(&mut api, c).await?),
-                _ => scope,
-            };
-
+            let scope = super::lookups::scope(&mut api, scope).await?;
             confirm(g, yes, &format!("Give {user} the role {role} on {scope} at {}?", t.server))?;
             let v = api.post("/api/v1/role-bindings", &grant_body(&user, &role, &scope)?).await?;
             show(g, &v, None)
