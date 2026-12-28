@@ -4,11 +4,11 @@
 // (nested or flat layout, density, column visibility and order), sortable
 // columns, pagination (10, 25, 50) and collapsible nested groups. On phones the
 // rows turn into cards (CSS, from each cell's data-label).
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Filter, GripVertical, Info, Layers, List, Search, SlidersHorizontal, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Filter, Info, Layers, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { readJsonPref, writeJsonPref } from "../../app/prefs";
 import { errorText } from "../../lib/errors";
+import { ViewMenu, plainHeader, useViewPrefs } from "./datatable-view";
 import { Pop, toneOf, type FTone } from "./forge";
 
 /** One column. `sort` gives the value to sort by; no `sort`, not sortable. */
@@ -85,30 +85,7 @@ interface DataTableProps<T> {
   sort?: string;
 }
 
-interface ViewPrefs {
-  dense: boolean;
-  grouped: boolean;
-  size: number;
-  hidden: string[];
-  order: string[];
-}
-
 const SEP = "\u0001";
-
-function useViewPrefs(key: string | undefined, init: ViewPrefs): [ViewPrefs, (p: Partial<ViewPrefs>) => void] {
-  const [v, setV] = useState<ViewPrefs>(() => {
-    if (!key) return init;
-    const saved = readJsonPref<Partial<ViewPrefs> | null>(`forge.table.${key}`, null);
-    return saved && typeof saved === "object" ? { ...init, ...saved } : init;
-  });
-  const set = (p: Partial<ViewPrefs>) =>
-    setV((cur) => {
-      const next = { ...cur, ...p };
-      if (key) writeJsonPref(`forge.table.${key}`, next);
-      return next;
-    });
-  return [v, set];
-}
 
 /** Page bounds. Nested: whole innermost groups packed up to the page size; a bigger group gets its own pages. */
 function pageBounds<T>(rows: T[], size: number, gkey: ((r: T) => string) | null): [number, number][] {
@@ -143,8 +120,6 @@ function pageBounds<T>(rows: T[], size: number, gkey: ((r: T) => string) | null)
   if (!out.length) out.push([0, 0]);
   return out;
 }
-
-const plainHeader = <T,>(c: Column<T>) => c.label ?? (typeof c.header === "string" ? c.header : c.id);
 
 /** The redesign table. See the file comment for what it does. */
 export function DataTable<T>(props: DataTableProps<T>) {
@@ -583,120 +558,3 @@ export function DataTable<T>(props: DataTableProps<T>) {
     </section>
   );
 }
-
-/** View pop-over: layout, density, and column visibility and order (order only in Flat layout). */
-function ViewMenu<T>({ columns, view, setView, grouped }: { columns: Column<T>[]; view: ViewPrefs; setView: (p: Partial<ViewPrefs>) => void; grouped: boolean }) {
-  const [drag, setDrag] = useState<string | null>(null);
-  const canOrder = !(grouped && view.grouped);
-  const order = canOrder ? view.order.filter((id) => columns.some((c) => c.id === id)).concat(columns.filter((c) => !view.order.includes(c.id)).map((c) => c.id)) : columns.map((c) => c.id);
-  const move = (id: string, to: number) => {
-    const next = order.filter((x) => x !== id);
-    next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
-    setView({ order: next });
-  };
-  const named = (id: string) => {
-    const c = columns.find((x) => x.id === id);
-    return c ? plainHeader(c) : id;
-  };
-  return (
-    <Pop
-      width={270}
-      align="end"
-      trigger={
-        <button type="button" className="fbtn" title="View: layout, density, columns">
-          <Columns3 className="i" />
-          <span>View</span>
-        </button>
-      }
-    >
-      <div className="pop-h">
-        <b>View</b>
-      </div>
-      <div className="pop-b">
-        {grouped && (
-          <div className="facet">
-            <div className="facet-h">Layout</div>
-            <div className="seg lay" style={{ width: "100%" }}>
-              <button type="button" className={view.grouped ? "on" : ""} onClick={() => setView({ grouped: true })}>
-                <Layers className="i" />
-                <span>Nested</span>
-              </button>
-              <button type="button" className={view.grouped ? "" : "on"} onClick={() => setView({ grouped: false })}>
-                <List className="i" />
-                <span>Flat</span>
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="facet">
-          <div className="facet-h">Density</div>
-          <div className="seg" style={{ width: "100%" }}>
-            <button type="button" className={view.dense ? "" : "on"} style={{ flex: 1 }} onClick={() => setView({ dense: false })}>
-              Comfortable
-            </button>
-            <button type="button" className={view.dense ? "on" : ""} style={{ flex: 1 }} onClick={() => setView({ dense: true })}>
-              Compact
-            </button>
-          </div>
-        </div>
-        <div className="facet">
-          <div className="facet-h row">
-            Columns
-            <span className="grow" />
-            {canOrder && order.some((id, i) => id !== columns[i]?.id) && (
-              <button type="button" className="linkbtn xs" onClick={() => setView({ order: columns.map((c) => c.id) })}>
-                Reset order
-              </button>
-            )}
-          </div>
-          {!canOrder && (
-            <div className="colnote">
-              <Info className="i" />
-              Switch to <b>Flat</b> to reorder columns.
-            </div>
-          )}
-          <div className={`collist ${canOrder ? "dragok" : ""}`}>
-            {order.map((id, i) => (
-              <div
-                key={id}
-                className={`colrow ${drag === id ? "dragging" : ""}`}
-                draggable={canOrder}
-                tabIndex={canOrder ? 0 : undefined}
-                aria-label={canOrder ? `${named(id)}: drag, or Alt+arrow keys, to move` : undefined}
-                onDragStart={() => setDrag(id)}
-                onDragEnd={() => setDrag(null)}
-                onDragOver={(e) => canOrder && drag && e.preventDefault()}
-                onDrop={() => drag && drag !== id && move(drag, i)}
-                onKeyDown={(e) => {
-                  if (!canOrder || !e.altKey) return;
-                  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                    e.preventDefault();
-                    move(id, e.key === "ArrowUp" ? i - 1 : i + 1);
-                  }
-                }}
-              >
-                {canOrder && (
-                  <span className="grip" aria-hidden="true">
-                    <GripVertical className="i" />
-                  </span>
-                )}
-                <label className="cbx grow">
-                  <input
-                    type="checkbox"
-                    checked={!view.hidden.includes(id)}
-                    onChange={(e) => setView({ hidden: e.target.checked ? view.hidden.filter((x) => x !== id) : [...view.hidden, id] })}
-                  />
-                  <span className="box">
-                    <Check className="i" />
-                  </span>
-                  {named(id)}
-                </label>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </Pop>
-  );
-}
-
