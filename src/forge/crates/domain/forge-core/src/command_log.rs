@@ -154,6 +154,8 @@ pub struct CommandLogFilter {
     /// Only commands sent that did not end with exit status 0, or whose
     /// result is not known. Sessions only.
     pub failed: bool,
+    /// Only those of which something can be watched. Sessions only.
+    pub recording: bool,
     /// Leave out what other commands started. Commands only.
     pub typed: bool,
     pub since: Option<Timestamp>,

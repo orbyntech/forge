@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_audit::{AuditLog, AuditSigner};
 use forge_command_log::recordings::Recordings;
 use forge_core::remote_requests::{RemoteAlarm, RemoteAlarms, RemoteEvent};
 use forge_core::{Clock, DomainResult, WorkspaceId};
@@ -25,6 +26,7 @@ impl RemoteAlarms for Silent {
 }
 
 pub(crate) fn recordings(store: Arc<Store>, dir: &Path, clock: Arc<dyn Clock>) -> Recordings {
+    let audit = AuditLog::new(store.clone(), Arc::new(AuditSigner::generate().unwrap()), clock.clone());
     let key = LocalKeyProvider::load_or_create(&dir.join("master.key")).unwrap();
 
     Recordings {
@@ -33,6 +35,7 @@ pub(crate) fn recordings(store: Arc<Store>, dir: &Path, clock: Arc<dyn Clock>) -
         known: store.clone(),
         settings: store,
         alarms: Arc::new(Silent),
+        audit: Arc::new(audit),
         clock,
     }
 }

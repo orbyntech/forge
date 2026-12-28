@@ -379,7 +379,7 @@ pub struct ApprovalTimes {
     pub use_minutes: u32,
 }
 
-/// `GET` and `PUT /remote-access/recordings` (D-337).
+/// `PUT /remote-access/recordings` (D-337).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -393,4 +393,24 @@ pub struct RecordingPolicy {
     /// Whether a session that cannot be recorded is refused or ended.
     /// Otherwise it goes on and an alarm says so.
     pub required: bool,
+    /// The space all recordings may take, in GB (1 to 10000); the oldest
+    /// are deleted to make room. Left out: as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_gb: Option<u32>,
+}
+
+/// `GET /remote-access/recordings` (D-337), and the answer to a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RecordingSettings {
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub record: RecordWhere,
+    pub keep_days: u32,
+    pub required: bool,
+    /// Absent: a server before 0.1.7, which has no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_gb: Option<u32>,
+    /// The space all recordings take, in bytes; absent when not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_bytes: Option<u64>,
 }

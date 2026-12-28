@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normPolicy } from "../../api/recordings";
 import { type Cast, castName, clock, cutText, parseCast, samePlace, shownAt, timesOf } from "./cast";
 import { Painter, type Screen } from "./painter";
-import { policyOf, policyText } from "./policy";
+import { policyOf, policyText, spaceText } from "./policy";
 
 const HEAD = '{"version":2,"width":80,"height":24,"timestamp":1700000000}';
 const file = (...lines: string[]) => [HEAD, ...lines].join("\n");
@@ -127,18 +127,28 @@ describe("words and names", () => {
 
 describe("the setting", () => {
   it("is not known when a part of it is missing or new", () => {
-    expect(normPolicy({ record: "protected", keep_days: 30, required: false })).toEqual({ record: "protected", keep_days: 30, required: false });
+    expect(normPolicy({ record: "protected", keep_days: 30, required: false })).toEqual({ record: "protected", keep_days: 30, required: false, max_gb: null, used_bytes: null });
     for (const raw of [null, {}, { record: "some", keep_days: 30, required: false }, { record: "nowhere", required: true }]) expect(normPolicy(raw)).toBeNull();
   });
 
   it("takes 1 to 365 whole days", () => {
-    expect(policyOf({ record: "everywhere", keep: " 60 ", required: true })).toEqual({ record: "everywhere", keep_days: 60, required: true });
-    for (const keep of ["", "0", "366", "1.5", "-1", "x"]) expect(policyOf({ record: "nowhere", keep, required: false })).toBe("Days to keep: 1 to 365");
+    expect(policyOf({ record: "everywhere", keep: " 60 ", max: "10", required: true })).toEqual({ record: "everywhere", keep_days: 60, required: true, max_gb: 10 });
+    for (const keep of ["", "0", "366", "1.5", "-1", "x"]) expect(policyOf({ record: "nowhere", keep, max: null, required: false })).toBe("Days to keep: 1 to 365");
+  });
+
+  it("limits the space only where the server does", () => {
+    const form = { record: "protected", keep: "30", required: false } as const;
+    expect(policyOf({ ...form, max: null })).toMatchObject({ max_gb: null });
+    for (const max of ["", "0", "10001", "2.5"]) expect(policyOf({ ...form, max })).toBe("Space: 1 to 10000 GiB");
+    const p = { record: "protected", keep_days: 30, required: false } as const;
+    expect(spaceText({ ...p, max_gb: 10, used_bytes: 1024 ** 3 })).toBe("Recordings take 1.0 GiB of 10 GiB.");
+    expect(spaceText({ ...p, max_gb: 10, used_bytes: null })).toBe("Recordings may take 10 GiB.");
+    expect(spaceText({ ...p, max_gb: null, used_bytes: null })).toBe("");
   });
 
   it("says what is recorded and what happens without it", () => {
-    expect(policyText({ record: "protected", keep_days: 30, required: false })).toBe("Shells are recorded on nodes of protected environments and kept for 30 days. A shell that cannot be recorded goes on, and an alarm says so.");
-    expect(policyText({ record: "everywhere", keep_days: 1, required: true })).toBe("Every shell is recorded and kept for 1 day. A shell that cannot be recorded is refused, or ended.");
-    expect(policyText({ record: "nowhere", keep_days: 7, required: true })).toMatch(/^Shells are not recorded\./);
+    expect(policyText({ record: "protected", keep_days: 30, required: false, max_gb: 10 })).toBe("Shells are recorded on nodes of protected environments and kept for 30 days. A shell that cannot be recorded goes on, and an alarm says so.");
+    expect(policyText({ record: "everywhere", keep_days: 1, required: true, max_gb: 10 })).toBe("Every shell is recorded and kept for 1 day. A shell that cannot be recorded is refused, or ended.");
+    expect(policyText({ record: "nowhere", keep_days: 7, required: true, max_gb: 10 })).toMatch(/^Shells are not recorded\./);
   });
 });

@@ -13,6 +13,14 @@ pub const RECORDING_SETTING: &str = "remote_access.recordings";
 pub const MOST_RECORDED: u64 = 20 * 1024 * 1024;
 /// The most output kept of one command whose rule says to keep it.
 pub const MOST_OUTPUT: u64 = 256 * 1024;
+/// The space all recordings may take, in GB, until somebody changes it.
+const DEFAULT_MAX_GB: u32 = 10;
+/// The most that can be set.
+const LARGEST_MAX_GB: u32 = 10_000;
+
+const fn default_max_gb() -> u32 {
+    DEFAULT_MAX_GB
+}
 
 /// Which shells are recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,11 +56,15 @@ pub struct RecordingPolicy {
     pub keep_days: u32,
     /// Whether a shell that cannot be recorded is refused.
     pub required: bool,
+    /// The space all recordings may take, in GB; the oldest make room.
+    /// Settings saved before 0.1.7 do not have it.
+    #[serde(default = "default_max_gb")]
+    pub max_gb: u32,
 }
 
 impl Default for RecordingPolicy {
     fn default() -> Self {
-        Self { record: RecordWhere::Protected, keep_days: 30, required: false }
+        Self { record: RecordWhere::Protected, keep_days: 30, required: false, max_gb: DEFAULT_MAX_GB }
     }
 }
 
@@ -62,7 +74,17 @@ impl RecordingPolicy {
             return Err(DomainError::Invalid("keep_days: 1 to 365".into()));
         }
 
+        if !(1..=LARGEST_MAX_GB).contains(&self.max_gb) {
+            return Err(DomainError::Invalid(format!("max_gb: 1 to {LARGEST_MAX_GB}")));
+        }
+
         Ok(self)
+    }
+
+    /// The space all recordings may take, in bytes.
+    #[must_use]
+    pub const fn max_bytes(self) -> u64 {
+        self.max_gb as u64 * 1024 * 1024 * 1024
     }
 }
 
@@ -136,6 +158,9 @@ pub trait RecordingRepository: Send + Sync + std::fmt::Debug {
 
     /// Those whose time passed.
     async fn expired_recordings(&self, now: Timestamp) -> DomainResult<Vec<String>>;
+
+    /// At most `limit` that have ended, those that ended first in front.
+    async fn oldest_recordings(&self, limit: u32) -> DomainResult<Vec<TerminalRecording>>;
 
     async fn remove_recording(&self, session: &str) -> DomainResult<()>;
 }

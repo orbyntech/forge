@@ -45,6 +45,7 @@ export function SentCommands({ filter: given, places, go }: TabProps) {
         />
         <Filters filter={filter} go={go} seen={rows} oneKind>
           <Switch checked={!!filter.failed} onChange={(failed) => go({ ...filter, failed })} label={<span className="text-xs">Only failed or not known</span>} title="Commands that did not end with exit status 0, or whose exit status did not come back" />
+          <Switch checked={!!filter.recording} onChange={(recording) => go({ ...filter, recording })} label={<span className="text-xs">Only with kept output</span>} title="Commands whose output is kept, by a command rule or because they ran in a terminal" />
         </Filters>
       </div>
       {blocked ?? (

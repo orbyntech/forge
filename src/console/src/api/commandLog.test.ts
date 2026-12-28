@@ -11,11 +11,11 @@ describe("command log search", () => {
   });
 
   it("sends the filters under the server's names", () => {
-    const f = { q: " rm ", person: "u1", node: "n1", env: "e1", kind: "exec", session: "s1", started: true, failed: true, range: "1h" } as const;
+    const f = { q: " rm ", person: "u1", node: "n1", env: "e1", kind: "exec", session: "s1", started: true, failed: true, recording: true, range: "1h" } as const;
     const p = new URLSearchParams(commandLogParams("commands", f, "9:c1", 3_600_005));
     expect(Object.fromEntries(p)).toEqual({ limit: "100", since: "5", user: "u1", server: "n1", environment: "e1", kind: "exec", session: "s1", q: "rm", started: "true", before: "9:c1" });
     const s = new URLSearchParams(commandLogParams("sessions", f));
-    expect([s.get("q"), s.get("failed"), s.has("started")]).toEqual(["rm", "true", false]);
+    expect([s.get("q"), s.get("failed"), s.get("recording"), s.has("started")]).toEqual(["rm", "true", "true", false]);
   });
 });
 

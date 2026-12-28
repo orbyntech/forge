@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use forge_command_log::recordings::{NewRecording, Recordings};
+use forge_core::ports::AuditRepository;
 use forge_core::remote::TermSize;
-use forge_core::terminal_recordings::{RecordingCut, TerminalRecording};
+use forge_core::terminal_recordings::{RecordingCut, RecordingPolicy, TerminalRecording};
 use forge_core::*;
 use forge_store::Store;
 
@@ -27,6 +28,7 @@ impl Clock for At {
 struct Env {
     recordings: Recordings,
     clock: Arc<At>,
+    store: Arc<Store>,
     _dir: tempfile::TempDir,
 }
 
@@ -34,9 +36,9 @@ async fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open_sqlite(&dir.path().join("forge.db")).await.unwrap());
     let clock = Arc::new(At(AtomicI64::new(1_000)));
-    let recordings = common::recordings(store, dir.path(), clock.clone());
+    let recordings = common::recordings(store.clone(), dir.path(), clock.clone());
 
-    Env { recordings, clock, _dir: dir }
+    Env { recordings, clock, store, _dir: dir }
 }
 
 fn new(session: &str, most: u64) -> NewRecording {
@@ -144,4 +146,100 @@ async fn a_crash_keeps_what_was_written_and_time_deletes_it() {
     assert!(!file.exists());
     assert!(e.recordings.of(&["a".repeat(32)]).await.unwrap().is_empty());
     drop(tape);
+}
+
+#[tokio::test]
+async fn text_is_packed_and_files_from_before_still_play() {
+    let e = env().await;
+    let mut tape = e.recordings.start(new("a", 1 << 20)).await.unwrap();
+    let line = b"2026-01-01T00:00:00Z shop INFO request served in 12 ms\r\n".repeat(400);
+    tape.output(&line);
+    drop(tape);
+    let r = e.ended("a").await;
+    let file = e.recordings.folder.join(format!("{}.rec", "a".repeat(32)));
+    let on_disk = std::fs::metadata(&file).unwrap().len();
+    assert!(on_disk * 10 < r.bytes, "{on_disk} of {}", r.bytes);
+    assert_eq!(e.recordings.used().await.unwrap(), on_disk);
+    assert_eq!(e.recordings.read(&r.session).await.unwrap().1.matches("request served").count(), 400);
+
+    // As 0.1.6 wrote it: encrypted, not packed.
+    let old = ["{\"version\":2}\n", "[0.0,\"o\",\"before\"]\n"];
+    let sealed: Vec<String> = (0..)
+        .zip(old)
+        .map(|(i, t)| e.recordings.envelope.seal(t.as_bytes(), &format!("terminal-recording:{}:{i}", r.session)))
+        .map(Result::unwrap)
+        .collect();
+    std::fs::write(&file, sealed.join("\n") + "\n").unwrap();
+    assert_eq!(e.recordings.read(&r.session).await.unwrap().1, old.concat());
+}
+
+#[tokio::test]
+async fn the_oldest_make_room_and_the_audit_log_says_so() {
+    let e = env().await;
+    assert_eq!(e.recordings.used().await.unwrap(), 0, "no folder yet");
+    let file = |s: &str| e.recordings.folder.join(format!("{}.rec", s.repeat(32)));
+
+    // "d" is the oldest, and still runs.
+    let open = e.recordings.start(new("d", 10)).await.unwrap();
+
+    for (at, s) in [(2_000, "b"), (3_000, "a"), (4_000, "c")] {
+        e.clock.0.store(at, Ordering::SeqCst);
+        drop(e.recordings.start(new(s, 10)).await.unwrap());
+        e.ended(s).await;
+    }
+
+    // Holes in the files: they take no space on the test's disk.
+    for s in ["a", "b", "c", "d"] {
+        std::fs::OpenOptions::new().write(true).open(file(s)).unwrap().set_len(600 << 20).unwrap();
+    }
+
+    assert_eq!(e.recordings.make_room().await.unwrap().removed, 0, "10 GB at first");
+    let policy = RecordingPolicy { max_gb: 1, ..RecordingPolicy::default() };
+    e.recordings.set_policy(policy).await.unwrap();
+    let made = e.recordings.make_room().await.unwrap();
+    assert_eq!((made.removed, made.bytes, made.ended_until), (3, 1800 << 20, Some(Timestamp(4_000))));
+    assert_eq!(["a", "b", "c", "d"].map(|s| file(s).exists()), [false, false, false, true]);
+    assert!(e.recordings.of(&["b".repeat(32)]).await.unwrap().is_empty());
+
+    let entry = e.store.last_entry().await.unwrap().unwrap();
+    assert_eq!((entry.action.as_str(), &entry.details["removed"]), ("terminal.recordings.removed", &3.into()));
+    assert_eq!(e.recordings.make_room().await.unwrap().removed, 0);
+    assert_eq!(e.store.last_entry().await.unwrap().unwrap().seq, entry.seq, "nothing removed, nothing said");
+    drop(open);
+}
+
+#[tokio::test]
+async fn room_is_made_from_the_oldest_until_it_fits() {
+    let e = env().await;
+
+    for (at, s) in [(2_000, "b"), (3_000, "a")] {
+        e.clock.0.store(at, Ordering::SeqCst);
+        drop(e.recordings.start(new(s, 10)).await.unwrap());
+        e.ended(s).await;
+        let file = e.recordings.folder.join(format!("{}.rec", s.repeat(32)));
+        std::fs::OpenOptions::new().write(true).open(file).unwrap().set_len(600 << 20).unwrap();
+    }
+
+    let policy = RecordingPolicy { max_gb: 1, ..RecordingPolicy::default() };
+    e.recordings.set_policy(policy).await.unwrap();
+    assert_eq!(e.recordings.make_room().await.unwrap().removed, 1);
+    assert!(e.recordings.of(&["b".repeat(32)]).await.unwrap().is_empty(), "it ended first");
+    assert_eq!(e.recordings.of(&["a".repeat(32)]).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_setting_from_before_gets_the_usual_limit() {
+    let e = env().await;
+    let old = r#"{"record":"everywhere","keep_days":60,"required":true}"#;
+    e.recordings
+        .settings
+        .put_setting(forge_core::terminal_recordings::RECORDING_SETTING, old, Timestamp(1))
+        .await
+        .unwrap();
+    let policy = e.recordings.policy().await.unwrap();
+    assert_eq!((policy.keep_days, policy.max_gb), (60, 10));
+
+    for max_gb in [0, 10_001] {
+        assert!(e.recordings.set_policy(RecordingPolicy { max_gb, ..policy }).await.is_err());
+    }
 }
