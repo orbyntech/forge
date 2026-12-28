@@ -69,6 +69,7 @@ mod jobs_list;
 mod live_events;
 mod log_signals;
 mod login_challenge;
+mod login_grants;
 mod mcp;
 mod names;
 mod native_login;

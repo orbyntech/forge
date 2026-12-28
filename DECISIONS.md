@@ -2321,3 +2321,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `container.exec` joins the MFA guardrail. File operations read `sudo`, cron, systemd, sign-in and library-loading files on Linux nodes but never change them, whatever the role; `.ssh` is protected in every folder. A terminal, a single command and a container shell start only after their audit entry is stored.
 **Why.** A shell in many containers is root on the node, so it deserves the same check as a terminal. What is written to the system folders runs as root later, without a trace; a terminal records it as a command.
 **Notes.** The list is in `forge-core/src/files/system_paths.rs`; the server and the agent both check it. It does not apply inside containers.
+
+## D-333 Login grants say who may use which account on a node
+
+**Status.** In force. Extends D-078 and D-100.
+**Decision.** `terminal.open` says who may connect to a node; a login grant narrows it to accounts on a scope, for a person or group, with an optional command list and expiry. The server checks it when a terminal opens, per command, on every recheck and for tunnels to the SSH port. A wildcard never covers accounts the agent reports as privileged. Updated installations start in a mode that only reports; new ones enforce.
+**Why.** Every operator could be `root` everywhere. Grants are data in `forge-remote-policy`, not Cedar, because accounts are strings a node reports, not entities.
+**Notes.** Reports come from `sudo -l` and the groups; a node that says nothing counts as fully privileged.

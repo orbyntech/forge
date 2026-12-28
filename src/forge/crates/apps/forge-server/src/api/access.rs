@@ -46,7 +46,12 @@ use crate::error::{ApiError, ApiResult};
 /// hold. "Over" lets a server-only action such as `container.manage` be
 /// granted at an environment or cluster by someone who holds it there (#13).
 pub(crate) async fn missing(caller: &Caller, actions: &[Action], scope: &EntityRef) -> Vec<Action> {
-    let held = caller.holds_over(actions, scope).await;
+    // No role holds `remote.break_glass`, so whoever hands out login grants
+    // may hand it out too (D-336).
+    let asked: Vec<Action> =
+        actions.iter().map(|a| if *a == Action::RemoteBreakGlass { Action::RemoteGrant } else { *a }).collect();
+    let held = caller.holds_over(&asked, scope).await;
+
     actions.iter().zip(held).filter(|(_, ok)| !ok).map(|(a, _)| *a).collect()
 }
 
@@ -655,9 +660,11 @@ pub async fn delete_group(
 
 /// `PUT /access/groups/{id}/members/{user_id}`: needs `user.manage` on the
 /// workspace, an MFA-verified session, and every action the group holds at
-/// every scope it is assigned (the escalation guard).
+/// every scope it is assigned (the escalation guard), `remote.grant`
+/// included where the group has login grants.
 pub async fn add_member(
     State(state): State<AccessState>,
+    State(remote): State<super::areas::RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
     Path((id, user_id)): Path<(GroupId, UserId)>,
@@ -694,6 +701,7 @@ pub async fn add_member(
         }
     }
 
+    super::remote_access::may_hand_out_group(&remote, &caller, id).await?;
     let added = forge_identity::access::add_member(state.deps(), id, user.id).await?;
     if added {
         caller

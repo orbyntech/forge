@@ -41,6 +41,7 @@ pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
 pub mod registry_login;
+mod remote_policy;
 pub mod remote_ports;
 pub mod request_origin;
 pub mod service_adopt;

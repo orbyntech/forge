@@ -3,6 +3,7 @@
 mod connectivity;
 mod enroll_tokens;
 pub mod files;
+mod login_grants;
 mod node_extra;
 mod run;
 mod telemetry;
@@ -11,6 +12,7 @@ mod telemetry;
 mod tests;
 
 pub use enroll_tokens::*;
+pub use login_grants::*;
 pub use node_extra::*;
 pub use run::*;
 use telemetry::*;

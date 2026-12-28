@@ -122,6 +122,7 @@ impl AgentShell {
             caller: &self.caller,
             action: Action::ContainerExec,
             server_id: self.server_id,
+            login: None,
         };
 
         let (bytes_in, bytes_out, reason, end) = match self.state.container_shells.open(&request).await {

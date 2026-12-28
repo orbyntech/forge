@@ -5,6 +5,7 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use forge_core::login_grants::LoginUse;
 use forge_core::remote::TermSize;
 use forge_core::{Action, ServerId};
 use serde::{Deserialize, Serialize};
@@ -162,15 +163,16 @@ pub async fn container_shell(
         }
     };
 
-    let tq = TerminalQuery { login, cols: q.cols, rows: q.rows };
-    let (workspace, endpoint) = prepare(&state, &caller, id, &tq, Action::ContainerExec).await?;
+    let ask = Ask { login: &login, action: Action::ContainerExec, want: LoginUse::Shell };
+    let Prepared { workspace, endpoint, grant } = prepare(&state, &caller, id, &ask).await?;
     let session = Session {
         state,
         caller,
         server_id: id,
         workspace,
         endpoint,
-        login: tq.login,
+        login,
+        grant,
         size,
         client,
         container: Some(container_id),
@@ -214,15 +216,15 @@ pub async fn container_shell_check(
         }
     };
 
-    let tq = TerminalQuery { login, cols: q.cols, rows: q.rows };
-    let (_, endpoint) = prepare(&state, &caller, id, &tq, Action::ContainerExec).await?;
+    let ask = Ask { login: &login, action: Action::ContainerExec, want: LoginUse::Shell };
+    let Prepared { endpoint, .. } = prepare(&state, &caller, id, &ask).await?;
 
     Ok(Json(ShellCheck {
         ok: true,
         path: "ssh",
         host: Some(endpoint.host),
         port: Some(endpoint.port),
-        login: Some(tq.login),
+        login: Some(login),
     }))
 }
 
@@ -242,24 +244,39 @@ pub async fn exec(
     }
 
     let client = client_kind(&caller, &headers)?;
-    let (workspace, endpoint) = prepare(&state, &caller, id, &q, Action::TerminalOpen).await?;
+
+    // The command comes later and is checked then.
+    let ask = Ask { login: &q.login, action: Action::TerminalOpen, want: LoginUse::Undecided };
+    let Prepared { workspace, endpoint, grant } = prepare(&state, &caller, id, &ask).await?;
     let size = TermSize { cols: q.cols, rows: q.rows }.clamped();
+    let login = q.login;
     let session =
-        Session { state, caller, server_id: id, workspace, endpoint, login: q.login, size, client, container: None };
+        Session { state, caller, server_id: id, workspace, endpoint, login, grant, size, client, container: None };
 
     Ok(ws.max_message_size(1024 * 1024).on_upgrade(move |socket| session.run_exec(socket)))
 }
 
-/// `GET /servers/{id}/terminal/check?login=`: the same checks as opening a
-/// terminal, as plain JSON. Browsers hide why a WebSocket upgrade failed, so
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckQuery {
+    pub login: String,
+    /// The check is for one command, which is checked when it is sent.
+    #[serde(default)]
+    pub exec: bool,
+}
+
+/// `GET /servers/{id}/terminal/check?login=&exec=`: the same checks as
+/// opening a terminal or running a command, as plain JSON. Browsers hide why a WebSocket upgrade failed, so
 /// the console calls this first to show the real reason (and to prompt for
 /// step-up MFA).
 pub async fn check(
     State(state): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
-    Query(q): Query<TerminalQuery>,
+    Query(q): Query<CheckQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let (_, endpoint) = prepare(&state, &caller, id, &q, Action::TerminalOpen).await?;
+    let want = if q.exec { LoginUse::Undecided } else { LoginUse::Shell };
+    let ask = Ask { login: &q.login, action: Action::TerminalOpen, want };
+    let Prepared { endpoint, .. } = prepare(&state, &caller, id, &ask).await?;
+
     Ok(Json(json!({ "ok": true, "host": endpoint.host, "port": endpoint.port })))
 }

@@ -4,11 +4,13 @@ use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
 use forge_core::command_log::SessionKind;
+use forge_core::login_grants::LoginUse;
 use forge_core::model::SessionKind as SignInKind;
 use forge_core::model::SshEndpoint;
 use forge_core::remote::{RemoteAuth, RemoteTarget, ShellReader, ShellWriter, TermSize};
-use forge_core::{Action, ServerId};
+use forge_core::{Action, LoginGrantId, ServerId};
 use forge_identity::IdentityService;
+use forge_remote_policy::Login;
 use serde::Serialize;
 use serde_json::json;
 
@@ -27,6 +29,9 @@ pub(crate) struct Session {
     pub(crate) workspace: forge_core::WorkspaceId,
     pub(crate) endpoint: SshEndpoint,
     pub(crate) login: String,
+    /// The login grant that covers the account; `None` while grants only
+    /// report and none does.
+    pub(crate) grant: Option<LoginGrantId>,
     pub(crate) size: TermSize,
     /// `console` or `cli`.
     pub(crate) client: &'static str,
@@ -47,11 +52,16 @@ enum Ending<'a> {
     Closed { reason: &'static str },
 }
 
-/// Ends a session that never started, because nothing would show it did.
-pub(crate) async fn refuse_unaudited(socket: &mut WebSocket, e: &ApiError) {
-    for frame in [Ending::Error { message: &e.message }, Ending::Closed { reason: "not_audited" }] {
+/// Ends a session that never started.
+async fn end_unstarted(socket: &mut WebSocket, e: &ApiError, reason: &'static str) {
+    for frame in [Ending::Error { message: &e.message }, Ending::Closed { reason }] {
         let _ = send_status(socket, audit_value(&frame)).await;
     }
+}
+
+/// Ends a session that never started, because nothing would show it did.
+pub(crate) async fn refuse_unaudited(socket: &mut WebSocket, e: &ApiError) {
+    end_unstarted(socket, e, "not_audited").await;
 }
 
 /// Cookie sessions prove the console with a CSRF token in the first frame
@@ -109,14 +119,22 @@ pub(crate) struct Recheck<'a> {
     pub(crate) caller: &'a Caller,
     pub(crate) action: Action,
     pub(crate) server_id: ServerId,
+    /// The account and what it is used for; `None` for a container shell
+    /// through the agent, which uses no account.
+    pub(crate) login: Option<Login<'a>>,
 }
 
 impl Recheck<'_> {
     /// Whether the sign-in session still exists and still allows the
-    /// session's action (`terminal.open` or `container.exec`).
+    /// session's action (`terminal.open` or `container.exec`), and a login
+    /// grant still covers the account.
     pub(crate) async fn still_allowed(&self) -> bool {
         self.state.sign_ins.still_signed_in(&self.caller.session.session, self.caller.sign_in()).await
             && self.caller.can(self.action, EntityRef::server(self.server_id)).await
+            && match &self.login {
+                Some(login) => self.state.logins.still(login).await,
+                None => true,
+            }
     }
 }
 
@@ -125,8 +143,18 @@ impl Session {
         authenticate(&self.caller, socket).await
     }
 
-    pub(crate) fn recheck(&self) -> Recheck<'_> {
-        Recheck { state: &self.state, caller: &self.caller, action: self.action(), server_id: self.server_id }
+    fn wanted<'a>(&'a self, want: LoginUse<'a>) -> Login<'a> {
+        Login { user: self.caller.session.user.id, server: self.server_id, account: &self.login, want }
+    }
+
+    pub(crate) fn recheck<'a>(&'a self, want: LoginUse<'a>) -> Recheck<'a> {
+        Recheck {
+            state: &self.state,
+            caller: &self.caller,
+            action: self.action(),
+            server_id: self.server_id,
+            login: Some(self.wanted(want)),
+        }
     }
 
     /// The action this session keeps needing: `container.exec` for a
@@ -175,7 +203,7 @@ impl Session {
         let resource = EntityRef::server(self.server_id);
         let mut details = json!({
             "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
-            "client": self.client, "session": reg.id,
+            "client": self.client, "session": reg.id, "login_grant": self.grant,
         });
 
         if let Some(c) = &self.container {
@@ -196,7 +224,7 @@ impl Session {
                     return;
                 }
 
-                relay(&mut socket, reader, writer, &self.recheck(), &mut reg.revoked).await
+                relay(&mut socket, reader, writer, &self.recheck(LoginUse::Shell), &mut reg.revoked).await
             }
             Err(e) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;
@@ -266,18 +294,25 @@ impl Session {
         // The command comes next.
         let command = match tokio::time::timeout(AUTH_TIMEOUT, socket.recv()).await {
             Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Control>(&t) {
-                Ok(Control::Exec { argv, command }) => exec_command(argv, command),
+                Ok(Control::Exec { argv, command, tty }) => exec_command(argv, command).map(|c| (c, tty)),
                 _ => Err("the first frame must be {\"type\":\"exec\",…}"),
             },
             _ => Err("no command received"),
         };
 
-        let command = match command {
+        let (command, tty) = match command {
             Ok(c) => c,
             Err(m) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": m})).await;
                 return;
             }
+        };
+
+        let wanted = self.wanted(LoginUse::Command(&command));
+
+        let grant = match granted(&self.state, &self.caller, &wanted, Action::TerminalOpen).await {
+            Ok(grant) => grant,
+            Err(e) => return end_unstarted(&mut socket, &e, crate::error_codes::LOGIN_NOT_GRANTED).await,
         };
 
         let mut reg = self.register("exec");
@@ -289,7 +324,7 @@ impl Session {
         let shown: String = command.chars().take(1000).collect();
         let details = json!({
             "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
-            "client": self.client, "session": reg.id, "command": shown,
+            "client": self.client, "session": reg.id, "command": shown, "login_grant": grant, "tty": tty,
         });
         let audited = self
             .caller
@@ -300,13 +335,19 @@ impl Session {
             return refuse_unaudited(&mut socket, &e).await;
         }
 
-        let opened = match self.remote(&reg.id).await {
-            Ok(remote) => match remote.exec_stream(&command).await {
-                Ok((reader, writer)) => Ok((remote, reader, writer)),
-                Err(e) => Err(e),
-            },
-            Err(e) => Err(e),
+        let opened = async {
+            let remote = self.remote(&reg.id).await?;
+
+            let (reader, writer) = if tty {
+                remote.exec_tty("xterm-256color", self.size, &command).await?
+            } else {
+                remote.exec_stream(&command).await?
+            };
+
+            Ok::<_, forge_core::DomainError>((remote, reader, writer))
         };
+
+        let opened = opened.await;
 
         let (status, bytes_in, bytes_out, reason) = match opened {
             Ok((_remote, reader, writer)) => {
@@ -315,7 +356,8 @@ impl Session {
                     return;
                 }
 
-                relay_exec(&mut socket, reader, writer, &self.recheck(), &mut reg.revoked).await
+                relay_exec(&mut socket, reader, writer, &self.recheck(LoginUse::Command(&command)), &mut reg.revoked)
+                    .await
             }
             Err(e) => {
                 let _ = send_status(&mut socket, json!({"type": "error", "message": e.to_string()})).await;

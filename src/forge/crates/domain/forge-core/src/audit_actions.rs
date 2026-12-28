@@ -380,6 +380,12 @@ pub const TENANT_CREATE: &str = "tenant.create";
 pub const TERMINAL_EXEC: &str = "terminal.exec";
 /// `terminal.exec_close`.
 pub const TERMINAL_EXEC_CLOSE: &str = "terminal.exec_close";
+/// `remote.login_grant.create`.
+pub const REMOTE_LOGIN_GRANT_CREATE: &str = "remote.login_grant.create";
+/// `remote.login_grant.delete`.
+pub const REMOTE_LOGIN_GRANT_DELETE: &str = "remote.login_grant.delete";
+/// `remote.login_policy.update`.
+pub const REMOTE_LOGIN_POLICY_UPDATE: &str = "remote.login_policy.update";
 /// `terminal.revoke`.
 pub const TERMINAL_REVOKE: &str = "terminal.revoke";
 /// `user.create`.

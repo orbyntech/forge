@@ -56,6 +56,11 @@ pub struct Remote {
     pub links: Arc<TunnelLinks>,
     /// Open browser terminals and container shells.
     pub remote_sessions: RemoteSessions,
+    /// Which accounts people may use on nodes (D-333).
+    pub logins: Arc<forge_remote_policy::LoginPolicy>,
+    /// Names of people, groups and places.
+    pub directory: Arc<forge_remote_policy::Directory>,
+    pub authz: Arc<dyn forge_core::ports::Authorizer>,
     /// The record of terminals and their commands (D-325).
     pub command_log: Arc<forge_command_log::CommandLog>,
     /// Docker endpoints on the nodes.

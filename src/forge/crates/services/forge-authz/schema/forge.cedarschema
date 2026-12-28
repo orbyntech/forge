@@ -224,6 +224,29 @@ namespace Forge {
   action "terminal.open" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
 
+  // Controlled remote commands (D-333 to D-337). `terminal.open` says who may
+  // connect; these say who narrows, approves and reads it. Login grants,
+  // windows and command rules are data, not policies.
+  action "remote.grant" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+
+  action "remote.rules" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace], context: RequestContext };
+
+  action "remote.approve" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+
+  // In no role: an administrator gives it to named people with a profile.
+  action "remote.break_glass"
+    appliesTo { principal: [User], resource: [Workspace, Cluster, Environment, Server], context: RequestContext };
+
+  action "remote.history" in ["role:platform_admin", "role:workspace_admin", "role:auditor"]
+    appliesTo { principal: [User], resource: [Platform, Workspace], context: RequestContext };
+
+  // A recording shows what was on the screen, secrets included.
+  action "remote.replay" in ["role:platform_admin", "role:workspace_admin"]
+    appliesTo { principal: [User], resource: [Workspace], context: RequestContext };
+
   // Service: deploy, start, stop and restart one service only (#13).
   action "deploy" in ["role:platform_admin", "role:workspace_admin", "role:operator", "role:developer"]
     appliesTo { principal: [User], resource: [Environment, Cluster, Service], context: RequestContext };

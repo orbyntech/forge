@@ -139,6 +139,9 @@ pub(crate) async fn relay_exec(
                         input_open = false;
                         let _ = writer.eof().await;
                     }
+                    Ok(Control::Resize { cols, rows }) => {
+                        let _ = writer.resize(TermSize { cols, rows }).await;
+                    }
                     Ok(Control::Ping { t }) => {
                         let _ = send_status(socket, json!({"type": "pong", "t": t})).await;
                     }

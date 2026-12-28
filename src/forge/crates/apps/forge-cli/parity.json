@@ -161,6 +161,12 @@
     "PUT /api/v1/servers/{id}/files/uploads/{upload}": "forge nodes files upload",
     "POST /api/v1/servers/{id}/files/uploads/{upload}/commit": "forge nodes files upload",
     "GET /api/v1/servers/{id}/logins": "forge nodes logins",
+    "GET /api/v1/remote-access/login-grants": "forge nodes login-grants list",
+    "POST /api/v1/remote-access/login-grants": "forge nodes login-grants add",
+    "DELETE /api/v1/remote-access/login-grants/{id}": "forge nodes login-grants remove",
+    "GET /api/v1/remote-access/login-policy": "forge nodes login-grants findings",
+    "PUT /api/v1/remote-access/login-policy": "forge nodes login-grants enforce / forge nodes login-grants report-only",
+    "GET /api/v1/remote-access/access": "forge nodes access",
     "GET /api/v1/servers/{id}/metrics": "forge nodes metrics <node>",
     "GET /api/v1/servers/{id}/history": "forge nodes history <node>",
     "GET /api/v1/servers/{id}/report": "forge nodes report <node>",
@@ -627,6 +633,9 @@
       "from": "--hours",
       "to": "--hours"
     },
+    "GET /api/v1/remote-access/access": {
+      "server": "--node"
+    },
     "GET /api/v1/servers/{id}/exec": {
       "cols": "taken from your terminal size",
       "rows": "taken from your terminal size"
@@ -637,8 +646,7 @@
     },
     "GET /api/v1/servers/{id}/terminal/check": {
       "_command": "forge nodes terminal",
-      "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "exec": "set by `forge nodes exec`"
     },
     "GET /api/v1/servers/{id}/files/acl": {
       "path": "positional <path> argument"

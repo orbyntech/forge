@@ -5,9 +5,9 @@
 //! offer a choice on **Connect terminal**; `PUT` (server.manage, audited)
 //! replaces the saved ones. `POST /servers/{id}/terminal-account`
 //! (server.command, MFA, audited) has the node's root helper create a
-//! terminal account and saves it. Opening a terminal still authorizes the
-//! chosen login as before (`terminal.open`, MFA); this list is a convenience,
-//! not a grant.
+//! terminal account and saves it; one with `sudo` also needs `remote.grant`.
+//! This list is a convenience: which accounts a person may use is decided by
+//! `terminal.open` (MFA) and their login grants (D-333).
 
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ use forge_proto::messages::TerminalAccount;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::areas::NodesState;
+use crate::api::areas::{NodesState, RemoteState};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -123,11 +123,19 @@ pub struct CreateAccount {
 /// node's login list.
 pub async fn create_account(
     State(state): State<NodesState>,
+    State(remote): State<RemoteState>,
     caller: Caller,
     Path(id): Path<ServerId>,
     Json(req): Json<CreateAccount>,
 ) -> ApiResult<Json<Value>> {
     caller.authorize(Action::ServerCommand, EntityRef::server(id)).await?;
+
+    // An account with `sudo` is root in practice, so making one needs what
+    // giving root out needs (D-333).
+    if req.sudo {
+        caller.authorize(Action::RemoteGrant, EntityRef::server(id)).await?;
+    }
+
     let node = state.servers.get_server(id).await.map_err(|_| ApiError::not_found("node not found"))?;
     let name = req.name.trim().to_owned();
     if !valid_account_name(&name) {
@@ -176,6 +184,11 @@ pub async fn create_account(
             json!({ "name": name, "sudo": req.sudo, "created": created }),
         )
         .await;
+
+    // Only somebody who may hand out logins gets this one for making it.
+    if caller.can(Action::RemoteGrant, target.clone()).await {
+        super::remote_access::grant_created(&remote, &caller, id, &name).await?;
+    }
 
     if let Some(before) = save_login(state.logins.as_ref(), id, &name, state.clock.now()).await? {
         let mut after = before.clone();

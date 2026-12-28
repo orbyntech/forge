@@ -2729,6 +2729,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-remote-policy"
+version = "0.1.5"
+dependencies = [
+ "async-trait",
+ "forge-core",
+ "forge-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-rules"
 version = "0.1.5"
 dependencies = [
@@ -2797,6 +2811,7 @@ dependencies = [
  "forge-proto",
  "forge-registry",
  "forge-remote",
+ "forge-remote-policy",
  "forge-rules",
  "forge-sdk",
  "forge-secrets",

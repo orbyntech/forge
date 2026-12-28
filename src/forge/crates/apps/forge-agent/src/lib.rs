@@ -45,6 +45,7 @@ pub mod link;
 pub mod pins;
 pub mod policy;
 mod private_file;
+pub mod privileged_accounts;
 pub mod progress;
 pub mod service;
 pub mod ssh_principals;

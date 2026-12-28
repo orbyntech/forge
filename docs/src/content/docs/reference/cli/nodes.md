@@ -43,6 +43,13 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes kill`](#forge-nodes-kill) | Ends a process, or a process and its descendants |
 | [`forge nodes priority`](#forge-nodes-priority) | Changes a process's priority |
 | [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers, or shows every link |
+| [`forge nodes access`](#forge-nodes-access) | Shows where a person may connect, and with which accounts |
+| [`forge nodes login-grants list`](#forge-nodes-login-grants-list) | Lists who may use which account where |
+| [`forge nodes login-grants add`](#forge-nodes-login-grants-add) | Lets a person or group use accounts on nodes |
+| [`forge nodes login-grants remove`](#forge-nodes-login-grants-remove) | Takes a login grant away |
+| [`forge nodes login-grants findings`](#forge-nodes-login-grants-findings) | Lists the logins that enforcing would refuse |
+| [`forge nodes login-grants enforce`](#forge-nodes-login-grants-enforce) | Refuses logins that no grant covers |
+| [`forge nodes login-grants report-only`](#forge-nodes-login-grants-report-only) | Goes back to only reporting them |
 | [`forge nodes logins`](#forge-nodes-logins) | Lists the OS logins Forge may use on a node |
 | [`forge nodes ssh`](#forge-nodes-ssh) | Shows a node's SSH endpoint and pinned host key |
 | [`forge nodes terminal`](#forge-nodes-terminal) | Opens an interactive shell on a node |
@@ -1851,6 +1858,232 @@ Exit codes:
 [Monitor nodes](/docs/guides/node-monitoring/#check-connectivity-between-nodes),
 [Clusters](/docs/concepts/clusters/).
 
+### forge nodes access
+
+Shows the nodes a person may connect to and the accounts their
+[login grants](/docs/guides/node-access/) give there. Your own access needs no
+permission; somebody else's needs `user.manage` on the workspace.
+
+**Synopsis**
+
+```text
+forge nodes access [--user <USER>] [--node <NODE>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--user <USER>` | user name, e-mail or id | you | no | Whose access to show | `--user alice` |
+| `--node <NODE>` | node id, host name or display name | every node | no | Only this node | `--node web-01` |
+
+**Examples**
+
+```sh
+# Where may I connect?
+forge nodes access
+
+# What may somebody else do on one node?
+forge nodes access --user <user-name> --node <node>
+```
+
+**Output**
+
+A table with the node, accounts, default account, allowed commands (`any`
+without a limit), and whether a shell and SSH port tunnels are allowed. While
+grants only report, a line on stderr says that every account still works. With
+`-o json`: `{user, enforced, nodes: [{node, accounts, default_account,
+commands, shell, ssh_tunnel}]}`.
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `4`: you asked about somebody else without `user.manage`.
+- `6`: no such person or node.
+
+### forge nodes login-grants list
+
+Lists the login grants at scopes where you have `user.manage`, and your own.
+
+**Synopsis**
+
+```text
+forge nodes login-grants list
+```
+
+**Examples**
+
+```sh
+forge nodes login-grants list
+```
+
+**Output**
+
+A table with the id, who it is for, where it holds, the accounts, the default
+account, the allowed commands, SSH port tunnels and the expiry.
+
+Exit codes: `0` success, `3` not signed in.
+
+### forge nodes login-grants add
+
+Lets a person, service account or access group use accounts on nodes. Needs
+`remote.grant` where the grant holds and an MFA-verified session when the
+server requires MFA. Audited as `remote.login_grant.create`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants add (--user <USER> | --group <GROUP>)
+    [--node <NODE> | --environment <ENVIRONMENT> | --cluster <CLUSTER>]
+    [-a <ACCOUNT>]... [--any-account] [--default-account <ACCOUNT>]
+    [--command <COMMAND>]... [--ssh-tunnel] [--expires-in <DURATION>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--user <USER>` | user name, e-mail or id | — | this or `--group` | The person or service account | `--user alice` |
+| `--group <GROUP>` | group name or id | — | this or `--user` | The access group | `--group web` |
+| `--node <NODE>` | node id, host name or display name | every node | no | Only on this node | `--node web-01` |
+| `--environment <ENVIRONMENT>` | environment id or name | every node | no | Only on nodes of this environment | `--environment staging` |
+| `--cluster <CLUSTER>` | cluster id, name or abbreviation | every node | no | Only on nodes of this cluster | `--cluster eu` |
+| `-a`, `--account <ACCOUNT>` | string, repeatable | — | one of `--account`, `--any-account`, `--ssh-tunnel` | An account they may use | `-a deploy` |
+| `--any-account` | flag | off | no | Every other account of the node too, except privileged ones | `--any-account` |
+| `--default-account <ACCOUNT>` | string | — | no | The account used without `--login` | `--default-account deploy` |
+| `--command <COMMAND>` | string, repeatable | any command | no | Only this exact command, and no shell | `--command uptime` |
+| `--ssh-tunnel` | flag | off | no | Tunnels to the node's SSH port too | `--ssh-tunnel` |
+| `--expires-in <DURATION>` | `30m`, `8h`, `30d` | never | no | When the grant ends | `--expires-in 8h` |
+
+**Examples**
+
+```sh
+# The ordinary accounts of an environment, for a group
+forge nodes login-grants add --group <group-name> --environment <environment-name> --any-account
+
+# root on one node until tonight
+forge nodes login-grants add --user <user-name> --node <node> --account root --expires-in 8h
+```
+
+**Output**
+
+The new grant as one row, or as the grant object with `-o json`.
+
+Exit codes:
+
+- `0`: the grant was added.
+- `2`: a wrong combination, such as `--ssh-tunnel` with `--command`.
+- `4`: you lack `remote.grant` there.
+- `5`: an MFA-verified session is needed.
+- `6`: no such person, group or place.
+
+### forge nodes login-grants remove
+
+Takes a login grant away. Needs `user.manage` where the grant holds. Sessions
+that need it end within seconds. Audited as `remote.login_grant.delete`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants remove [--yes] <ID>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<id>` | grant id | — | yes | The grant, from `forge nodes login-grants list` | `<grant-id>` |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants remove <grant-id>
+```
+
+Exit codes: `0` removed, `4` you lack `user.manage` there, `6` no such grant.
+
+### forge nodes login-grants findings
+
+While grants only report: the logins that enforcing would refuse, with the
+person, node, account, reason and how often. Needs `user.manage` on the
+workspace.
+
+**Synopsis**
+
+```text
+forge nodes login-grants findings
+```
+
+**Examples**
+
+```sh
+forge nodes login-grants findings
+```
+
+**Output**
+
+One row for each combination. The reason is `account_not_granted`,
+`privileged_account`, `account_unknown`, `command_not_listed`, `no_shell` or
+`no_ssh_tunnel`. Nothing is collected while grants are enforced.
+
+Exit codes: `0` success, `4` you lack `user.manage`.
+
+### forge nodes login-grants enforce
+
+Refuses every login that no grant covers, from now on. Needs `remote.grant` on
+the workspace and an MFA-verified session when the server requires MFA. The
+question before it says how many kinds of login seen so far would stop
+working. Audited as `remote.login_policy.update`.
+
+**Synopsis**
+
+```text
+forge nodes login-grants enforce [--yes]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants enforce
+```
+
+Exit codes: `0` enforced, `4` you lack `remote.grant`, `5` an MFA-verified
+session is needed.
+
+### forge nodes login-grants report-only
+
+Stops refusing logins without a grant and lists them instead. Same rights as
+[`enforce`](#forge-nodes-login-grants-enforce).
+
+**Synopsis**
+
+```text
+forge nodes login-grants report-only [--yes]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `--yes` | flag | off | no | Does not ask for confirmation | `--yes` |
+
+**Examples**
+
+```sh
+forge nodes login-grants report-only
+```
+
+Exit codes: `0` changed, `4` you lack `remote.grant`, `5` an MFA-verified
+session is needed.
+
 ### forge nodes logins
 
 Lists the OS logins saved for the node. The console offers them when you
@@ -1870,8 +2103,10 @@ forge nodes logins <NODE>
 | `<node>` | node id, host name or display name | — | yes | The node whose saved logins you want | `web-01` |
 
 :::note
-The list is a convenience, not a grant. Opening a session still needs
-`terminal.open` on the node, and the account must exist on the node. To
+The list is a convenience, not a grant. Opening a session needs
+`terminal.open` on the node and, once enforced, a
+[login grant](/docs/guides/node-access/) for the account, which must exist on
+the node. To
 change the list, see [Browser terminal (SSH)](/docs/guides/terminal/#open-a-terminal).
 :::
 
@@ -2000,7 +2235,7 @@ forge nodes terminal [-l <LOGIN>] <NODE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node to open a shell on | `web-01` |
-| `-l`, `--login <LOGIN>` | string | the node's first saved login, else `root` | no | The OS account to log in as. 1 to 32 letters, digits, `_`, `-` or `.`. The account must exist on the node | `--login deploy` |
+| `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account to log in as. 1 to 32 letters, digits, `_`, `-` or `.`. The account must exist on the node | `--login deploy` |
 
 How it works:
 
@@ -2063,15 +2298,15 @@ Exit codes:
 
 ### forge nodes exec
 
-Runs one command on the node without a terminal, with stdout and stderr
-kept apart. Needs `terminal.open` on the node (**Operator** or higher) and
+Runs one command on the node, with stdout and stderr kept apart. With `--tty`
+the command gets a terminal instead, for programs such as `top` or `vim`. Needs `terminal.open` on the node (**Operator** or higher) and
 an MFA-verified session when the server requires MFA. Audited as
 `terminal.exec` and `terminal.exec_close`.
 
 **Synopsis**
 
 ```text
-forge nodes exec [-l <LOGIN>] [--shell] [--propagate-exit-code] <NODE> -- <ARGV>...
+forge nodes exec [-l <LOGIN>] [--shell] [-t] [--propagate-exit-code] <NODE> -- <ARGV>...
 ```
 
 **Arguments and flags**
@@ -2080,8 +2315,9 @@ forge nodes exec [-l <LOGIN>] [--shell] [--propagate-exit-code] <NODE> -- <ARGV>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | node id, host name or display name | — | yes | The node that runs the command | `web-01` |
 | `<argv>` | words after `--` | — | yes | The command and its arguments. Each word is quoted for the remote POSIX shell on its own, so it reaches the command unchanged | `-- systemctl status nginx` |
-| `-l`, `--login <LOGIN>` | string | the node's first saved login, else `root` | no | The OS account that runs the command | `--login deploy` |
+| `-l`, `--login <LOGIN>` | string | your grant's default account, else the node's first saved login you may use, else `root` | no | The OS account that runs the command | `--login deploy` |
 | `--shell` | flag | off | no | Joins the words with spaces and sends them as one shell command line, so pipes, `&&`, redirections and `$VARS` work | `--shell -- 'df -h \| grep /var'` |
+| `-t`, `--tty` | flag | off | no | Gives the command a terminal of your window's size. Needs a terminal on both ends and does not work with `-o json`. Output and errors arrive as one stream | `-t -- top` |
 | `--propagate-exit-code` | flag | off | no | Exits with the remote command's status. Without it, `forge` exits `0` once the command ran and prints a non-zero status on stderr | `--propagate-exit-code` |
 
 How it works:
@@ -2113,6 +2349,9 @@ forge nodes exec <node> -- uptime
 
 # Run a pipeline as a given login
 forge nodes exec <node> --login <login> --shell -- 'journalctl -u nginx --since -1h | tail -n 50'
+
+# Use a full-screen program
+forge nodes exec <node> --tty -- top
 
 # Pass a secret on stdin instead of the command line
 printf '%s' "$DB_PASSWORD" | forge nodes exec <node> -- sh -c 'cat > /etc/myapp/db-password'

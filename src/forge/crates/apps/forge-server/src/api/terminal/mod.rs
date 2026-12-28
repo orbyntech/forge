@@ -7,7 +7,7 @@
 //!   — WebSocket: a shell inside a container (`container.exec`, D-100).
 //!
 //! Security: `terminal.open` is authorized on the server (MFA guardrail in
-//! Cedar). Changing the endpoint or pinned host key needs `server.command`
+//! Cedar), and a login grant must cover the account and the command (D-333). Changing the endpoint or pinned host key needs `server.command`
 //! (MFA) and is refused when the host or key belongs to another node or the
 //! node's own agent reports other host keys. A terminal closes after
 //! [`MAX_LIFETIME`], or within [`RECHECK`] of its sign-in session ending or
@@ -48,6 +48,7 @@ use super::{containers, sites};
 
 mod agent_shell;
 mod container;
+mod granted;
 mod open;
 mod reach;
 mod recording;
@@ -57,6 +58,7 @@ mod ssh;
 
 pub(crate) use agent_shell::*;
 pub use container::*;
+pub(crate) use granted::granted;
 pub use open::*;
 pub use reach::PlatformReach;
 pub(crate) use recording::*;

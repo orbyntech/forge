@@ -1372,6 +1372,9 @@ impl Services {
             links,
             tunnels,
             remote_sessions: remote_sessions.clone(),
+            logins: crate::remote_policy::logins(&platform),
+            directory: crate::remote_policy::directory(&platform),
+            authz: authz.clone(),
             command_log,
             docker: docker.clone(),
             container_shells: Arc::new(forge_remote::container_exec::ContainerShells::new(

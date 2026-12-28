@@ -277,6 +277,7 @@ impl HelperRequest {
             Self::ConfirmUpdate {}
                 | Self::ServerPins { .. }
                 | Self::LoginAccounts {}
+                | Self::PrivilegedAccounts {}
                 | Self::Capabilities {}
                 | Self::ContainerState { .. }
                 | Self::HealthCheck { .. }

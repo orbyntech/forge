@@ -259,14 +259,15 @@ async fn ssh_is_used_only_with_an_explicit_login() {
     };
     let old = add("linux");
     h.app.state.store.create_server(&old).await.unwrap();
-    h.app.state.store.put_facts(old.id, &json!({ "os": "linux" }), h.app.state.clock.now()).await.unwrap();
+    let facts = json!({ "os": "linux", "ssh_principals": true });
+    h.app.state.store.put_facts(old.id, &facts, h.app.state.clock.now()).await.unwrap();
     let (s, e) = admin.get(&format!("/api/v1/servers/{}/containers/web-1/shell/check", old.id)).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
     assert_eq!(e["title"], "agent_update_required", "{e}");
     assert!(!e.to_string().contains("terminal account"), "{e}");
 
     // With `login=` it is the SSH path (this node has no SSH endpoint).
-    let (s, e) = admin.get(&format!("/api/v1/servers/{}/containers/web-1/shell/check?login=forgeops", old.id)).await;
+    let (s, e) = admin.get(&format!("/api/v1/servers/{}/containers/web-1/shell/check?login=root", old.id)).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
     assert!(e.to_string().contains("SSH"), "{e}");
 

@@ -40,6 +40,7 @@ forge-rules.workspace = true
 forge-secrets.workspace = true
 forge-identity.workspace = true
 forge-remote.workspace = true
+forge-remote-policy.workspace = true
 forge-ingress.workspace = true
 forge-stacks.workspace = true
 forge-plugin-host.workspace = true

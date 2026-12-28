@@ -1234,7 +1234,7 @@ adds the account to the node's saved logins. Linux nodes only.
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | string | required | 1–32 characters of `a-z`, `0-9`, `_` and `-`, starting with a letter or `_`. Not a reserved system name (`root`, `nobody`, `forge-agent`, `daemon`, `bin`, `sys`, `sync`, `games`, `man`, `lp`, `mail`, `news`, `uucp`, `proxy`, `www-data`, `backup`, `list`, `irc`, `gnats`, `sshd`, `messagebus`, `admin`, `adm`, `sudo`, `wheel`, `docker`, `polkitd`, `halt`, `shutdown`, `operator`) and not starting with `systemd-`. Leading and trailing spaces are trimmed |
-| `sudo` | boolean | `false` | `true` writes `/etc/sudoers.d/forge-<name>` with `<name> ALL=(ALL:ALL) NOPASSWD: ALL`, checked with `visudo -c`; `false` removes that file when Forge wrote it |
+| `sudo` | boolean | `false` | Needs `remote.grant` too. `true` writes `/etc/sudoers.d/forge-<name>` with `<name> ALL=(ALL:ALL) NOPASSWD: ALL`, checked with `visudo -c`; `false` removes that file when Forge wrote it |
 
 Unknown fields are refused. Example:
 
@@ -1262,7 +1262,8 @@ Unknown fields are refused. Example:
 Audited as `server.terminal_account.create` with `name`, `sudo` and
 `created`. When the node refuses, the entry has the outcome `failure` and an
 `error`. When the saved list changes, a `server.logins.update` entry with
-`from` and `to` follows. The node runs the command kind `terminal_account`,
+`from` and `to` follows. A caller with `remote.grant` also gets a login grant
+for the account on this node, unless they may use it already. The node runs the command kind `terminal_account`,
 which is in the agent's default allowlist.
 
 Forge also saves logins without this endpoint, audited as
@@ -3344,14 +3345,37 @@ actions on them return `409`.
 | PUT | `/servers/{id}/ssh` | `server.manage` + `server.command` (MFA) — `{host, port, host_key_fingerprint}`; `400` when the key or `host:port` belongs to another node, the host is another node's agent address, or the node's agent reports other host keys |
 | GET | `/ssh/ca` | signed in — the SSH user-CA public key |
 | GET (WebSocket) | `/servers/{id}/terminal?login=&cols=&rows=` | `terminal.open` (MFA). Console (cookie): first frame `{"type":"auth","csrf":…}`. CLI (bearer token in the `Authorization` header, never the URL): no `auth` frame. Binary frames carry keystrokes/output; text frames `resize`, `ping` → `ready` (with `session`), `pong`, `error`, `closed` (with `reason`, `revoked` when ended through `/terminal-sessions`) |
-| GET (WebSocket) | `/servers/{id}/exec?login=` | `terminal.open` (MFA). One command without a terminal. First frame (after `auth` for cookies) `{"type":"exec","argv":[…]}` (each argument quoted for the POSIX shell) or `{"type":"exec","command":"…"}` (a shell command line), at most 64 KiB. Output: binary frames whose first byte is `1` (stdout) or `2` (stderr). Input: binary frames are stdin, `{"type":"eof"}` ends it. Status: `{"type":"exit","code":n}` (128 + signal when killed), then `closed`. Audited as `terminal.exec` with the command (first 1,000 characters) and `terminal.exec_close` with the status |
-| GET | `/servers/{id}/terminal/check?login=` | Same checks as opening a terminal, as JSON (`403 step_up_required`, `409` no SSH endpoint, …). The console and the CLI call it first because a failed upgrade hides the reason |
+| GET (WebSocket) | `/servers/{id}/exec?login=` | `terminal.open` (MFA). One command without a terminal. First frame (after `auth` for cookies) `{"type":"exec","argv":[…]}` (each argument quoted for the POSIX shell) or `{"type":"exec","command":"…"}` (a shell command line), at most 64 KiB. With `"tty": true` it runs on a terminal of the size in `cols` and `rows` (query): everything arrives as stdout, and `{"type":"resize","cols":…,"rows":…}` changes the size. Output: binary frames whose first byte is `1` (stdout) or `2` (stderr). Input: binary frames are stdin, `{"type":"eof"}` ends it. Status: `{"type":"exit","code":n}` (128 + signal when killed), then `closed`. Audited as `terminal.exec` with the command (first 1,000 characters) and `terminal.exec_close` with the status |
+| GET | `/servers/{id}/terminal/check?login=&exec=` | Same checks as opening a terminal, or with `exec=true` as running a command, as JSON (`403 step_up_required`, `403 login_not_granted`, `409` no SSH endpoint, …). The console and the CLI call it first because a failed upgrade hides the reason |
 | GET | `/terminal-sessions` | signed in — your open terminal and exec sessions `{sessions: [{id, user, server_id, login, kind, client, started_at}]}`; `?all=true` lists everyone's and needs `user.manage` |
 | POST | `/terminal-sessions/{id}/revoke` | the session's owner, or `user.manage` — ends it within a second (`closed`, reason `revoked`). Others get `404`. Audited as `terminal.revoke` |
 
 A terminal or exec request that carries both a bearer token and a session
 cookie is refused with `400`. Sessions live in the server process: a server
 restart ends them, and the list shows sessions of this server only.
+
+### Login grants
+
+Which accounts a person may use on a node
+([Control access to nodes](/docs/guides/node-access/)). Once enforced, a
+terminal, an exec, a container shell over SSH and a tunnel to the SSH port
+without a grant answer `403` `login_not_granted`, audited as a denial.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/remote-access/login-grants` | signed in — the grants at scopes where you have `user.manage`, and your own |
+| POST | `/remote-access/login-grants` | `remote.grant` on the scope (MFA) — `{user \| group, scope, accounts, any_account, default_account?, commands, ssh_tunnel, expires_in_minutes?}` → `201`. `user` is an id, user name or e-mail, `group` an id or name, `scope` is `workspace:<id>`, `cluster:<id>`, `environment:<id>` or `server:<id>`. At most 50 accounts and 50 commands. Audited as `remote.login_grant.create` |
+| DELETE | `/remote-access/login-grants/{id}` | `user.manage` on the scope → `204`. Audited as `remote.login_grant.delete` |
+| GET | `/remote-access/login-policy` | `user.manage` on the workspace — `{mode, findings}`. `mode` is `report` or `enforce`; `findings` are the logins that enforcing would refuse: `{user, node, account, reason, count, first_at, last_at}`, at most 500 |
+| PUT | `/remote-access/login-policy` | `remote.grant` on the workspace (MFA) — `{mode}`. Enforcing clears the findings. Audited as `remote.login_policy.update` |
+| GET | `/remote-access/access?user=&server=` | signed in for yourself, `user.manage` on the workspace for somebody else — `{user, enforced, nodes: [{node, accounts, default_account, commands, shell, ssh_tunnel}]}`: the nodes with `terminal.open` and what the grants give there |
+
+**Grant fields:** `id`, `grantee` and `scope` (`{kind, id, name}`),
+`accounts`, `any_account`, `default_account`, `commands`, `ssh_tunnel`,
+`expires_at` (epoch ms or `null`), `expired`, `created_by`, `created_at`.
+
+Adding a person to an access group also needs `remote.grant` wherever the
+group has login grants.
 
 ### Command log
 

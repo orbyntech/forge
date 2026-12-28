@@ -29,6 +29,7 @@ pub mod ingress;
 pub mod log_formats;
 pub mod log_signals;
 pub mod log_text;
+pub mod login_grants;
 pub mod logs;
 pub mod mail;
 pub mod mail_brand;

@@ -25,6 +25,15 @@ A deploy is refused with `node_lacks` when a node does not have a Docker
 network or an address the service names. It used to fail on that node, after
 other nodes had changed. Update the agents to have addresses checked too.
 
+## Login grants say who may use which account
+
+Forge now knows which accounts a person may use on a node. After this update
+grants only report, so nobody loses access: Forge lists the logins that no
+grant covers. Add the grants you want, then
+[turn enforcement on](/docs/guides/node-access/#turn-it-on-after-an-update).
+Creating a terminal account with `sudo` now needs `remote.grant` besides
+`server.command`, which leaves it to administrators.
+
 ## Container shells need MFA
 
 `container.exec` now needs an MFA-verified session, like a terminal on the

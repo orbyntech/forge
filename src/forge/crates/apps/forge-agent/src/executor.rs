@@ -165,6 +165,9 @@ impl LocalExecutor {
                 Ok(json!({
                 // Accounts the browser terminal can log in as (D-078).
                 "login_accounts": login_accounts().await,
+                // Those that are root in practice (D-333); absent when the
+                // helper does not say.
+                "privileged_accounts": privileged_accounts().await,
                 "hostname": sysinfo::System::host_name(),
                 "os": std::env::consts::OS,
                 "os_version": sysinfo::System::long_os_version(),
@@ -301,6 +304,17 @@ async fn login_accounts() -> Vec<String> {
         Some(list) if r.ok => list,
         _ => crate::terminal_accounts::gather_unprivileged(),
     }
+}
+
+/// The accounts that are root in practice, from the helper. `None`: unknown.
+async fn privileged_accounts() -> Option<Value> {
+    if !cfg!(unix) {
+        return None;
+    }
+
+    let r = crate::helper::call(&HelperRequest::PrivilegedAccounts {}, Duration::from_secs(30)).await;
+
+    r.data.filter(|_| r.ok)
 }
 
 /// What the helper can do, asked once per fact collection: container

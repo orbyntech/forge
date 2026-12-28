@@ -122,6 +122,8 @@ pub fn keep(v: &Value) -> Value {
         "ssh_tunnel",
         // Accounts the terminal can log in as (D-078).
         "login_accounts",
+        // Those that are root in practice (D-333).
+        "privileged_accounts",
         // IPv4 interface addresses (remote-access gateways, D-092).
         "interfaces",
         // Container shells through the agent and its helper (D-114).

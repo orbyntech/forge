@@ -103,4 +103,6 @@ typed_id!(
     LogSignalId,
     /// Saved SQL query on the analytics store (D-297).
     AnalyticsQueryId,
+    /// Which accounts a person may use on which nodes (D-333).
+    LoginGrantId,
 );

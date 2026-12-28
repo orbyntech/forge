@@ -4,10 +4,12 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use forge_core::login_grants::LoginUse;
 use forge_core::model::SessionKind;
 use forge_core::model::SshEndpoint;
 use forge_core::remote::TermSize;
-use forge_core::{Action, ServerId};
+use forge_core::{Action, LoginGrantId, ServerId, WorkspaceId};
+use forge_remote_policy::Login;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -36,10 +38,23 @@ pub(crate) const fn default_rows() -> u32 {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Control {
-    Auth { csrf: String },
-    Resize { cols: u32, rows: u32 },
-    Ping { t: Option<f64> },
-    Exec { argv: Option<Vec<String>>, command: Option<String> },
+    Auth {
+        csrf: String,
+    },
+    Resize {
+        cols: u32,
+        rows: u32,
+    },
+    Ping {
+        t: Option<f64>,
+    },
+    Exec {
+        argv: Option<Vec<String>>,
+        command: Option<String>,
+        /// Run it on a pseudo-terminal of the size in the query.
+        #[serde(default)]
+        tty: bool,
+    },
     Eof,
 }
 
@@ -94,31 +109,50 @@ pub async fn open(
     }
 
     let client = client_kind(&caller, &headers)?;
-    let (workspace, endpoint) = prepare(&state, &caller, id, &q, Action::TerminalOpen).await?;
+    let ask = Ask { login: &q.login, action: Action::TerminalOpen, want: LoginUse::Shell };
+    let Prepared { workspace, endpoint, grant } = prepare(&state, &caller, id, &ask).await?;
     let size = TermSize { cols: q.cols, rows: q.rows }.clamped();
+    let login = q.login;
     let session =
-        Session { state, caller, server_id: id, workspace, endpoint, login: q.login, size, client, container: None };
+        Session { state, caller, server_id: id, workspace, endpoint, login, grant, size, client, container: None };
 
     Ok(ws.max_message_size(256 * 1024).on_upgrade(move |socket| session.run(socket)))
 }
 
-/// Checks and resolves what a session needs: a valid login, `action` on the
-/// node (`terminal.open`, or `container.exec` for a container shell), root
-/// only on node-bound nodes, and the node's SSH endpoint.
-pub(crate) async fn prepare(
-    state: &Remote,
-    caller: &Caller,
-    id: ServerId,
-    q: &TerminalQuery,
-    action: Action,
-) -> ApiResult<(forge_core::WorkspaceId, SshEndpoint)> {
-    if !valid_login(&q.login) {
+/// What somebody asks to open on a node.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ask<'a> {
+    pub(crate) login: &'a str,
+    /// `terminal.open`, or `container.exec` for a container shell.
+    pub(crate) action: Action,
+    pub(crate) want: LoginUse<'a>,
+}
+
+/// What a session on a node needs.
+#[derive(Debug)]
+pub(crate) struct Prepared {
+    pub(crate) workspace: WorkspaceId,
+    pub(crate) endpoint: SshEndpoint,
+    /// The login grant that covers the account.
+    pub(crate) grant: Option<LoginGrantId>,
+}
+
+/// Checks and resolves what a session needs: a valid login, the action on
+/// the node, a login grant for the account, root only on node-bound nodes,
+/// and the node's SSH endpoint.
+pub(crate) async fn prepare(state: &Remote, caller: &Caller, id: ServerId, ask: &Ask<'_>) -> ApiResult<Prepared> {
+    let Ask { login, action, want } = *ask;
+
+    if !valid_login(login) {
         return Err(ApiError::bad_request("invalid login name"));
     }
 
     caller.authorize(action, EntityRef::server(id)).await?;
+    let server = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
+    let wanted = Login { user: caller.session.user.id, server: id, account: login, want };
+    let grant = granted(state, caller, &wanted, action).await?;
 
-    if privileged_login(&q.login) && !state.nodes.node_bound(id).await {
+    if privileged_login(login) && !state.nodes.node_bound(id).await {
         caller
             .audit_denied(
                 action.as_str(),
@@ -134,14 +168,12 @@ pub(crate) async fn prepare(
         ));
     }
 
-    let server = state.nodes.node(id).await.map_err(|_| ApiError::not_found("server not found"))?;
-
     let endpoint = match state.nodes.endpoint(id).await? {
         Some(e) => e,
         None => auto_endpoint(state, caller, &server).await?,
     };
 
-    Ok((server.workspace_id, endpoint))
+    Ok(Prepared { workspace: server.workspace_id, endpoint, grant })
 }
 
 /// Nodes enrolled with the installer (not onboarded over SSH) have no SSH

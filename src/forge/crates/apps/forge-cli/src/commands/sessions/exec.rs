@@ -1,13 +1,15 @@
-//! `forge nodes exec`: one command on a node, without a terminal.
+//! `forge nodes exec`: one command on a node.
 
 use std::io::{IsTerminal, Write as _};
 
+use clap::Args;
 use futures::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::session::{pick_login, precheck, status_of};
+use super::session::{exec_precheck, pick_login, status_of};
 use crate::error::{CliError, Exit, Result};
 use crate::out;
 use crate::support::lookup::enc;
@@ -17,32 +19,92 @@ use crate::{Global, connect, target};
 /// Largest output kept for `--output json`.
 const MAX_JSON_OUTPUT: usize = 16 * 1024 * 1024;
 
-/// `forge nodes exec`: one command, no terminal; stdout and stderr apart.
-pub async fn exec(
-    g: &Global,
-    node: &str,
-    login: Option<String>,
-    shell: bool,
-    propagate: bool,
-    argv: Vec<String>,
-) -> Result<()> {
-    if argv.is_empty() {
+#[derive(Args, Debug)]
+pub struct ExecArgs {
+    pub node: String,
+    /// OS login. Default: your login grant's default account, else the
+    /// node's first saved login you may use, else root.
+    #[arg(long, short = 'l')]
+    pub login: Option<String>,
+    /// Run the words as one shell command line (pipes, `$VARS`) instead of an argument list.
+    #[arg(long)]
+    pub shell: bool,
+    /// Give the command a terminal, for programs such as `top`, `vim` or `sudo` with a password.
+    #[arg(long, short = 't')]
+    pub tty: bool,
+    /// Exit with the remote command's status (default: 0 once it ran; the status is printed).
+    #[arg(long)]
+    pub propagate_exit_code: bool,
+    /// The command and its arguments.
+    #[arg(last = true, required = true)]
+    pub argv: Vec<String>,
+}
+
+/// The first frame: the command, as words or as one shell line.
+#[derive(Debug, Serialize)]
+struct ExecFrame<'a> {
+    r#type: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    argv: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    tty: bool,
+}
+
+fn exec_frame(a: &ExecArgs) -> ExecFrame<'_> {
+    ExecFrame {
+        r#type: "exec",
+        argv: (!a.shell).then_some(&a.argv),
+        command: a.shell.then(|| a.argv.join(" ")),
+        tty: a.tty,
+    }
+}
+
+/// Prints a status other than 0, or ends the CLI with it.
+pub(super) fn finish(status: u32, propagate: bool) {
+    if status == 0 {
+        return;
+    }
+
+    if propagate {
+        crate::exit(i32::try_from(status.min(255)).unwrap_or(255));
+    }
+
+    crate::errln!("forge: the remote command exited with status {status}");
+}
+
+/// `forge nodes exec`: one command; stdout and stderr apart unless it gets
+/// a terminal.
+pub async fn exec(g: &Global, a: ExecArgs) -> Result<()> {
+    if a.argv.is_empty() {
         return Err(CliError::usage("name the command after `--`, e.g. `forge nodes exec web-01 -- uptime`"));
+    }
+
+    if a.tty {
+        super::exec_tty::check(g)?;
     }
 
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
-    let n = resolve_node(&mut api, node).await?;
+    let n = resolve_node(&mut api, &a.node).await?;
     let id = n["id"].as_str().unwrap_or_default().to_owned();
-    let login = pick_login(&mut api, &id, login).await?;
-    precheck(&mut api, &id, &login).await?;
-    let mut ws = open_ws(&mut api, &t, &format!("/api/v1/servers/{id}/exec?login={}", enc(&login))).await?;
-    let first =
-        if shell { json!({"type": "exec", "command": argv.join(" ")}) } else { json!({"type": "exec", "argv": argv}) };
-    ws.send(Message::Text(first.to_string().into()))
+    let login = pick_login(&mut api, &id, a.login.clone()).await?;
+    exec_precheck(&mut api, &id, &login).await?;
+    let (cols, rows) = super::tty::term_size();
+    let path = format!("/api/v1/servers/{id}/exec?login={}&cols={cols}&rows={rows}", enc(&login));
+    let mut ws = open_ws(&mut api, &t, &path).await?;
+    ws.send(Message::Text(serde_json::to_string(&exec_frame(&a))?.into()))
         .await
         .map_err(|e| CliError::new(Exit::Transport, e.to_string()))?;
 
+    if a.tty {
+        finish(super::exec_tty::run(&mut ws).await?, a.propagate_exit_code);
+
+        return Ok(());
+    }
+
+    let propagate = a.propagate_exit_code;
     let json_mode = g.output.is_machine();
     let (mut out_buf, mut err_buf) = (Vec::new(), Vec::new());
     let mut code: Option<u32> = None;
@@ -154,12 +216,12 @@ pub async fn exec(
             }),
             None,
         );
-    } else if status != 0 && !propagate {
-        crate::errln!("forge: the remote command exited with status {status}");
-    }
 
-    if propagate && status != 0 {
-        crate::exit(i32::try_from(status.min(255)).unwrap_or(255));
+        if propagate {
+            finish(status, true);
+        }
+    } else {
+        finish(status, propagate);
     }
 
     Ok(())
