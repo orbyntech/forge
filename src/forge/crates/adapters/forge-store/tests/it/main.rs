@@ -22,6 +22,7 @@ mod job_resolution;
 mod jobs;
 mod log_signals;
 mod migrations;
+mod node_environments;
 mod notifications;
 mod observations;
 mod permissions;

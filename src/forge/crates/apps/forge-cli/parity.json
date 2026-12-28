@@ -616,6 +616,7 @@
     "GET /api/v1/command-log/sessions": {
       "server": "--node",
       "q": "--search",
+      "recording": "--with-recording",
       "started": "only read by /command-log/commands",
       "before": "followed until the requested page is covered"
     },
@@ -623,6 +624,7 @@
       "server": "--node",
       "q": "--search",
       "failed": "only read by /command-log/sessions",
+      "recording": "only read by /command-log/sessions",
       "before": "followed until the requested page is covered"
     },
     "GET /api/v1/files/grants": {

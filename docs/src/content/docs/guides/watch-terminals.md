@@ -26,7 +26,9 @@ Commands are recorded, not blocked.
 2. Select **Commands** to see what was run in terminals, **Sent commands** for
    `forge nodes exec` and how each one ended, or **Terminals** to see who opened
    a terminal, where, and for how long.
-3. Narrow the list by person, node, environment, time or text.
+3. Narrow the list by person, node, environment, time or text. Under
+   **Terminals**, turn on **Only with a recording** to see what you can
+   [watch](#watch-a-recording).
 
 Commands that a script or another command started are hidden. Turn on
 **Include commands started by scripts** to see what a script did.
@@ -69,9 +71,10 @@ service is called `sshd` on some systems.
 ## Watch a recording
 
 Forge records what a shell shows on nodes where something of a
-[protected environment](/docs/guides/project-explorer/) runs. A recorded shell
-starts with **This session is recorded**. Recordings are for shells on a node
-and in a container, and for `forge nodes exec --tty`.
+[protected environment](/docs/guides/project-explorer/) runs, even when the
+node itself has no environment. In a Swarm cluster that is every node. A
+recorded shell starts with **This session is recorded**. Recordings are for
+shells on a node and in a container, and for `forge nodes exec --tty`.
 
 Watching one needs `remote.replay` on the workspace (**Admin** or **Platform
 admin**) and an [MFA-verified session](/docs/guides/mfa/), because a recording
@@ -79,8 +82,8 @@ can show secrets. Everyone who watches or downloads one is in the audit log
 (`terminal.replay`).
 
 ```sh
-# The RECORDING column shows which sessions have one, and its size
-forge sessions history --node <node-name>
+# Sessions that have one; the RECORDING column shows its size
+forge sessions history --node <node-name> --with-recording
 
 # Play it, twice as fast; long pauses are cut to two seconds
 forge sessions replay <session-id> --speed 2
@@ -93,8 +96,12 @@ forge sessions replay <session-id> --file session.cast
   typed at a hidden prompt is therefore not in it. Anything the shell prints
   is, such as a secret in a file that somebody reads or in a command line that
   the shell echoes.
-- A recording is encrypted on the Forge server and deleted after 30 days. It
-  holds at most 20 MB of output per shell.
+- A recording is text with times, not a video. It is packed and encrypted on
+  the Forge server, and deleted after 30 days. It holds at most 20 MB of output
+  per shell.
+- All recordings together take at most 10 GB. When that is used up, Forge
+  deletes the oldest ones before their time, within five minutes. The audit log
+  says how many (`terminal.recordings.removed`).
 - The output of a single command is kept only when a
   [command rule](/docs/guides/command-rules/#keep-the-output-of-a-command) says
   so.
@@ -102,18 +109,23 @@ forge sessions replay <session-id> --file session.cast
 ### Choose what is recorded
 
 ```sh
-# Show the setting
+# Show the setting, and the space recordings take
 forge sessions recordings
 
 # Every shell on every node, for 60 days
 forge sessions recordings --record everywhere --keep-days 60
+
+# Room for 50 GB of recordings
+forge sessions recordings --max-gb 50
 
 # No recording, no shell
 forge sessions recordings --required true
 ```
 
 Changing it needs `remote.rules` (**Admin** or **Platform admin**) and MFA. It
-holds for shells that open from then on.
+holds for shells that open from then on; only the limit on space holds at once.
+Update the CLI first: 0.1.6 can show the setting but not change it on a newer
+server.
 
 When a recording cannot be written or reaches its limit, the shell goes on and
 an alarm **Session not recorded** (`terminal.unrecorded`) says so. With

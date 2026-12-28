@@ -3393,8 +3393,8 @@ without a grant answer `403` `login_not_granted`, audited as a denial.
 | POST | `/remote-access/requests/{id}/deny` | `remote.approve` on the node (MFA) — `{note?}`. Not with an API key. Audited as `remote.request.deny` |
 | POST | `/remote-access/requests/{id}/cancel` | the requester. Audited as `remote.request.cancel` |
 | POST | `/remote-access/extensions` | signed in — `{server_id, minutes, reason}` → `201` and a request; `409` without an access window that closes, or closed within the last hour. Once approved, the same profile is assigned to you on that node for the minutes |
-| GET | `/remote-access/recordings` | signed in — `{record, keep_days, required}`. `record`: `nowhere`, `protected` or `everywhere` |
-| PUT | `/remote-access/recordings` | `remote.rules` on the workspace (MFA) — the same body. `keep_days` 1 to 365. Audited as `remote.recordings.update` |
+| GET | `/remote-access/recordings` | signed in — `{record, keep_days, required, max_gb, used_bytes?}`. `record`: `nowhere`, `protected` or `everywhere`. `max_gb`: the space all recordings may take (1 GB is 1024³ bytes). `used_bytes`: what they take now, absent when not known |
+| PUT | `/remote-access/recordings` | `remote.rules` on the workspace (MFA) — `{record, keep_days, required, max_gb?}`, answered like the `GET`. `keep_days` 1 to 365. `max_gb` 1 to 10000, left out: as it is. Audited as `remote.recordings.update` |
 | GET | `/remote-access/break-glass?open=&limit=` | signed in — the uses on nodes where you have `remote.approve`, and your own |
 | POST | `/remote-access/break-glass/{session}/review` | `remote.approve` on the node (MFA) — `{note}`. Not for your own use, and not with an API key. Audited as `remote.break_glass.review` |
 
@@ -3445,9 +3445,10 @@ Query of both lists: `workspace`, `mine`, `user`, `server`, `session`,
 `until` (epoch ms), `before` (the `next` of the previous page) and `limit`
 (1–500, default `100`), and `q`: text in the command, for sessions in the
 command that was sent. `user` takes a name or email too. For sessions also
-`failed=true` (sent commands that did not end with exit status 0, or whose
-result is not known), for commands `started=true` (also commands that other
-commands started).
+`recording=true` (sessions with a recording, or kept output, that can be
+watched) and `failed=true` (sent commands that did not end with exit status 0,
+or whose result is not known), for commands `started=true` (also commands that
+other commands started).
 
 `sent` is the one command a session was opened for: `{text, length, sha256,
 truncated, tty}`. Secrets in `text` are masked and it is cut after 4,000

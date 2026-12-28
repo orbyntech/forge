@@ -46,7 +46,7 @@ impl<'a> Viewer<'a> {
         // A node that was removed has no environments any more.
         for s in state.nodes.all().await? {
             if requests.iter().any(|r| r.wanted.server_id == Some(s.id)) {
-                nodes.insert(s.id, state.rules.environments_of(s.workspace_id, s.id).await?);
+                nodes.insert(s.id, state.rules.environments_of(s.id).await?);
             }
         }
 

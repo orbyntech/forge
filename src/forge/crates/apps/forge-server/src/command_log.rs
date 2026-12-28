@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use forge_command_log::recordings::Recordings;
 use forge_command_log::{CommandLog, Places, Reported};
 use forge_core::command_log::{ContainerIdentity, ContainerLookup};
+use forge_core::ports::AuditRecorder;
 use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
 use forge_nodes::node_rpc::NodeRpc;
 use forge_proto::messages::{ContainerAction, MAX_SESSION_COMMANDS, SessionCommand};
@@ -68,7 +69,7 @@ pub(crate) fn rules(p: &Platform) -> forge_alerts::terminal::TerminalRules {
     }
 }
 
-pub(crate) fn log(p: &Platform, rpc: NodeRpc, envelope: Envelope) -> Arc<CommandLog> {
+pub(crate) fn log(p: &Platform, rpc: NodeRpc, envelope: Envelope, audit: Arc<dyn AuditRecorder>) -> Arc<CommandLog> {
     let store = Arc::new(p.store.clone());
 
     let recordings = Recordings {
@@ -77,13 +78,20 @@ pub(crate) fn log(p: &Platform, rpc: NodeRpc, envelope: Envelope) -> Arc<Command
         known: store.clone(),
         settings: store.clone(),
         alarms: Arc::new(rules(p)),
+        audit,
         clock: p.clock.clone(),
     };
 
     Arc::new(CommandLog {
         recordings,
         log: store.clone(),
-        places: Places { servers: store.clone(), services: store.clone(), stacks: store.clone(), tenancy: store },
+        places: Places {
+            servers: store.clone(),
+            services: store.clone(),
+            stacks: store.clone(),
+            tenancy: store.clone(),
+            nodes: store,
+        },
         containers: Arc::new(NodeContainers(rpc)),
         watcher: Arc::new(rules(p)),
         clock: p.clock.clone(),

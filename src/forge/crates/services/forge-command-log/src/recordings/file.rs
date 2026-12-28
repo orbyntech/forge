@@ -1,4 +1,5 @@
-//! The file of one recording: pieces of text, each encrypted, one per line.
+//! The file of one recording: pieces of text, each packed with zstd and then
+//! encrypted, one per line. Files of 0.1.6 hold pieces that are not packed.
 //!
 //! A piece is bound to its session and its place, so that none can be
 //! moved, repeated or taken from another recording.
@@ -9,6 +10,20 @@ use forge_core::{DomainError, DomainResult};
 use forge_secrets::Envelope;
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+/// How hard a piece is packed: 1 to 22.
+const LEVEL: i32 = 3;
+/// What every zstd frame starts with. Text never does.
+const PACKED: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// The text of a piece that was decrypted, so Forge wrote it.
+fn unpacked(piece: Vec<u8>) -> DomainResult<Vec<u8>> {
+    if piece.starts_with(&PACKED) {
+        return zstd::stream::decode_all(piece.as_slice()).map_err(DomainError::internal);
+    }
+
+    Ok(piece)
+}
 
 fn aad(session: &str, part: u32) -> String {
     format!("terminal-recording:{session}:{part}")
@@ -46,8 +61,8 @@ impl Writer {
     }
 
     pub(super) async fn write(&mut self, text: &str) -> DomainResult<()> {
-        let mut sealed =
-            self.envelope.seal(text.as_bytes(), &aad(&self.session, self.parts)).map_err(DomainError::internal)?;
+        let packed = zstd::bulk::compress(text.as_bytes(), LEVEL).map_err(DomainError::internal)?;
+        let mut sealed = self.envelope.seal(&packed, &aad(&self.session, self.parts)).map_err(DomainError::internal)?;
         sealed.push('\n');
         self.file.write_all(sealed.as_bytes()).await.map_err(DomainError::internal)?;
         self.file.flush().await.map_err(DomainError::internal)?;
@@ -85,7 +100,7 @@ pub(super) async fn read(
             return Err(DomainError::Conflict("the file of this recording was changed".into()));
         };
 
-        text.push_str(&String::from_utf8_lossy(&piece));
+        text.push_str(&String::from_utf8_lossy(&unpacked(piece)?));
         seen += 1;
     }
 

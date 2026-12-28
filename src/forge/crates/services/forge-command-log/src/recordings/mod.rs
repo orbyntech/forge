@@ -7,12 +7,13 @@
 
 mod cast;
 mod file;
+mod room;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_core::ports::SettingsRepository;
+use forge_core::ports::{AuditRecorder, SettingsRepository};
 use forge_core::remote::TermSize;
 use forge_core::remote_requests::{RemoteAlarm, RemoteAlarms};
 use forge_core::terminal_recordings::{
@@ -49,6 +50,7 @@ pub struct Recordings {
     pub known: Arc<dyn RecordingRepository>,
     pub settings: Arc<dyn SettingsRepository>,
     pub alarms: Arc<dyn RemoteAlarms>,
+    pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -255,15 +257,19 @@ impl Recordings {
         let old = self.known.expired_recordings(self.clock.now()).await?;
 
         for session in &old {
-            match tokio::fs::remove_file(file::path(&self.folder, session)?).await {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(DomainError::internal(e)),
-            }
-
-            self.known.remove_recording(session).await?;
+            self.remove(session).await?;
         }
 
         Ok(old.len())
+    }
+
+    async fn remove(&self, session: &str) -> DomainResult<()> {
+        match tokio::fs::remove_file(file::path(&self.folder, session)?).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(DomainError::internal(e)),
+        }
+
+        self.known.remove_recording(session).await
     }
 }

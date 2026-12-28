@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use forge_api_types::remote_rules::RecordingPolicy;
+use forge_api_types::remote_rules::{RecordingPolicy, RecordingSettings};
 use forge_core::terminal_recordings::{RecordingCut, RecordingPolicy as Policy};
 use forge_core::{Action, EntityRef, audit_actions};
 use serde::Serialize;
@@ -61,7 +61,26 @@ pub async fn recording(
 }
 
 const fn view(p: Policy) -> RecordingPolicy {
-    RecordingPolicy { record: p.record, keep_days: p.keep_days, required: p.required }
+    RecordingPolicy { record: p.record, keep_days: p.keep_days, required: p.required, max_gb: Some(p.max_gb) }
+}
+
+/// The setting, and the space recordings take now.
+async fn settings(state: &RemoteState) -> ApiResult<RecordingSettings> {
+    let recordings = &state.command_log.recordings;
+    let p = recordings.policy().await?;
+
+    // A folder that cannot be read must not hide the setting.
+    let used = recordings.used().await.inspect_err(|e| {
+        tracing::warn!(error = %e, "the space recordings take is not known");
+    });
+
+    Ok(RecordingSettings {
+        record: p.record,
+        keep_days: p.keep_days,
+        required: p.required,
+        max_gb: Some(p.max_gb),
+        used_bytes: used.ok(),
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -74,8 +93,8 @@ struct Changed {
 pub async fn get_recording_policy(
     State(state): State<RemoteState>,
     _caller: Caller,
-) -> ApiResult<Json<RecordingPolicy>> {
-    Ok(Json(view(state.command_log.recordings.policy().await?)))
+) -> ApiResult<Json<RecordingSettings>> {
+    Ok(Json(settings(&state).await?))
 }
 
 /// `PUT /remote-access/recordings` (`remote.rules` on the workspace, MFA).
@@ -83,15 +102,21 @@ pub async fn set_recording_policy(
     State(state): State<RemoteState>,
     caller: Caller,
     Ws(ws): Ws,
+    // The full path: the API description finds the schema by it.
     Json(req): Json<forge_api_types::remote_rules::RecordingPolicy>,
-) -> ApiResult<Json<RecordingPolicy>> {
+) -> ApiResult<Json<RecordingSettings>> {
     let scope = EntityRef::workspace(ws);
     caller.authorize(Action::RemoteRules, scope.clone()).await?;
-    let from = view(state.command_log.recordings.policy().await?);
-    let new = Policy { record: req.record, keep_days: req.keep_days, required: req.required };
+    let from = state.command_log.recordings.policy().await?;
+    let new = Policy {
+        record: req.record,
+        keep_days: req.keep_days,
+        required: req.required,
+        max_gb: req.max_gb.unwrap_or(from.max_gb),
+    };
     state.command_log.recordings.set_policy(new).await?;
-    let details = audit_value(&Changed { from, to: req });
+    let details = audit_value(&Changed { from: view(from), to: view(new) });
     caller.audit(audit_actions::REMOTE_RECORDINGS_UPDATE, &scope, Some(ws), details).await;
 
-    Ok(Json(req))
+    Ok(Json(settings(&state).await?))
 }

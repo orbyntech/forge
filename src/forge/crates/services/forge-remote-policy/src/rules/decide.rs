@@ -3,7 +3,7 @@
 use forge_core::login_grants::{Grantee, NodeAccounts};
 use forge_core::remote_requests::Need;
 use forge_core::remote_rules::{Calendar, RemoteRule, RuleAccounts, RuleMatch, RuleResult};
-use forge_core::{DomainError, DomainResult, GroupId, RemoteRuleId, ResourceRef, Timestamp, UserId};
+use forge_core::{DomainError, DomainResult, EntityRef, GroupId, RemoteRuleId, ResourceRef, Timestamp, UserId};
 use regex::{Regex, RegexBuilder};
 
 use crate::commands::{Analysis, Part};
@@ -33,7 +33,9 @@ pub enum Attempt<'a> {
 #[derive(Debug)]
 pub struct Place<'a> {
     pub node: &'a ResourceRef,
-    /// Whether the node is in a protected environment.
+    /// The environments of the node and of what runs on it.
+    pub environments: &'a [ResourceRef],
+    /// Whether one of them is protected.
     pub protected: bool,
     pub accounts: &'a NodeAccounts,
     pub user: UserId,
@@ -92,6 +94,19 @@ impl Verdict {
     }
 }
 
+impl Place<'_> {
+    /// Whether `scope` holds the node, or something that runs on it.
+    fn touches(&self, scope: &EntityRef) -> bool {
+        self.node.is_within(scope) || self.environments.iter().any(|e| e.is_within(scope))
+    }
+
+    /// Whether `scope` holds the node, or everything that runs on it.
+    fn covered_by(&self, scope: &EntityRef) -> bool {
+        self.node.is_within(scope)
+            || (!self.environments.is_empty() && self.environments.iter().all(|e| e.is_within(scope)))
+    }
+}
+
 /// Compiles a rule's pattern for arguments.
 pub(super) fn pattern(text: &str) -> DomainResult<Regex> {
     RegexBuilder::new(text)
@@ -128,7 +143,7 @@ fn holds(rule: &RemoteRule, place: &Place<'_>, calendar: &dyn Calendar) -> Domai
     if !rule.enabled
         || (rule.protected_only && !place.protected)
         || !(rule.who.is_empty() || rule.who.iter().any(theirs))
-        || !place.node.is_within(&rule.scope)
+        || !place.touches(&rule.scope)
     {
         return Ok(false);
     }
@@ -190,19 +205,23 @@ pub fn decide(
 
         let concerns = used.iter().any(|a| about(rule, a, place));
 
+        // What a rule allows for one environment does not vouch for a command
+        // that reaches the others on the same node.
+        let vouches = rule.result != RuleResult::Allow || place.covered_by(&rule.scope);
+
         match (&rule.matches, line) {
             (RuleMatch::Any, _) if concerns => matched.push(rule),
             (RuleMatch::Shell, _) if concerns && matches!(attempt, Attempt::Shell) => matched.push(rule),
             (RuleMatch::Container, _) if concerns && matches!(attempt, Attempt::Container(_)) => matched.push(rule),
             (RuleMatch::Exact { command }, Some(l)) if concerns && command.trim() == l.text.trim() => {
-                exact = true;
+                exact |= vouches;
                 matched.push(rule);
             }
             (RuleMatch::Program { names, arguments }, Some(l)) => {
                 let parts = named(rule, (names, arguments.as_ref()), l, place)?;
 
                 if !parts.is_empty() {
-                    parts.into_iter().for_each(|i| known[i] = true);
+                    parts.into_iter().for_each(|i| known[i] |= vouches);
                     matched.push(rule);
                 }
             }

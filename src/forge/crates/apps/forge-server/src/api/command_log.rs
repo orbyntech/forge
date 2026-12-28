@@ -58,6 +58,10 @@ pub struct LogQuery {
     /// result is not known (sessions only).
     #[serde(default)]
     pub failed: bool,
+    /// Only those with a recording, or kept output, that can be watched
+    /// (sessions only).
+    #[serde(default)]
+    pub recording: bool,
     /// Also commands that other commands started (commands only).
     #[serde(default)]
     pub started: bool,
@@ -146,6 +150,7 @@ async fn filter(
         kind: q.kind,
         text: q.q,
         failed: q.failed,
+        recording: q.recording,
         typed: !q.started,
         since: q.since.map(Timestamp),
         until: q.until.map(Timestamp),

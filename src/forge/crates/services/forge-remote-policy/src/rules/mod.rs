@@ -9,12 +9,12 @@ mod tests;
 
 use std::sync::Arc;
 
+use forge_core::node_environments::NodeEnvironments;
 use forge_core::permissions::PermissionRepository;
 use forge_core::ports::{ResourceResolver, TenancyRepository};
 use forge_core::remote_rules::{Calendar, MOST_RULES, RemoteRule, RemoteRuleRepository, RuleMatch};
 use forge_core::{
-    Clock, DomainError, DomainResult, EntityKind, EntityRef, GroupId, RemoteRuleId, ResourceRef, ServerId, UserId,
-    WorkspaceId,
+    Clock, DomainError, DomainResult, EntityKind, EntityRef, GroupId, RemoteRuleId, ServerId, UserId, WorkspaceId,
 };
 
 pub use decide::{Attempt, Line, Matched, Place, Verdict, decide};
@@ -29,6 +29,8 @@ pub struct RulePorts {
     pub resolver: Arc<dyn ResourceResolver>,
     pub tenancy: Arc<dyn TenancyRepository>,
     pub groups: Arc<dyn PermissionRepository>,
+    /// What runs on a node.
+    pub environments: Arc<dyn NodeEnvironments>,
     /// Says which accounts a node reports as root in practice.
     pub logins: Arc<LoginPolicy>,
     pub calendar: Arc<dyn Calendar>,
@@ -141,30 +143,13 @@ impl RulePolicy {
         Ok(out)
     }
 
-    /// The environments of what runs on the node, and whether one of them is
-    /// protected.
-    pub async fn environments_of(
-        &self,
-        workspace: WorkspaceId,
-        server: ServerId,
-    ) -> DomainResult<(Vec<EntityRef>, bool)> {
-        let node = self.ports.resolver.resolve(&EntityRef::server(server)).await?;
-        let protected = self.protected(workspace, &node).await?;
+    /// The environments of the node and of what runs on it, and whether one
+    /// of them is protected.
+    pub async fn environments_of(&self, server: ServerId) -> DomainResult<(Vec<EntityRef>, bool)> {
+        let on = self.ports.environments.environments_on(server).await?;
+        let protected = on.iter().any(|e| e.protected);
 
-        Ok((node.ancestors.into_iter().filter(|a| a.kind == EntityKind::Environment).collect(), protected))
-    }
-
-    /// Whether the node is in a protected environment.
-    async fn protected(&self, workspace: WorkspaceId, node: &ResourceRef) -> DomainResult<bool> {
-        let on: Vec<&EntityRef> = node.ancestors.iter().filter(|a| a.kind == EntityKind::Environment).collect();
-
-        if on.is_empty() {
-            return Ok(false);
-        }
-
-        let all = self.ports.tenancy.list_environments(workspace, None).await?;
-
-        Ok(all.iter().any(|e| e.protected && on.iter().any(|o| o.id == e.id.to_string())))
+        Ok((on.into_iter().map(|e| EntityRef::new(EntityKind::Environment, e.id)).collect(), protected))
     }
 
     /// The groups `user` is in.
@@ -197,9 +182,17 @@ impl RulePolicy {
         }
 
         let node = self.ports.resolver.resolve(&EntityRef::server(asked.server)).await?;
+        let (on, protected) = self.environments_of(asked.server).await?;
+        let mut environments = Vec::with_capacity(on.len());
+
+        for e in &on {
+            environments.push(self.ports.resolver.resolve(e).await?);
+        }
+
         let place = Place {
             node: &node,
-            protected: self.protected(asked.workspace, &node).await?,
+            environments: &environments,
+            protected,
             accounts: &self.ports.logins.accounts_of(asked.server).await?,
             user: asked.user,
             groups: &self.groups_of(asked.user).await?,

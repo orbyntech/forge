@@ -105,7 +105,7 @@ their own.
 **Synopsis**
 
 ```text
-forge sessions history [--search <text>] [--failed] [--mine] [--user <person>] [--node <node>] [--environment <id>] [--kind <kind>] [--since <when>] [--until <when>]
+forge sessions history [--search <text>] [--failed] [--with-recording] [--mine] [--user <person>] [--node <node>] [--environment <id>] [--kind <kind>] [--since <when>] [--until <when>]
 ```
 
 **Arguments and flags**
@@ -114,6 +114,7 @@ forge sessions history [--search <text>] [--failed] [--mine] [--user <person>] [
 | --- | --- | --- | --- | --- | --- |
 | `--search <text>`, `--contains <text>` | string | — | no | Only sessions that sent a command with this text in it, in any case | `--search systemctl` |
 | `--failed` | flag | off | no | Only commands sent that did not end with exit status 0, or whose result is not known | `--failed` |
+| `--with-recording` | flag | off | no | Only sessions with a [recording](/docs/guides/watch-terminals/#watch-a-recording), or kept output, that can be watched | `--with-recording` |
 | `--mine` | flag | off | no | Only your own terminals | `--mine` |
 | `--user <person>` | name, email or id | everyone | no | Only this person's terminals | `--user ann@example.com` |
 | `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
@@ -262,7 +263,7 @@ MFA-verified session. Audited as `remote.recordings.update`.
 **Synopsis**
 
 ```text
-forge sessions recordings [--record <RECORD>] [--keep-days <N>] [--required <true|false>]
+forge sessions recordings [--record <RECORD>] [--keep-days <N>] [--required <true|false>] [--max-gb <N>]
 ```
 
 **Arguments and flags**
@@ -272,6 +273,7 @@ forge sessions recordings [--record <RECORD>] [--keep-days <N>] [--required <tru
 | `--record <RECORD>` | `nowhere`, `protected` or `everywhere` | as it is; `protected` at first | no | Which shells are recorded. `protected`: on nodes with something of a protected environment | `--record everywhere` |
 | `--keep-days <N>` | 1 to 365 | as it is; `30` at first | no | Days a new recording is kept | `--keep-days 60` |
 | `--required <true\|false>` | boolean | as it is; `false` at first | no | Refuses or ends a session that cannot be recorded | `--required true` |
+| `--max-gb <N>` | 1 to 10000 | as it is; `10` at first | no | Space all recordings may take, in GB. The oldest are deleted to make room | `--max-gb 50` |
 
 **Examples**
 
@@ -287,10 +289,13 @@ forge sessions recordings --record everywhere --keep-days 60
 
 ```json
 {
-  "result": { "record": "protected", "keep_days": 30, "required": false },
+  "result": { "record": "protected", "keep_days": 30, "required": false, "max_gb": 10, "used_bytes": 48210944 },
   "schema": "forge.cli/v1"
 }
 ```
+
+`used_bytes` is the space recordings take now. It is left out when the server
+cannot read the folder.
 
 Exit codes:
 

@@ -25,7 +25,7 @@ fn tenant_row(r: &AnyRow) -> DomainResult<Tenant> {
     })
 }
 
-fn env_row(r: &AnyRow) -> DomainResult<Environment> {
+pub(crate) fn env_row(r: &AnyRow) -> DomainResult<Environment> {
     Ok(Environment {
         id: parsed(r, "id")?,
         workspace_id: parsed(r, "workspace_id")?,

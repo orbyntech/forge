@@ -31,6 +31,13 @@ is [who may connect, and with which account](/docs/guides/node-access/).
 - Mark the environments that need more care as
   [protected](/docs/guides/project-explorer/); a rule can be for those only.
 
+A rule for an environment, or for protected ones, holds on every node where
+something of it runs, also when the node itself has no environment. On a node
+that several environments share, asking and blocking count as soon as one of
+them has such a rule; a rule that allows a command counts only when it covers
+all of them. In a Swarm cluster every node counts as running everything of the
+cluster.
+
 ## Start with the examples
 
 1. Add the example rules. They are switched off:

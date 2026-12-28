@@ -10,6 +10,7 @@ use crate::{Global, connect, target};
 
 use crate::support::bodies::*;
 use crate::support::jobs::*;
+use crate::support::lookup::node_names;
 use crate::support::resolve::*;
 
 use super::*;
@@ -259,12 +260,14 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let id = service_id(&a);
             let app = service_name(&a, &app);
 
+            let names = node_names(&mut api).await;
+
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
-                None => only_node(&a, &app)?,
+                None => only_node(&a, &app, &names)?,
             };
 
-            let node = crate::support::lookup::node_names(&mut api).await.get(&server).cloned().or(node);
+            let node = names.get(&server).cloned().or(node);
             let node = node.unwrap_or_else(|| server.clone());
             let what = format!(
                 "Remove {app} from {node} ({})? It stops there and its unit or container is removed.",
@@ -285,6 +288,12 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                     format!("remove of {app} on {node} failed: {}", v["error"].as_str().unwrap_or("-")),
                 )
                 .with_code("action_failed"));
+            }
+
+            if a["runtime"].as_str().or_else(|| a["app"]["runtime"].as_str()).is_some_and(|r| r != "container") {
+                crate::errln!(
+                    "The service's folder and its system account stay on {node}; Forge does not delete them."
+                );
             }
 
             show(g, &v, None)
@@ -308,7 +317,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
-                None => only_node(&a, &app)?,
+                None => only_node(&a, &app, &node_names(&mut api).await)?,
             };
 
             let node = node.unwrap_or_else(|| server.clone());
@@ -426,6 +435,11 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
             let app = service_name(&a, &app);
+
+            if let Some(e) = not_deletable(&a, &app, &node_names(&mut api).await) {
+                return Err(e);
+            }
+
             confirm_delete(
                 g,
                 &DeletePrompt { what: &format!("Delete service {app} ({})?", t.server), expected: &app, yes },

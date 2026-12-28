@@ -2363,3 +2363,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The helper counts the keys in each login account's `authorized_keys` files and says whether its password works with the node's `sshd` settings. The agent sends this with the node's facts. `GET /remote-access/direct-logins` shows it to those with `user.manage` on the node, and the node facts in the API leave it out. Forge changes nothing.
 **Why.** Grants, rules and recordings cover what goes through Forge. A key placed by hand goes past all of them, so it must at least be visible.
 **Notes.** No key, comment or hash leaves the node. `Match` blocks, `AllowUsers` and `AuthorizedKeysCommand` are not looked at. A node that does not say is shown as not known, never as safe.
+
+## D-339 Recordings are packed and share a limited space
+
+**Status.** In force. Extends D-337.
+**Decision.** Each piece of a recording is packed with zstd before it is sealed; pieces written by 0.1.6 are read as they are. All recordings together take at most 10 GB (1 to 10,000). Every five minutes Forge measures the files and deletes the recordings that ended first until the rest fits, never one of an open shell. The audit log gets one entry with the number, the size and up to which end they are gone.
+**Why.** Without a limit a few busy shells could fill the server's data disk, which stops everything else.
+**Notes.** The other choice was to stop recording when the space is used up. Then a flood of output would switch recording off, or lock everybody out when recording is required. The size is measured, not stored, so it also counts recordings a crash cut.
+
+## D-340 A node's environments are its own and those of what runs on it
+
+**Status.** In force. Extends D-336 and D-337.
+**Decision.** Rules, recordings, approvals and the command log ask one port, `NodeEnvironments`: the node's own environment, those of its services and stacks, and in a Swarm cluster those of everything in the cluster. A rule that asks or blocks holds when any of them is in its scope. A rule that allows vouches for a command only when its scope covers all of them.
+**Why.** Nodes of a cluster usually have no environment of their own, while a shell on a node reaches everything that runs there.
+**Notes.** Roles and login grants still follow the node's own place. Giving access to a node because one service of an environment runs there would also open the other environments on it.

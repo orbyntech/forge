@@ -6,6 +6,9 @@
 //! checks `terminal.open` (MFA), signs a five-minute certificate for the
 //! login and relays bytes; the CLI never sees an SSH key.
 
+/// Keys that belong together, sent together (Windows console input).
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
+mod burst;
 mod exec;
 mod exec_run;
 mod exec_tty;

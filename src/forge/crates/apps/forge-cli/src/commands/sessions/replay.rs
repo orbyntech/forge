@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
-use forge_api_types::remote_rules::RecordingPolicy;
+use forge_api_types::remote_rules::{RecordingPolicy, RecordingSettings};
 use forge_core::terminal_recordings::RecordWhere;
 use serde::Deserialize as _;
 
@@ -64,6 +64,10 @@ pub struct RecordingsArgs {
     /// Whether a shell that cannot be recorded is refused.
     #[arg(long, value_name = "true|false")]
     required: Option<bool>,
+    /// The space all recordings may take, in GB, 1 to 10000. The oldest are
+    /// deleted to make room.
+    #[arg(long, value_name = "N")]
+    max_gb: Option<u32>,
 }
 
 /// What a recording shows, with the pause before it in seconds.
@@ -117,12 +121,13 @@ pub(super) async fn replay(api: &mut Api, a: ReplayArgs) -> Result<()> {
 pub(super) async fn recordings(g: &Global, api: &mut Api, a: RecordingsArgs) -> Result<()> {
     let mut v = api.get(POLICY).await?;
 
-    if a.record.is_some() || a.keep_days.is_some() || a.required.is_some() {
-        let now = RecordingPolicy::deserialize(&v)?;
+    if a.record.is_some() || a.keep_days.is_some() || a.required.is_some() || a.max_gb.is_some() {
+        let now = RecordingSettings::deserialize(&v)?;
         let new = RecordingPolicy {
             record: a.record.map_or(now.record, Into::into),
             keep_days: a.keep_days.unwrap_or(now.keep_days),
             required: a.required.unwrap_or(now.required),
+            max_gb: a.max_gb.or(now.max_gb),
         };
         v = api.put_json(POLICY, &serde_json::to_value(new)?).await?;
     }
