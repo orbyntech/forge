@@ -115,7 +115,7 @@ up when it acts.
 | `nodes_view` | boolean | Like `infrastructure_view`, or `view` on a node through the environment it is assigned to | **Nodes**, **Docker**, and the unlisted **Installed packages** |
 | `jobs_view` | boolean | `view` on more than single services, or on a service together with `deploy`, `job.create` or `job.retry` | **Jobs** |
 | `logs_view` | boolean | `log.read`, anywhere | **Logs** |
-| `approvals` | boolean | none: you have an AI connector that is not revoked, or a request from one | **Approvals** in the sidebar (the page itself opens for every signed-in user) |
+| `approvals` | boolean | `remote.approve` anywhere, or without any right: you have a request for a node, an AI connector that is not revoked, or a request from one | **Approvals** in the sidebar (the page itself opens for every signed-in user) |
 | `terminal` | boolean | `terminal.open`, anywhere | **Terminal** |
 | `package_install` | boolean | `package.manage`, anywhere | **Templates** (and the App Store catalogue at `/app-store`) |
 | `software_updates` | boolean | `server.manage`, anywhere | **Updates** (agents), **Package updates** (`/apps-updates`) |
@@ -3371,6 +3371,7 @@ without a grant answer `403` `login_not_granted`, audited as a denial.
 | GET | `/remote-access/login-policy` | `user.manage` on the workspace — `{mode, findings}`. `mode` is `report` or `enforce`; `findings` are the logins that enforcing would refuse: `{user, node, account, reason, count, first_at, last_at}`, at most 500 |
 | PUT | `/remote-access/login-policy` | `remote.grant` on the workspace (MFA) — `{mode}`. Enforcing clears the findings. Audited as `remote.login_policy.update` |
 | GET | `/remote-access/access?user=&server=` | signed in for yourself, `user.manage` on the workspace for somebody else — `{user, enforced, nodes: [{node, accounts, default_account, commands, shell, ssh_tunnel, ends_at?, closed?}]}`: the nodes with `terminal.open` and what the grants give there. `ends_at` (epoch ms) is set when the access ends by itself; `closed` says when an [access window](/docs/guides/access-windows/) opens that would give it, for a node without access now |
+| GET | `/remote-access/direct-logins?server=` | `user.manage` per node (others are left out) — `[{node, accounts}]`, where `accounts` is `[{name, keys, password}]`: the accounts that can log in over SSH without Forge, with the number of keys in their `authorized_keys` files and whether a password works. `accounts` is `null` when the node does not say (not Linux, or an older agent). As of the node's last facts, at most a day old |
 
 ### Rules and approvals
 
@@ -3434,7 +3435,7 @@ are under `/api/v1`.
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/command-log/sessions` | `remote.history` on the workspace, or nothing for your own (`mine=true`) — `{items, next?}`, newest first. An item: `{id, workspace_id, user_id, person, kind, client, node: {id, name}, login, container?, service?, environments, recorded, source_ip?, login_grant?, approval?, sent?, started_at, ended_at?, outcome?, recording?}`. `recording` is `{bytes, cut?, expires_at}`; `cut` says why it does not hold everything: `too_large`, `failed` or `server_stopped`. `client` is `console`, `cli` or `docker` (the Docker API) |
-| GET | `/command-log/sessions/{id}/recording` | `remote.replay` on the workspace (MFA) — what the session showed, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file (`application/x-asciicast`). For a session that still runs, as far as it was written. `404` without a recording, `409` when the file was changed. Audited as `terminal.replay` before anything is sent |
+| GET | `/command-log/sessions/{id}/recording` | `remote.replay` on the workspace (MFA) — what the session showed, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file (`application/x-asciicast`). For a session that still runs, as far as it was written. `404` without a recording, `409` when the file was changed. Audited as `terminal.replay` before anything is sent, a failed attempt too |
 | GET | `/command-log/commands` | the same — an item: `{id, session_id, at, command, directory, account, typed, truncated, skipped, session}`, with `session` as above. `typed` is `false` for a command that another one started; `skipped` counts commands left out before it. An item with an empty `command` counts those missing at the end of the terminal |
 | POST | `/command-log/preview` | `remote.history` on the workspace — `{spec, workspace_id?}` with the `spec` of a `terminal.command` rule. Compares it with the latest commands (at most 5,000) → `{compared, matched, examples}` (at most 10). Stores nothing |
 

@@ -28,6 +28,7 @@ pub mod apps;
 pub mod command_log;
 pub mod config;
 pub mod container_exec;
+pub mod direct_logins;
 #[cfg(unix)]
 pub mod docker;
 #[cfg(unix)]

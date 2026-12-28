@@ -1,6 +1,7 @@
 //! `forge nodes`: list, inspect and manage nodes, and their files.
 
 mod connectivity;
+mod direct_logins;
 mod enroll_tokens;
 mod exec_rules;
 pub mod files;
@@ -14,6 +15,7 @@ mod telemetry;
 #[cfg(test)]
 mod tests;
 
+pub use direct_logins::*;
 pub use enroll_tokens::*;
 pub use exec_rules::*;
 pub use login_grants::*;

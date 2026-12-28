@@ -38,9 +38,18 @@ pub async fn recording(
     let ws = known.workspace_id;
     caller.authorize(Action::RemoteReplay, EntityRef::workspace(ws)).await?;
 
-    let (known, cast) = state.command_log.recordings.read(&id).await?;
+    let node = EntityRef::server(known.server_id);
+    let read = state.command_log.recordings.read(&id).await;
+
+    // A file that somebody changed is what an auditor wants to know about.
+    if let Err(e) = &read {
+        let details = audit_value(&Watched { session: &id, bytes: known.bytes, cut: known.cut });
+        caller.audit_failed(audit_actions::TERMINAL_REPLAY, &node, Some(ws), details, &e.to_string()).await;
+    }
+
+    let (known, cast) = read?;
     let details = audit_value(&Watched { session: &id, bytes: known.bytes, cut: known.cut });
-    caller.audit_first(audit_actions::TERMINAL_REPLAY, &EntityRef::server(known.server_id), Some(ws), details).await?;
+    caller.audit_first(audit_actions::TERMINAL_REPLAY, &node, Some(ws), details).await?;
 
     let headers = [
         (header::CONTENT_TYPE, "application/x-asciicast".to_owned()),

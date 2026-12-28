@@ -27,6 +27,8 @@ regexes = [
   '''-u "admin:\$\(pkg_env_get''',
   # forge-proto test fixture: base64 of {"password":"s3cret"}.
   '''eyJwYXNzd29yZCI6InMzY3JldCJ9''',
+  # forge-secrets test: a made-up login that the masking must hide.
+  '''-u ann:hunter2''',
   # The public sample nonce from RFC 6455, used as a Sec-WebSocket-Key in tests.
   '''dGhlIHNhbXBsZSBub25jZQ==''',
 ]

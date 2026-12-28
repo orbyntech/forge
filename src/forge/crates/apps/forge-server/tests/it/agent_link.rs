@@ -88,6 +88,11 @@ async fn agent_enrolls_heartbeats_and_runs_signed_commands() {
     let (_, job) = send(&admin, &a.server_id, json!({"type": "collect_facts"})).await;
     let done = wait_job(&admin, job["id"].as_str().unwrap(), Duration::from_secs(20)).await;
     assert_eq!(done["state"]["output"]["agent_version"], env!("CARGO_PKG_VERSION"));
+
+    // The answer is what the node page shows from now on.
+    let (_, node) = admin.get(&format!("/api/v1/servers/{}", a.server_id)).await;
+    assert_eq!(node["facts"]["agent_version"], env!("CARGO_PKG_VERSION"), "{node}");
+    assert!(done["state"]["output"].get("direct_logins").is_none() && node["facts"].get("direct_logins").is_none());
     let _ = a.stop.send(true);
 }
 

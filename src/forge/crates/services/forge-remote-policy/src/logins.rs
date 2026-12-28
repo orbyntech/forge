@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use forge_core::login_grants::{
-    GrantMode, Grantee, LoginGrant, LoginGrantRepository, LoginRefusal, LoginUse, MODE_SETTING, NodeAccounts,
-    PrivilegedAccount, Unmatched, accounts, decide, default_account,
+    DirectLogin, GrantMode, Grantee, LoginGrant, LoginGrantRepository, LoginRefusal, LoginUse, MODE_SETTING,
+    NodeAccounts, PrivilegedAccount, Unmatched, accounts, decide, default_account,
 };
 use forge_core::ports::{ResourceResolver, SettingsRepository};
 use forge_core::tags::FactsRepository;
@@ -144,6 +144,15 @@ impl LoginPolicy {
         }
 
         Ok(())
+    }
+
+    /// The accounts that can log in to each of `servers` without Forge.
+    /// `None` where the node does not say.
+    pub async fn direct_logins(&self, servers: &[ServerId]) -> DomainResult<Vec<Option<Vec<DirectLogin>>>> {
+        let facts = self.ports.facts.all_facts().await?;
+        let of = |s| facts.get(s)?.0.get("direct_logins").and_then(|v| serde_json::from_value(v.clone()).ok());
+
+        Ok(servers.iter().map(of).collect())
     }
 
     /// The accounts `server` reports.

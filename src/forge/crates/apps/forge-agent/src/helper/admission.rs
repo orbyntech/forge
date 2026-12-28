@@ -278,6 +278,7 @@ impl HelperRequest {
                 | Self::ServerPins { .. }
                 | Self::LoginAccounts {}
                 | Self::PrivilegedAccounts {}
+                | Self::DirectLogins {}
                 | Self::Capabilities {}
                 | Self::ContainerState { .. }
                 | Self::HealthCheck { .. }

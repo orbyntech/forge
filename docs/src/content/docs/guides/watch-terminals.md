@@ -50,6 +50,22 @@ forge nodes exec-history --node <node-name> --failed
 forge nodes exec-history --search "systemctl restart" --since 30d
 ```
 
+### In the node's own log
+
+The node's `sshd` also names the person at each login, even when several people
+share an account:
+
+```sh
+journalctl -u ssh | grep 'ID forge:'
+```
+
+```text
+Accepted publickey for deploy from 192.0.2.10 … ID forge:user:<user-id>:<node-id>:ann:<session-id> … CA ED25519 …
+```
+
+The last part is the session id that `forge sessions history` shows. The
+service is called `sshd` on some systems.
+
 ## Watch a recording
 
 Forge records what a shell shows on nodes where something of a

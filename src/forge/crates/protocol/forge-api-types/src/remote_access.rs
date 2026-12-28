@@ -99,6 +99,28 @@ pub struct SetLoginPolicy {
     pub mode: String,
 }
 
+/// `GET /remote-access/direct-logins`: who can log in to a node without
+/// Forge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DirectLogins {
+    pub node: Named,
+    /// `None` when the node does not say: it is not Linux, or its agent is
+    /// older.
+    pub accounts: Option<Vec<DirectLoginAccount>>,
+}
+
+/// An account that can log in without Forge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DirectLoginAccount {
+    pub name: String,
+    /// Keys in its `authorized_keys` files.
+    pub keys: u32,
+    /// Whether it can log in with a password.
+    pub password: bool,
+}
+
 /// What a person may use on one node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

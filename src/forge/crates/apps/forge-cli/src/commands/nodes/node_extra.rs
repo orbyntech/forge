@@ -133,6 +133,11 @@ pub enum NodeExtraCmd {
         #[arg(long)]
         node: Option<String>,
     },
+    /// Accounts that can log in to a node over SSH without Forge.
+    DirectLogins {
+        /// Only this node (id, host name or name).
+        node: Option<String>,
+    },
     /// Who may use which account on which node.
     #[command(subcommand)]
     LoginGrants(super::LoginGrantsCmd),
@@ -219,6 +224,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         NodeExtraCmd::Extend(a) => return super::extend(g, a).await,
         NodeExtraCmd::BreakGlass(cmd) => return super::break_glass(g, cmd).await,
         NodeExtraCmd::Access { user, node } => return super::access(g, user, node).await,
+        NodeExtraCmd::DirectLogins { node } => return super::direct_logins(g, node).await,
         NodeExtraCmd::LoginGrants(cmd) => return super::login_grants(g, cmd).await,
         other => other,
     };
@@ -315,6 +321,7 @@ pub async fn node_extra(g: &Global, cmd: NodeExtraCmd) -> Result<()> {
         }
         NodeExtraCmd::Metrics { .. }
         | NodeExtraCmd::Access { .. }
+        | NodeExtraCmd::DirectLogins { .. }
         | NodeExtraCmd::LoginGrants(_)
         | NodeExtraCmd::Health { .. }
         | NodeExtraCmd::Terminal { .. }

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use forge_core::node_commands::NodeCommands;
 use forge_core::tags::FactsRepository;
-use forge_core::{Clock, ServerId};
+use forge_core::{Clock, DomainResult, ServerId, Timestamp};
 use forge_proto::messages::CollectFacts;
 use forge_proto::{Command, CommandSigner};
 use serde_json::Value;
@@ -124,6 +124,9 @@ pub fn keep(v: &Value) -> Value {
         "login_accounts",
         // Those that are root in practice (D-333).
         "privileged_accounts",
+        // Those that can log in without Forge (D-338). Not in the API's node
+        // facts: only `/remote-access/direct-logins` shows them.
+        "direct_logins",
         // IPv4 interface addresses (remote-access gateways, D-092).
         "interfaces",
         // Container shells through the agent and its helper (D-114).
@@ -200,7 +203,10 @@ impl FactsCollector {
         let collector = self.clone();
         tokio::spawn(async move {
             match collector.collect(server).await {
-                Ok(()) => {
+                // Without the helper some facts are missing, the accounts
+                // among them: asked again after the retry gap, not in a day.
+                Ok(false) => tracing::debug!(%server, "the node's helper did not answer; asking again soon"),
+                Ok(true) => {
                     // Next run after a full day, not after the retry gap.
                     let next = now + i64::try_from(REFRESH.as_millis()).unwrap_or(0)
                         - i64::try_from(RETRY.as_millis()).unwrap_or(0);
@@ -216,7 +222,8 @@ impl FactsCollector {
 
     /// Collects and stores the node's facts now (also used when a stored fact
     /// may predate a change on the node, such as direct-tunnel support).
-    pub async fn collect(&self, server: ServerId) -> Result<(), String> {
+    /// `false`: the node's helper did not answer, so some are missing.
+    pub async fn collect(&self, server: ServerId) -> Result<bool, String> {
         let (body, signed) = self.signer.issue(
             &server.to_string(),
             SYSTEM_PRINCIPAL,
@@ -230,16 +237,25 @@ impl FactsCollector {
             return Err(r.error);
         }
 
-        let mut v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
-        note_interface(server, &v);
+        let v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
 
-        // Where the agent connects from: the default address for SSH (terminal).
-        if let Some(ip) = live_address(server) {
-            v["address"] = Value::from(ip);
-        }
-
-        self.facts.put_facts(server, &keep(&v), self.clock.now()).await.map_err(|e| e.to_string())
+        save(self.facts.as_ref(), server, v, self.clock.now()).await.map_err(|e| e.to_string())
     }
+}
+
+/// Saves what a node said about itself. `false`: its helper did not answer,
+/// so some facts are missing.
+pub async fn save(facts: &dyn FactsRepository, server: ServerId, mut v: Value, now: Timestamp) -> DomainResult<bool> {
+    note_interface(server, &v);
+
+    // Where the agent connects from: the default address for SSH (terminal).
+    if let Some(ip) = live_address(server) {
+        v["address"] = Value::from(ip);
+    }
+
+    facts.put_facts(server, &keep(&v), now).await?;
+
+    Ok(v.get("helper_ok") != Some(&Value::Bool(false)))
 }
 
 /// Facts for the API: stored facts plus live totals (RAM, disk, CPUs) from
@@ -251,6 +267,11 @@ pub fn with_live(
     stored: Option<&(Value, forge_core::Timestamp)>,
 ) -> Value {
     let mut f = stored.map(|(v, _)| v.clone()).unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+
+    // Who can log in without Forge is for those who manage people only.
+    if let Some(o) = f.as_object_mut() {
+        o.remove("direct_logins");
+    }
 
     if let Some((_, at)) = stored {
         f["collected_at_ms"] = Value::from(at.0);

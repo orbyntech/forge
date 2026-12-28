@@ -44,6 +44,7 @@ pass an id instead. A name that matches no node you can see exits with `6`.
 | [`forge nodes priority`](#forge-nodes-priority) | Changes a process's priority |
 | [`forge nodes connectivity`](#forge-nodes-connectivity) | Shows or probes reachability between a node and its peers, or shows every link |
 | [`forge nodes access`](#forge-nodes-access) | Shows where a person may connect, and with which accounts |
+| [`forge nodes direct-logins`](#forge-nodes-direct-logins) | Lists accounts that can log in to a node without Forge |
 | [`forge nodes login-grants list`](#forge-nodes-login-grants-list) | Lists who may use which account where |
 | [`forge nodes login-grants add`](#forge-nodes-login-grants-add) | Lets a person or group use accounts on nodes |
 | [`forge nodes login-grants remove`](#forge-nodes-login-grants-remove) | Takes a login grant away |
@@ -1906,6 +1907,48 @@ Exit codes:
 - `3`: not signed in.
 - `4`: you asked about somebody else without `user.manage`.
 - `6`: no such person or node.
+
+### forge nodes direct-logins
+
+Lists the accounts that can log in to a node over SSH without Forge: with a key
+in `authorized_keys`, or with a password. [Login grants](/docs/guides/node-access/),
+command rules and recordings do not cover such logins. Needs `user.manage` on
+the node; other nodes are left out.
+
+**Synopsis**
+
+```text
+forge nodes direct-logins [<NODE>]
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<NODE>` | node id, host name or display name | every node | no | Only this node | `web-01` |
+
+**Examples**
+
+```sh
+# Every node
+forge nodes direct-logins
+
+# One node, for a script
+forge nodes direct-logins <node> -o json
+```
+
+**Output**
+
+A table with the node, account, number of keys and whether a password works.
+A node without such accounts shows `none`. A node that does not report them,
+because it runs Windows or an older agent, shows `not known`. With `-o json`:
+`[{node, accounts}]`, with `accounts: null` for a node that does not report.
+
+Exit codes:
+
+- `0`: success.
+- `3`: not signed in.
+- `6`: no such node.
 
 ### forge nodes login-grants list
 

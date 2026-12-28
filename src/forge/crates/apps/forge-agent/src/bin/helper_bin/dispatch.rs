@@ -153,12 +153,19 @@ pub(crate) async fn handle(
                 .and_then(|p| serde_json::to_value(p).map_err(|e| AgentError::failed(e.to_string()))),
         ),
         #[cfg(unix)]
+        HelperRequest::DirectLogins {} => data(
+            forge_agent::direct_logins::gather()
+                .await
+                .and_then(|p| serde_json::to_value(p).map_err(|e| AgentError::failed(e.to_string()))),
+        ),
+        #[cfg(unix)]
         HelperRequest::TerminalAccount { name, sudo } => {
             data(forge_agent::terminal_accounts::ensure(&name, sudo).await)
         }
         #[cfg(not(unix))]
         HelperRequest::LoginAccounts {}
         | HelperRequest::PrivilegedAccounts {}
+        | HelperRequest::DirectLogins {}
         | HelperRequest::TerminalAccount { .. } => HelperResponse::failed("terminal accounts need a Linux node"),
         HelperRequest::Process { process } => data(
             tokio::task::spawn_blocking(move || forge_agent::telemetry::processes::run(&process))

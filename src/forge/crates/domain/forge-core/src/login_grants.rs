@@ -133,6 +133,16 @@ pub struct PrivilegedAccount {
     pub why: Vec<String>,
 }
 
+/// An account that can log in over SSH without Forge (D-338).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectLogin {
+    pub name: String,
+    /// Keys in its `authorized_keys` files.
+    pub keys: u32,
+    /// Whether it has a password that `sshd` accepts.
+    pub password: bool,
+}
+
 /// The accounts a node reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodeAccounts {

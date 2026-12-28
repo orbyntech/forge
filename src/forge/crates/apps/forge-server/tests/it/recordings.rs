@@ -112,9 +112,16 @@ async fn a_shell_in_production_is_recorded_and_watching_it_is_a_right() {
     assert!(!ran.output.contains(BANNER) && t.entry(ran.session()).await["recording"].is_null(), "{ran:?}");
 
     // From now on something of a protected environment runs there.
-    let (s, env) = t.admin.post("/api/v1/environments", json!({ "name": "production", "protected": true })).await;
+    let (s, cluster) = t.admin.post("/api/v1/clusters", json!({ "name": "shop" })).await;
+    assert!(s.is_success(), "{cluster}");
+    let (s, project) = t.admin.post("/api/v1/projects", json!({ "name": "shop" })).await;
+    assert!(s.is_success(), "{project}");
+    let env = json!({
+        "name": "production", "cluster_id": cluster["id"], "project_id": project["id"], "protected": true,
+    });
+    let (s, env) = t.admin.post("/api/v1/environments", env).await;
     assert!(s.is_success(), "{env}");
-    let place = json!({ "environment_id": env["id"] });
+    let place = json!({ "cluster_id": cluster["id"], "environment_id": env["id"] });
     let (s, v) = t.admin.call(reqwest::Method::PATCH, &format!("/api/v1/servers/{}", t.web), Some(place)).await;
     assert!(s.is_success(), "{v}");
     let ran = t.shell("on production").await;
@@ -133,6 +140,12 @@ async fn a_shell_in_production_is_recorded_and_watching_it_is_a_right() {
     let folder = &t.h.app.state.remote.command_log.recordings.folder;
     let file = std::fs::read_to_string(folder.join(format!("{id}.rec"))).unwrap();
     assert!(!file.contains("production") && !file.contains("version"), "{file}");
+
+    // A changed file is not shown, and the log says that somebody tried.
+    std::fs::write(folder.join(format!("{id}.rec")), "x").unwrap();
+    assert_eq!(t.cast(id).await.0, StatusCode::CONFLICT);
+    let (_, log) = t.admin.get("/api/v1/audit?action=terminal.replay").await;
+    assert_eq!((&log[0]["outcome"], &log[0]["details"]["session"]), (&json!("failure"), &json!(id)), "{log}");
 
     let ops = operator(&t.h, &t.admin, "ops@example.com").await;
     assert_eq!(ops.get(&format!("{SESSIONS}/{id}/recording")).await.0, StatusCode::FORBIDDEN);

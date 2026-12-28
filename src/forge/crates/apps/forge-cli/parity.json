@@ -167,6 +167,7 @@
     "GET /api/v1/remote-access/login-policy": "forge nodes login-grants findings",
     "PUT /api/v1/remote-access/login-policy": "forge nodes login-grants enforce / forge nodes login-grants report-only",
     "GET /api/v1/remote-access/access": "forge nodes access",
+    "GET /api/v1/remote-access/direct-logins": "forge nodes direct-logins",
     "GET /api/v1/remote-access/rules": "forge nodes exec-rules list",
     "POST /api/v1/remote-access/rules": "forge nodes exec-rules add",
     "POST /api/v1/remote-access/rules/examples": "forge nodes exec-rules add-examples",
@@ -653,6 +654,9 @@
     "GET /api/v1/servers/{id}/report": {
       "from": "--hours",
       "to": "--hours"
+    },
+    "GET /api/v1/remote-access/direct-logins": {
+      "server": "<NODE>"
     },
     "GET /api/v1/remote-access/access": {
       "server": "--node"

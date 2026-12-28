@@ -3,6 +3,7 @@
 
 mod access;
 mod break_glass;
+mod direct_logins;
 mod extensions;
 mod grants;
 mod policy;
@@ -12,6 +13,7 @@ mod rules;
 
 pub use access::{AccessQuery, access_report};
 pub use break_glass::{BreakGlassQuery, list_break_glass, review_break_glass};
+pub use direct_logins::{DirectLoginsQuery, direct_logins};
 pub use extensions::request_extension;
 pub use grants::{create_grant, list_grants, remove_grant};
 pub use policy::{get_policy, set_policy};
@@ -40,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/remote-access/login-grants/{id}", delete(remove_grant))
         .route("/remote-access/login-policy", get(get_policy).put(set_policy))
         .route("/remote-access/access", get(access_report))
+        .route("/remote-access/direct-logins", get(direct_logins))
         .route("/remote-access/rules", get(list_rules).post(create_rule))
         .route("/remote-access/rules/examples", post(add_example_rules))
         .route("/remote-access/rules/test", post(test_rules))

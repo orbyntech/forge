@@ -2356,3 +2356,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The server records the output and size changes of shells, and of single commands with a terminal, as asciicast v2: on nodes with a protected environment by default, 30 days, at most 20 MB. A rule can keep the output of a command, at most 256 KB. Files are written in pieces, each sealed with the master key and bound to its session and place. Watching needs `remote.replay` with MFA and is audited before anything is sent. A failed recording raises an alarm, or refuses the shell when the policy requires recording.
 **Why.** Recorded keystrokes would hold passwords typed at hidden prompts. The relay sees every shell, so agents need no change.
 **Notes.** Whether recording is required is one setting, not one per rule. A full recording counts as failed: otherwise a flood of output would switch it off.
+
+## D-338 Nodes report the accounts that can log in without Forge
+
+**Status.** In force. Extends D-333.
+**Decision.** The helper counts the keys in each login account's `authorized_keys` files and says whether its password works with the node's `sshd` settings. The agent sends this with the node's facts. `GET /remote-access/direct-logins` shows it to those with `user.manage` on the node, and the node facts in the API leave it out. Forge changes nothing.
+**Why.** Grants, rules and recordings cover what goes through Forge. A key placed by hand goes past all of them, so it must at least be visible.
+**Notes.** No key, comment or hash leaves the node. `Match` blocks and `AuthorizedKeysCommand` are not looked at. A node that does not say is shown as not known, never as safe.

@@ -96,6 +96,29 @@ forge nodes access --user <user-name>
 The answer lists each node with the accounts, the default account and any
 limits.
 
+## Find logins that do not go through Forge
+
+A key in `authorized_keys` or a working password lets somebody log in to the
+node directly. Grants, rules and recordings do not apply to such a login.
+
+```sh
+forge nodes direct-logins
+```
+
+```text
+NODE    ACCOUNT  KEYS  PASSWORD
+lab-a   deploy   2     no
+lab-b   none
+```
+
+Forge only reports these accounts; it changes nothing. To close one, remove the
+keys from the account's `authorized_keys` file, or lock its password with
+`passwd -l <account>`. Keep one way in that does not need Forge, so that you can
+still reach the node when the control plane is down.
+
+The list comes from the node's last facts, which are at most a day old. It does
+not look at `Match` blocks or `AuthorizedKeysCommand` in the `sshd` settings.
+
 ## Which account is used without `--login`
 
 `forge nodes terminal` and `forge nodes exec` use the default account of the
@@ -120,7 +143,7 @@ The refusal is in the audit log as a denied `terminal.open`.
 | --- | --- | --- |
 | `you may not use the account …` | No grant names it | Add a grant, or use one of the accounts listed |
 | `… has the rights of root on this node` | Only a wildcard covers it | Name the account in a grant |
-| `this node does not report … as an ordinary account` | An older agent, or an account that does not exist | Update the agent, or name the account |
+| `this node does not report … as an ordinary account` | An older agent, an account that does not exist, or one made since the node's last daily report | Update the agent, refresh the report with `forge nodes command <node-name> collect_facts`, or name the account |
 | `… lists the commands you may run` | The command differs from the listed one | Use the exact command, or change the grant |
 | `a tunnel to a node's SSH port needs a login grant …` | The grant has no SSH port tunnels | Add a grant with `--ssh-tunnel` |
 
