@@ -9,15 +9,16 @@
 /// Keys that belong together, sent together (Windows console input).
 #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 mod burst;
+/// Key records → bytes (Windows console input).
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
+mod console;
 mod exec;
 mod exec_run;
 mod exec_tty;
 mod gate;
 mod history;
-/// Key events → the bytes an xterm sends (Windows console input).
-#[cfg_attr(not(windows), allow(dead_code, reason = "the key mapping is used only on Windows"))]
-mod keys;
 mod manage;
+mod pace;
 mod replay;
 mod session;
 mod terminal;

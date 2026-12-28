@@ -85,12 +85,21 @@ can show secrets. Everyone who watches or downloads one is in the audit log
 # Sessions that have one; the RECORDING column shows its size
 forge sessions history --node <node-name> --with-recording
 
-# Play it, twice as fast; long pauses are cut to two seconds
+# Play it, twice as fast
 forge sessions replay <session-id> --speed 2
+
+# Or read it as text, without playing it
+forge sessions replay <session-id> --text
 
 # Or save it for asciinema and other players
 forge sessions replay <session-id> --file session.cast
 ```
+
+In the console, **Watch** opens the recording. **Play** shows it as a terminal
+and **Text** shows everything at once, to scroll, search and copy. Every session
+plays at the same pace, about three lines a second, so that a short one does not
+rush by. Turn on **Real timing** to see it as fast as it happened, with every
+pause.
 
 - **What is typed is never recorded**, only what the screen shows. A password
   typed at a hidden prompt is therefore not in it. Anything the shell prints
@@ -101,7 +110,8 @@ forge sessions replay <session-id> --file session.cast
   per shell.
 - All recordings together take at most 10 GB. When that is used up, Forge
   deletes the oldest ones before their time, within five minutes. The audit log
-  says how many (`terminal.recordings.removed`).
+  says how many (`terminal.recordings.removed`). The limit counts the packed
+  files; the size next to a recording is that of its text, which is larger.
 - The output of a single command is kept only when a
   [command rule](/docs/guides/command-rules/#keep-the-output-of-a-command) says
   so.

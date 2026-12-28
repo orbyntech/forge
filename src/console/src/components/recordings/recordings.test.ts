@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { normPolicy } from "../../api/recordings";
-import { type Cast, castName, clock, cutText, parseCast, samePlace, shownAt, timesOf } from "./cast";
+import { type Cast, castName, clock, cutText, parseCast, samePlace, shownAt } from "./cast";
+import { evenTimes, realTimes, tookScreen } from "./pace";
 import { Painter, type Screen } from "./painter";
 import { policyOf, policyText, spaceText } from "./policy";
 
@@ -44,11 +45,11 @@ describe("reading a recording", () => {
 
 describe("time lines", () => {
   const c = cast(1_000, 61_000, 62_000);
-  const [real, short] = [timesOf(c, false), timesOf(c, true)];
+  const [real, short] = [realTimes(c), evenTimes(c)];
 
-  it("cuts long pauses to two seconds", () => {
+  it("cuts long pauses to one second", () => {
     expect(real).toEqual([1_000, 61_000, 62_000]);
-    expect(short).toEqual([1_000, 3_000, 4_000]);
+    expect(short).toEqual([1_000, 2_000, 3_000]);
   });
 
   it("knows what has been shown", () => {
@@ -57,14 +58,43 @@ describe("time lines", () => {
   });
 
   it("stays at the same place when pauses are skipped or not", () => {
-    expect(samePlace(real, short, 30_000)).toBe(3_000);
-    expect(samePlace(real, short, 61_500)).toBe(3_500);
-    expect(samePlace(short, real, 3_500)).toBe(61_500);
+    expect(samePlace(real, short, 30_000)).toBe(2_000);
+    expect(samePlace(real, short, 61_500)).toBe(2_500);
+    expect(samePlace(short, real, 2_500)).toBe(61_500);
     expect(samePlace([], [], 0)).toBe(0);
   });
 
   it("writes times", () => {
     expect([0, 65_900, 3_725_000].map(clock)).toEqual(["0:00", "1:05", "1:02:05"]);
+  });
+});
+
+describe("the even pace", () => {
+  const timesOf = (...lines: string[]) => evenTimes(parseCast(file(...lines))!).map(Math.round);
+  const output = (at: number, text: string) => JSON.stringify([at, "o", text]);
+
+  it("shows a line at a time, however fast they came", () => {
+    expect(timesOf(output(0, "a\r\nb\r\nc\r\n"))).toEqual([300, 600, 900]);
+    expect(timesOf(output(0, "a\r\n"), output(0.001, "b\r\n"), output(5, "c\r\n"))).toEqual([300, 600, 1_600]);
+  });
+
+  it("shows typing as it was typed", () => {
+    expect(timesOf(output(0, "$ "), output(0.5, "l"), output(0.7, "s"), output(0.9, "\r\n"), output(0.91, "file\r\n"))).toEqual([300, 800, 1_000, 1_200, 1_500]);
+  });
+
+  it("takes twenty seconds at most for one long output", () => {
+    expect(timesOf(output(0, "x\r\n".repeat(30_000))).at(-1)).toBe(20_000);
+  });
+
+  it("draws the screen of a program in one go", () => {
+    expect(timesOf(output(0, "\u001b[H1\r\n2\r\n3"), output(3, "\u001b[H4\r\n5"))).toEqual([0, 0, 0, 1_000, 1_000]);
+    // `clear` draws nothing.
+    expect(timesOf(output(0, "\u001b[H\u001b[2J\u001b[3J$ "), output(0.01, "a\r\nb\r\n"))).toEqual([300, 310, 610]);
+    // In vi until it ends.
+    const vi = [output(0, "\u001b[?1049h"), output(0.2, "~\r\n~\r\n"), output(0.4, "\u001b[?1049l"), output(0.6, "a\r\nb\r\n")];
+    expect(timesOf(...vi)).toEqual([0, 200, 200, 400, 600, 900]);
+    expect(tookScreen(parseCast(file(...vi))!)).toBe(true);
+    expect(tookScreen(parseCast(file(output(0, "a")))!)).toBe(false);
   });
 });
 
@@ -98,6 +128,13 @@ describe("drawing", () => {
     p.show(1);
     await settled(log);
     expect(log).toEqual(["80x24", "1;2;3;", "\x18", "reset", "80x24", "1;"]);
+  });
+
+  it("says when everything is drawn", async () => {
+    const { log, s } = screen();
+    await new Painter(s, cast(1, 2, 3)).show(3);
+    expect(log.at(-1)).toBe("1;2;3;");
+    await new Painter(s, cast()).show(0);
   });
 
   it("stops when the player closes", async () => {

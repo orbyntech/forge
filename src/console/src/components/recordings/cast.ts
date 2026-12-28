@@ -1,6 +1,6 @@
 // A recording as a file (asciicast v2) and as something to play (D-337): the
-// reader, the two time lines, and what is said about a recording. The file is
-// output of a node, so every line of it is checked.
+// reader, places on a time line, and what is said about a recording. The file
+// is output of a node, so every line of it is checked.
 import type { SessionRecording } from "../../api/commandLog";
 import { time } from "../../lib/format";
 
@@ -14,6 +14,7 @@ type CastEvent = { at: number; text: string } | { at: number; size: CastSize };
 
 export interface Cast {
   size: CastSize;
+  /** Output is cut after each line, so that a line can be shown at a time. */
   events: CastEvent[];
   /** The last line is not whole: the file ends in the middle of it. */
   endsEarly: boolean;
@@ -67,26 +68,12 @@ export function parseCast(file: string): Cast | null {
     if (e) {
       // Time does not run back.
       last = e.at = Math.max(last, e.at);
-      cast.events.push(e);
+      if ("size" in e) cast.events.push(e);
+      else for (const text of e.text.split(/(?<=\n)/)) cast.events.push({ at: e.at, text });
     } else if (v === undefined && i === lines.length - 1) cast.endsEarly = true;
     else cast.unread += 1;
   }
   return cast;
-}
-
-/** Longest pause when long pauses are skipped, as in `forge sessions replay`. */
-const LONGEST_PAUSE = 2_000;
-
-/** When each event is shown, in ms from the start. */
-export function timesOf(cast: Cast, skipPauses: boolean): number[] {
-  let at = 0;
-  let before = 0;
-  return cast.events.map((e) => {
-    const pause = e.at - before;
-    before = e.at;
-    at += skipPauses ? Math.min(pause, LONGEST_PAUSE) : pause;
-    return at;
-  });
 }
 
 /** How many events have been shown at `at`. */

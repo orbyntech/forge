@@ -606,7 +606,7 @@ forge access assignments add [OPTIONS] <USER> <PROFILE> <SCOPE>
 | --- | --- | --- | --- | --- | --- |
 | `<user>` | username, email or id; with `--group`, group name or id | — | yes | Who gets it; `svc-<name>` for a service account | `alice` |
 | `<profile>` | id or name | — | yes | The access profile, by id or by name | `"UAT support"` |
-| `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id>` (node) or `service:<id>`. Only a cluster takes a name | `cluster:uat` |
+| `<scope>` | `<kind>:<id>` | — | yes | `workspace:<id>`, `cluster:<id or name>`, `project:<id>`, `environment:<id>`, `server:<id or name>` (node) or `service:<id>`. Only a cluster and a node take a name | `cluster:uat` |
 | `--expires-in-minutes <EXPIRES_IN_MINUTES>` | integer, minutes | never | no | Stop granting after this long, 1–525600. Removed within 30 seconds of expiring | `--expires-in-minutes 480` |
 | `--window <HH:MM-HH:MM>` | hours | always | no | Grant only in these hours. An end at or before the start is on the next day. Needs `--window-name` and `--zone` | `--window 00:00-03:00` |
 | `--window-name <WINDOW_NAME>` | string, 1–80 characters | — | with `--window` | What the window is for | `--window-name "Night maintenance"` |
@@ -653,8 +653,8 @@ Exit codes:
 ### forge access assignments remove
 
 Removes an assignment. Access ends at once. Needs `user.manage` on its scope; no MFA, so removing access is never held up.
-Before it runs, it asks you to type the assignment id as you gave it; `--yes` cannot
-skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
+Before it runs, it says who loses which profile where, and asks you to type the name of the
+person or group (the id, when you may not see the name); `--yes` cannot skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**
 

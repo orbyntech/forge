@@ -71,7 +71,7 @@ pub enum AssignmentsCmd {
         user: String,
         /// Profile id or name.
         profile: String,
-        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>`.
+        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id|name>` or `service:<id>`.
         scope: String,
         /// Stop granting after this many minutes (1–525600); default never.
         #[arg(long)]
@@ -218,10 +218,12 @@ pub async fn assignments(g: &Global, api: &mut Api, cmd: AssignmentsCmd) -> Resu
             show(g, &v, None)
         }
         AssignmentsCmd::Remove { assignment, yes } => {
-            confirm_delete(
-                g,
-                &DeletePrompt { what: &format!("Remove assignment {assignment}?"), expected: &assignment, yes },
-            )?;
+            let (what, expected) = match super::lookups::assignment(api, &assignment).await? {
+                Some(n) => (format!("Take the profile {} away from {}?", n.what, n.who), n.who),
+                None => (format!("Remove assignment {assignment}?"), assignment.clone()),
+            };
+
+            confirm_delete(g, &DeletePrompt { what: &what, expected: &expected, yes })?;
             let v = api.call(Method::DELETE, &format!("/api/v1/access/assignments/{}", enc(&assignment)), None).await?;
             show(g, &v, None)
         }
