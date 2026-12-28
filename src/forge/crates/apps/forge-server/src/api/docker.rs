@@ -63,6 +63,8 @@ const MAX_QUERY: usize = 8 * 1024;
 
 /// Audit action of an Engine API call (`docker.api.<op>` is in `details.op`).
 pub const AUDIT_API: &str = "docker.api";
+/// The calls that start or join a program in a container.
+const STARTS_COMMAND: [&str; 3] = ["exec.start", "container.attach", "container.attach_ws"];
 pub const AUDIT_ENABLE: &str = "docker.endpoint.enable";
 pub const AUDIT_DISABLE: &str = "docker.endpoint.disable";
 
@@ -497,6 +499,13 @@ async fn forward(state: &Remote, caller: &Caller, id: ServerId, path: &str, req:
             "status": status, "class": class_name(class), "host_access": reasons,
         })
     };
+
+    // A command inside a container never runs without its entry (D-332).
+    if STARTS_COMMAND.contains(&endpoint.op) {
+        let mut starting = details(0);
+        starting["status"] = serde_json::Value::from("starting");
+        caller.audit_first(AUDIT_API, &resource, Some(server.workspace_id), starting).await?;
+    }
 
     let resp = match target.send(upstream).await {
         Ok(r) => r,

@@ -118,7 +118,7 @@ you already know:
 | --- | --- | --- | --- |
 | `read` | `server.manage` | No | `GET /containers/json`, logs, stats, events, inspect |
 | `manage` | `container.manage` | No | Create, start, stop or remove containers; pull, tag or remove images; networks; volumes; prune |
-| `exec` | `container.exec` | No | Exec, attach, archive download and upload, container export |
+| `exec` | `container.exec` | Yes | Exec, attach, archive download and upload, container export |
 | `admin` | `server.command` | Yes | Swarm, plugins, build, image load, BuildKit sessions, registry login, swarm services, secrets and configs |
 
 No new Cedar actions exist for this feature. Roles that may already manage

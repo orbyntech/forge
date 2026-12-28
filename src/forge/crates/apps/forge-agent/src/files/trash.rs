@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     Budget, FilesError, FilesResult, Fs, Kind, MAX_COPY_BYTES, OpError, Ops, PathLock, TRASH_BYTES, TRASH_DAYS,
-    TrashMeta, c, copy_tree, now_ms, protected, protected_tree, random_id, read_all, remove_tree, tree_size, with,
+    TrashMeta, c, copy_tree, now_ms, random_id, read_all, remove_tree, tree_size, with, writable, writable_tree,
     write_small,
 };
 
@@ -87,7 +87,7 @@ impl<'a, F: Fs> Ops<'a, F> {
         let trash = self.fs.store("trash")?;
         let (_, meta) =
             self.trash_entries(&trash).into_iter().find(|(i, _)| i == id).ok_or(OpError::NoSuchTrashEntry)?;
-        protected_tree(self.spec, &meta.path)?;
+        writable_tree(self.spec, &meta.path)?;
         let parent = self.fs.stat(c(&meta.path.parent()));
         if parent.ok().map(|m| m.kind) != Some(Kind::Dir) {
             return Err(OpError::OriginalFolderGone.into());
@@ -101,7 +101,7 @@ impl<'a, F: Fs> Ops<'a, F> {
             Err(FilesError::CrossDevice) => {
                 let mut budget = Budget::new();
                 copy_tree(&trash, &item, self.fs, c(&meta.path), overwrite, &mut budget, &|_, t| {
-                    protected(self.spec, &FilePath::from_components(t))
+                    writable(self.spec, &FilePath::from_components(t))
                 })?;
             }
             Err(FilesError::DestinationExists) => {

@@ -156,9 +156,9 @@ namespace Forge {
   action "container.inspect_env" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
 
-  // Interactive shell inside a container (`docker exec`) as the node's
-  // terminal account. Not under the MFA guardrail by choice (D-100): a
-  // privileged container still reaches the host.
+  // A shell or a command inside a container (`docker exec`). Under the MFA
+  // guardrail like a node terminal (D-332): a privileged container reaches
+  // the host.
   action "container.exec" in ["role:platform_admin", "role:workspace_admin", "role:operator"]
     appliesTo { principal: [User], resource: [Server], context: RequestContext };
 

@@ -3,7 +3,7 @@
 use forge_core::files::{FilePath, RootSpec, is_forge_internal};
 use serde_json::{Value, json};
 
-use crate::files::{FilesError, FilesResult, Fs, Ids, Kind, Meta, Ops, c, protected, with};
+use crate::files::{FilesError, FilesResult, Fs, Ids, Kind, Meta, Ops, c, with, writable};
 
 /// Changes listed in a permission/owner result (the rest are counted).
 const SAMPLE: usize = 50;
@@ -39,7 +39,7 @@ impl<F: Fs> Ops<'_, F> {
             }
 
             let fp = FilePath::from_components(&p);
-            if protected(self.spec, &fp).is_err() {
+            if writable(self.spec, &fp).is_err() {
                 skipped += 1;
                 continue;
             }

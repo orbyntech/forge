@@ -10,6 +10,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+mod system_paths;
+
+pub use system_paths::{read_only_reason, read_only_within};
+
 /// Longest public path accepted, in bytes.
 pub const MAX_PATH_BYTES: usize = 4096;
 /// Longest single path component, in bytes.
@@ -1031,8 +1035,8 @@ fn linux_protected(path: &FilePath) -> Option<&'static str> {
 
     let c = path.components();
 
-    // /home/<user>/.ssh/...
-    if c.len() >= 3 && c[0] == "home" && c[2] == ".ssh" {
+    // An account's home can be anywhere.
+    if c.iter().any(|x| x == ".ssh") {
         return Some("SSH credentials");
     }
 
@@ -1423,6 +1427,7 @@ mod tests {
             "/etc/shadow",
             "/home/alice/.ssh/id_ed25519",
             "/root/.ssh",
+            "/srv/shop/.ssh/authorized_keys",
             "/etc/ssh/ssh_host_ed25519_key",
             "/run/docker.sock",
             "/dev/sda",

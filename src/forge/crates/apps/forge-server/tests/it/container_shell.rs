@@ -237,7 +237,8 @@ async fn a_container_shell_runs_through_the_agent_without_a_terminal_account() {
 #[tokio::test]
 async fn ssh_is_used_only_with_an_explicit_login() {
     let h = start().await;
-    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
     let add = |os: &str| forge_core::model::Server {
         id: forge_core::ServerId::new(),
         workspace_id: h.default_org.parse().unwrap(),

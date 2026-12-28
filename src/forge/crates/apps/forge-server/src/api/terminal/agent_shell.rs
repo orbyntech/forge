@@ -104,7 +104,11 @@ impl AgentShell {
 
         let started = Instant::now();
         let opened = ExecOpened { container: &self.container, client: self.client, session: &reg.id, path: "agent" };
-        self.caller.audit(EXEC_OPEN, &resource, workspace, audit_value(&opened)).await;
+
+        if let Err(e) = self.caller.audit_first(EXEC_OPEN, &resource, workspace, audit_value(&opened)).await {
+            return refuse_unaudited(&mut socket, &e).await;
+        }
+
         let request = OpenRequest {
             session: reg.id.clone(),
             server_id: self.server_id,

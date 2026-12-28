@@ -151,7 +151,7 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
   );
 
   // Container shells run through the node's agent (exec): no login to pick, and
-  // no MFA step-up (`container.exec` is not MFA-guarded; the server decides).
+  // the server asks for the MFA step-up when it is needed.
   const openContainer = useCallback(
     (node: { id: string; hostname: string; role: string; display_name?: string | null }, container: { id: string; name?: string }) => {
       seq.current += 1;

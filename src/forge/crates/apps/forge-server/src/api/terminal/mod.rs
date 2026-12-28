@@ -40,7 +40,7 @@
 //! instead: Forge connects over SSH as that account and runs
 //! `sudo -n docker exec -it <container> …` on the PTY. Either way the
 //! frames are the terminal's (the closing frame may add `exit_code`), it
-//! authorizes `container.exec` (no MFA guardrail; D-100) and audits
+//! authorizes `container.exec` (MFA; D-332) and audits
 //! `container.exec` / `container.exec_close`. Every open session is listed
 //! in [`super::remote_sessions`] and can be revoked there.
 

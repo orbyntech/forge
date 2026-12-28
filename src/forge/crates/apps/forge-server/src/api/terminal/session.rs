@@ -9,10 +9,13 @@ use forge_core::model::SshEndpoint;
 use forge_core::remote::{RemoteAuth, RemoteTarget, ShellReader, ShellWriter, TermSize};
 use forge_core::{Action, ServerId};
 use forge_identity::IdentityService;
+use serde::Serialize;
 use serde_json::json;
 
 use crate::api::areas::{Remote, RemoteState};
+use crate::api::audit_value::audit_value;
 use crate::auth::Caller;
+use crate::error::ApiError;
 
 use super::*;
 use forge_core::EntityRef;
@@ -34,6 +37,21 @@ pub(crate) struct Session {
 
 pub(crate) async fn send_status(socket: &mut WebSocket, v: serde_json::Value) -> bool {
     socket.send(Message::Text(v.to_string().into())).await.is_ok()
+}
+
+/// The last frames of a session that never started.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Ending<'a> {
+    Error { message: &'a str },
+    Closed { reason: &'static str },
+}
+
+/// Ends a session that never started, because nothing would show it did.
+pub(crate) async fn refuse_unaudited(socket: &mut WebSocket, e: &ApiError) {
+    for frame in [Ending::Error { message: &e.message }, Ending::Closed { reason: "not_audited" }] {
+        let _ = send_status(socket, audit_value(&frame)).await;
+    }
 }
 
 /// Cookie sessions prove the console with a CSRF token in the first frame
@@ -164,7 +182,9 @@ impl Session {
             details["container"] = json!(c);
         }
 
-        self.caller.audit(opened, &resource, Some(self.workspace), details.clone()).await;
+        if let Err(e) = self.caller.audit_first(opened, &resource, Some(self.workspace), details.clone()).await {
+            return refuse_unaudited(&mut socket, &e).await;
+        }
 
         let (bytes_in, bytes_out, reason) = match self.connect(&reg.id).await {
             Ok((reader, writer)) => {
@@ -271,9 +291,14 @@ impl Session {
             "login": self.login, "host": self.endpoint.host, "port": self.endpoint.port,
             "client": self.client, "session": reg.id, "command": shown,
         });
-        self.caller
-            .audit(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
+        let audited = self
+            .caller
+            .audit_first(forge_core::audit_actions::TERMINAL_EXEC, &resource, Some(self.workspace), details.clone())
             .await;
+
+        if let Err(e) = audited {
+            return refuse_unaudited(&mut socket, &e).await;
+        }
 
         let opened = match self.remote(&reg.id).await {
             Ok(remote) => match remote.exec_stream(&command).await {

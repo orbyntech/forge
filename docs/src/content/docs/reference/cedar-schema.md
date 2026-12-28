@@ -95,7 +95,7 @@ out at every assignable scope.
 | `package.manage` † | ✓ | ✓ | ✓ | | | | |
 | `proxy.manage` † | ✓ | ✓ | ✓ | | | | |
 | `container.manage` | ✓ | ✓ | ✓ | | | | |
-| `container.exec` | ✓ | ✓ | ✓ | | | | |
+| `container.exec` † | ✓ | ✓ | ✓ | | | | |
 | `container.inspect_env` † | ✓ | ✓ | ✓ | | | | |
 | `file.read` | ✓ | ✓ | ✓ | | | | |
 | `file.write` † | ✓ | ✓ | ✓ | | | | |
