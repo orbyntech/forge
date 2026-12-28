@@ -7,7 +7,7 @@ use forge_core::deploy::Deployment;
 use forge_core::model::SlotState;
 use forge_jobs::StepError;
 
-use super::gates::failing_checks;
+use super::gates::{Ready, failing_checks};
 use super::{DeployJob, Done, PROBE_EVERY, PROBE_WAIT, Run, Stop, server_of};
 
 impl DeployJob {
@@ -25,7 +25,7 @@ impl DeployJob {
         let start = tokio::time::Instant::now();
         let deadline = start + Duration::from_secs(r.policy.startup_timeout_secs);
         let stable_for = Duration::from_secs(r.policy.stabilization_secs);
-        let mut ready_since: Option<tokio::time::Instant> = None;
+        let mut ready = Ready::default();
         let mut why = String::from("no answer yet");
 
         let healthy_after = loop {
@@ -33,13 +33,18 @@ impl DeployJob {
 
             match self.runner.send(&r.principal, r.app.workspace_id, server, "probe", &spec, PROBE_WAIT).await {
                 Ok(out) if out["ready"] == true => {
-                    let since = *ready_since.get_or_insert_with(tokio::time::Instant::now);
+                    let (since, restarted) = ready.ready(out["run"].as_str(), tokio::time::Instant::now());
+
+                    if restarted {
+                        "it restarted while Forge watched it".clone_into(&mut why);
+                    }
+
                     if since.elapsed() >= stable_for {
                         break ran + (since - start);
                     }
                 }
                 Ok(out) => {
-                    ready_since = None;
+                    ready.lost();
                     why = failing_checks(&out);
                 }
                 // A node too old for `probe`: say so rather than wait.
@@ -50,7 +55,7 @@ impl DeployJob {
                     )));
                 }
                 Err(StepError::Fatal(m) | StepError::Retryable(m)) => {
-                    ready_since = None;
+                    ready.lost();
                     why = m;
                 }
             }

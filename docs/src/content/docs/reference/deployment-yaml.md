@@ -212,7 +212,7 @@ vault-backed headers are left to the node's regular health runner.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `automatic` | boolean | `true` | When the rollout fails after new copies took traffic, start a rollback to the release that served before |
+| `automatic` | boolean | `true` | When the rollout fails after new copies took traffic or replaced the old ones in place, start a rollback to the release that served before. Later deploys without a document keep `false` |
 | `retainReleases` | integer | `20` | Releases kept, 1–500. Older ones are deleted after a successful rollout; the current and the previous release are always kept |
 
 ## spec.overrides

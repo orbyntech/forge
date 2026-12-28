@@ -320,6 +320,24 @@ fn another_strategy_keeps_the_timings_and_gets_its_own_steps() {
 }
 
 #[test]
+fn deploys_without_a_document_roll_back_unless_a_document_said_no() {
+    let mut v = doc(container());
+    v["spec"]["rollback"] = json!({ "automatic": false });
+    let declined = parse(v, None).unwrap().policy().unwrap();
+    assert!(!declined.auto_rollback && declined.rollback_declined);
+
+    let next = declined.clone().for_next_deploy(true);
+    assert_eq!(next, declined);
+    assert_eq!(next.clone().for_next_deploy(false), next, "and the one after it");
+
+    // A document from before the field existed says it with the switch alone.
+    let old = RolloutPolicy { rollback_declined: false, ..declined };
+    assert!(!old.clone().for_next_deploy(true).auto_rollback);
+    assert!(old.for_next_deploy(false).auto_rollback, "nobody chose it");
+    assert!(RolloutPolicy::default().for_next_deploy(false).auto_rollback);
+}
+
+#[test]
 fn a_choice_sets_only_what_it_names() {
     let policy = RolloutPolicy { startup_timeout_secs: 90, drain_secs: 30, ..RolloutPolicy::default() };
     let earlier =

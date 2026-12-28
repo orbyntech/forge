@@ -1,6 +1,6 @@
 //! How a failed or aborted rollout ends.
 
-use forge_catalog::deploy::{Plan, Slot, Step, Target};
+use forge_catalog::deploy::{Plan, RolloutPolicy, Slot, Step, Target};
 use forge_core::deploy::{Deployment, DeploymentKind, DeploymentState};
 use forge_jobs::StepContext;
 use serde_json::json;
@@ -34,8 +34,8 @@ impl DeployJob {
             let name = Slot::name(t.slot);
             let row = slots.iter().find(|s| s.server_id == server && s.slot == name);
 
-            // Refused before it started: nothing to remove.
-            if known && row.is_none() && plan.slotted && t.slot.is_some() {
+            // Refused before it started: nothing to remove or to roll back.
+            if known && row.is_none() {
                 continue;
             }
 
@@ -53,8 +53,8 @@ impl DeployJob {
             }
         }
 
-        let rollback =
-            !aborted && r.policy.auto_rollback && d.kind == DeploymentKind::Apply && d.from_release > 0 && switched;
+        let way_back = way_back(d, &r.policy);
+        let rollback = !aborted && switched && way_back.is_ok();
         d.state = if aborted { DeploymentState::Aborted } else { DeploymentState::Failed };
         d.error = Some(why.to_owned());
         d.finished_at = Some(self.clock.now());
@@ -73,6 +73,10 @@ impl DeployJob {
             json!({ "service": r.app.name, "release": d.release_number, "error": why }),
         )
         .await;
+
+        if !aborted && !rollback {
+            self.explain(d, r, way_back.err().filter(|_| switched)).await;
+        }
 
         if !rollback {
             return;
@@ -112,4 +116,41 @@ impl DeployJob {
             }
         }
     }
+
+    /// Says in the deployment's events what a failure without a rollback
+    /// leaves behind: `down` is why the copies it replaced do not come back.
+    async fn explain(&self, d: &Deployment, r: &Run<'_>, down: Option<&str>) {
+        if let Some(why) = down {
+            let message = format!("the copy that ran before is gone, and Forge does not roll back: {why}");
+            self.event(d.id, "warn", None, message).await;
+        }
+
+        // A document or a new tag reaches the definition only once it is live.
+        if d.kind == DeploymentKind::Apply && r.app.spec == r.release.spec && r.app.env == r.release.env {
+            let message = "the service's saved definition is still the one that failed: the next deploy tries it \
+                           again, unless you change it or roll back";
+            self.event(d.id, "info", None, message.to_owned()).await;
+        }
+    }
+}
+
+/// Whether a failed `d` may go back to the release before it, or why not.
+fn way_back(d: &Deployment, policy: &RolloutPolicy) -> Result<(), &'static str> {
+    if d.kind != DeploymentKind::Apply {
+        return Err("this deployment was a rollback itself");
+    }
+
+    if d.from_release == 0 {
+        return Err("no release ran before this one");
+    }
+
+    if d.from_release == d.release_number {
+        return Err("the release before is the same one");
+    }
+
+    if !policy.auto_rollback {
+        return Err("automatic rollback is off for this release");
+    }
+
+    Ok(())
 }

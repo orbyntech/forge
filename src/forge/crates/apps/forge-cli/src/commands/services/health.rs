@@ -195,9 +195,20 @@ fn health_path(app: &Value) -> String {
     format!("/api/v1/services/{}/health", app["id"].as_str().unwrap_or_default())
 }
 
+/// What Forge warns about, one line each.
+fn warnings(v: &Value) -> Vec<String> {
+    let list = v["warnings"].as_array().into_iter().flatten();
+
+    list.filter_map(|w| w["message"].as_str()).map(|m| format!("warning: {m}")).collect()
+}
+
 fn print_checks(g: &Global, v: &Value) -> Result<()> {
     if g.output.is_machine() {
         return show(g, v, None);
+    }
+
+    for warning in warnings(v) {
+        crate::errln!("{warning}");
     }
 
     let rows: Vec<Value> = v["summaries"]
@@ -259,6 +270,13 @@ mod tests {
         let p = changed(p, &args(&["--clear", "--default-checks", "off"])).unwrap();
         assert!(p.checks().next().is_none() && !p.default_checks);
         assert!(changed(p, &args(&[])).is_err(), "nothing to change");
+    }
+
+    #[test]
+    fn warnings_are_printed_one_a_line() {
+        let v = json!({ "warnings": [{ "code": "unpublished_port", "message": "port 80 is not published" }] });
+        assert_eq!(warnings(&v), ["warning: port 80 is not published"]);
+        assert!(warnings(&json!({})).is_empty(), "an older server");
     }
 
     #[test]

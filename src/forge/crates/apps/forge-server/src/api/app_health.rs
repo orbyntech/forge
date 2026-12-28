@@ -122,7 +122,7 @@ async fn view(state: &HealthArea, caller: &Caller, app: &Service, policy: Health
         can_configure: caller.can(Action::HealthConfigure, app_ref(app.id)).await,
         can_command: caller.can(Action::HealthCommand, app_ref(app.id)).await,
         instances: state.checks.instances(app, &policy).await?,
-        warnings: state.checks.warnings(app).await?,
+        warnings: state.checks.warnings(app, &policy).await?,
         policy,
     })
 }

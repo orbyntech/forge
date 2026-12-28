@@ -20,6 +20,8 @@ pub(crate) struct Node {
     pub(crate) ready: Arc<AtomicBool>,
     /// Deploys fail, as for an image that cannot be pulled.
     pub(crate) broken: Arc<AtomicBool>,
+    /// What `status` answers; `running` at first.
+    pub(crate) state: Arc<Mutex<&'static str>>,
     pub(crate) seen: Arc<Mutex<Vec<(String, String)>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -35,7 +37,8 @@ impl Node {
         let hub = h.app.state.hub.clone();
         let (ready, broken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let (is_ready, is_broken, log) = (ready.clone(), broken.clone(), seen.clone());
+        let state = Arc::new(Mutex::new("running"));
+        let (is_ready, is_broken, log, now) = (ready.clone(), broken.clone(), seen.clone(), state.clone());
 
         assert!(hub.take(server, 1).is_empty());
         let task = tokio::spawn(async move {
@@ -55,7 +58,7 @@ impl Node {
                             match a.action.as_str() {
                                 "probe" => Ok(json!({ "ready": is_ready.load(Ordering::SeqCst), "checks": [] })),
                                 "deploy" if is_broken.load(Ordering::SeqCst) => Err("cannot pull the image".into()),
-                                _ => Ok(json!({ "state": "running", "logs": null })),
+                                _ => Ok(json!({ "state": *now.lock().unwrap(), "logs": null })),
                             }
                         }
                         _ => Err("unexpected command".into()),
@@ -75,7 +78,7 @@ impl Node {
             }
         });
 
-        Self { ready, broken, seen, task }
+        Self { ready, broken, state, seen, task }
     }
 }
 
