@@ -190,8 +190,9 @@ forge sessions commands --session <session-id> --started --all
 
 **Output**
 
-The table shows `AT`, `PERSON`, `NODE`, `CONTAINER`, `ACCOUNT`, `DIRECTORY` and
-`COMMAND`. JSON carries every field of the
+The table shows `AT`, `PERSON`, `NODE`, `CONTAINER`, `ACCOUNT`, `DIRECTORY`,
+`LEFT OUT` (commands missing before this one) and `COMMAND`. A row without a
+command says how many were missing at the end of the terminal. JSON carries every field of the
 [API](/docs/reference/rest-api/#command-log).
 
 Exit codes are those of [`forge sessions history`](#forge-sessions-history).

@@ -232,9 +232,13 @@ async fn commands_count_once_and_only_from_their_own_node() {
     log.received(e.node, vec![command("a", 2, 9_999), command("a", 3, 1)]).await;
     log.received(ServerId::new(), vec![command("a", 4, 1_000)]).await;
 
+    // The end of the terminal: two commands nobody could read.
+    log.received(e.node, vec![Reported { command: String::new(), skipped: 2, ..command("a", 5, 2) }]).await;
+
     let ran = e.rules.ran.lock().unwrap().clone();
     let told: Vec<&str> = ran.iter().flat_map(|(_, c)| c.iter().map(|c| c.command.as_str())).collect();
     assert_eq!(told, ["c1", "c2", "c3"], "each once, none from another node");
     assert!(ran.iter().flat_map(|(_, c)| c).all(|c| c.at == Timestamp(1_000)), "within the terminal's time");
-    assert_eq!(e.store.commands(&CommandLogFilter::default(), 10).await.unwrap().len(), 3);
+    let kept = e.store.commands(&CommandLogFilter::default(), 10).await.unwrap();
+    assert_eq!((kept.len(), kept.iter().map(|r| r.command.skipped).sum::<u32>()), (4, 2));
 }

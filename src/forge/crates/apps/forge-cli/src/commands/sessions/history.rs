@@ -164,6 +164,7 @@ pub(super) async fn commands(g: &Global, api: &mut Api, a: CommandArgs) -> Resul
         ("CONTAINER", "/session/container"),
         ("ACCOUNT", "/account"),
         ("DIRECTORY", "/directory"),
+        ("LEFT OUT", "/skipped"),
         ("COMMAND", "/command"),
     ];
     out::list(g.output, rows, Some(cols), page, total);

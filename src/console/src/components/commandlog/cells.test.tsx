@@ -19,6 +19,7 @@ describe("commands table", () => {
   it("says how many commands were left out", () => {
     expect(commands({ skipped: 1 })).toContain("1 command was left out before this one");
     expect(commands({ skipped: 12 })).toContain("12 commands were left out before this one");
+    expect(commands({ command: "", skipped: 2 })).toContain("2 commands were left out at the end");
     expect(commands({})).not.toContain("left out");
   });
 

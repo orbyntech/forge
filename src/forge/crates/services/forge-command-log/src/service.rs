@@ -210,7 +210,9 @@ impl CommandLog {
                 skipped: c.skipped,
             };
 
-            if self.log.add_command(&command).await? {
+            // Without a command it only says how many are missing at the end
+            // of the terminal: nothing an alert rule could match.
+            if self.log.add_command(&command).await? && !command.command.is_empty() {
                 new.push(command);
             }
         }

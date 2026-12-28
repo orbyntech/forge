@@ -9,6 +9,7 @@ use super::{
     buffer::Buffer,
     events::{ProcEvent, ProcEvents},
     procfs::ProcFs,
+    redact,
     tracker::Tracker,
 };
 
@@ -65,6 +66,9 @@ impl CommandLog {
     /// Starts recording on a thread of its own. A node that cannot (no
     /// root, an unusual kernel) goes on without a command log.
     pub fn start(&self) {
+        // Before the first event: a short command is gone while it waits.
+        redact::prepare();
+
         let events = match ProcEvents::listen() {
             Ok(e) => e,
             Err(e) => return eprintln!("forge-agent-helper: terminal commands are not recorded: {e}"),
@@ -92,14 +96,22 @@ impl CommandLog {
                 Err(e) => return e,
             };
 
-            self.with(|s| match event {
-                ProcEvent::Fork { parent, child } => s.tracker.forked(parent, child),
-                ProcEvent::Exit { pid } => s.tracker.exited(pid),
-                ProcEvent::Lost => s.tracker.catch_up(),
-                ProcEvent::Exec { pid } => {
-                    if let Some(c) = s.tracker.executed(pid, crate::tunnel::now_ms()) {
-                        s.buffer.push(c);
+            self.with(|s| {
+                let recorded = match event {
+                    ProcEvent::Fork { parent, child } => {
+                        s.tracker.forked(parent, child);
+                        None
                     }
+                    ProcEvent::Exit { pid } => s.tracker.exited(pid, crate::tunnel::now_ms()),
+                    ProcEvent::Lost => {
+                        s.tracker.catch_up();
+                        None
+                    }
+                    ProcEvent::Exec { pid } => s.tracker.executed(pid, crate::tunnel::now_ms()),
+                };
+
+                if let Some(c) = recorded {
+                    s.buffer.push(c);
                 }
             });
         }

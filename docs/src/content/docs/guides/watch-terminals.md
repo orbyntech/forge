@@ -125,9 +125,10 @@ somebody who wants to hide what they do.
 Alerts on commands arrive within the same 30 seconds as the record.
 Somebody with root on the node can stop the agent or its recording.
 
-A terminal records at most 600 typed and 120 started commands a minute. The
-next recorded command says how many were left out. A command is cut after 4,000
-characters.
+A terminal records at most 600 typed and 120 started commands a minute. A
+command that ends within milliseconds can also be gone before the node reads
+it. The next recorded command says how many were left out; after the last one,
+an entry without a command says so. A command is cut after 4,000 characters.
 
 :::caution[Commands can hold secrets]
 The node masks values that look like passwords, tokens and keys before it sends

@@ -135,7 +135,7 @@ function CommandText({ c }: { c: CommandRow }) {
       </span>
       {c.skipped > 0 && (
         <span className="block text-2xs whitespace-normal text-warn">
-          {nf.format(c.skipped)} {c.skipped === 1 ? "command was" : "commands were"} left out before this one
+          {nf.format(c.skipped)} {c.skipped === 1 ? "command was" : "commands were"} left out {c.command ? "before this one" : "at the end"}
         </span>
       )}
     </span>

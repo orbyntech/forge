@@ -36,6 +36,15 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     patterns.iter().filter_map(|p| Regex::new(p).ok()).map(Rule).collect()
 });
 
+/// A flag whose next argument is a secret.
+static FLAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!(r"(?i)^--?[\w-]*{NAMES}[\w-]*$")).ok());
+
+/// Builds the patterns, which takes longer than a short command runs.
+pub fn prepare() {
+    LazyLock::force(&RULES);
+    LazyLock::force(&FLAG);
+}
+
 /// Programs whose short flag takes a password: the flag, and whether the
 /// value may only be attached (`mysql -psecret`; `-p` alone asks for it).
 const SHORT_FLAGS: &[(&[&str], &str, bool)] = &[
@@ -50,8 +59,6 @@ const SHORT_FLAGS: &[(&[&str], &str, bool)] = &[
 
 /// Masks the argument after a flag with a secret's name (`--password x`).
 fn long_flags(args: &mut [String]) {
-    static FLAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!(r"(?i)^--?[\w-]*{NAMES}[\w-]*$")).ok());
-
     for i in 1..args.len() {
         let is_flag = FLAG.as_ref().is_some_and(|f| f.is_match(&args[i - 1]));
         if is_flag && !args[i].starts_with('-') {
@@ -147,6 +154,8 @@ mod tests {
 
     #[test]
     fn every_pattern_compiles() {
+        prepare();
+        assert!(FLAG.is_some());
         assert_eq!(RULES.len(), 6);
     }
 

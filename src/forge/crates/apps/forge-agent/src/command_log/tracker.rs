@@ -64,7 +64,8 @@ struct Terminal {
 #[derive(Debug)]
 struct Member {
     terminal: Arc<Terminal>,
-    started: u64,
+    /// `None`: it ended before it could be read.
+    started: Option<u64>,
 }
 
 /// What a terminal recorded in the current minute.
@@ -144,32 +145,45 @@ impl<P: Processes> Tracker<P> {
     fn follow(&mut self, terminal: Terminal, pid: u32) {
         let Some(p) = self.processes.process(pid) else { return };
 
-        self.members.insert(pid, Member { terminal: Arc::new(terminal), started: p.started });
+        self.members.insert(pid, Member { terminal: Arc::new(terminal), started: Some(p.started) });
     }
 
     pub(super) fn forked(&mut self, parent: u32, child: u32) {
         let Some(terminal) = self.members.get(&parent).map(|m| m.terminal.clone()) else { return };
 
-        // Gone already: it ran nothing worth recording.
-        if let Some(p) = self.processes.process(child) {
-            self.members.insert(child, Member { terminal, started: p.started });
-        }
+        // Also when it is gone already: what it ran is then counted, and
+        // what it started still belongs to the terminal.
+        let started = self.processes.process(child).map(|p| p.started);
+        self.members.insert(child, Member { terminal, started });
     }
 
-    pub(super) fn exited(&mut self, pid: u32) {
-        let Some(gone) = self.members.remove(&pid) else { return };
+    /// A process ended. With the last one of a terminal, returns how many
+    /// commands no later command could report as missing.
+    pub(super) fn exited(&mut self, pid: u32, now_ms: i64) -> Option<SessionCommand> {
+        let gone = self.members.remove(&pid)?;
         let session = &gone.terminal.session;
 
-        if !self.members.values().any(|m| &m.terminal.session == session) {
-            self.budgets.remove(session);
+        if self.members.values().any(|m| &m.terminal.session == session) {
+            return None;
         }
+
+        let skipped = self.budgets.remove(session)?.skipped;
+
+        (skipped > 0).then(|| SessionCommand {
+            session: session.clone(),
+            at_ms: now_ms,
+            // Some of them may have been typed.
+            typed: true,
+            skipped,
+            ..SessionCommand::default()
+        })
     }
 
     /// Compares what is known with the processes that run: after events were
     /// lost, and for what a container shell started before it was followed.
     pub(super) fn catch_up(&mut self) {
         let all = self.processes.all();
-        self.members.retain(|pid, m| all.get(pid).is_some_and(|p| p.started == m.started));
+        self.members.retain(|pid, m| all.get(pid).is_some_and(|p| Some(p.started) == m.started));
 
         loop {
             let found: Vec<(u32, Member)> = all
@@ -178,7 +192,7 @@ impl<P: Processes> Tracker<P> {
                 .filter_map(|(pid, p)| {
                     let terminal = self.members.get(&p.parent)?.terminal.clone();
 
-                    Some((*pid, Member { terminal, started: p.started }))
+                    Some((*pid, Member { terminal, started: Some(p.started) }))
                 })
                 .collect();
 
