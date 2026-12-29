@@ -19,6 +19,7 @@ import { ContainerImage } from "./ContainerImage";
 import { ContainerPorts } from "./ContainerPorts";
 import { OwnerLink } from "./OwnerLink";
 import { useOwnerResolver } from "./owner";
+import { shortId } from "../../lib/shortId";
 
 /** One item of a node's Docker list, with the node it is on. */
 export interface NodeRow<T> {
@@ -52,7 +53,7 @@ export function ContainersTable({ rows, groups, nodeOf, loading, error, storageK
   const [adopting, setAdopting] = useState<Row<ContainerSummary>>();
   const nameOf = (id: string) => {
     const n = nodeOf(id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const hostOf = (id: string) => {
     const n = nodeOf(id);

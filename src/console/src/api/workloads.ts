@@ -10,6 +10,7 @@ import { deployKeys } from "./deployments";
 import { fleetKeys, useAction } from "./hooks";
 import { keys } from "./keys";
 import type { Environment, Job, ServicesChange, ServicesPlan } from "./types";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
@@ -105,8 +106,8 @@ function normFeedRow(x: unknown): FeedDeployment[] {
   // An older server has no `source`: every row was a release rollout.
   const source = SOURCES.find((v) => v === o.source) ?? "release";
   const stackId = optStr(o.stack_id);
-  const serviceName = str(o.service_name) || str(o.service_id).slice(0, 8);
-  const stackName = str(o.stack_name) || (stackId ?? "").slice(0, 8);
+  const serviceName = str(o.service_name) || shortId(str(o.service_id));
+  const stackName = str(o.stack_name) || shortId(stackId ?? "");
   return [
     {
       id: o.id,

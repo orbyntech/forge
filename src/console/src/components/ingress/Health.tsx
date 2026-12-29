@@ -5,6 +5,7 @@ import { useTraffic } from "../../api/traffic";
 import { bytesRate } from "../Traffic";
 import { Badge, Empty, Status, ago, Meter } from "../ui";
 import type { LiveResponse, ProfileResponse } from "./types";
+import { shortId } from "../../lib/shortId";
 
 /**
  * Edge health as the control plane sees it (agent online + port 80 on the
@@ -23,7 +24,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
   }
   const health = data.status.health ?? {};
   const dns = data.status.dns;
-  const nameOf = (id: string) => data.members.find((m) => m.id === id)?.name ?? id.slice(0, 8);
+  const nameOf = (id: string) => data.members.find((m) => m.id === id)?.name ?? shortId(id);
   const watching = !!ingress.dns?.auto_failover && ingress.mode !== "standalone";
   const nodeFlows = Object.entries(traffic?.nodes ?? {}).sort(([, a], [, b]) => b.to_bps + b.from_bps - (a.to_bps + a.from_bps));
   const peak = Math.max(1, ...nodeFlows.map(([, f]) => f.to_bps + f.from_bps));
@@ -61,7 +62,7 @@ export function Health({ data, live, clusterId }: { data: ProfileResponse; live?
             {nodeFlows.map(([id, f]) => (
               <div key={id} className="py-0.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate">{data.members.find((m) => m.id === id)?.name ?? id.slice(0, 8)}</span>
+                  <span className="truncate">{data.members.find((m) => m.id === id)?.name ?? shortId(id)}</span>
                   <span className="font-mono text-xs tabular-nums text-muted">
                     <span className="text-accent">→ {bytesRate(f.to_bps)}</span> · ← {bytesRate(f.from_bps)}
                   </span>

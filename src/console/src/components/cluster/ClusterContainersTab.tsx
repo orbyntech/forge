@@ -16,6 +16,7 @@ import { ContainersTable, type NodeRow } from "../containers/ContainersTable";
 import { NodeLink } from "../infra/parts";
 import type { GroupLevel } from "../ui/datatable";
 import { FEmpty, Hint } from "../ui/forge";
+import { shortId } from "../../lib/shortId";
 
 /** A container from an agent's list with every field defaulted. */
 function normContainer(c: Partial<ContainerSummary> | null | undefined): ContainerSummary | null {
@@ -64,7 +65,7 @@ export function ClusterContainersTab({ clusterId }: { clusterId: string }) {
       label: "Node",
       get: (r) => {
         const n = nodeOf(r.node);
-        return n ? nodeName(n) : r.node.slice(0, 8);
+        return n ? nodeName(n) : shortId(r.node);
       },
       render: (k) => (
         <>

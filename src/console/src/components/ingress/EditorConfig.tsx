@@ -22,6 +22,7 @@ import {
 } from "../ui";
 import { type EndpointForm, toBody } from "./endpointForm";
 import { Check } from "./EndpointParts";
+import { shortId } from "../../lib/shortId";
 
 /** Config file: the generated main configuration (read-only) and the editable custom configuration. */
 export function ConfigSection({
@@ -242,7 +243,7 @@ export function LogsSection({ site }: { site: Site }) {
   const server = edges.includes(v.server) ? v.server : (edges[0] ?? "");
   const q = useSiteLog(site.id, server, v.log, v.follow);
   const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+    nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const d = q.data;
   const text = (d?.result?.log ?? "").split("\n");
   const shown = text.slice(Math.max(0, text.length - v.tail)).join("\n");

@@ -7,6 +7,7 @@ import { ApiError, api, get, post } from "./client";
 import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
 import type { Job } from "./types";
+import { shortId } from "../lib/shortId";
 
 /** What an agent update would do on a node, from the server's verdict. */
 export type UpdateVerdict = "will_update" | "needs_reinstall" | "offline" | "ahead" | "current" | "unknown";
@@ -80,7 +81,7 @@ export function normAgentVersions(raw: unknown): AgentVersions {
     .filter((n) => typeof n.id === "string" && n.id)
     .map((n) => ({
       id: str(n.id),
-      hostname: str(n.hostname) || str(n.id).slice(0, 8),
+      hostname: str(n.hostname) || shortId(str(n.id)),
       display_name: typeof n.display_name === "string" && n.display_name ? n.display_name : null,
       status: str(n.status) || "unknown",
       os: str(n.os),

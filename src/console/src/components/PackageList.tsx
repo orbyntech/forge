@@ -13,6 +13,7 @@ import { RuleDialog } from "./alerts/RuleDialog";
 import { PackageUpdateBadge } from "./updates/PackageUpdateBadge";
 import { usePackageUpdateMenu } from "./updates/usePackageUpdateMenu";
 import { Confirm, CopyButton, RowMenu, type RowAction, Mono, Status, Table, Td, ago, useRowMenu } from "./ui";
+import { shortId } from "../lib/shortId";
 
 /** Slimmer rows than the default table cell. */
 const dense = "py-1.5!";
@@ -82,7 +83,7 @@ export function PackageList({ items, showNode = true }: { items: Installation[];
                 {showNode && (
                   <Td className={dense}>
                     <Link to="/nodes/$nodeId" params={{ nodeId: i.server_id }} className="hover:text-accent">
-                      {node?.hostname ?? i.server_id.slice(0, 8)}
+                      {node?.hostname ?? shortId(i.server_id)}
                     </Link>
                   </Td>
                 )}

@@ -7,6 +7,7 @@ import { Button, Confirm, Empty, Field, Input, Modal, Skeleton, ago, Meter } fro
 import { CodeField } from "../CodeField";
 import { AddAlertButton } from "../alerts/AddAlert";
 import { type Certificate, type Site, useCertificates, useDeleteCertificate, useRenewSite, useSites, useUploadCertificate } from "../../api/ingress";
+import { shortId } from "../../lib/shortId";
 
 type Tone = "ok" | "warn" | "bad" | "idle";
 const toneText: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", idle: "text-faint" };
@@ -72,7 +73,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
   const [form, setForm] = useState({ name: "", chain_pem: "", key_pem: "" });
   const [dropping, setDropping] = useState<Certificate>();
   const [renewing, setRenewing] = useState<string>();
-  const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
 
   const upload = useUploadCertificate();
   const drop = useDeleteCertificate();

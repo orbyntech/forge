@@ -9,6 +9,7 @@ import { ago, bytes, IconButton, Meter, time } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { ClearLogsDialog } from "./ClearLogsDialog";
 import { ExportLogs } from "./ExportLogs";
+import { shortId } from "../../lib/shortId";
 
 interface Clearing {
   target: LogTarget;
@@ -52,7 +53,7 @@ export function LogServicesPanel({ storage }: { storage?: AnalyticsStorage }) {
       return { ...base, name: hit.s.name, project, environment, kind: "Service", full: `${project} / ${environment} / ${hit.s.name}`, target: { kind: "service", id: hit.s.id } };
     }
     if (s.service_id === null) return { ...base, name: "No service", kind: "No service", full: "no service", target: { kind: "none" } };
-    const id = s.service_id.slice(0, 8);
+    const id = shortId(s.service_id);
     // Until the services have loaded, none may be called removed.
     if (w.isLoading || w.error) return { ...base, name: id, kind: "Service", full: id };
     return { ...base, name: "Removed service", kind: "Removed service", full: `removed service ${id}`, target: { kind: "removed", id: s.service_id } };
@@ -72,7 +73,7 @@ export function LogServicesPanel({ storage }: { storage?: AnalyticsStorage }) {
           ) : (
             <span className="text-muted">{r.name}</span>
           )}
-          <span className="max-w-40 truncate text-2xs text-faint">{r.project ? `${r.project} / ${r.environment}` : r.kind === "Removed service" ? r.service_id?.slice(0, 8) : ""}</span>
+          <span className="max-w-40 truncate text-2xs text-faint">{r.project ? `${r.project} / ${r.environment}` : r.kind === "Removed service" && r.service_id ? shortId(r.service_id) : ""}</span>
         </span>
       ),
     },

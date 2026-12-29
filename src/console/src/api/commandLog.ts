@@ -7,6 +7,7 @@ import { type QueryKey, useInfiniteQuery, useMutation, useQuery } from "@tanstac
 import type { TerminalSpec } from "./alerts";
 import { AUDIT_RANGES } from "./audit";
 import { ApiError, get, post } from "./client";
+import { shortId } from "../lib/shortId";
 
 export const SESSION_KINDS = ["terminal", "container", "exec"] as const;
 /** A shell on a node, a shell in a container, or one command on a node. */
@@ -142,7 +143,7 @@ const isKind = (v: unknown): v is SessionKind => SESSION_KINDS.some((k) => k ===
 
 function normRef(v: unknown): NamedRef | null {
   const r = rec(v);
-  return str(r.id) ? { id: str(r.id), name: str(r.name) || str(r.id).slice(0, 8) } : null;
+  return str(r.id) ? { id: str(r.id), name: str(r.name) || shortId(str(r.id)) } : null;
 }
 
 function normSent(v: unknown): SentCommand | null {

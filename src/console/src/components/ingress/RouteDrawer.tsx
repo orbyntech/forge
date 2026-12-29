@@ -35,6 +35,7 @@ import { Drawer, Input, Select } from "../ui";
 import { Hint, InfoTip } from "../ui/forge";
 import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, hstsSwitch, isProxyKind, lines, newKey, toBody, useTargetContext } from "./endpointForm";
 import { appPort } from "./TargetEditor";
+import { shortId } from "../../lib/shortId";
 
 /** The editable part of one path card, whether it is the default route or a path rule. */
 interface Card {
@@ -114,7 +115,7 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
 
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const envName = (id: string) => envs.find((e) => e.id === id)?.name ?? "";
   const byEnv = new Map<string, typeof apps>();

@@ -6,17 +6,18 @@ import { useStackSwarm, useSwarmStacks } from "../../api/swarm";
 import type { Cluster, Service } from "../../api/types";
 import { Input, Select, useRowKeys } from "../ui";
 import type { Member, Target } from "./types";
+import { shortId } from "../../lib/shortId";
 
 type SwarmTarget = Extract<Target, { kind: "swarm" }>;
 
 export function targetLabel(t: Target, members: Member[], apps: Service[] = [], clusters: Cluster[] = []): string {
   switch (t.kind) {
     case "swarm":
-      return `${t.service ? `${t.service} · ` : ""}swarm ${clusters.find((c) => c.id === t.cluster_id)?.name ?? t.cluster_id.slice(0, 8)}:${t.port}`;
+      return `${t.service ? `${t.service} · ` : ""}swarm ${clusters.find((c) => c.id === t.cluster_id)?.name ?? shortId(t.cluster_id)}:${t.port}`;
     case "app":
-      return `${apps.find((a) => a.id === t.service_id)?.name ?? `service ${t.service_id.slice(0, 8)}`}:${t.port}`;
+      return `${apps.find((a) => a.id === t.service_id)?.name ?? `service ${shortId(t.service_id)}`}:${t.port}`;
     case "node":
-      return `${members.find((m) => m.id === t.server_id)?.name ?? t.server_id.slice(0, 8)}:${t.port}`;
+      return `${members.find((m) => m.id === t.server_id)?.name ?? shortId(t.server_id)}:${t.port}`;
     case "external":
       return t.address;
   }

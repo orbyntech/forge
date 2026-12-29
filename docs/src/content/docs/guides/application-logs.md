@@ -966,6 +966,9 @@ for every format's answer.
 2. Open the **Service** filter, or keep **All services** to see every
    service you may read. Services are grouped by project, then environment,
    so services with the same name in different environments stay apart.
+   You see the project and environment names of every service in the list,
+   also when your access covers only that service, and the filter shows a
+   selected service with both (`shop/staging/api`).
    Tick a project or an environment to select all its services, or tick
    single services. For a service that runs on two or more nodes, expand it
    and tick single nodes to see only what those nodes sent. Ticking a whole

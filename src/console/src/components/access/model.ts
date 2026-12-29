@@ -10,6 +10,7 @@ import { roleLabel } from "../team/roles";
 import type { BuiltinHeld } from "./builtin";
 import { ancestorsOf, scopePath, type ScopeIndex } from "./scopes";
 import type { StandingAccess } from "./windows";
+import { shortId } from "../../lib/shortId";
 
 /** Who an assignment or a selection is about. */
 export type Principal = { kind: "user"; id: string } | { kind: "group"; id: string };
@@ -54,7 +55,7 @@ export function useAccessModel({
         for (const a of byScope.get(k) ?? []) {
           if (!holds(p, a, ug)) continue;
           const own = p.kind === "user" ? a.user_id === p.id : a.group_id === p.id;
-          const viaGroup = !own && a.group_id ? `via group ${groupById.get(a.group_id)?.name ?? a.group_id.slice(0, 8)}` : "";
+          const viaGroup = !own && a.group_id ? `via group ${groupById.get(a.group_id)?.name ?? shortId(a.group_id)}` : "";
           const fromParent = k !== key ? `from ${scopePath(idx, a.scope)}` : "";
           out.push({ assignment: a, direct: own && k === key, via: [viaGroup, fromParent].filter(Boolean).join(", ") });
         }
@@ -89,7 +90,7 @@ export function standingAccess(held: Held[], builtins: BuiltinHeld[], model: Pic
       .filter((h) => !h.assignment.window && !without.has(h.assignment.id))
       .map((h) => {
         const p = model.profileById.get(h.assignment.profile_id);
-        return { name: named(`${p?.name ?? h.assignment.profile_id.slice(0, 8)} without hours`, h.via), actions: p?.actions ?? [] };
+        return { name: named(`${p?.name ?? shortId(h.assignment.profile_id)} without hours`, h.via), actions: p?.actions ?? [] };
       }),
     ...builtins.map((b) => ({
       name: named(`the built-in role ${roleLabel(b.binding.role)}`, b.via),

@@ -7,6 +7,7 @@ import type { Project, Service, ServiceInstance, Environment, Server } from "../
 import { RUNNING_STATES, liveState, type LiveState } from "../components/InstanceState";
 import { copyNameOf } from "../components/service-editor/sections";
 import { busyStatus, podsOf, servingInstance, type Pod } from "./pods";
+import { shortId } from "./shortId";
 
 /** Running state of a service or placement, kept apart from rollout state. */
 type RunHealth = "ok" | "warn" | "bad" | "stopped" | "unknown";
@@ -121,7 +122,7 @@ export function buildTree(projects: Project[], environments: Environment[], serv
         const own = servingInstance(i, a.slots);
         const live = liveState(own, nodeById.get(i.server_id));
         const check = health.get(a.id)?.get(i.server_id);
-        return { key: `placement:${a.id}:${i.server_id}`, serverId: i.server_id, nodeName: nodeName.get(i.server_id) ?? i.server_id.slice(0, 8), instance: i, live, check, health: placementHealth(own, check, live) };
+        return { key: `placement:${a.id}:${i.server_id}`, serverId: i.server_id, nodeName: nodeName.get(i.server_id) ?? shortId(i.server_id), instance: i, live, check, health: placementHealth(own, check, live) };
       })
       .sort((x, y) => (x.instance.role === y.instance.role ? x.nodeName.localeCompare(y.nodeName) : x.instance.role === "active" ? -1 : 1));
     const name = (slot: string) => copyNameOf(a, slot, envName.get(a.environment_id));

@@ -248,7 +248,6 @@ src/components/Pins.tsx usePinToggle
 src/components/PlacementDialog.tsx PlacementRole
 src/components/TagEditor.tsx TagChips
 src/components/TreeMultiSelect.tsx TreeLeaf
-src/components/TreeMultiSelect.tsx TreeSection
 src/components/TreeMultiSelect.tsx emptyTreeSelection
 src/components/access/AddPopover.tsx AddOption
 src/components/access/AddPopover.tsx TAG_CLASS

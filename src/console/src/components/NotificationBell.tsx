@@ -11,6 +11,7 @@ import { readJsonPref, writeJsonPref } from "../app/prefs";
 import { markSeen, newUpdates, pendingUpdates, toSeen, updateText } from "../lib/packageUpdates";
 import { Pop } from "./ui/forge";
 import { UpdateKindBadge } from "./updates/PackageUpdateBadge";
+import { shortId } from "../lib/shortId";
 
 const SEEN_KEY = "forge.updates.seen";
 const SHOWN = 6;
@@ -37,7 +38,7 @@ export function NotificationBell() {
   const title = [firing && plural(firing, "firing alert"), fresh.length && plural(fresh.length, "new package update")].filter(Boolean).join(", ") || "Notifications";
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
 
   const onOpenChange = (open: boolean) => {

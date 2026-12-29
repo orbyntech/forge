@@ -175,7 +175,8 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
       ...appList.map((a) => {
         const ns = nsById.get(a.environment_id);
         const cl = ns?.cluster_id ? clusterList.find((c) => c.id === ns.cluster_id) : undefined;
-        const gname = ns?.project_id ? groupById.get(ns.project_id) : undefined;
+        const gname = (ns?.project_id ? groupById.get(ns.project_id) : undefined) ?? a.project_name;
+        const envName = ns?.name ?? a.environment_name;
         const inst = Array.isArray(a.instances) ? a.instances : [];
         const nodes = inst.map((i) => serverList.find((s) => s.id === i.server_id)).filter((s): s is NonNullable<typeof s> => !!s).map(nodeName);
         const dns = [...(svcDns.get(a.id) ?? []), ...(svcDns.get(a.name) ?? [])];
@@ -183,8 +184,8 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
           id: `app:${a.id}`,
           group: "Services",
           label: a.name,
-          hint: [[gname, ns?.name, cl?.name].filter(Boolean).join(" › "), a.runtime, dns[0], nodes.length ? `on ${nodes.join(", ")}` : "not placed"].filter(Boolean).join(" · "),
-          keywords: `${a.id} ${dns.join(" ")} ${nodes.join(" ")} ${ns?.name ?? ""} ${gname ?? ""}`,
+          hint: [[gname, envName, cl?.name].filter(Boolean).join(" › "), a.runtime, dns[0], nodes.length ? `on ${nodes.join(", ")}` : "not placed"].filter(Boolean).join(" · "),
+          keywords: `${a.id} ${dns.join(" ")} ${nodes.join(" ")} ${envName ?? ""} ${gname ?? ""}`,
           icon: Boxes,
           dot: serviceDot(inst.map((i) => i.status ?? "")),
           run: go(`/services/${a.id}`),

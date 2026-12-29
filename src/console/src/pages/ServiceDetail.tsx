@@ -51,6 +51,7 @@ import type { Pod } from "../lib/pods";
 import { Card, FEmpty, Hint, StatusBadge, TabBar } from "../components/ui/forge";
 import { DeployTimeline, KindBadge, ModeBadge, ProjectTile, schedulerOf } from "../components/workloads/bits";
 import { svcStatus } from "../components/workloads/status";
+import { shortId } from "../lib/shortId";
 
 /**
  * The port an ingress endpoint should forward to: `listen_port` for native
@@ -113,6 +114,9 @@ function ServicePage({ appId }: { appId: string }) {
   const row = w.rows.find((r) => r.s.id === appId);
   const env = w.environments.find((n) => n.id === a?.environment_id);
   const project = w.projects.find((p) => p.id === env?.project_id);
+  // The service names its place even when the caller may not open it; without access there is no link.
+  const envName = env?.name ?? a?.environment_name ?? undefined;
+  const projectName = project?.name ?? a?.project_name;
   const cluster = w.clusterOf(env?.cluster_id);
   // Per-node health; hidden entirely when the server has no health endpoint (404) or denies it.
   const health = useServiceHealth(a && !isStackService(a) ? a.id : undefined, { live: true });
@@ -125,8 +129,8 @@ function ServicePage({ appId }: { appId: string }) {
   const dirty = !!draft && !!saved && JSON.stringify(saved) !== JSON.stringify(draft);
   useCrumbs([
     { label: "Projects", to: "/projects" },
-    ...(project ? [{ label: project.name, to: `/projects/${project.id}` }] : []),
-    ...(env ? [{ label: env.name, to: `/projects/${env.project_id ?? "unassigned"}/env/${env.id}` }] : []),
+    ...(project ? [{ label: project.name, to: `/projects/${project.id}` }] : projectName ? [{ label: projectName }] : []),
+    ...(env ? [{ label: env.name, to: `/projects/${env.project_id ?? "unassigned"}/env/${env.id}` }] : envName ? [{ label: envName }] : []),
     { label: a?.name ?? "Service" },
   ]);
 
@@ -143,12 +147,12 @@ function ServicePage({ appId }: { appId: string }) {
   }
 
   const instances = Array.isArray(a.instances) ? a.instances : [];
-  const facts = serviceFacts(a.spec.environment ?? env?.name ?? "", a.name, a.adopted_from);
-  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const facts = serviceFacts(a.spec.environment ?? envName ?? "", a.name, a.adopted_from);
+  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const openLogs = (serverId: string) => terminals.openLogs({ source: "service", appId: a.id, serverId, name: a.name, node: hostOf(serverId) });
   const status = row ? svcStatus(row.s) : "unknown";
   const rollout = deploys.data?.find((d) => d.source === "release" && feedDeployActive(d));
-  const containerOf = (server: string) => row?.s.pods.find((p) => p.serverId === server && p.serving)?.name ?? containerNameOf(a, env?.name);
+  const containerOf = (server: string) => row?.s.pods.find((p) => p.serverId === server && p.serving)?.name ?? containerNameOf(a, envName);
   const openPod = (p: Pod, logs?: "logs") =>
     a.runtime === "container"
       ? void navigate({ to: "/nodes/$nodeId/containers/$containerId", params: { nodeId: p.serverId, containerId: p.name }, search: logs ? { tab: logs } : {} })
@@ -399,15 +403,15 @@ function ServicePage({ appId }: { appId: string }) {
                     <Card title="Details">
                       <dl className="dl sm mb">
                         <dt>Project</dt>
-                        <dd>{project ? <Link to="/projects/$projectId" params={{ projectId: project.id }}>{project.name}</Link> : "—"}</dd>
+                        <dd>{project ? <Link to="/projects/$projectId" params={{ projectId: project.id }}>{project.name}</Link> : (projectName ?? "—")}</dd>
                         <dt>Environment</dt>
-                        <dd>{env ? <Link to="/projects/$projectId/env/$envId" params={{ projectId: env.project_id ?? "unassigned", envId: env.id }}>{env.name}</Link> : "—"}</dd>
+                        <dd>{env ? <Link to="/projects/$projectId/env/$envId" params={{ projectId: env.project_id ?? "unassigned", envId: env.id }}>{env.name}</Link> : (envName ?? "—")}</dd>
                         <dt>Cluster</dt>
                         <dd>{cluster ? <Link to="/clusters/$clusterId" params={{ clusterId: cluster.id }}>{cluster.name}</Link> : "—"}</dd>
                         <dt>Managed with</dt>
                         <dd className="muted">{a.runtime === "systemd" ? "systemctl via the agent" : swarm ? "docker service on a manager" : `docker run on each node, ${schedulerOf(cluster).toLowerCase()}`}</dd>
                       </dl>
-                      <ServiceSummary a={a} environmentName={env?.name} containerOf={containerOf} nodeName={hostOf} />
+                      <ServiceSummary a={a} environmentName={envName} containerOf={containerOf} nodeName={hostOf} />
                     </Card>
                     <Card title="Recent deploys" aside={<button type="button" className="linkbtn" onClick={() => setTab("deployments")}>All</button>}>
                       {deploys.isError ? (
@@ -455,7 +459,7 @@ function ServicePage({ appId }: { appId: string }) {
               <div className="col" style={{ gap: 14 }}>
                 <ServiceRoutes app={a} onExpose={noProfile ? undefined : () => setExpose(true)} note={exposeWhy} onOpenIngress={openIngress} />
                 <div className="grid items-start gap-3.5 lg:grid-cols-[2fr_3fr]">
-                  <ServiceAddresses app={a} environment={env?.name} clusterId={clusterId} />
+                  <ServiceAddresses app={a} environment={envName} clusterId={clusterId} />
                   <ServicePorts kind="app" service={a.id} />
                 </div>
               </div>
@@ -629,7 +633,7 @@ function ServicePage({ appId }: { appId: string }) {
           setConfirm(null);
           deployNow();
         }}
-        body={<DeployNote a={a} environment={env?.name} nodes={swarm ? undefined : instances.map((i) => hostOf(i.server_id))} />}
+        body={<DeployNote a={a} environment={envName} nodes={swarm ? undefined : instances.map((i) => hostOf(i.server_id))} />}
       />
       <Confirm
         open={confirm === "delete"}
