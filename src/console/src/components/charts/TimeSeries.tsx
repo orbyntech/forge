@@ -17,7 +17,7 @@ function niceMax(v: number) {
   return 10 * p;
 }
 
-const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 /**
  * Small dependency-free SVG line/area chart for live metrics. Scales to its

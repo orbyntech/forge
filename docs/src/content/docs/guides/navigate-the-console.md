@@ -149,6 +149,29 @@ bar and account menu, the shared tables and drawers, the
 
 ![The console with the sidebar, the top bar and the command palette open, showing results grouped by kind](../../../assets/screenshots/navigate-the-console-command-palette.webp)
 
+## Read the Overview page
+
+**Overview** is the first page after you sign in. It shows what needs you,
+what runs where, and what changed.
+
+| Part | What it shows |
+| --- | --- |
+| **Needs attention** | Firing alerts, offline nodes, services that are down or degraded, disks that are 85% full or more, and certificates that expire within 14 days. Each problem is listed once; select it to open its page. One green line replaces the list when there is nothing. You see this part when your role covers nodes and alerts |
+| The four tiles | Services by state, nodes online, deploys today and open alerts |
+| **Services** | One line per project, with a bar and a count for each environment, such as `7/9` running. Projects with problems come first |
+| **Fleet** | CPU and memory of all nodes over 24 hours or 7 days, and what each node uses now. Offline nodes come first, then the fullest |
+| **Clusters**, **Alerts this week** | CPU per cluster, and how many alerts fired, how long they lasted on average and which rules fired most |
+| **Quick start**, **Recent deployments** | Ways to begin, and the latest deploys with their result. Package updates show here too when some wait |
+
+To see the services by name, select the arrow in front of a project. To list
+only the services in one state, select the state above the list, for example
+**Down**; select it again to see all projects. Hover over an environment to see
+which of its services have a problem and why.
+
+A service counts as **Degraded** when some of its copies do not run or a
+health check fails, and as **Down** when none of them runs. Services in a
+Docker Swarm cluster show as **Unknown**, because the swarm places them.
+
 ## Share a page by its address
 
 Addresses use names, so you can read, type and share them:
