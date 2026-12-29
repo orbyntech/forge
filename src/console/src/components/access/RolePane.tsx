@@ -13,6 +13,7 @@ import { publishKey, unassignKey, type AccessModel, type Principal, type Staging
 import { PermissionPicker } from "./PermissionPicker";
 import { ScopeLabel, type ScopeIndex } from "./scopes";
 import { WindowPill } from "./WindowParts";
+import { shortId } from "../../lib/shortId";
 
 const same = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
 
@@ -102,7 +103,7 @@ export function RolePane({
           <ul className="divide-y divide-line rounded-md border border-line">
             {uses.map((a) => {
               const p: Principal = a.user_id ? { kind: "user", id: a.user_id } : { kind: "group", id: a.group_id ?? "" };
-              const name = p.kind === "user" ? userName(p.id) : (model.groupById.get(p.id)?.name ?? p.id.slice(0, 8));
+              const name = p.kind === "user" ? userName(p.id) : (model.groupById.get(p.id)?.name ?? shortId(p.id));
               const k = unassignKey(a.id);
               const removing = staging.has(k);
               return (

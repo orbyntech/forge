@@ -25,6 +25,7 @@ import {
 import { PemField } from "./Certificates";
 import type { EndpointForm } from "./endpointForm";
 import { Check, SectionHead } from "./EndpointParts";
+import { shortId } from "../../lib/shortId";
 
 type Tab = "acme" | "upload" | "store";
 
@@ -49,7 +50,7 @@ export function SslSection({
   const [tab, setTab] = useState<Tab>(s.tls === "uploaded" ? "store" : "acme");
   const [pem, setPem] = useState({ name: "", chain_pem: "", key_pem: "" });
   const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+    nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const wildcard = s.domains.some((d) => d.includes("*"));
   const current = certs.data?.find((c) => c.id === s.cert_id);
 

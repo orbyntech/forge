@@ -307,9 +307,13 @@ pub trait DeploymentRepository: Send + Sync + std::fmt::Debug {
     /// Inserts the deployment. `Conflict` when the service already has an
     /// active one (the lock).
     async fn create_deployment(&self, d: &Deployment) -> DomainResult<()>;
-    /// Writes state, job, plan, step, error and times; never `request`,
-    /// which only [`Self::request_deployment`] and [`Self::clear_request`] set.
+    /// Writes state, plan, step, error and times; never `request`, which
+    /// only [`Self::request_deployment`] and [`Self::clear_request`] set,
+    /// and never the job, which only [`Self::set_deployment_job`] sets.
     async fn put_deployment(&self, d: &Deployment) -> DomainResult<()>;
+    /// Records the job that carries the deployment out, and nothing else:
+    /// the job may already have moved the deployment on.
+    async fn set_deployment_job(&self, id: DeploymentId, job: JobId) -> DomainResult<()>;
     async fn get_deployment(&self, id: DeploymentId) -> DomainResult<Option<Deployment>>;
     /// Newest first, at most `limit`.
     async fn list_deployments(&self, app: ServiceId, limit: u32) -> DomainResult<Vec<Deployment>>;

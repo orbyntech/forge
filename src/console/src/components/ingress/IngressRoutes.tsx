@@ -22,6 +22,7 @@ import { Confirm, RowMenu, type RowAction, ago, time } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { FEmpty } from "../ui/forge";
 import { CertChip } from "./EndpointParts";
+import { shortId } from "../../lib/shortId";
 
 /** One row of the routes table: the endpoint's default `/` route or one of its path rules. */
 interface RouteRow {
@@ -158,7 +159,7 @@ export function IngressRoutes({
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
 
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const svc = (id: string) => services.find((a) => a.id === id);
 
@@ -247,7 +248,7 @@ export function IngressRoutes({
       return (
         <Link key={i} to="/services/$serviceId" params={{ serviceId: t.service_id }} className="upc" title={`Service ${a?.name ?? t.service_id}`}>
           <Box />
-          <b className="trunc" style={{ maxWidth: 160 }}>{a?.name ?? t.service_id.slice(0, 8)}</b>
+          <b className="trunc" style={{ maxWidth: 160 }}>{a?.name ?? shortId(t.service_id)}</b>
           <span className="mono">:{t.port}</span>
           {tail}
         </Link>

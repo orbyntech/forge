@@ -20,6 +20,7 @@ import { toComposeYaml } from "../components/service-editor/yaml";
 import { CopyButton, ErrorNote, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, PageHead } from "../components/ui/forge";
 import { ModeBadge, Toggle, schedulerOf } from "../components/workloads/bits";
+import { shortId } from "../lib/shortId";
 
 const STEPS = ["Type", "Where", "Configure", "Review"] as const;
 
@@ -228,7 +229,7 @@ export function NewService() {
           </>
         );
       default:
-        return <Review input={input} name={basics.name} swarm={swarm} facts={facts} nodes={basics.nodes.map((id) => servers.find((s) => s.id === id)?.hostname ?? id.slice(0, 8))} deploy={form.deploy} onDeploy={(v) => set({ deploy: v })} />;
+        return <Review input={input} name={basics.name} swarm={swarm} facts={facts} nodes={basics.nodes.map((id) => servers.find((s) => s.id === id)?.hostname ?? shortId(id))} deploy={form.deploy} onDeploy={(v) => set({ deploy: v })} />;
     }
   };
 

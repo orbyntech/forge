@@ -45,6 +45,7 @@ import { Confirm, Drawer, ErrorNote, Field, Mono, Skeleton, Switch, TextArea, ag
 import { type Column, DataTable } from "../components/ui/datatable";
 import { FEmpty, type FTone, Kpi, PageHead, StatusBadge, TabBar } from "../components/ui/forge";
 import { PrincipalName } from "../components/PrincipalName";
+import { shortId } from "../lib/shortId";
 
 const DAY = 86_400_000;
 const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info: 3 };
@@ -202,10 +203,10 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
   const name = (a: Alarm) => {
     const id = a.server ?? a.resource?.id ?? "";
     const n = nodes.find((s) => s.id === id);
-    const host = n ? nodeName(n) : id.slice(0, 8);
+    const host = n ? nodeName(n) : shortId(id);
     // Installations and certificates (D-118) say what they are; a package is shown by its node.
     if (a.resource?.kind === "installation") return `package on ${host}`;
-    if (a.resource?.kind === "certificate") return `certificate ${(a.resource.id ?? "").slice(0, 8)}`;
+    if (a.resource?.kind === "certificate") return `certificate ${shortId(a.resource.id ?? "")}`;
     return host || "—";
   };
   const columns: Column<Alarm>[] = [

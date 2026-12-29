@@ -1,11 +1,13 @@
 // Log events from the analytics database: service events (Seq/CLEF ingest)
 // and container stdout/stderr collected by the nodes.
 
-import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { analyticsUnavailable } from "./analytics";
-import { api, get, post } from "./client";
+import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
+import type { PropertyFacet } from "../lib/logSuggest";
+import { addCondition } from "../lib/logQuery";
 
 const enc = encodeURIComponent;
 
@@ -35,6 +37,8 @@ export interface LogEvent {
   node_ts: number | null;
   ingest_ts: number;
   level: LogLevel;
+  /** What the application calls the level, when it is not one of the six; `level` is the nearest one. */
+  level_name?: string | null;
   message: string;
   message_template: string;
   exception: string | null;
@@ -98,18 +102,35 @@ export interface LogFilter {
   source?: LogSource;
   levels?: LogLevel[];
   q?: string;
+  /** The time range: one of {@link LOG_RANGES}, back from now… */
+  range?: LogRange;
+  /** …or a fixed start and end, epoch ms; either may be open. Not part of a signal. */
+  from?: number;
+  to?: number;
 }
+
+const MINUTE = 60_000;
+/** The relative time ranges, as in the URL. */
+export const LOG_RANGES = ["15m", "1h", "6h", "24h", "7d"] as const;
+export type LogRange = (typeof LOG_RANGES)[number];
+const RANGE_MS: Record<LogRange, number> = { "15m": 15 * MINUTE, "1h": 60 * MINUTE, "6h": 360 * MINUTE, "24h": 1440 * MINUTE, "7d": 7 * 1440 * MINUTE };
+
+/** The window a filter selects now. */
+const windowOf = (f: LogFilter) => (f.range ? { from: Date.now() - RANGE_MS[f.range], to: undefined } : { from: f.from, to: f.to });
 
 /** Order-independent key parts, so the same selection in another order hits the same cache. */
 function filterKey(f: LogFilter) {
   const sorted = (v?: string[]) => [...(v ?? [])].sort().join(",");
-  return [sorted(f.services), sorted(f.instances), sorted(f.nodes), f.container ?? "", f.stack ?? "", f.source ?? "", (f.levels ?? []).join(","), f.q ?? ""] as const;
+  return [sorted(f.services), sorted(f.instances), sorted(f.nodes), f.container ?? "", f.stack ?? "", f.source ?? "", (f.levels ?? []).join(","), f.q ?? "", f.range ?? "", f.from ?? 0, f.to ?? 0] as const;
 }
 
 export const logKeys = {
   all: ["logs"] as const,
   events: (f: LogFilter) => ["logs", "events", ...filterKey(f)] as const,
   tail: (f: LogFilter) => ["logs", "tail", ...filterKey(f)] as const,
+  properties: (f: LogFilter) => ["logs", "properties", ...filterKey({ ...f, q: undefined })] as const,
+  around: (e: LogEvent, f: LogFilter, newer: number, older: number) => ["logs", "around", e.id, newer, older, ...filterKey(f)] as const,
+  values: (f: LogFilter, name: string) => ["logs", "values", name, ...filterKey(f)] as const,
   histogram: (f: LogFilter) => ["logs", "histogram", ...filterKey(f)] as const,
   ingestKeys: (app: string) => ["logs", "keys", app] as const,
   store: (app: string) => ["logs", "store", app] as const,
@@ -125,7 +146,14 @@ function params(f: LogFilter, extra: Record<string, string | number | undefined>
   if (f.stack) p.set("stack", f.stack);
   if (f.source) p.set("source", f.source);
   if (f.levels?.length) p.set("levels", f.levels.join(","));
-  if (f.q?.trim()) p.set("q", f.q.trim());
+  if (f.q?.trim()) {
+    p.set("q", f.q.trim());
+    // Dates in the search without an offset mean this browser's clock.
+    p.set("utc_offset", String(-new Date().getTimezoneOffset()));
+  }
+  const { from, to } = windowOf(f);
+  if (from) p.set("from", String(from));
+  if (to) p.set("to", String(to));
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "") p.set(k, String(v));
   const s = p.toString();
   return s ? `?${s}` : "";
@@ -150,6 +178,7 @@ function normEvent(e: Partial<LogEvent>): LogEvent {
     node_ts: e.node_ts ?? null,
     ingest_ts: e.ingest_ts ?? 0,
     level: isLevel(e.level) ? e.level : "Information",
+    level_name: typeof e.level_name === "string" ? e.level_name : null,
     message: e.message ?? e.message_template ?? "",
     message_template: e.message_template ?? "",
     exception: e.exception ?? null,
@@ -171,7 +200,9 @@ async function fetchPage(f: LogFilter, cursor: { before?: string; after?: string
   };
 }
 
-const retry = (n: number, e: unknown) => !analyticsUnavailable(e) && n < 2;
+/** A refused search (4xx) fails the same way again, so its message shows at once. */
+const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500;
+const retry = (n: number, e: unknown) => !analyticsUnavailable(e) && !refused(e) && n < 2;
 
 /** The event stream, newest first; `fetchNextPage` loads older events. */
 export function useLogEvents(f: LogFilter) {
@@ -230,6 +261,103 @@ export function useLogTail(f: LogFilter, on: boolean) {
   });
 }
 
+/** The longest window the server draws a chart of. */
+const MAX_CHART_MS = 31 * 1440 * MINUTE;
+
+/** `f` with its window cut to what a chart can show: the end of it, or the last 24 hours without a start. */
+function chartFilter(f: LogFilter): LogFilter {
+  if (f.range || !f.from) return f;
+  return { ...f, from: Math.max(f.from, (f.to ?? Date.now()) - MAX_CHART_MS) };
+}
+
+/** What recent events offer for suggestions: their properties, and level names of the applications' own. */
+interface LogProperties {
+  properties: PropertyFacet[];
+  levels: string[];
+}
+
+/** The properties of recent events that match every filter but the search text, for suggestions; none when they cannot be read. */
+export function useLogProperties(f: LogFilter, on: boolean) {
+  return useQuery({
+    queryKey: logKeys.properties(f),
+    enabled: on,
+    staleTime: 60_000,
+    placeholderData: (prev: LogProperties | undefined) => prev,
+    retry: false,
+    queryFn: async (): Promise<LogProperties> => {
+      const r = await get<{ properties?: Partial<PropertyFacet>[]; levels?: { value?: string }[] }>(`/api/v1/logs/properties${params({ ...f, q: undefined })}`);
+      return {
+        properties: (Array.isArray(r?.properties) ? r.properties : []).map((p) => ({ name: String(p.name ?? ""), kind: p.kind ?? "text", count: p.count ?? 0, values: Array.isArray(p.values) ? p.values : [] })),
+        levels: (Array.isArray(r?.levels) ? r.levels : []).flatMap((l) => (typeof l.value === "string" ? [l.value] : [])),
+      };
+    },
+  });
+}
+
+/** One value of a name and the events that have it. */
+interface TopValue {
+  value: string;
+  count: number;
+  /** Longer than what is shown, so it cannot be searched for. */
+  cut: boolean;
+}
+
+interface TopValues {
+  /** Events that have a value, and events without one. */
+  events: number;
+  missing: number;
+  /** How many different values there are. */
+  distinct: number;
+  values: TopValue[];
+}
+
+/** The most frequent values of a property or built-in name in the events the filter selects. */
+export function useTopValues(f: LogFilter, name: string) {
+  return useQuery({
+    queryKey: logKeys.values(f, name),
+    staleTime: 30_000,
+    retry,
+    queryFn: async (): Promise<TopValues> => {
+      const r = await get<Partial<TopValues>>(`/api/v1/logs/values${params(f, { name, limit: 10 })}`);
+      return {
+        events: r?.events ?? 0,
+        missing: r?.missing ?? 0,
+        distinct: r?.distinct ?? 0,
+        values: (Array.isArray(r?.values) ? r.values : []).map((v) => ({ value: String(v?.value ?? ""), count: v?.count ?? 0, cut: v?.cut === true })),
+      };
+    },
+  });
+}
+
+/** The most events one export file holds; the server's limit. */
+export const MAX_EXPORT_EVENTS = 100_000;
+
+/** The download link for every event the filter selects now, newest first. */
+export const logExportHref = (f: LogFilter, format: "csv" | "ndjson") => `/api/v1/logs/export${params(f, { format })}`;
+
+/** The cursor of an event, as the server writes it. */
+const cursorOf = (e: LogEvent) => `${e.ts}_${e.id.replace(/-/g, "")}`;
+/** How far from an event its neighbours are looked for. */
+export const AROUND_MS = 24 * 60 * MINUTE;
+
+/** The events just after and just before `e` among those `scope` selects, newest first. */
+export function useEventsAround(e: LogEvent, scope: LogFilter, newer: number, older: number) {
+  return useQuery({
+    queryKey: logKeys.around(e, scope, newer, older),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry,
+    queryFn: async () => {
+      const at = cursorOf(e);
+      const [after, before] = await Promise.all([
+        fetchPage({ ...scope, from: e.ts, to: e.ts + AROUND_MS }, { after: at }, newer),
+        fetchPage({ ...scope, from: e.ts - AROUND_MS, to: e.ts + 1 }, { before: at }, older),
+      ]);
+      return { newer: after.events, older: before.events };
+    },
+  });
+}
+
 /** Counts per level over the window (default the last 24 hours). */
 export function useLogHistogram(f: LogFilter, live = false) {
   return useQuery({
@@ -237,7 +365,7 @@ export function useLogHistogram(f: LogFilter, live = false) {
     refetchInterval: live ? 10_000 : 60_000,
     retry,
     queryFn: async (): Promise<LogHistogram> => {
-      const r = await get<Partial<LogHistogram>>(`/api/v1/logs/histogram${params(f)}`);
+      const r = await get<Partial<LogHistogram>>(`/api/v1/logs/histogram${params(chartFilter(f))}`);
       return {
         from: r?.from ?? 0,
         to: r?.to ?? 0,
@@ -313,6 +441,18 @@ export interface LogSignal {
   created_at: number;
   updated_at: number;
 }
+
+/**
+ * `now` narrowed by a signal: the searches join with AND, and every other
+ * part the signal has replaces that part. Services and single nodes of
+ * services are one part, since a search ORs them.
+ */
+export const narrowed = (now: LogFilter, s: LogSignalFilter): LogFilter => ({
+  ...now,
+  ...(s.services || s.instances ? { services: undefined, instances: undefined } : {}),
+  ...s,
+  q: s.q ? addCondition(now.q, s.q) : now.q,
+});
 
 /** The parts of a log filter a signal stores, without empty values. */
 export function signalFilter(f: LogFilter): LogSignalFilter {

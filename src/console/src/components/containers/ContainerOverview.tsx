@@ -12,6 +12,7 @@ import { Card, FEmpty, Kpi, Pill, StatusBadge } from "../ui/forge";
 import { ContainerCharts } from "./ContainerCharts";
 import { OwnerLink } from "./OwnerLink";
 import type { ContainerOwner } from "./owner";
+import { shortId } from "../../lib/shortId";
 
 /** A sample older than this is history, not the current value. */
 const FRESH_MS = 5 * 60_000;
@@ -178,7 +179,7 @@ function Details({ c, node, nodeId, place }: { c: ContainerInspect; node: Server
         )}
         <dt>Node</dt>
         <dd>
-          <Link to="/nodes/$nodeId" params={{ nodeId }}>{node ? nodeName(node) : nodeId.slice(0, 8)}</Link>
+          <Link to="/nodes/$nodeId" params={{ nodeId }}>{node ? nodeName(node) : shortId(nodeId)}</Link>
         </dd>
         <dt>Health</dt>
         <dd>{c.health && c.running ? <StatusBadge status={c.health} /> : <span className="muted">{c.running ? "No health check" : "—"}</span>}</dd>

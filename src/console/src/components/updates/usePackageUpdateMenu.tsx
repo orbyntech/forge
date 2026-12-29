@@ -9,6 +9,7 @@ import { updateVersions } from "../../lib/packageUpdates";
 import { upstream } from "../../lib/packageVersion";
 import { Confirm, type RowAction, RowMenu } from "../ui";
 import { outage, PackageUpdateDialog } from "./PackageUpdateDialog";
+import { shortId } from "../../lib/shortId";
 
 const REMIND_DAYS = 7;
 
@@ -27,7 +28,7 @@ export function usePackageUpdateMenu(): { actions: (r: UpdateRow | undefined) =>
   const [goingBack, setGoingBack] = useState<UpdateRow>();
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
 
   const change = (r: UpdateRow, c: Parameters<typeof notice.mutate>[0]["change"], done: string) =>

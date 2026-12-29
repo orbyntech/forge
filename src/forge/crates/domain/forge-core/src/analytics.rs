@@ -6,6 +6,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::log_filter::{ValueCounts, ValueSource};
 use crate::{DomainResult, ServerId, Timestamp};
 
 /// One node's resources aggregated over one minute.
@@ -237,6 +238,14 @@ pub trait AnalyticsStore: Send + Sync {
     /// Event counts per level in buckets of `step_ms` over `q.from..q.to`.
     async fn log_histogram(&self, q: &crate::logs::LogQuery, step_ms: i64)
     -> DomainResult<Vec<crate::logs::LogBucket>>;
+    /// How often each value of `sources` occurs in the events `q` selects,
+    /// the `limit` most frequent ones.
+    async fn log_values(
+        &self,
+        q: &crate::logs::LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> DomainResult<ValueCounts>;
     /// Deletes the stored log events `p` selects; returns how many.
     async fn purge_logs(&self, p: LogPurge) -> DomainResult<u64>;
 }
@@ -445,6 +454,13 @@ pub trait AnalyticsReader: Send + Sync + std::fmt::Debug {
     async fn query_logs(&self, q: &crate::logs::LogQuery) -> Result<Vec<crate::logs::LogEvent>, AnalyticsError>;
     /// Counts per level over `q.from..q.to` (default: the last 24 hours).
     async fn log_histogram(&self, q: &crate::logs::LogQuery) -> Result<Histogram, AnalyticsError>;
+    /// The `limit` most frequent values of `sources` in the events `q` selects.
+    async fn log_values(
+        &self,
+        q: &crate::logs::LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> Result<ValueCounts, AnalyticsError>;
     /// Deletes the stored log events `p` selects; returns how many.
     async fn purge_logs(&self, p: LogPurge) -> Result<u64, AnalyticsError>;
 }

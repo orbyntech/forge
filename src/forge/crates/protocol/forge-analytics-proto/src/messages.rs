@@ -7,6 +7,7 @@
 //! order; forge-server keeps a small pool of connections.
 
 use forge_core::analytics::{AnalyticsMaps, ContainerHistory, Histogram, NodeHistory, NodeReport};
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogEvent, LogQuery};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ use crate::views::{SettingResult, WorkerReport};
 
 /// Version of this protocol; a worker built for another answers
 /// [`WorkerError::ProtocolMismatch`].
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "args", rename_all = "snake_case")]
@@ -89,6 +90,13 @@ pub enum Request {
         query: LogQuery,
         now: Timestamp,
     },
+    /// The most frequent values of a name (D-348).
+    LogValues {
+        query: LogQuery,
+        now: Timestamp,
+        sources: Vec<ValueSource>,
+        limit: u32,
+    },
     /// Deletes stored log events (issue #93); answered with [`Reply::Purged`].
     PurgeLogs(forge_core::analytics::LogPurge),
     /// Sizes and row counts of the store (D-297).
@@ -124,6 +132,7 @@ pub enum Reply {
     ContainerHistory(ContainerHistory),
     Logs(Vec<LogEvent>),
     Histogram(Histogram),
+    Values(ValueCounts),
     /// Log events a [`Request::PurgeLogs`] deleted.
     Purged {
         rows: u64,

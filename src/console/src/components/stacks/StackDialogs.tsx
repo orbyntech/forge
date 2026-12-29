@@ -22,6 +22,7 @@ import { Badge, Button, CopyButton, Field, Input, Modal, Select } from "../ui";
 import { Designer, MeshToggle, ServicePicker, YamlEditor, startBlocker, useMfaRetry } from "./parts";
 import { DiffView } from "./Revisions";
 import { CodeField } from "../CodeField";
+import { shortId } from "../../lib/shortId";
 
 type Done = (jobs: Job[]) => void;
 
@@ -211,7 +212,7 @@ export function DownDialog({ d, node, onClose, onJobs }: { d: StackDetail; node?
   const [volumes, setVolumes] = useState(false);
   const host = (id: string) => {
     const s = servers.find((x) => x.id === id);
-    return s ? nodeName(s) : id.slice(0, 8);
+    return s ? nodeName(s) : shortId(id);
   };
   const targets = node ? [node] : d.nodes;
   return (
@@ -440,7 +441,7 @@ export function LogsDialog({ d, service, server, onClose }: { d: StackDetail; se
 
   const host = (id: string) => {
     const s = servers.find((x) => x.id === id);
-    return s ? nodeName(s) : id.slice(0, 8);
+    return s ? nodeName(s) : shortId(id);
   };
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Logs · ${service}`} description={`${d.stack.name} on ${host(node)}`} width={960}>

@@ -61,7 +61,7 @@ describe("ago", () => {
 
 describe("short and toMs", () => {
   it("shortens ids and parses times", () => {
-    expect(short("0193a1b2-c3d4")).toBe("0193a1b2");
+    expect(short("0193a1b2-c3d4-7000-8000-00000000beef")).toBe("…0000beef");
     expect(short(undefined)).toBe("—");
     expect(toMs(5)).toBe(5);
     expect(toMs(0)).toBeUndefined();

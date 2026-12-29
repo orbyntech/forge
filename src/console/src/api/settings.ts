@@ -7,6 +7,7 @@ import { acKeys, apiKeyList, serviceAccountTokensKey } from "./accessControl";
 import { ApiError, api, get, post } from "./client";
 import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 
@@ -102,7 +103,7 @@ function normAccounts(raw: unknown): ServiceAccount[] {
     return [
       {
         id: r.id,
-        name: typeof r.name === "string" && r.name ? r.name : r.id.slice(0, 8),
+        name: typeof r.name === "string" && r.name ? r.name : shortId(r.id),
         description: typeof r.description === "string" ? r.description : "",
         disabled: r.disabled === true,
         owner: typeof r.owner === "string" && r.owner ? r.owner : null,

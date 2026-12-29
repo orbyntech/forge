@@ -9,6 +9,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Input, Select, UnsavedBar } from "../ui";
 import { type ClusterProfile, defaultNginx, type IngressMode, type IngressSpec, MODES, type Member, type NginxSettings, type ProfileResponse } from "./types";
 import { CodeField } from "../CodeField";
+import { shortId } from "../../lib/shortId";
 
 /** A collapsible section: one line of title + summary, the body underneath. */
 function Section({ title, summary, open, children }: { title: string; summary?: ReactNode; open?: boolean; children: ReactNode }) {
@@ -98,7 +99,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
   const setIngress = (i: Partial<IngressSpec>) => setP((x) => ({ ingress: { ...(x.ingress ?? blankIngress()), ...i } }));
   const setNginx = (n: Partial<NginxSettings>) => ingress && setIngress({ nginx: { ...ingress.nginx, ...n } });
   const has = (server: string, pkg: string) => installs.some((i) => i.server_id === server && i.package === pkg && i.status === "installed");
-  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? id.slice(0, 8);
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? shortId(id);
 
   const ha = !!ingress && ingress.mode !== "standalone";
   const needsVrrp = ha && ingress.failover === "vrrp";

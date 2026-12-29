@@ -19,6 +19,7 @@ import { RuleDialog } from "../alerts/RuleDialog";
 import { CheckCard, type ErrLookup } from "./CheckCard";
 import { CheckResultPill, HealthSummary, HealthWarnings } from "./InstanceHealth";
 import { type Draft, type DraftCheck, MAX_CHECKS, PRESETS, PURPOSES, diff, legacyCheck, newKey, parseYaml, presetCheck, runsCode, toDraft, toPolicy, toYaml, uniqueName } from "./model";
+import { shortId } from "../../lib/shortId";
 
 const YamlEditor = lazy(() => import("../stacks/parts").then((m) => ({ default: m.YamlEditor })));
 
@@ -173,7 +174,7 @@ function AddCheckMenu({ counts, disabled, title, onAdd }: { counts: Record<Healt
 export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?: (dirty: boolean) => void }) {
   const q = useServiceHealth(app.id, { live: true });
   const servers = useServers().data;
-  const hostOf = (id: string) => (Array.isArray(servers) ? servers : []).find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const hostOf = (id: string) => (Array.isArray(servers) ? servers : []).find((n) => n.id === id)?.hostname ?? shortId(id);
   const save = useSaveHealth();
   const toast = useToast();
   const [base, setBase] = useState<{ json: string; updated_at: number }>();

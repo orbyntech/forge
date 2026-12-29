@@ -11,6 +11,7 @@ import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
 import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
 import { ServicesTable } from "../components/workloads/bits";
 import { svcStatus } from "../components/workloads/status";
+import { shortId } from "../lib/shortId";
 
 // The kinds the server runs (ServiceRuntime). The mockup's fourth KPI,
 // Windows service, waits for a Windows runtime on the server.
@@ -53,7 +54,7 @@ export function Services() {
   useCrumbs([{ label: "Services" }]);
   const { cluster, project, env } = search;
   const rows = w.rows.filter((r) => (!cluster || r.env.clusterId === cluster) && (!project || r.project.id === project) && (!env || r.env.id === env));
-  const scope = [cluster && `cluster ${w.clusterOf(cluster)?.name ?? cluster.slice(0, 8)}`, project && `project ${w.tree.find((p) => p.id === project)?.name ?? project.slice(0, 8)}`, env && `environment ${w.environments.find((e) => e.id === env)?.name ?? env.slice(0, 8)}`].filter(Boolean);
+  const scope = [cluster && `cluster ${w.clusterOf(cluster)?.name ?? shortId(cluster)}`, project && `project ${w.tree.find((p) => p.id === project)?.name ?? shortId(project)}`, env && `environment ${w.environments.find((e) => e.id === env)?.name ?? shortId(env)}`].filter(Boolean);
   const newHref = { environment: env, cluster };
 
   // The feed is newest first, so the first row per service is its latest deploy.

@@ -7,9 +7,10 @@ use forge_api_types::log::{NewLogKey, PurgeInput};
 use serde_json::Value;
 use serde_json::json;
 
-use crate::error::Result;
+use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 use crate::support::lookup::{enc, node_id};
+use crate::support::save_export;
 use crate::{Global, connect, target};
 
 /// How often `--follow` asks for newer events.
@@ -32,7 +33,8 @@ pub struct LogsArgs {
     /// Only these levels, comma separated (`error,fatal`).
     #[arg(long = "level")]
     levels: Option<String>,
-    /// Free text plus `Name="value"` property filters.
+    /// Words to find, and conditions such as `Customer = 'acme' AND
+    /// StatusCode >= 500`; brackets, AND, OR and NOT combine them.
     #[arg(long = "query", short = 'q')]
     query: Option<String>,
     /// Container name, or a prefix of its id.
@@ -52,12 +54,21 @@ pub struct LogsArgs {
     /// Window end: epoch ms, or back from now.
     #[arg(long)]
     to: Option<String>,
-    /// Events per page, 1 to 500.
-    #[arg(long, default_value_t = 100)]
-    limit: u32,
+    /// Events per page, 1 to 500 (default 100); with `--top` values, 1 to
+    /// 100 (default 10); with `--export` events, up to 100000 (the default).
+    #[arg(long)]
+    limit: Option<u32>,
     /// Keep printing new events until interrupted.
     #[arg(long, short = 'f')]
     follow: bool,
+    /// Instead of events, print the most frequent values of this property or
+    /// built-in name (`Customer`, `@Service`, `@MessageTemplate`).
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["follow", "export"])]
+    top: Option<String>,
+    /// Save every matching event, newest first, to this file: `.csv` or
+    /// `.ndjson` (one JSON event per line). `-` writes JSON lines to stdout.
+    #[arg(long, value_name = "FILE", conflicts_with = "follow")]
+    export: Option<std::path::PathBuf>,
 }
 
 /// What `forge logs` does besides searching.
@@ -185,6 +196,8 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
         ("node", (!nodes.is_empty()).then(|| nodes.join(","))),
         ("levels", a.levels.clone()),
         ("q", a.query.clone()),
+        // Dates in the search are read as this machine's local time.
+        ("utc_offset", a.query.as_ref().map(|_| out::local_offset_minutes().to_string())),
         ("container", a.container.clone()),
         ("stack", a.stack.clone()),
         ("source", a.source.clone()),
@@ -196,14 +209,29 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
         }
     }
 
-    params.push(("limit", a.limit.clamp(1, 500).to_string()));
-    let base: String = params.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect::<Vec<_>>().join("&");
+    let query = |more: &[(&str, String)]| -> String {
+        params.iter().chain(more).map(|(k, v)| format!("{k}={}", enc(v))).collect::<Vec<_>>().join("&")
+    };
+
+    if let Some(name) = a.top {
+        return top(g, &mut api, &query(&[("name", name), ("limit", a.limit.unwrap_or(10).to_string())])).await;
+    }
+
+    if let Some(file) = a.export {
+        let format = export_format(&file)?;
+        let mut more = vec![("format", format.to_owned())];
+        more.extend(a.limit.map(|n| ("limit", n.to_string())));
+
+        return save_export(g, &mut api, &format!("/api/v1/logs/export?{}", query(&more)), format, &file).await;
+    }
+
+    let base = query(&[("limit", a.limit.unwrap_or(100).clamp(1, 500).to_string())]);
     let page = api.get(&format!("/api/v1/logs?{base}")).await?;
 
     // The API answers newest first; people read oldest first.
     let mut events: Vec<Value> = page["events"].as_array().cloned().unwrap_or_default();
     events.reverse();
-    out::result(g.output, &Value::Array(events), Some(COLS));
+    out::result(g.output, &Value::Array(for_people(g, events)), Some(COLS));
 
     if !a.follow {
         return Ok(());
@@ -232,9 +260,50 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
             continue;
         }
 
-        let text: String = events.iter().map(line).collect();
+        let text: String = for_people(g, events).iter().map(line).collect();
         out::emit(&text);
     }
+}
+
+/// `--top`: the values of one name, most frequent first.
+async fn top(g: &Global, api: &mut crate::api::Api, query: &str) -> Result<()> {
+    let v = api.get(&format!("/api/v1/logs/values?{query}")).await?;
+
+    if g.output.is_machine() {
+        out::result(g.output, &v, None);
+        return Ok(());
+    }
+
+    out::result(g.output, &v["values"], Some(&[("COUNT", "/count"), ("VALUE", "/value")]));
+    crate::errln!("{} different values in {} events; {} events have none.", v["distinct"], v["events"], v["missing"]);
+
+    Ok(())
+}
+
+/// The format of `--export`, from the file's extension.
+fn export_format(file: &std::path::Path) -> Result<&'static str> {
+    let extension = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+
+    match extension.as_deref() {
+        Some("csv") => Ok("csv"),
+        Some("ndjson" | "jsonl" | "json") => Ok("ndjson"),
+        _ if file.as_os_str() == "-" => Ok("ndjson"),
+        _ => Err(CliError::new(Exit::Usage, "name the export file .csv or .ndjson")),
+    }
+}
+
+/// People see the level as the application calls it (`Audit`); machine
+/// formats keep both `level` and `level_name`.
+fn for_people(g: &Global, mut events: Vec<Value>) -> Vec<Value> {
+    if !g.output.is_machine() {
+        for e in &mut events {
+            if e["level_name"].is_string() {
+                e["level"] = e["level_name"].take();
+            }
+        }
+    }
+
+    events
 }
 
 /// One event as a line: time, level, `service @ node`, message.

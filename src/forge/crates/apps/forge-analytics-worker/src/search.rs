@@ -12,6 +12,7 @@ use forge_analytics_proto::WorkerError;
 use forge_analytics_proto::tuning::Tuning;
 use forge_core::Timestamp;
 use forge_core::analytics::{Histogram, HistogramBucket, MAX_HISTOGRAM_WINDOW_MS};
+use forge_core::log_filter::{MAX_VALUES, ValueCounts, ValueSource};
 use forge_core::logs::{LogBucket, LogEvent, LogQuery};
 use tokio::sync::watch;
 
@@ -128,6 +129,29 @@ impl Search {
         let q = self.limited(q, now);
 
         store.query_logs(&q).await.map_err(|e| WorkerError::Unavailable { reason: e.to_string() })
+    }
+
+    /// The most frequent values of `sources`.
+    pub async fn values(
+        &self,
+        q: LogQuery,
+        now: Timestamp,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> Result<ValueCounts, WorkerError> {
+        let store = self.analytics.usable()?;
+
+        if q.is_empty() {
+            return Ok(ValueCounts::default());
+        }
+
+        let _slot = self.slot()?;
+        let q = self.limited(q, now);
+
+        store
+            .log_values(&q, sources, limit.clamp(1, MAX_VALUES))
+            .await
+            .map_err(|e| WorkerError::Unavailable { reason: e.to_string() })
     }
 
     /// Deletes the stored log events `p` selects (issue #93); returns how many.

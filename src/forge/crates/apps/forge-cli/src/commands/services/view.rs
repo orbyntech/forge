@@ -235,6 +235,8 @@ pub(crate) fn app_summary(
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .or_else(|| ns_names.get(ns_id).cloned())
+        // A grant on the service alone: the service names its environment.
+        .or_else(|| v["environment_name"].as_str().map(str::to_owned))
         .unwrap_or_else(|| ns_id.to_owned());
     let mut s = serde_json::Map::new();
     s.insert("name".into(), json!(name));

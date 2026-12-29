@@ -13,6 +13,7 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerSeries, EngineStats, FileWrite, NodeMinute, NodePoint, NodeProcessMinute,
     ProcessUsage, Resolution, Retention, SpoolFileWriter, SpoolRows, TopBy,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogBucket, LogEvent, LogQuery};
 use forge_core::{Clock, DomainError, DomainResult, ServerId, Timestamp};
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -466,6 +467,10 @@ impl AnalyticsStore for DuckDb {
             .map_err(search_err)
     }
 
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        self.value_counts(q, sources, limit).await
+    }
+
     /// Runs on the writer, between batches (see [`jobs::purge_logs`]).
     async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> DomainResult<u64> {
         let (tx, rx) = oneshot::channel();
@@ -480,14 +485,14 @@ impl AnalyticsStore for DuckDb {
     }
 }
 
-fn search_timeout(q: &LogQuery) -> Duration {
+pub(crate) fn search_timeout(q: &LogQuery) -> Duration {
     match q.limits.timeout_secs {
         0 => READ_TIMEOUT,
         s => Duration::from_secs(u64::from(s)),
     }
 }
 
-fn search_err(e: Error) -> DomainError {
+pub(crate) fn search_err(e: Error) -> DomainError {
     match e {
         Error::Timeout => DomainError::Internal("analytics: the search took longer than its time limit".into()),
         e => domain(e),

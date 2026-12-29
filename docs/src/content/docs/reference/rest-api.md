@@ -482,7 +482,7 @@ sorted and repeats dropped when saved.
 | `source` | string | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | `"ingest"` |
 | `container` | string | A container name | `"forge-app-test-api"` |
 | `stack` | string | A compose stack | `"test/shop"` |
-| `q` | string | Search text: free words and `Property="value"` filters, up to 500 characters | `"Worker=\"pm-rotation\" timeout"` |
+| `q` | string | Search text, words and conditions, up to 4000 characters | `"Worker = 'pm-rotation' AND timeout"` |
 
 ## Passkeys
 
@@ -2522,10 +2522,10 @@ in `error`, not as a failed request.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances, `slots` and `can_deploy`; secret values never included. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
+| GET | `/services?environment_id=&cluster_id=` | `view` (filtered: on the environment, or on the service itself for a grant at one service) — with instances, `slots` and `can_deploy`; secret values never included. `environment_name` and `project_name` name the service's place (`project_name` is `null` for an environment without a project). They are names only: a caller with a grant at one service still cannot read its environment or project. `cluster_id` keeps services in that cluster's environments and is ignored when `environment_id` is given |
 | POST | `/services` | `deploy` on the environment — `{environment_id, name, runtime, command, working_dir, listen_port, image, ports, volumes, env_files, restart, env:[{key, value, secret}], dependencies:[{package, version, params}], cpu_millis, memory_mb, entrypoint, user, hostname, labels, extra_hosts, healthcheck, stop_timeout_secs, read_only, log_max_mb, restart_policy, restart_max_attempts, cap_add, cap_drop, ulimits, tmpfs, dns, sysctls, devices, init, networks, secret_files:[{kind: secret\|config, item, target, mode?, uid?, gid?}], console?, inject_log_key?, collect_logs?, log_files?}`; only `environment_id`, `name` and `runtime` are required. `runtime` is `systemd` or `container` (`400` otherwise). Every field, with its type and default, is listed under [Service definition](/docs/reference/cli/services/#service-definition). `listen_port` (integer 1–65535, optional) is the TCP port a `systemd` service listens on; Forge's default health check connects to it. It is refused for containers (containers publish `ports`). A host port the agent holds on every node (`5341/tcp`, `5514/tcp`, `5514/udp`, `12201/tcp`, `12201/udp`), as a `ports` host port (any bind address) or as `listen_port`, answers `400` with a message naming the port and another to use (`host port 5341/tcp is reserved by the Forge agent's log listener … publish another host port such as 5380`); see [Host ports Forge reserves](/docs/guides/services/#host-ports-forge-reserves). Container `volumes` may not mount the Docker socket, system paths (`/`, `/etc`, `/var/lib/docker`, …) or Forge's folders (`/opt/forge`, `/var/lib/forge-agent`, `/etc/forge`); the node checks the resolved path again. The one exception is a folder or file inside `/etc` mounted read-only (`/etc/letsencrypt:/certs:ro`), which is a privileged setting (`stack.privileged`, MFA, at deploy). `/etc` itself, `/etc/shadow*`, `/etc/gshadow*`, `/etc/sudoers*`, `/etc/ssh` and `/etc/forge` stay refused, even read-only. A refusal says what to change: mount a writable `/etc` folder read-only (`:ro`); for other paths, copy what the service needs into its own folder or an approved file root, or use a compose stack. `extra_hosts` entries are `NAME:IPV4` or `NAME:host-gateway` (the node itself, through Docker's bridge gateway); another form answers `400` (`invalid host entry … (name:ipv4 or name:host-gateway)`). `secret_files` names credential vault items (never values) mounted as files ([secrets and configs](/docs/reference/services-yaml/#secrets-and-configs)); each item not referenced before needs the vault attach rules (platform administrator and `secret.read` with MFA, from a browser session or an elevated API key; a plain API key answers `403`, with a message naming both ways), else `403` audited as a denial. The same rules apply to `PUT /services/{id}` and `POST /services/apply`; an unknown name answers `400`. Refused for Swarm services. Audit records list the items as `vault_items` |
 | POST | `/services/adopt` | `deploy` on the environment, `server.manage` on the node, and for a container `container.inspect_env` (MFA) on the node — `{environment_id, server_id, container?, unit?, listen_port?, name?}`, with exactly one of `container` and `unit`. With `container`: reads a running container on the node into a new `container` service and records an instance on that node, deployed and running, without recreating or restarting the container. With `unit` (a systemd unit such as `postgresql.service`; `.service` is added when missing, `forge-…` units are refused): records a native `systemd` service whose actions and default health check act on that unit; `listen_port` (integer) adds a TCP check. Forge never deploys over an adopted unit (`409`) and removing the service leaves the unit alone. → `201 {service, instance}`. See [Adopt a container as a service](/docs/guides/adopt-container/). `409 agent_update_required` when the node's agent does not report the `adopted_containers` (container) or `adopted_units` (unit) fact; `409` when the unit does not exist. Audited as `service.adopt` |
-| GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `slots`, `can_deploy` and `version`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
+| GET / PUT / DELETE | `/services/{id}` | `GET`: `view` on the service (a grant on its environment covers it); includes `slots`, `can_deploy`, `version`, `environment_name` and `project_name`. `PUT` / `DELETE`: `deploy` on the environment. In a PUT, an empty secret value keeps the stored one. A PUT that carries `version` saves only when the stored version still matches; otherwise it answers `409` (`this service changed since you opened it; reload to see the latest version`) and changes nothing. Every save increases `version` by one. `secrets_changed_at` (epoch ms or `null`) is set when a vault item the service mounts as a file is rotated or renamed (`PUT /vault/items/{id}`, audited with `services_to_redeploy`) and cleared by the next successful deploy that started after it |
 | POST | `/services/{id}/convert-to-stack` | `deploy` on the service, `stack.manage` on its environment and, when the service has sealed variables, `secret.read` on the environment (MFA step-up; refused with an API key, `403` audited as a denial) — `{name?, server_id?, dry_run?}` → `201 {stack, preview}`. With `dry_run: true` (default `false`), only `deploy` on the service is checked and nothing is created: → `200 {stack, compose, variables, sealed}`, the stack name, the compose file and the variable names (all, and the sealed ones), never values. Creates a compose stack from a single-container service: the compose file has one service named after the stack, with the image, ports, volumes and other settings, and references every variable as `${KEY}`. The values, sealed ones included, go into the stack's sealed `.env` on the server and never into the answer. `name` defaults to the service's name; `server_id` defaults to the one node the service is placed on (`400` when it is on no node or on several). The first revision's note is `converted from service <name>`. Nothing is deployed and the service stays. Refused (`400`) for a native service, a Swarm service and a service that mounts credential vault files (`secret_files`). Audited as `service.convert_to_stack` with `service`, `stack`, `variables` and `sealed` (names only) |
 | GET | `/services/{id}/privileged-approvals` | `view` on the service → `[{server_id, job, fingerprint, by, at, verified, proof, current, expires_at}]`: per node, the MFA-approved deploy job that approved the service's privileged settings, who approved (`{type, id}`), when (epoch ms), the definition's fingerprint (SHA-256, hex), `verified`, whether the approver had verified a second factor or used an elevated key that counts as one, `proof`, which of the two (`factor` or `elevated_token`; `null` when `verified` is `false` or the approval is older than this field), `expires_at`, when it stops counting for webhooks and tag watches (epoch ms; `null` without `[security] privileged_approval_days`), and `current`, `true` while the definition still matches except for the image tag, the approval has not expired and, where MFA is required, `verified` is `true`, so a webhook or watched tag may deploy it. Empty when no deploy with privileged settings ran with MFA |
 | GET / PUT / DELETE | `/services/{id}/watch` | `GET`: `view` on the service → the [watch object](#watched-image-tags) or `null`. `PUT`: `deploy` on the service — `{interval_minutes, window?}` → the watch object; audited as `service.tag_watch.set`. `DELETE`: `deploy` on the service → `204`; audited as `service.tag_watch.off`. See [Watched image tags](#watched-image-tags) |
@@ -3938,8 +3938,11 @@ Field mappings for every format are in
 | POST | `/api/ingest/ndjson` | Ingest key. One JSON object per line → `201` `{"accepted":<n>}`, the number of events stored |
 | POST | `/loki/api/v1/push` | Ingest key. A Loki push request in JSON form (`{"streams":[…]}`) → `204` |
 | POST | `/_bulk`, `/{index}/_bulk` | Ingest key. An Elasticsearch `_bulk` body; `index` and `create` actions are stored, `delete` and `update` skipped → `200` `{"took":0,"errors":false,"items":[…]}` with one item per action (`status` `201` for `index`/`create`, `200` otherwise) |
-| GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
-| GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
+| GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
+| GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
+| GET | `/logs/properties?services=&instances=&node=&container=&stack=&source=&levels=&from=&to=` | `log.read`, as for `/logs` → `{events, levels, properties}`: the properties of the newest 500 matching events, for suggestions. `events` is how many were read. `levels` lists `{value, count}` of the level names applications made up. Each property is `{name, kind, count, values}`: `kind` is `text`, `number`, `bool` or `other`, `count` the events that have it, and `values` up to 20 `{value, count}`, most frequent first. At most 200 properties. `q` is ignored |
+| GET | `/logs/values?name=&services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&limit=` | `log.read`, as for `/logs` → `{name, events, missing, distinct, values}`: how often each value of `name` occurs in the events the filters select. `events` have a value, `missing` have none, and `distinct` is the number of different values. Each of the `limit` most frequent `values` is `{value, count, cut}`; `cut` is `true` when the value is longer than the 500 characters shown. `400` for a name that is missing, unknown or cannot be counted (`@Timestamp`, `@Ingested`, `@EventType`) |
+| GET | `/logs/export?format=&services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&limit=` | `log.read`, as for `/logs` → the matching events as a file, newest first → [below](#get-logsexport). Audited as `logs.export` with `format`, `services`, `search`, `from`, `to` and `limit` |
 | POST | `/logs/purge` | With `service_id`: `log.manage` on the service. With `all: true`: `analytics.configure` on the platform. Either way an MFA-verified session (`403 step_up_required` otherwise) — `{service_id?, all?, before?}` → `{deleted}`, the number of events deleted. `service_id` limits the purge to that service's events (`404` when unknown). `all` (default `false`) must be `true` to purge without `service_id`: every stored event goes, node and container lines included; neither answers `400` (`name a service (service_id), or set all to purge every stored log event`). The audit log is never touched: it lives in the control-plane database. `before` (epoch ms) keeps events whose event time is at or after it. Works on DuckDB and ClickHouse (a ClickHouse purge waits for its delete mutation, so a following search no longer finds the events). Cannot be undone. Unknown fields answer `400`. Audited as `logs.purge` with `service`, `before` and `deleted` |
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
 | POST | `/services/{id}/log-keys` | `log.manage` on the service — `{name}` (1 to 80 characters, no control characters) → `201` `{key, token}`. Audited as `service.log_key.create` |
@@ -3955,7 +3958,7 @@ The body is either newline-delimited CLEF objects, or one JSON object
 | CLEF field | Raw-format field | Meaning |
 | --- | --- | --- |
 | `@t` | `Timestamp` | Event time, RFC 3339. Missing or unreadable: the ingest time |
-| `@l` | `Level` | Level. Missing or unknown: `Information` |
+| `@l` | `Level` | Level. Missing: `Information`. Another name is kept in `level_name` |
 | `@mt` | `MessageTemplate` | Message template, for example `Order {OrderId} placed` |
 | `@m` | `RenderedMessage` | Rendered message. Missing: rendered from `@mt` and the properties |
 | `@x` | `Exception` | Exception text |
@@ -3992,11 +3995,14 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `stack` | string, at most 256 characters | none | Lines of this stack: `<environment>/<stack>`, or a compose project |
 | `source` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists in `log_files`, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers (`400` otherwise) |
 | `levels` | comma-separated level names | every level | For example `Warning,Error`; the names in the table above |
-| `q` | string | none | Search: `Name="value"` or `Name=value` match a property exactly (at most 8; names are letters, digits, `_`, `.`, `-`); the rest is free text matched against message and exception, ignoring case, at most 500 characters |
+| `q` | string | none | Words and conditions, for example `Customer = 'acme' AND (StatusCode >= 500 OR timeout)`; the language is in [Search the logs](/docs/guides/application-logs/#search-the-logs). At most 4000 characters, 100 conditions and 20 levels of brackets. `400` when it cannot be read; `detail` ends in the place, `(character 27)`. `@Service`, `@Environment` and `@Project` name only services the caller may read |
+| `name` | string, at most 200 characters | required | `/logs/values` only: a property (`Customer`, `User.Name`), or a built-in name such as `@Service`, `@Level` or `@MessageTemplate`. As in a search, a name without `@` is the event's own property first |
+| `format` | `csv` or `ndjson` | `csv` | `/logs/export` only |
+| `utc_offset` | integer, minutes | `0` | How far the caller's clock is ahead of UTC, for dates in `q` without an offset (`120` for UTC+2) |
 | `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
-| `before` | cursor | none | Older events than this cursor: the `next` of a previous page |
+| `before` | cursor | none | Older events than this cursor: the `next` of a previous page. `before` and `after` are read by `/logs` only |
 | `after` | cursor | none | Newer events than this cursor: the `newest` of a previous page (live tail). Not with `before` |
-| `limit` | integer | `100` | Events per page, clamped to 1 to 500. `/logs` only |
+| `limit` | integer | `100` | `/logs`: events per page, clamped to 1 to 500. `/logs/values`: values, 1 to 100, `10` by default. `/logs/export`: events, up to 100,000, which is the default |
 
 `/logs` returns events newest first. `next` is `null` at the end of the log.
 With `after`, an empty page keeps `newest` equal to the cursor passed.
@@ -4006,6 +4012,25 @@ The histogram window may be at most 31 days. Its step is the smallest of
 1 day and 7 days that gives at most about 60 buckets. Each bucket is
 `{t, counts}`, where `counts` maps a level to a number; empty buckets are
 included.
+
+### `GET /logs/export`
+
+Streams the newest events that the filters select, so a large export takes
+little memory on the server.
+
+- `csv`: a header line, then the columns `time_utc`, `level`, `project`,
+  `environment`, `service`, `node`, `source`, `container`, `stream`,
+  `message`, `exception`, `trace_id`, `span_id`, `event_type`, `id` and
+  `properties` (a JSON object). `level` is the application's own name when it
+  has one. A field that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+  return gets a `'` in front, so a spreadsheet does not run it.
+- `ndjson`: one [event object](#event-object) per line, with `environment`
+  and `project` names added.
+
+A mistake in the filters answers `400` before anything is sent. When reading
+stops later, the connection ends without completing the file, so a client
+sees that it was cut short. The answer has a `Content-Disposition` header
+with a file name.
 
 ### Event object
 
@@ -4018,6 +4043,7 @@ included.
 | `node_ts` | epoch ms or `null` | When a node received it: events sent to a node's listener or receivers, and lines a node collected. `null` for events sent to `forge-server` |
 | `ingest_ts` | epoch ms | When Forge stored it; retention counts from here |
 | `level` | string | `Verbose`, `Debug`, `Information`, `Warning`, `Error` or `Fatal` |
+| `level_name` | string or `null` | What the application calls the level when that is not one of the names Forge knows, such as `Audit`; `level` is then the [nearest one](/docs/guides/application-logs/#levels-of-your-own) |
 | `message`, `message_template` | string | Rendered message and template |
 | `exception`, `trace_id`, `span_id` | string or `null` | As sent |
 | `event_type` | string | Eight hex digits |
@@ -4070,7 +4096,7 @@ and answer `409` to a reveal.
 | `503` | `analytics_unavailable` | The analytics database cannot be reached, or the worker did not answer in time; clients should retry |
 | `503` | `ingest_busy` | Ingest: more than 4,096 requests, or more than `ingest_max_queued_mb` of parsed events, are waiting to be stored; clients should retry shortly |
 | `503` | `ingest_disk_low` | Ingest: the analytics engine has less free disk than `min_free_disk_mb`; clients should retry later |
-| `503` | `search_busy` | `/logs` or `/logs/histogram`: `search_max_concurrent` searches are already running; retry shortly |
+| `503` | `search_busy` | `/logs`, `/logs/histogram`, `/logs/values` or the start of `/logs/export`: `search_max_concurrent` searches are already running; retry shortly |
 
 **How ingest stores events.** `forge-server` checks the key and passes the
 body to the analytics worker, which parses it. Forge does not run one
@@ -4085,7 +4111,8 @@ interval longer than the insert itself. A request still waiting after 30
 seconds fails with `503`; if its insert had already started, the retry
 can store its events a second time (delivery is at least once).
 
-**Search limits.** `/logs` and `/logs/histogram` run under the
+**Search limits.** `/logs`, `/logs/histogram`, `/logs/values` and each page
+of 500 events that `/logs/export` reads run under the
 [analytics settings](#analytics-settings): at most `search_max_concurrent`
 at once, each stopped after `search_timeout_secs`, with `search_threads` and
 `search_memory_mb` passed to the engine. When `search_max_lookback_days` is

@@ -59,6 +59,7 @@ import {
   usePlacementOptions,
 } from "./endpointForm";
 import { Check, PlacementPicker, SectionHead } from "./EndpointParts";
+import { shortId } from "../../lib/shortId";
 
 type SectionId =
   | "domains"
@@ -145,7 +146,7 @@ function Editor({ site, onClose }: { site: Site; onClose: () => void }) {
   const run = useSiteRun();
   const nodes = useServers().data ?? [];
   const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+    nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
 
   const save = () =>
     update.mutate(
@@ -1008,7 +1009,7 @@ function PlacementSection({
   const nodes = useServers().data ?? [];
   const installs = useInstallations().data ?? [];
   const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+    nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const clusterId =
     f.placement.kind === "cluster" ? f.placement.cluster_id : undefined;
   const profileDns = useClusterProfile(clusterId).data?.profile?.ingress?.dns;

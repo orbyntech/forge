@@ -324,6 +324,9 @@ impl Worker {
             )),
             Request::QueryLogs { query, now } => Ok(Reply::Logs(self.search.query(query, now).await?)),
             Request::LogHistogram { query, now } => Ok(Reply::Histogram(self.search.histogram(query, now).await?)),
+            Request::LogValues { query, now, sources, limit } => {
+                Ok(Reply::Values(self.search.values(query, now, &sources, limit).await?))
+            }
             Request::PurgeLogs(p) => Ok(Reply::Purged { rows: self.search.purge(p).await? }),
             Request::LogServices => Ok(Reply::LogServices(self.sql.log_services().await?)),
             Request::Storage => Ok(Reply::Storage(self.sql.storage().await?)),

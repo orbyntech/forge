@@ -402,6 +402,7 @@ function AuditLog({ tabs }: { tabs: ReactNode }) {
         </div>
       ) : (
         <>
+          <div className="card shist-card">
           <StackedHistogram
             storageKey="forge.audit.chart"
             series={SERIES}
@@ -414,6 +415,7 @@ function AuditLog({ tabs }: { tabs: ReactNode }) {
             total={total}
             empty={histogram.data === null ? "The chart needs a newer Forge server." : undefined}
           />
+          </div>
           <DataTable
             rows={rows}
             rowKey={(e) => String(e.seq)}

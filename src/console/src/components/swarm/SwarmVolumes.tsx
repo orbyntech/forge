@@ -7,6 +7,7 @@ import type { SwarmMember } from "../../api/swarm";
 import { nodeName, type Server } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Empty, ErrorNote, Field, Input, Modal, Panel, Segmented, Select, Skeleton, Table, Td, ago, time, SecretInput } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 const VOL_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
@@ -18,7 +19,7 @@ export function SwarmVolumes({ members, servers }: { members: SwarmMember[]; ser
   const q = useDockerVolumes(server);
   const [creating, setCreating] = useState(false);
   const byId = new Map(servers.map((s) => [s.id, s]));
-  const name = (id: string) => (byId.get(id) ? nodeName(byId.get(id) as Server) : id.slice(0, 8));
+  const name = (id: string) => (byId.get(id) ? nodeName(byId.get(id) as Server) : shortId(id));
 
   return (
     <Panel

@@ -9,6 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { scopeKey, type ScopeRef } from "../../api/accessControl";
 import { useAllEnvironments, useProjects, useServices, useClusters, useServers, useWorkspace } from "../../api/hooks";
 import { SearchInput, Skeleton } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 export const KIND_LABEL: Record<string, string> = {
   workspace: "Workspace",
@@ -68,7 +69,7 @@ export function useScopeIndex() {
       if (c && typeof c.id === "string") out.push({ key: `cluster:${c.id}`, kind: "cluster", id: c.id, name: c.name ?? c.id, parent: null });
     for (const s of Array.isArray(servers.data) ? servers.data : [])
       if (s && typeof s.id === "string")
-        out.push({ key: `server:${s.id}`, kind: "server", id: s.id, name: s.display_name || s.hostname || s.id.slice(0, 8), parent: s.cluster_id ? `cluster:${s.cluster_id}` : null });
+        out.push({ key: `server:${s.id}`, kind: "server", id: s.id, name: s.display_name || s.hostname || shortId(s.id), parent: s.cluster_id ? `cluster:${s.cluster_id}` : null });
     return out;
   }, [ws.data, groups.data, envs.data, apps.data, clusters.data, servers.data]);
   const byKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
@@ -81,7 +82,7 @@ export type ScopeIndex = ReturnType<typeof useScopeIndex>;
 export function scopePath(idx: ScopeIndex, s: ScopeRef): string {
   const parts: string[] = [];
   let n = idx.byKey.get(scopeKey(s));
-  if (!n) return s.id ? s.id.slice(0, 8) : "—";
+  if (!n) return s.id ? shortId(s.id) : "—";
   for (let i = 0; n && i < 4; i++) {
     parts.unshift(n.name);
     n = n.parent ? idx.byKey.get(n.parent) : undefined;

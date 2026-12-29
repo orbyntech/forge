@@ -679,6 +679,10 @@ export interface Service {
   id: string;
   workspace_id: string;
   environment_id: string;
+  /** The name of its environment, also for a caller who may not open that environment. Absent on older servers. */
+  environment_name?: string | null;
+  /** The name of its project, likewise; `null` for an environment without a project. Absent on older servers. */
+  project_name?: string | null;
   name: string;
   runtime: ServiceRuntime;
   spec: ServiceSpec;

@@ -58,7 +58,7 @@ pub fn handled_user_references() -> Vec<(&'static str, &'static str)> {
 /// `UserRepository::delete_user`).
 pub(crate) async fn delete_user(store: &Store, id: UserId) -> DomainResult<()> {
     let uid = id.to_string();
-    let mut tx = store.pool().begin().await.map_err(db_err)?;
+    let mut tx = store.begin_write().await?;
 
     // Table and column names are the constants above, never input.
     for (table, column, reason) in BLOCKERS {
@@ -89,7 +89,7 @@ pub(crate) async fn delete_user(store: &Store, id: UserId) -> DomainResult<()> {
 /// `UserRepository::delete_service_account`).
 pub(crate) async fn delete_service_account(store: &Store, id: UserId) -> DomainResult<()> {
     let uid = id.to_string();
-    let mut tx = store.pool().begin().await.map_err(db_err)?;
+    let mut tx = store.begin_write().await?;
 
     // A webhook runs as the account it names, else as its creator. Without
     // the account it would refuse every delivery.

@@ -10,6 +10,7 @@ import { type LiveState, liveState } from "../InstanceState";
 import { Badge, CopyIcon, Empty, ErrorNote, SearchInput, Select, Skeleton } from "../ui";
 import { bytesRate as rate } from "../Traffic";
 import type { LiveResponse, SiteTraffic } from "./types";
+import { shortId } from "../../lib/shortId";
 
 type Role = "replica" | "standby";
 /**
@@ -180,7 +181,7 @@ const appRole = (r: string | undefined): Role => (r === "standby" ? "standby" : 
 const isWildcard = (h: string) => h === "" || h === "0.0.0.0" || h === "::" || h === "[::]";
 const nameOf = (ctx: Ctx, id: string) => {
   const n = ctx.nodes.get(id);
-  return n ? nodeName(n) : id.slice(0, 8);
+  return n ? nodeName(n) : shortId(id);
 };
 
 /** `host:port` / `[v6]:port` → parts; `port` is 0 when absent. */
@@ -248,7 +249,7 @@ function fromTarget(ctx: Ctx, t: Target | undefined, standby: boolean, key: stri
         state: liveState({ status: "deployed", state: i.state ?? null, last_error: null }, ctx.nodes.get(i.server_id)),
       }),
     );
-    return { key, kind: "app", label: a?.name ?? t.service_id.slice(0, 8), ports: `:${t.port}`, to: { kind: "app", id: t.service_id }, standby, hops };
+    return { key, kind: "app", label: a?.name ?? shortId(t.service_id), ports: `:${t.port}`, to: { kind: "app", id: t.service_id }, standby, hops };
   }
   if (t.kind === "node") return onNode(ctx, t.server_id, "", t.port, { key, standby });
   if (t.kind === "external") return fromAddress(ctx, t.address ?? "", standby, key);
@@ -492,7 +493,7 @@ function Row({ ep, site, live, ctx, clusterName }: { ep: RouteEndpoint; site?: S
   const placement = p
     ? p.kind === "cluster"
       ? { text: `${clusterName(p.cluster_id)} edge group`, title: `Cluster placement: served by every edge of ${clusterName(p.cluster_id)}'s ingress profile` }
-      : { text: arr<string>(p.server_ids).map((id) => { const n = nodes.get(id); return n ? nodeName(n) : id.slice(0, 8); }).join(", ") || "—", title: "Placed on these nodes" }
+      : { text: arr<string>(p.server_ids).map((id) => { const n = nodes.get(id); return n ? nodeName(n) : shortId(id); }).join(", ") || "—", title: "Placed on these nodes" }
     : ep.source === "edges"
       ? { text: "nodes", title: "Placed on single nodes in this cluster" }
       : undefined;
@@ -609,7 +610,7 @@ function Row({ ep, site, live, ctx, clusterName }: { ep: RouteEndpoint; site?: S
       {edges.map((e, i) => (
         <div key={e.server_id} style={cell(i + 1, 2)} className={cellCls}>
           <Pill id={`edge:${e.server_id}`} reg={reg} tone={edgeTone(e)} down={edgeOffline(e.server_id) ? "node offline" : undefined} icon={<Server className="size-3" />} to={{ kind: "node", id: e.server_id }} rate={edgeRate(e.server_id)}>
-            {e.name ?? e.server_id.slice(0, 8)}
+            {e.name ?? shortId(e.server_id)}
           </Pill>
         </div>
       ))}
@@ -738,7 +739,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
   const siteList = useSites().data;
   const sites = new Map((Array.isArray(siteList) ? siteList : []).map((s) => [s.id, s] as const));
   const clusterList = useClusters().data;
-  const clusterName = (id: string) => (Array.isArray(clusterList) ? clusterList.find((c) => c?.id === id)?.name : undefined) ?? id.slice(0, 8);
+  const clusterName = (id: string) => (Array.isArray(clusterList) ? clusterList.find((c) => c?.id === id)?.name : undefined) ?? shortId(id);
   // Addresses → nodes, and each involved node's containers, so `host:port` upstreams resolve to what they reach.
   const byAddr = new Map<string, string>();
   for (const n of nodes.values()) for (const a of nodeAddresses(n)) if (!isLoopback(a) && !byAddr.has(a)) byAddr.set(a, n.id);
@@ -762,7 +763,7 @@ export function Routing({ clusterId, live }: { clusterId: string; live?: LiveRes
   const list = Array.isArray(q.data?.endpoints) ? q.data.endpoints : [];
   // Filters (kept in the URL): matched against what each row shows.
   const edgeOpts = new Map<string, string>();
-  for (const ep of list) for (const e of arr<RouteEndpoint["edges"][number]>(ep.edges)) edgeOpts.set(e.server_id, e.name ?? e.server_id.slice(0, 8));
+  for (const ep of list) for (const e of arr<RouteEndpoint["edges"][number]>(ep.edges)) edgeOpts.set(e.server_id, e.name ?? shortId(e.server_id));
   const needle = (search.rq ?? "").trim().toLowerCase();
   const shown = list.filter((ep) => {
     const site = sites.get(ep.id);
