@@ -26,6 +26,7 @@ import { ancestorsOf, scopePath, useScopeIndex, type ScopeIndex } from "./scopes
 import { WhoHasAccess } from "./WhoHasAccess";
 import { hoursText } from "./windows";
 import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton, time } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 export type AccessView = "users" | "groups" | "roles";
 
@@ -76,10 +77,10 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
   const userById = useMemo(() => new Map(userList.map((u) => [u.id, u])), [userList]);
   const userName = (id: string) => {
     const u = userById.get(id);
-    return u ? u.display_name || loginOf(u) : id.slice(0, 8);
+    return u ? u.display_name || loginOf(u) : shortId(id);
   };
-  const groupName = (id: string) => model.groupById.get(id)?.name ?? id.slice(0, 8);
-  const roleName = (id: string) => model.profileById.get(id)?.name ?? id.slice(0, 8);
+  const groupName = (id: string) => model.groupById.get(id)?.name ?? shortId(id);
+  const roleName = (id: string) => model.profileById.get(id)?.name ?? shortId(id);
 
   const describe = (c: AccessChange): ChangeText => {
     const who = (u?: string | null, g?: string | null) => (u ? userName(u) : g ? `group ${groupName(g)}` : "—");
@@ -370,7 +371,7 @@ const scopeOfKey = (k: string) => {
 
 /** Where a binding is: its path in the scope tree, or the platform or tenant it names. */
 const bindingScope = (idx: ScopeIndex, b: RoleBinding) =>
-  b.scope.kind === "platform" ? "Platform (every workspace)" : b.scope.kind === "tenant" ? `Tenant ${b.scope.id.slice(0, 8)}` : scopePath(idx, b.scope);
+  b.scope.kind === "platform" ? "Platform (every workspace)" : b.scope.kind === "tenant" ? `Tenant ${shortId(b.scope.id)}` : scopePath(idx, b.scope);
 
 /**
  * A user's built-in roles (role bindings) as read-only tags. They are granted

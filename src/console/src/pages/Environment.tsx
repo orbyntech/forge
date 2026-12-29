@@ -19,6 +19,7 @@ import { Confirm, Drawer, ErrorNote, Select, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, PageHead, Pill, TabBar } from "../components/ui/forge";
 import { AddServiceCard, DeployTimeline, ModeBadge, ServiceCard, ServicesTable, Toggle, schedulerOf } from "../components/workloads/bits";
 import { svcStatus } from "../components/workloads/status";
+import { shortId } from "../lib/shortId";
 
 type Tab = (typeof ENV_TABS)[number];
 type View = "cards" | "table";
@@ -338,7 +339,7 @@ function PromoteDrawer({ target, targetId, sources, onClose }: { target: string;
       {
         onSuccess: (r) => {
           if (dry) return setState((s) => (s.from === from ? { ...s, plan: r, step: null } : s));
-          toast(`Promoting ${sources.find((x) => x.id === from)?.name ?? "the source"} → ${target}${r.job_id ? ` (job ${r.job_id.slice(0, 8)})` : ""}`);
+          toast(`Promoting ${sources.find((x) => x.id === from)?.name ?? "the source"} → ${target}${r.job_id ? ` (job ${shortId(r.job_id)})` : ""}`);
           onClose();
         },
         onError: (e) => setState((s) => (s.from === from ? { ...s, err: errorText(e), step: null } : s)),

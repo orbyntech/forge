@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use forge_analytics_duckdb::{DuckDb, DuckDbConfig, Limits};
 use forge_core::analytics::{AnalyticsStore, Resolution};
-use forge_core::logs::{LogFilter, LogPage, LogQuery, SearchLimits};
+use forge_core::logs::{LogPage, LogQuery, SearchLimits};
 use forge_core::{ServerId, ServiceId, SystemClock, Timestamp};
 
 fn cpu_ms() -> f64 {
@@ -69,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stack: None,
         source: None,
         levels: vec![],
-        filter: LogFilter::parse("timeout"),
+        filter: Some(forge_core::log_filter::LogExpr::Text("timeout".into())),
         from: Some(Timestamp(max - 900_000)),
         to: Some(Timestamp(max)),
         page: LogPage::Older(None),

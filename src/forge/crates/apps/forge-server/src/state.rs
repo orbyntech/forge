@@ -870,6 +870,11 @@ impl Services {
             )),
             fleet_containers: forge_nodes::fleet_containers::FleetContainers::new(node_rpc.clone()),
             fleet_metrics: forge_telemetry::fleet::FleetMetrics { analytics: analytics_client.clone() },
+            environments: forge_nodes::environments::Environments {
+                tenancy: Arc::new(platform.store.clone()),
+                projects: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+            },
         });
         let health_area = crate::api::areas::HealthState::new(crate::api::areas::HealthArea {
             clock: platform.clock.clone(),
@@ -1227,6 +1232,7 @@ impl Services {
         });
         let environments = forge_nodes::environments::Environments {
             tenancy: Arc::new(platform.store.clone()),
+            projects: Arc::new(platform.store.clone()),
             services: Arc::new(platform.store.clone()),
         };
         let workloads = crate::api::areas::WorkloadsState::new(crate::api::areas::WorkloadsArea {

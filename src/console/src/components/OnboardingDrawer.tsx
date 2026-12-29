@@ -4,6 +4,7 @@ import type { Cluster, OnboardingNode } from "../api/types";
 import { TokenConsole } from "./Console";
 import { JobDetail } from "./JobsDrawer";
 import { Badge, CopyValue, Drawer, Status, ago, time } from "./ui";
+import { shortId } from "../lib/shortId";
 
 /** Display name of an onboarding entry: hostname, else the SSH host, else its id. */
 export const onboardingName = (o: OnboardingNode) => o.hostname || o.host || (o.kind === "manual" ? "Manual install" : "New node");
@@ -36,7 +37,7 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
               <dd className="truncate">
                 {entry.cluster_id ? (
                   <Link to="/clusters/$clusterId" params={{ clusterId: entry.cluster_id }} className="hover:text-accent">
-                    {cluster?.name ?? entry.cluster_id.slice(0, 8)}
+                    {cluster?.name ?? shortId(entry.cluster_id)}
                   </Link>
                 ) : (
                   <span className="text-faint">None</span>
@@ -57,7 +58,7 @@ export function OnboardingDrawer({ entry, clusters, onOpenChange }: { entry?: On
             <p className="text-xs text-muted">
               Enrolled as{" "}
               <Link to="/nodes/$nodeId" params={{ nodeId: entry.server_id }} className="font-mono text-2xs hover:text-accent">
-                {entry.server_id.slice(0, 8)}
+                {shortId(entry.server_id)}
               </Link>
               .
             </p>

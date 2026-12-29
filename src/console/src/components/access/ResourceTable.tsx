@@ -18,6 +18,7 @@ import { assignKey, stagedAssigns, standingAccess, unassignKey, type AccessModel
 import { flatScopes, KIND_LABEL, LevelChip, scopePath, ScopeLink, type ScopeIndex, type ScopeNode } from "./scopes";
 import { WindowRow, windowState, windowTitle } from "./WindowParts";
 import { hoursText, overlapOf, overlapText } from "./windows";
+import { shortId } from "../../lib/shortId";
 
 const PAGE_SIZES = [25, 50, 100];
 
@@ -151,7 +152,7 @@ function ResourceRow({ principal, name, idx, model, staging, roles, catalog, bui
   const direct = held.filter((h) => h.direct);
   const inherited = held.filter((h) => !h.direct);
   const adding = stagedAssigns(staging, principal, node.key);
-  const roleName = (id: string) => model.profileById.get(id)?.name ?? id.slice(0, 8);
+  const roleName = (id: string) => model.profileById.get(id)?.name ?? shortId(id);
   const taken = new Set([...direct.map((h) => h.assignment.profile_id), ...adding.map((c) => c.profile_id)]);
   const scope = { kind: node.kind, id: node.id };
   const windowed = held.filter((h) => h.assignment.window);

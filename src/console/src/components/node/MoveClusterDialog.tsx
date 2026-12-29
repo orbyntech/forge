@@ -7,6 +7,7 @@ import { useServices, useAssignServer, useClusters } from "../../api/hooks";
 import { type Server, nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Field, Modal, Select } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 /**
  * Cluster handover: pick the new cluster, see from → to and what happens,
@@ -30,7 +31,7 @@ export function MoveClusterDialog({ node, open, onOpenChange }: { node: Server; 
   const dependents = open && from ? (Array.isArray(apps.data) ? apps.data : []).filter((a) => (a.instances ?? []).some((i) => i?.server_id === node.id)) : [];
 
   const target = to === "none" ? null : to || undefined;
-  const fromName = fromCluster?.name ?? (from ? from.slice(0, 8) : "No cluster");
+  const fromName = fromCluster?.name ?? (from ? shortId(from) : "No cluster");
   const toName = to === "none" ? "No cluster" : (toCluster?.name ?? "—");
   const name = nodeName(node);
 

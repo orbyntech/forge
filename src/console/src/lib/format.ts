@@ -1,6 +1,8 @@
 // Formatters for times, durations, sizes and rates. `components/ui.tsx` and
 // `components/Traffic.tsx` re-export them.
 
+import { shortId } from "./shortId";
+
 export const time = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString() : "—");
 
 export function ago(ms: number | null | undefined): string {
@@ -31,7 +33,8 @@ export function stamp(ms: number | null | undefined): string {
   return today ? t : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${t}`;
 }
 
-export const short = (id: string | null | undefined) => (id ? id.slice(0, 8) : "—");
+/** `shortId`, or `—` without an id. */
+export const short = (id: string | null | undefined) => (id ? shortId(id) : "—");
 
 /** Elapsed time: 840ms, 4.2s, 3m 12s, 2h 05m; `—` when unknown or negative. */
 export function duration(ms: number | null | undefined): string {

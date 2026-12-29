@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useTerminals } from "../../app/terminals";
 import { nodeName, type Server, type Service } from "../../api/types";
 import { Pop } from "../ui/forge";
+import { shortId } from "../../lib/shortId";
 
 /** Opens a console URL in a new tab, without giving the page a handle on Forge's window. */
 const openUrl = (url: string) => void window.open(url, "_blank", "noopener,noreferrer");
@@ -84,7 +85,7 @@ export function ServiceOpen({ app, nodes, onLogs }: { app: Service; nodes: Serve
   const consoles: Item[] = urls.map((u) => ({ key: u.url, label: `${label(u.server_id, u.hostname)} · ${u.url}`, hint: u.url, onSelect: () => openUrl(u.url) }));
   const terms: Item[] = shells.map((t) => ({
     key: t.server_id,
-    label: label(t.server_id, t.server_id.slice(0, 8)),
+    label: label(t.server_id, shortId(t.server_id)),
     hint: t.container ? `docker exec into ${t.container}` : "SSH terminal on the node",
     disabled: !nodeOf(t.server_id),
     onSelect: () => {
@@ -94,7 +95,7 @@ export function ServiceOpen({ app, nodes, onLogs }: { app: Service; nodes: Serve
       else terminals.open(n);
     },
   }));
-  const logs: Item[] = instances.map((i) => ({ key: i.server_id, label: `${label(i.server_id, i.server_id.slice(0, 8))}${i.role === "standby" ? " · standby" : ""}`, hint: "Tail its output in the dock", onSelect: () => onLogs(i.server_id) }));
+  const logs: Item[] = instances.map((i) => ({ key: i.server_id, label: `${label(i.server_id, shortId(i.server_id))}${i.role === "standby" ? " · standby" : ""}`, hint: "Tail its output in the dock", onSelect: () => onLogs(i.server_id) }));
 
   return (
     <>

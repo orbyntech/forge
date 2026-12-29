@@ -19,6 +19,7 @@ use forge_core::analytics::{
     AnalyticsError, AnalyticsMaps, AnalyticsReader, ContainerHistory, Histogram, NodeHistory, NodeReport,
     NodeTelemetry, TelemetrySink,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogEvent, LogQuery};
 use forge_core::{Clock, ServerId, ServiceId, Timestamp};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -337,6 +338,19 @@ impl AnalyticsReader for WorkerClient {
         let req = Request::LogHistogram { query: q.clone(), now: self.clock.now() };
         match self.call(&req, &[], self.search_wait()).await? {
             Reply::Histogram(h) => Ok(h),
+            _ => Err(CallError::Unexpected.into()),
+        }
+    }
+
+    async fn log_values(
+        &self,
+        q: &LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> Result<ValueCounts, AnalyticsError> {
+        let req = Request::LogValues { query: q.clone(), now: self.clock.now(), sources: sources.to_vec(), limit };
+        match self.call(&req, &[], self.search_wait()).await? {
+            Reply::Values(v) => Ok(v),
             _ => Err(CallError::Unexpected.into()),
         }
     }

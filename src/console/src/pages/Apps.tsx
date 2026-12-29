@@ -67,7 +67,7 @@ export function Apps() {
   const pathOf = (s: Service) => {
     const e = (envs.data ?? []).find((x) => x.id === s.environment_id);
     const p = e ? (projects.data ?? []).find((x) => x.id === e.project_id) : undefined;
-    return [p?.name, e?.name].filter(Boolean).join(" / ") || "—";
+    return [p?.name ?? s.project_name, e?.name ?? s.environment_name].filter(Boolean).join(" / ") || "—";
   };
   const pluginList = plugins.data ?? [];
 

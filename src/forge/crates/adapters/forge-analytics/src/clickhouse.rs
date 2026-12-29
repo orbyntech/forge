@@ -8,12 +8,14 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerPoint, ContainerSeries, EngineStats, NodeMinute, NodePoint,
     NodeProcessMinute, ProcessUsage, Resolution, Retention, TopBy,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogBucket, LogEvent, LogLevel, LogPage, LogQuery, LogSource, LogStream};
 use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
 use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::filter::{FilterParams, condition};
 use crate::schema::{MIGRATIONS, TTLS};
 
 /// Where the ClickHouse HTTP interface is and how to sign in.
@@ -192,7 +194,11 @@ impl ClickHouse {
         self.rows_with(q, &[]).await
     }
 
-    async fn rows_with<T: DeserializeOwned>(&self, q: Query<'_>, settings: &[(&str, String)]) -> DomainResult<Vec<T>> {
+    pub(crate) async fn rows_with<T: DeserializeOwned>(
+        &self,
+        q: Query<'_>,
+        settings: &[(&str, String)],
+    ) -> DomainResult<Vec<T>> {
         let mut q = q;
         q.sql.push_str(" FORMAT JSONEachRow");
         let text = self.send_with(Some(&self.target.database), q, None, settings).await?;
@@ -300,7 +306,7 @@ fn ttl_days(engine_full: &str) -> Option<u32> {
 }
 
 /// Engine settings for one search; `0` keeps the engine's default.
-fn search_settings(q: &LogQuery) -> Vec<(&'static str, String)> {
+pub(crate) fn search_settings(q: &LogQuery) -> Vec<(&'static str, String)> {
     let l = q.limits;
     let mut out = Vec::new();
 
@@ -606,7 +612,7 @@ const LOG_COLUMNS: &str = "service_id, toUnixTimestamp64Milli(ts) AS ts_ms, id,
 /// The WHERE clause shared by event pages and the histogram. Every value is
 /// a query parameter; only fixed SQL and generated parameter names are
 /// written into the text.
-fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
+pub(crate) fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
     // Whole services, single nodes of a service (`<app>:<server>` pairs),
     // or the unattributed lines of nodes the caller may view.
     let mut sql = String::from(
@@ -647,31 +653,10 @@ fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
         p.push(("levels".into(), format!("[{}]", l.join(","))));
     }
 
-    if let Some(t) = &q.filter.text {
-        sql.push_str(
-            " AND (positionCaseInsensitiveUTF8(message, {text:String}) > 0
-                OR positionCaseInsensitiveUTF8(exception, {text:String}) > 0)",
-        );
-        p.push(("text".into(), t.clone()));
-    }
-
-    for (i, (k, v)) in q.filter.properties.iter().enumerate() {
-        // A value matches a JSON string or, when it reads as a JSON scalar
-        // (number, true, false, null), that raw value.
-        let quoted = serde_json::Value::String(v.clone()).to_string();
-
-        let raw = match serde_json::from_str::<serde_json::Value>(v) {
-            Ok(j @ (serde_json::Value::Number(_) | serde_json::Value::Bool(_) | serde_json::Value::Null)) => {
-                j.to_string()
-            }
-            _ => quoted.clone(),
-        };
-
-        let _ =
-            write!(sql, " AND JSONExtractRaw(properties, {{pk{i}:String}}) IN ({{pv{i}:String}}, {{pq{i}:String}})");
-        p.push((format!("pk{i}"), k.clone()));
-        p.push((format!("pv{i}"), raw));
-        p.push((format!("pq{i}"), quoted));
+    if let Some(e) = &q.filter {
+        let mut found = FilterParams::default();
+        let _ = write!(sql, " AND {}", condition(e, &mut found));
+        p.extend(found.into_inner());
     }
 
     if let Some(f) = q.from {
@@ -1012,6 +997,10 @@ impl AnalyticsStore for ClickHouse {
             .into_iter()
             .filter_map(|b| LogLevel::parse_lenient(&b.level).map(|level| LogBucket { t: b.t, level, count: b.count }))
             .collect())
+    }
+
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        self.value_counts(q, sources, limit).await
     }
 
     /// Counts the rows, then deletes them with a mutation the answer waits

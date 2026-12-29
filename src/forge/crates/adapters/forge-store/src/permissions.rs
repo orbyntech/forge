@@ -435,7 +435,7 @@ impl PermissionRepository for Store {
 
     async fn delete_group(&self, id: GroupId) -> DomainResult<Vec<ProfileAssignmentId>> {
         // Atomic: the group, its members and its grants go together.
-        let mut tx = self.pool().begin().await.map_err(db_err)?;
+        let mut tx = self.begin_write().await?;
         let rows = sqlx::query("SELECT id FROM group_assignments WHERE group_id = $1")
             .bind(id.to_string())
             .fetch_all(&mut *tx)

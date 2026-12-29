@@ -17,6 +17,7 @@ import { statusLine } from "../components/stacks/view";
 import { ServicePorts } from "../components/tunnels/ServicePorts";
 import { DeployDialog, DownDialog, ExposeDialog, KindBadge, LogsDialog, UpdateDialog } from "../components/stacks/StackDialogs";
 import { Badge, Button, actionHover, Confirm, CopyButton, CopyIcon, Empty, ErrorNote, IconButton, PageHeader, Panel, RowMenu, type RowAction, Skeleton, Table, Td, ago, time, useRowMenu } from "../components/ui";
+import { shortId } from "../lib/shortId";
 
 type Tab = "services" | "compose" | "revisions" | "webhooks";
 type ServiceAction = "start" | "stop" | "restart" | "pull";
@@ -76,7 +77,7 @@ function StackView({ d, tab, setTab, fetching }: { d: Detail; tab: Tab; setTab: 
 
   const host = (id: string) => {
     const s = servers.find((x) => x.id === id);
-    return s ? nodeName(s) : id.slice(0, 8) || "node";
+    return s ? nodeName(s) : shortId(id) || "node";
   };
   // The server refuses Delete while any node still has a part (409).
   const live = d.nodes.length > 0;
@@ -367,7 +368,7 @@ function NodePart({
         </span>
         {n.last_job_id && (
           <Link to="/jobs" className="font-mono text-2xs text-faint hover:text-accent" title={`Last job ${n.last_job_id}`}>
-            job {n.last_job_id.slice(0, 8)}
+            job {shortId(n.last_job_id)}
           </Link>
         )}
         <span className="flex-1" />

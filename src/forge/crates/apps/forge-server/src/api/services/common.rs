@@ -6,6 +6,7 @@ use forge_core::deploy::SlotRecord;
 use forge_core::model::{Service, ServiceInstance};
 use forge_core::ports::ServiceRepository;
 use forge_core::{Action, EntityKind, EntityRef, EnvironmentId, ServiceId};
+use forge_nodes::environments::PlaceNames;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -32,6 +33,11 @@ pub(crate) fn ns_ref(id: EnvironmentId) -> EntityRef {
 pub struct AppView {
     #[serde(flatten)]
     pub app: Service,
+    /// The names of its environment and project, also for a caller who may
+    /// view neither: a grant on a service alone must still tell two services
+    /// of the same name apart.
+    #[serde(flatten)]
+    pub place: PlaceNames,
     pub instances: Vec<ServiceInstance>,
     /// The copies a release rollout put on each node, two per node while the
     /// new release starts next to the old one. Empty for a service that was
@@ -115,6 +121,7 @@ pub async fn list(
         apps.into_iter().filter(|a| allowed.contains(&a.environment_id) || app_allowed.contains(&a.id)).collect();
     let ids: Vec<ServiceId> = visible.iter().map(|a| a.id).collect();
     let mut slots_by_app = state.deploy.copies_of(&ids).await?;
+    let places = state.environments.place_names(&visible).await?;
 
     Ok(Json(
         visible
@@ -124,6 +131,7 @@ pub async fn list(
                 let slots = slots_by_app.remove(&app.id).into_iter().flatten().collect();
                 let can_deploy = deployable.contains(&app.environment_id) || app_deployable.contains(&app.id);
                 AppView {
+                    place: places.of(app.environment_id),
                     app,
                     instances,
                     slots,
@@ -173,6 +181,7 @@ pub async fn get(
 ) -> ApiResult<Json<AppView>> {
     let app = load(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
+    let place = state.environments.place_names([&app]).await?.of(app.environment_id);
     let instances = state.store.list_instances(id).await?;
     let can_deploy = caller.can(Action::Deploy, svc_ref(app.id)).await;
     let slots = state.deploy.copies(id).await?;
@@ -181,5 +190,15 @@ pub async fn get(
     let console_urls = crate::service_console::console_urls(&state, &app, &instances).await?;
     let shell_targets = crate::service_console::shell_targets(&state, &caller, &app, &instances).await?;
 
-    Ok(Json(AppView { app, instances, slots, can_deploy, deploy_strategy, traffic, console_urls, shell_targets }))
+    Ok(Json(AppView {
+        app,
+        place,
+        instances,
+        slots,
+        can_deploy,
+        deploy_strategy,
+        traffic,
+        console_urls,
+        shell_targets,
+    }))
 }

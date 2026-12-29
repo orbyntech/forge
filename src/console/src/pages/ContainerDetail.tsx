@@ -22,6 +22,7 @@ import { useContainerOwner, type ContainerOwner } from "../components/containers
 import { Confirm, CopyIcon, ErrorNote, IconButton, Skeleton, ago, time } from "../components/ui";
 import { Card, FEmpty, Hint, Pill, StatusBadge, TabBar } from "../components/ui/forge";
 import { KindBadge, ProjectTile } from "../components/workloads/bits";
+import { shortId } from "../lib/shortId";
 
 type Act = "start" | "stop" | "restart" | "remove";
 const VERB: Record<Act, string> = { start: "Start", stop: "Stop", restart: "Restart", remove: "Remove" };
@@ -50,7 +51,7 @@ function ContainerPage({ nodeId, containerId }: { nodeId: string; containerId: s
   const since = c?.running ? c.started_at : c?.finished_at;
   const place = useContainerPlace(nodeId, c);
   const { owner } = place;
-  const nodeLabel = n ? nodeName(n) : nodeId.slice(0, 8);
+  const nodeLabel = n ? nodeName(n) : shortId(nodeId);
   const title = c?.name || containerId.slice(0, 12);
   useCrumbs([{ label: "Nodes", to: "/nodes" }, { label: nodeLabel, to: `/nodes/${nodeId}` }, { label: title }]);
 

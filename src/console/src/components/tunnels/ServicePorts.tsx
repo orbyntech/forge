@@ -5,6 +5,7 @@ import { nodeName, type ServicePort } from "../../api/types";
 import { Badge, CopyValue, Skeleton } from "../ui";
 import { Card } from "../ui/forge";
 import { portCommand } from "./parts";
+import { shortId } from "../../lib/shortId";
 
 /**
  * Read-only "Ports" card of a service page: port · role · nodes · the
@@ -34,7 +35,7 @@ export function ServicePorts({ kind, service, only, className = "" }: { kind: "a
 
   const label = (e: ServicePort) => {
     const n = nodes.find((s) => s.id === e.server_id);
-    return n ? nodeName(n) : e.server || e.server_id.slice(0, 8);
+    return n ? nodeName(n) : e.server || shortId(e.server_id);
   };
 
   return (

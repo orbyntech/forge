@@ -11,6 +11,7 @@ import { useStepUp } from "../../app/stepUp";
 import { stateLabel } from "../../lib/format";
 import { topFindings } from "./view";
 import { Badge, CopyIcon, Skeleton } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 const CodeEditor = lazy(() => import("../files/Editor").then((m) => ({ default: m.CodeEditor })));
 
@@ -160,7 +161,7 @@ export function NodeLink({ id, fallback }: { id: string; fallback?: string }) {
   return (
     <Link to="/nodes/$nodeId" params={{ nodeId: id }} className="inline-flex min-w-0 items-center gap-1 font-medium hover:text-accent">
       <ServerIcon className="size-3.5 shrink-0 text-faint" />
-      <span className="truncate">{node ? nodeName(node) : fallback || id.slice(0, 8)}</span>
+      <span className="truncate">{node ? nodeName(node) : fallback || shortId(id)}</span>
     </Link>
   );
 }

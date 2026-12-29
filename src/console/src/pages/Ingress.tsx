@@ -22,6 +22,7 @@ import { ClusterWizard } from "../components/setup/ClusterWizard";
 import { bytesRate } from "../components/Traffic";
 import { ErrorNote, Select, Skeleton } from "../components/ui";
 import { FEmpty, Hint, Kpi, PageHead, Pop, StatusBadge, type TabDef, TabBar } from "../components/ui/forge";
+import { shortId } from "../lib/shortId";
 
 type Tab = "routes" | "upstreams" | "settings" | "health" | "certs" | "config";
 const TAB_KEY = "forge.ingress.tab";
@@ -84,7 +85,7 @@ export function Ingress() {
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
 
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
 
   // Controllers: one entry per Nginx installation. A cluster's edge nodes are part of its entry (their

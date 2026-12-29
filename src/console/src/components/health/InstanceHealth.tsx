@@ -7,6 +7,7 @@ import { AlertTriangle } from "lucide-react";
 
 import type { HealthWarning, InstanceCheck, InstanceHealth, InstanceHealthStatus } from "../../api/types";
 import { Badge, ago, time } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 const STATUS: Record<InstanceHealthStatus, { label: string; tone: "ok" | "warn" | "bad" | "muted" }> = {
   healthy: { label: "Healthy", tone: "ok" },
@@ -79,7 +80,7 @@ export function InstanceHealthBadge({ health, nodeName }: { health?: InstanceHea
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={4} collisionPadding={8} className="animate-in z-50 w-[min(26rem,calc(100vw-1rem))] rounded-lg border border-line bg-panel p-2 text-xs shadow-[var(--shadow-pop)]">
           <div className="mb-1.5 flex items-center gap-2 px-1">
-            <span className="font-medium">{nodeName ?? health.server_id.slice(0, 8)}</span>
+            <span className="font-medium">{nodeName ?? shortId(health.server_id)}</span>
             <Badge tone={s.tone}>{label}</Badge>
           </div>
           <HealthChecksList checks={health.checks} />

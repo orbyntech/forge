@@ -7,6 +7,7 @@ import { useStacks } from "../../api/stacks";
 import { nodeName, type Server, type ServicePort, type Tunnel, type TunnelTarget } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Badge, Confirm, CopyValue, Empty, ErrorNote, IconButton, Mono, Skeleton, Table, Td, ago, bytes, time } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 export const TARGET_KINDS: Record<string, string> = { app: "Service", stack: "Stack service", package: "Database", ssh: "SSH", port: "Raw port" };
 
@@ -31,7 +32,7 @@ export function tunnelCommand(t: TunnelTarget, node?: string | null, port?: numb
 
 /** The command for one catalogue entry of a service page. The environment is named: another one may have a service of the same name. */
 export function portCommand(e: ServicePort, several: boolean): string {
-  const node = e.server || e.server_id.slice(0, 8);
+  const node = e.server || shortId(e.server_id);
   const env = e.environment ? ` --environment ${e.environment}` : "";
   const ref = e.kind === "stack" ? `${e.stack}/${e.service}` : e.name;
   return `${tunnelCommand({ kind: e.kind, ref, label: e.label })}${env} --node ${node}${several ? ` --port ${e.port}` : ""}`;
@@ -45,7 +46,7 @@ export function useTargetLinks() {
   const node = (id: string | null | undefined): Server | undefined => (id ? nodes.find((s) => s.id === id) : undefined);
   const nodeLabel = (id: string | null | undefined, fallback?: string | null) => {
     const n = node(id);
-    return n ? nodeName(n) : fallback || (id ? id.slice(0, 8) : "—");
+    return n ? nodeName(n) : fallback || (id ? shortId(id) : "—");
   };
   const target = (t: TunnelTarget) => {
     const label = t.label || t.ref || "—";

@@ -7,6 +7,7 @@ import { busyStatus, servingInstance } from "../../lib/pods";
 import { InstanceHealthBadge } from "../health/InstanceHealth";
 import { InstanceStateChip, liveState } from "../InstanceState";
 import { Badge, RowMenu, type RowAction, ago, time, useRowMenu } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 /** The deploy result chip: what the last job did on the node. */
 function DeployChip({ i }: { i: ServiceInstance }) {
@@ -60,7 +61,7 @@ export function ServiceNodes({
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const nameOf = (id: string) => {
     const n = byId.get(id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const placed = new Set(instances.map((i) => i.server_id));
   const addable = nodes.filter((n) => !placed.has(n.id) && n.status !== "revoked");

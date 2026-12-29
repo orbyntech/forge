@@ -14,6 +14,7 @@ import { FilterBar } from "../components/filters/FilterBar";
 import type { UpdatesSearch } from "../app/router";
 import { pendingUpdates, UPDATE_KIND, UPDATE_KINDS } from "../lib/packageUpdates";
 import { csv, one, toCsv } from "../lib/search";
+import { shortId } from "../lib/shortId";
 
 /** `true`/`false` or a date: is the line past end of life, or how many days are left. */
 function eolInfo(eol: string | null): { past: boolean; days?: number } | null {
@@ -59,7 +60,7 @@ export function Updates() {
   const show = search.show ?? "updates";
   const kinds = csv(search.kind);
 
-  const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const host = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const all = rows.data ?? [];
   const pending = pendingUpdates(all);
   const base = all.filter(

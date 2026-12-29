@@ -68,7 +68,8 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 let inst = a["instances"].as_array().cloned().unwrap_or_default();
                 a["instances_summary"] = json!(format!("{}/{}", running_count(&inst), inst.len()));
                 let ns = a["environment_id"].as_str().unwrap_or_default().to_owned();
-                a["environment"] = json!(ns_names.get(&ns).cloned().unwrap_or(ns));
+                let named = ns_names.get(&ns).cloned().or_else(|| a["environment_name"].as_str().map(str::to_owned));
+                a["environment"] = json!(named.unwrap_or(ns));
             }
 
             out::list_value(

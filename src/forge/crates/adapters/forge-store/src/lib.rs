@@ -258,6 +258,15 @@ impl Store {
         &self.pool
     }
 
+    /// Starts a transaction that reads before it writes. SQLite refuses the
+    /// write at once when somebody else wrote after the read, whatever
+    /// `busy_timeout` says; so this takes its turn to write first.
+    pub(crate) async fn begin_write(&self) -> Result<sqlx::Transaction<'static, sqlx::Any>, DomainError> {
+        let tx = if self.is_sqlite { self.pool.begin_with("BEGIN IMMEDIATE").await } else { self.pool.begin().await };
+
+        tx.map_err(db_err)
+    }
+
     /// Liveness probe used by `/api/health`.
     pub async fn ping(&self) -> Result<(), DomainError> {
         sqlx::query("SELECT 1").execute(&self.pool).await.map(|_| ()).map_err(DomainError::internal)

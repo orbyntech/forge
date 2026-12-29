@@ -188,13 +188,13 @@ item, extend the test in `tests/it/console_access.rs` and document the field.
   pill dropdowns (`FilterDef`, single or multi select), **Clear filters** and
   the `ViewToggle` on the right. Every filter is typed URL search declared in
   `validateSearch` (helpers in `lib/search.ts`), so a filtered view is a link.
-- Event feeds (**Logs**, **Audit log**) share one layout. Row one is the
-  full-width `QueryInput` with its joined **Run** | **Live** control. Row two
-  holds joined chips on the left (levels or outcomes, plus `TimeRange`:
-  presets, **All** and a **Custom** popover) and `CheckDropdown` pills
-  (searchable, grouped checkboxes, multi or `single`) on the right. Below sit
-  a `StackedHistogram` (`components/charts/`) behind a **Chart** toggle
-  remembered in `localStorage`, then a `<ul>` of one-line rows. Each row is a
+- Event feeds (**Logs**, **Audit log**) share their parts: a search, the time
+  range (`TimeRange`: presets, **All** and a **Custom** popover) and the other
+  filters. **Logs** puts the search last, because it works inside the rest.
+  Below sits a `StackedHistogram`
+  (`components/charts/`) under a header with the total, which hides it
+  (remembered in `localStorage`); on **Logs** the levels in that header are
+  the legend and the filter. Then follows a `<ul>` of one-line rows. Each row is a
   `<button aria-expanded>` with a compact `stamp()` time (full `time()` in the
   tooltip), and it expands to a `MetaGrid` of `Meta` key/value lines
   (`components/feed/Feed.tsx`). `FeedTail` loads older pages when it scrolls
