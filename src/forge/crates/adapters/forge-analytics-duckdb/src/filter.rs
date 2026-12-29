@@ -5,7 +5,7 @@
 
 use forge_core::log_filter::{LogExpr, Operand, PropertyName, Test, TextColumn, TimeColumn};
 
-use crate::read::Params;
+use crate::params::Params;
 
 /// The condition for `e`, in brackets where it needs them.
 pub(crate) fn condition(e: &LogExpr, p: &mut Params) -> String {
@@ -49,7 +49,7 @@ fn joined(parts: &[LogExpr], with: &str, empty: &str, p: &mut Params) -> String 
 }
 
 /// The operand as text; NULL when it is missing.
-fn operand_sql(operand: &Operand, p: &mut Params) -> String {
+pub(crate) fn operand_sql(operand: &Operand, p: &mut Params) -> String {
     let column = match operand {
         Operand::Property(name) => return property_sql(name, p),
         Operand::Column(TextColumn::Properties) => return "nullif(properties, '{}')".into(),

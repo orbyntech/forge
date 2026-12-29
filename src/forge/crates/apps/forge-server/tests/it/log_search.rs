@@ -126,5 +126,57 @@ async fn a_search_reads_conditions_and_names_only_what_the_caller_may_read() {
     assert!(!names(&own).contains(&"Only-production".to_owned()), "{own}");
     let (s, _) = reader.get(&format!("/api/v1/logs/properties?services={}", ids[1])).await;
     assert!(s == StatusCode::NOT_FOUND || s == StatusCode::FORBIDDEN, "{s}");
+
+    // Values are counted over every event the search selects, and names of
+    // places come only from what the caller may read.
+    let count = |v: &Value| -> Vec<(String, u64)> {
+        let list = v["values"].as_array().unwrap_or_else(|| panic!("{v}"));
+        list.iter().map(|x| (x["value"].as_str().unwrap().to_owned(), x["count"].as_u64().unwrap())).collect()
+    };
+    let pair = |v: &str, n| (v.to_owned(), n);
+    let (_, all) = admin.get("/api/v1/logs/values?name=Customer").await;
+    assert_eq!(count(&all), [pair("acme", 2), pair("globex", 2)]);
+    let only = format!("/api/v1/logs/values?name=Only-staging&q={}", enc("Status = 503"));
+    let (_, one) = admin.get(&only).await;
+    assert_eq!((count(&one), &one["missing"], &one["distinct"]), (vec![pair("true", 1)], &json!(1), &json!(1)));
+    let (_, places) = admin.get("/api/v1/logs/values?name=@Environment").await;
+    assert_eq!(count(&places), [pair("production", 2), pair("staging", 2)]);
+    let (_, services) = admin.get("/api/v1/logs/values?name=@Service").await;
+    assert_eq!(count(&services), [pair("api", 4)], "two services of one name");
+    let (_, own) = reader.get("/api/v1/logs/values?name=@Environment").await;
+    assert_eq!(count(&own), [pair("staging", 2)]);
+
+    for name in ["", "@Timestamp", "@Nope"] {
+        let (s, e) = admin.get(&format!("/api/v1/logs/values?name={name}")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{name}: {e}");
+    }
+
+    exports(&admin, &reader, &ids).await;
     h.app.stop().await;
+}
+
+/// An export holds what the search shows, and is audited.
+async fn exports(admin: &Client, reader: &Client, ids: &[String]) {
+    let failed = enc("Status = 503 AND @Timestamp < now() - 1h");
+    let (s, csv) = admin.get(&format!("/api/v1/logs/export?format=csv&q={failed}")).await;
+    assert_eq!(s, StatusCode::OK, "{csv}");
+    let csv = csv.as_str().unwrap_or_else(|| panic!("{csv}"));
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 3, "{csv}");
+    assert_eq!(lines[0], forge_telemetry::log_export::CSV_HEADER);
+    assert!(lines[1..].iter().any(|l| l.starts_with("2026-10-16 09:00:00.000,Security,shop,staging,api,")), "{csv}");
+
+    let path = "/api/v1/logs/export?format=ndjson";
+    let (_, own) = reader.get(path).await;
+    let own: Vec<Value> = own.as_str().unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(own.len(), 2);
+    assert!(own.iter().all(|e| e["environment"] == "staging" && e["service"] == "api"), "{own:?}");
+    let (s, _) = reader.get(&format!("{path}&services={}", ids[1])).await;
+    assert!(s == StatusCode::NOT_FOUND || s == StatusCode::FORBIDDEN, "{s}");
+    let (s, e) = admin.get(&format!("{path}&q={}", enc("Status = "))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "a mistake is an answer, not a file: {e}");
+
+    let (_, audit) = admin.get("/api/v1/audit?action=logs.export").await;
+    let text = audit.to_string();
+    assert!(text.contains("Status = 503") && text.contains("ndjson"), "{text}");
 }

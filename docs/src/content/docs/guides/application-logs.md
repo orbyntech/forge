@@ -1075,6 +1075,7 @@ The search box takes words, conditions, or both:
 | `StatusCode >= 500 AND ElapsedMs > 1000` | Numbers compare as numbers |
 | `DueDate >= '2026-10-16'` | Dates compare as times. A date without an offset is in your time zone |
 | `Customer = 'acme' AND (StatusCode >= 500 OR NOT Path LIKE '/health%')` | Brackets group; `NOT` turns a condition around |
+| `@Timestamp > now() - 1h` | The last hour, counted from when the search runs, so a saved search stays current |
 | `@Environment = 'staging' AND timeout` | A field of the event together with a word |
 
 Conditions:
@@ -1100,6 +1101,11 @@ Names that start with `@` are fields of the event itself: `@Level`,
 nested property with dots (`User.Address.City`) and a name with spaces or
 other characters in double quotes (`"Order Id" = 7`).
 
+`now()` is the time the search runs. Take time off it with `-`, or add with
+`+`: `now() - 30m`, `now() - 1h30m`, `now() - 7d`. The units are `s`, `m`,
+`h`, `d` and `w`. It works wherever a date does, also on your own
+properties: `DueDate < now()`.
+
 While you type:
 
 - The box suggests property names from recent events, the conditions, and
@@ -1115,6 +1121,51 @@ A search Forge cannot read changes nothing: the page marks the place and
 says what is wrong. **Search for it as text** finds the same characters as
 plain text instead, for example `status=500` inside a container's output.
 A search has at most 4000 characters and 100 conditions.
+
+### Count the values of a property
+
+To see which customers, paths or status codes are behind a group of events:
+
+1. Filter the logs, for example search `StatusCode >= 500`.
+2. Select an event to open it, and point at the property, for example
+   `Customer`.
+3. Select **top values**. The list shows the ten most frequent values, how
+   many events have each, and how many different values there are.
+4. Select a value to filter by it, or **≠ hide** to leave it out.
+
+Forge counts every event the filters select, not only those loaded on the
+page. It works for `Service`, `Environment`, `Node` and the other fields of
+an event too. From the command line, use
+[`forge logs --top Customer`](/docs/reference/cli/logs/#forge-logs).
+
+### See what happened around an event
+
+A search finds the error; what led to it is often in events the search
+leaves out. Open the event and select **events around this one** beside its
+time. A panel shows the 15 events just before and just after it, newest
+first, with the event marked. The search and the other filters do not apply
+there.
+
+Choose **Same service**, **Same container**, **Same node** or **Everything**
+at the top, and **Show more** at either end. The panel looks up to 24 hours
+to each side and shows only what you may read.
+
+### Export the events
+
+**Export** at the top of the page saves the events that match the filters,
+newest first, up to 100,000:
+
+- **CSV** for a spreadsheet. Times are in UTC, and the properties are one
+  column of JSON. Text that a spreadsheet would run as a formula gets a `'`
+  in front.
+- **JSON lines** for scripts: one event per line, with the fields of the
+  [event object](/docs/reference/rest-api/#event-object).
+
+The export needs no more rights than the page itself, and each one is in the
+[audit log](/docs/guides/search-audit-log/) as `logs.export`, with the search. From the command
+line, use [`forge logs --export errors.csv`](/docs/reference/cli/logs/#forge-logs).
+To copy the whole store instead, use the export in
+[Settings → Analytics](/docs/guides/analytics-settings/).
 
 ### Levels of your own
 

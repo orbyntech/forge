@@ -6,14 +6,28 @@
 use forge_core::log_filter::{LogExpr, Operand, PropertyName, Test, TextColumn, TimeColumn};
 
 /// Collects the parameters `f0`, `f1`, ... of a search.
-#[derive(Debug, Default)]
-pub(crate) struct FilterParams(Vec<(String, String)>);
+#[derive(Debug)]
+pub(crate) struct FilterParams {
+    prefix: &'static str,
+    list: Vec<(String, String)>,
+}
+
+impl Default for FilterParams {
+    fn default() -> Self {
+        Self::named("f")
+    }
+}
 
 impl FilterParams {
+    /// Parameters `<prefix>0`, `<prefix>1`, ..., next to those of a search.
+    pub(crate) const fn named(prefix: &'static str) -> Self {
+        Self { prefix, list: Vec::new() }
+    }
+
     fn push(&mut self, kind: &str, value: String) -> String {
-        let name = format!("f{}", self.0.len());
+        let name = format!("{}{}", self.prefix, self.list.len());
         let placeholder = format!("{{{name}:{kind}}}");
-        self.0.push((name, value));
+        self.list.push((name, value));
 
         placeholder
     }
@@ -35,7 +49,7 @@ impl FilterParams {
     }
 
     pub(crate) fn into_inner(self) -> Vec<(String, String)> {
-        self.0
+        self.list
     }
 }
 
@@ -84,7 +98,7 @@ fn joined(parts: &[LogExpr], with: &str, empty: &str, p: &mut FilterParams) -> S
 }
 
 /// The operand as text; NULL when it is missing.
-fn operand_sql(operand: &Operand, p: &mut FilterParams) -> String {
+pub(crate) fn operand_sql(operand: &Operand, p: &mut FilterParams) -> String {
     let column = match operand {
         Operand::Property(name) => return property_sql(name, p),
         Operand::Column(TextColumn::Properties) => return "nullIf(properties, '{}')".into(),

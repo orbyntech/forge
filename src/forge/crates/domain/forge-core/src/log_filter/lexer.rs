@@ -134,8 +134,11 @@ impl Lexer {
 
         while let Some(c) = self.peek(0).filter(|c| !c.is_whitespace()) {
             match c {
+                // `now()` is one word anywhere, as in `BETWEEN now() - 2h AND now()`.
+                '(' if !value && text.eq_ignore_ascii_case("now") && self.peek(1) == Some(')') => {}
                 '(' if value => open += 1,
                 ')' if value && open > 0 => open -= 1,
+                ')' if text.eq_ignore_ascii_case("now(") => {}
                 '(' | ')' => break,
                 ',' | '=' | '<' | '>' if !value => break,
                 '!' if !value && self.peek(1) == Some('=') => break,

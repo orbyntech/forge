@@ -2426,3 +2426,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Events keep one of six levels. A name Forge does not know (`Audit`, `SEVERE`, pino's `35`) is stored as the property `@l`, returned as `level_name`, and counts as the nearest level. `@Level = 'Audit'` finds the name; order comparisons use the six.
 **Why.** Unknown names became Information and the name was lost. A free-form level column would break colours, counts, alerts and ordering in every engine.
 **Notes.** The property needs no migration: services cannot send a name that starts with `@` by accident. Names such as `audit` stay out of the plain-text reader, where a sentence may start with them.
+
+## D-348 Counting and exporting logs needs no more rights than reading them
+
+**Status.** In force. Extends D-345.
+**Decision.** `GET /logs/values` counts the values of one name inside the engine, over every event the search selects. `GET /logs/export` reads the search page by page and streams at most 100,000 events as CSV or JSON lines. Both take the filters of `GET /logs` and `log.read`, without a second factor, and an export is audited with its search. `now()` in a search is the server's time when it is read.
+**Why.** Counting what the page has loaded would mislead. The same events can be read page by page, so a step-up would only be in the way. The export of the whole store (D-297) passes by the rights on services and keeps its MFA.
+**Notes.** Long exports give their search slot back between pages. The panel with the events around one uses the existing cursors.

@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use forge_core::log_filter::{self, LogExpr, PlaceKind};
+use forge_core::log_filter::{self, LogExpr, PlaceKind, ReaderClock};
 use forge_core::logs::{LogCursor, LogLevel, LogPage, LogQuery, LogSource};
 use forge_core::model::Service;
 use forge_core::{Action, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_telemetry::log_export::LogFileFormat;
 use forge_telemetry::log_places::{Places, ServicePlace};
 use serde::Deserialize;
 
@@ -57,8 +58,23 @@ pub struct LogsQuery {
     pub before: Option<String>,
     /// Newer than this cursor (the `newest` of a previous page): live tail.
     pub after: Option<String>,
-    /// Events per page, 1 to 500 (default 100).
+    /// Events per page, 1 to 500 (default 100); values of `logs/values`, 1 to
+    /// 100 (default 10); events of `logs/export`, up to 100,000 (the default).
     pub limit: Option<u32>,
+    /// `logs/values` only: the property or built-in name (`@Service`) to count.
+    pub name: Option<String>,
+    /// `logs/export` only: `csv` (the default) or `ndjson`.
+    #[schemars(with = "Option<String>")]
+    pub format: Option<LogFileFormat>,
+}
+
+impl LogsQuery {
+    /// Whether the query names services or instances of them.
+    pub(super) fn names_services(&self) -> bool {
+        let given = |s: &Option<String>| s.as_deref().is_some_and(|s| s.contains(|c: char| c != ',' && c != ' '));
+
+        self.service.is_some() || given(&self.services) || given(&self.instances)
+    }
 }
 
 /// Most services or nodes one query may name.
@@ -138,12 +154,26 @@ async fn search(
     q: &LogsQuery,
     services: &HashMap<ServiceId, Service>,
 ) -> ApiResult<Option<LogExpr>> {
-    let offset = q.utc_offset.unwrap_or(0).clamp(-MAX_UTC_OFFSET, MAX_UTC_OFFSET);
-    let parsed = log_filter::parse(q.q.as_deref().unwrap_or_default(), offset);
+    let utc_offset_min = q.utc_offset.unwrap_or(0).clamp(-MAX_UTC_OFFSET, MAX_UTC_OFFSET);
+    let clock = ReaderClock { now: state.clock.now(), utc_offset_min };
+    let parsed = log_filter::parse(q.q.as_deref().unwrap_or_default(), clock);
     let Some(expr) = parsed.map_err(|e| ApiError::bad_request(e.to_string()))? else { return Ok(None) };
+    let kinds = [PlaceKind::Service, PlaceKind::Environment, PlaceKind::Project, PlaceKind::Node];
+    let named: Vec<PlaceKind> = kinds.into_iter().filter(|k| expr.names(*k)).collect();
+
+    Ok(Some(places(state, services, &named).await?.resolve(expr)))
+}
+
+/// The names of `kinds`; services, environments and projects only of
+/// `services`, which the caller may read.
+pub(super) async fn places(
+    state: &TelemetryArea,
+    services: &HashMap<ServiceId, Service>,
+    kinds: &[PlaceKind],
+) -> ApiResult<Places> {
     let mut places = Places::default();
 
-    if [PlaceKind::Service, PlaceKind::Environment, PlaceKind::Project].iter().any(|k| expr.names(*k)) {
+    if kinds.iter().any(|k| *k != PlaceKind::Node) {
         let names = state.environments.place_names(services.values()).await?;
         places.services = services
             .values()
@@ -160,12 +190,12 @@ async fn search(
             .collect();
     }
 
-    if expr.names(PlaceKind::Node) {
+    if kinds.contains(&PlaceKind::Node) {
         let ids = state.logs.node_ids().await.map_err(logs_error)?;
         places.nodes = state.logs.node_names(&ids).await.into_iter().collect();
     }
 
-    Ok(Some(places.resolve(expr)))
+    Ok(places)
 }
 
 /// Longest `container` or `stack` filter.

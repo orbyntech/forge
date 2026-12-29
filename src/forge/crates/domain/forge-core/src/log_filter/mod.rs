@@ -13,13 +13,19 @@ mod expr;
 mod facets;
 mod fields;
 mod lexer;
+mod moment;
 mod parser;
 mod time_text;
+mod values;
 
 pub use error::FilterError;
 pub use expr::{Cmp, LogExpr, Operand, PlaceKind, PropertyName, Test, TextColumn, TimeColumn};
 pub use facets::{MAX_FACET_VALUES, MAX_FACETS, PropertyFacet, PropertyKind, ValueCount, facets};
+pub use moment::ReaderClock;
 pub use parser::{MAX_CONDITIONS, MAX_DEPTH, MAX_FILTER_CHARS, parse};
+pub use values::{
+    CountedValue, MAX_COUNTED_CHARS, MAX_VALUES, NotCountable, ValueCounts, ValueField, ValueSource, value_of,
+};
 
 #[cfg(test)]
 mod tests;

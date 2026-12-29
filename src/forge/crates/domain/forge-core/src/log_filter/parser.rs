@@ -7,12 +7,14 @@
 //! condition = name ( op value | [ "NOT" ] "IN" "(" value { "," value } ")"
 //!           | [ "NOT" ] ( "LIKE" | "CONTAINS" | "STARTS WITH" | "ENDS WITH" ) value
 //!           | [ "NOT" ] "BETWEEN" value "AND" value | "IS" [ "NOT" ] "NULL" )
+//! value     = word | string | "now()" [ ("-" | "+") span ]
 //! ```
 
 use super::FilterError;
 use super::compare::{self, Literal, Name, Predicate};
 use super::expr::LogExpr;
 use super::lexer::{Tok, Token, lex};
+use super::moment::{ReaderClock, moment};
 
 /// Longest search, in characters.
 pub const MAX_FILTER_CHARS: usize = 4_000;
@@ -30,9 +32,8 @@ const MAX_WORDS: usize = 20;
 /// condition (`Name = value`) or `AND`, `OR` or `NOT` in capitals, mistakes
 /// are reported with their place.
 ///
-/// `utc_offset_min` is what the reader's clock is ahead of UTC, for dates
-/// written without an offset.
-pub fn parse(input: &str, utc_offset_min: i32) -> Result<Option<LogExpr>, FilterError> {
+/// `clock` gives `now()` and dates without an offset their meaning.
+pub fn parse(input: &str, clock: ReaderClock) -> Result<Option<LogExpr>, FilterError> {
     if input.trim().is_empty() {
         return Ok(None);
     }
@@ -55,7 +56,7 @@ pub fn parse(input: &str, utc_offset_min: i32) -> Result<Option<LogExpr>, Filter
     }
 
     let end = input.trim_end().chars().count();
-    let mut parser = Parser { tokens: &tokens, i: 0, end, any_case: conditions, utc_offset_min, count: 0, depth: 0 };
+    let mut parser = Parser { tokens: &tokens, i: 0, end, any_case: conditions, clock, count: 0, depth: 0 };
 
     match parser.whole() {
         Ok(e) => Ok(Some(e)),
@@ -182,7 +183,7 @@ struct Parser<'t> {
     /// The character after the last one, for "something is missing".
     end: usize,
     any_case: bool,
-    utc_offset_min: i32,
+    clock: ReaderClock,
     count: usize,
     depth: usize,
 }
@@ -342,10 +343,10 @@ impl Parser<'_> {
 
         // `IS NULL` is true for an event without the property, unlike `NOT IN`.
         if matches!(predicate, Predicate::Exists) && negated {
-            return Ok(LogExpr::Not(Box::new(compare::build(&name, &predicate, false, self.utc_offset_min)?)));
+            return Ok(LogExpr::Not(Box::new(compare::build(&name, &predicate, false, self.clock.utc_offset_min)?)));
         }
 
-        compare::build(&name, &predicate, negated, self.utc_offset_min)
+        compare::build(&name, &predicate, negated, self.clock.utc_offset_min)
     }
 
     fn predicate(&mut self, keyword: Keyword) -> Result<Predicate, FilterError> {
@@ -392,6 +393,13 @@ impl Parser<'_> {
 
     fn value(&mut self, place: &str) -> Result<Literal, FilterError> {
         let at = self.at();
+
+        if let Some(found) = moment(&self.tokens[self.i.min(self.tokens.len())..], self.clock.now) {
+            let m = found?;
+            self.i += m.len;
+
+            return Ok(Literal::moment(m, at));
+        }
 
         let literal = match self.peek() {
             Some(Tok::Word(w)) => Literal::bare(w.clone(), at),

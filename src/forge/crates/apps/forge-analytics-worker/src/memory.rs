@@ -11,6 +11,7 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerPoint, ContainerSeries, EngineStats, NodeMinute, NodePoint,
     NodeProcessMinute, ProcessUsage, Resolution, Retention, TopBy,
 };
+use forge_core::log_filter::{CountedValue, MAX_COUNTED_CHARS, ValueCounts, ValueSource, value_of};
 use forge_core::logs::{LogBucket, LogEvent, LogPage, LogQuery};
 use forge_core::{DomainResult, ServerId, Timestamp};
 
@@ -345,6 +346,31 @@ impl AnalyticsStore for MemoryStore {
 
         Ok(counts.into_iter().map(|((t, level), count)| LogBucket { t, level, count }).collect())
     }
+
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        let mut out = ValueCounts::default();
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        self.with(|t| {
+            for e in t.logs.iter().filter(|e| matches(e, q)) {
+                match value_of(e, sources) {
+                    Some(v) => *counts.entry(v.into_owned()).or_default() += 1,
+                    None => out.missing += 1,
+                }
+            }
+        });
+
+        (out.events, out.distinct) = (counts.values().sum(), counts.len() as u64);
+        out.values = counts
+            .into_iter()
+            .map(|(v, count)| CountedValue { value: v.chars().take(MAX_COUNTED_CHARS + 1).collect(), count })
+            .collect();
+
+        // Stable: equal counts stay in the order of the text.
+        out.values.sort_by_key(|v| std::cmp::Reverse(v.count));
+        out.values.truncate(limit as usize);
+
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -385,7 +411,8 @@ mod tests {
         assert_eq!(s.query_logs(&q).await.unwrap()[0].message, "one");
         q.page = LogPage::Older(None);
         q.limit = 10;
-        q.filter = forge_core::log_filter::parse("BOOM", 0).unwrap();
+        q.filter =
+            forge_core::log_filter::parse("BOOM", forge_core::log_filter::ReaderClock::utc(Timestamp(0))).unwrap();
         assert_eq!(s.query_logs(&q).await.unwrap().len(), 1, "text, case-insensitive");
         let h = s.log_histogram(&q, 1_000).await.unwrap();
         assert_eq!(h.iter().map(|b| b.count).sum::<u64>(), 1);

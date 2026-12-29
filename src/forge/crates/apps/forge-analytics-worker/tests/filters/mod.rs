@@ -1,15 +1,16 @@
 //! The search language on a real engine: every engine must select exactly
 //! the events for which `LogExpr::matches`, the definition, is true.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use forge_core::analytics::AnalyticsStore;
-use forge_core::log_filter::{LogExpr, parse};
+use forge_core::log_filter::{CountedValue, LogExpr, ReaderClock, ValueCounts, ValueField, parse, value_of};
 use forge_core::logs::{IngestContext, LogEvent, LogPage, LogQuery, SearchLimits, parse_batch};
 use forge_core::{ServerId, ServiceId, Timestamp};
 
 /// 2026-11-22T10:00:00Z
 const NOW: i64 = 1_795_341_600_000;
+pub const CLOCK: ReaderClock = ReaderClock::utc(Timestamp(NOW));
 
 const EVENTS: [&str; 13] = [
     r#"{"@t":"2026-11-22T09:00:00Z","@mt":"Payment for {Customer} timed out","@l":"Error","@x":"TimeoutException: slow","Customer":"Acme GmbH","Status":503}"#,
@@ -119,6 +120,10 @@ const SEARCHES: &[&str] = &[
     "@Timestamp <= '2026-11-22T11:00:05+02:00'",
     "@Ingested >= '2026-11-22 10:00'",
     "@Ingested > '2026-11-22'",
+    "@Timestamp > now() - 59m55s",
+    "@Timestamp BETWEEN now()-1h AND now() - 3595s",
+    "@Ingested >= now()",
+    "Due < now() - 5w",
     "Status = 503 OR Status = 404",
     "NOT (Status = 503 OR Status = 404)",
     "(Status = 503 OR Ms > 1) AND NOT Customer = 'acme'",
@@ -163,7 +168,7 @@ pub async fn suite(store: &dyn AnalyticsStore) {
     let mut hits = 0;
 
     for text in SEARCHES {
-        let expr = parse(text, 0).unwrap_or_else(|e| panic!("{text}: {e}")).unwrap();
+        let expr = parse(text, CLOCK).unwrap_or_else(|e| panic!("{text}: {e}")).unwrap();
         let want: Vec<LogEvent> = events.iter().filter(|e| expr.matches(e)).cloned().collect();
         hits += usize::from(!want.is_empty());
 
@@ -189,8 +194,59 @@ pub async fn suite(store: &dyn AnalyticsStore) {
         assert_eq!(found.len(), n, "{}: {expr:?}", store.engine());
     }
 
-    let mut q = query(service, parse("Status = 503 OR @TraceId IS NOT NULL OR @MessageTemplate = 'odd'", 0).unwrap());
+    let mut q =
+        query(service, parse("Status = 503 OR @TraceId IS NOT NULL OR @MessageTemplate = 'odd'", CLOCK).unwrap());
     (q.from, q.to) = (Some(Timestamp(NOW - 3_600_000)), Some(Timestamp(NOW)));
     let total: u64 = store.log_histogram(&q, 60_000).await.unwrap().iter().map(|b| b.count).sum();
     assert_eq!(total, 4, "{}: the chart counts what the search finds", store.engine());
+    value_counts(store, service, &events).await;
+}
+
+const NAMES: &[&str] = &[
+    "Customer",
+    "Status",
+    "Retry",
+    "User.Name",
+    "User",
+    "Note",
+    "Path",
+    "Nothing",
+    "Source",
+    "Level",
+    "@Level",
+    "@MessageTemplate",
+    "@Message",
+    "@Exception",
+    "@Container",
+    "@Service",
+    "@Node",
+    "my \"own\" name",
+];
+
+/// Counting the values of a name gives what counting them one by one gives.
+async fn value_counts(store: &dyn AnalyticsStore, service: ServiceId, events: &[LogEvent]) {
+    for name in NAMES {
+        let sources = ValueField::parse(name).unwrap().sources;
+
+        for (filter, limit) in [("", 50), ("Status IS NOT NULL", 2)] {
+            let expr = parse(filter, CLOCK).unwrap();
+            let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+            let mut want = ValueCounts::default();
+
+            for e in events.iter().filter(|e| expr.as_ref().is_none_or(|x| x.matches(e))) {
+                match value_of(e, &sources) {
+                    Some(v) => *counts.entry(v.into_owned()).or_default() += 1,
+                    None => want.missing += 1,
+                }
+            }
+
+            (want.events, want.distinct) = (counts.values().sum(), counts.len() as u64);
+            want.values = counts.into_iter().map(|(value, count)| CountedValue { value, count }).collect();
+            want.values.sort_by_key(|v| std::cmp::Reverse(v.count));
+            want.values.truncate(limit as usize);
+
+            let got = store.log_values(&query(service, expr), &sources, limit).await.unwrap();
+            assert_eq!(got, want, "{}: {name} where {filter:?}", store.engine());
+        }
+    }
 }

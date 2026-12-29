@@ -55,7 +55,7 @@ fn contains(text: &str, lowercase: &str) -> bool {
     text.to_lowercase().contains(lowercase)
 }
 
-fn read<'e>(e: &'e LogEvent, operand: &Operand) -> Option<Cow<'e, str>> {
+pub(super) fn read<'e>(e: &'e LogEvent, operand: &Operand) -> Option<Cow<'e, str>> {
     let column = match operand {
         Operand::Property(p) => return property(e, p),
         Operand::Column(c) => *c,

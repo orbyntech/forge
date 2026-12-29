@@ -8,6 +8,7 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerPoint, ContainerSeries, EngineStats, NodeMinute, NodePoint,
     NodeProcessMinute, ProcessUsage, Resolution, Retention, TopBy,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogBucket, LogEvent, LogLevel, LogPage, LogQuery, LogSource, LogStream};
 use forge_core::{DomainError, DomainResult, ServerId, Timestamp};
 use reqwest::header::CONTENT_TYPE;
@@ -193,7 +194,11 @@ impl ClickHouse {
         self.rows_with(q, &[]).await
     }
 
-    async fn rows_with<T: DeserializeOwned>(&self, q: Query<'_>, settings: &[(&str, String)]) -> DomainResult<Vec<T>> {
+    pub(crate) async fn rows_with<T: DeserializeOwned>(
+        &self,
+        q: Query<'_>,
+        settings: &[(&str, String)],
+    ) -> DomainResult<Vec<T>> {
         let mut q = q;
         q.sql.push_str(" FORMAT JSONEachRow");
         let text = self.send_with(Some(&self.target.database), q, None, settings).await?;
@@ -301,7 +306,7 @@ fn ttl_days(engine_full: &str) -> Option<u32> {
 }
 
 /// Engine settings for one search; `0` keeps the engine's default.
-fn search_settings(q: &LogQuery) -> Vec<(&'static str, String)> {
+pub(crate) fn search_settings(q: &LogQuery) -> Vec<(&'static str, String)> {
     let l = q.limits;
     let mut out = Vec::new();
 
@@ -607,7 +612,7 @@ const LOG_COLUMNS: &str = "service_id, toUnixTimestamp64Milli(ts) AS ts_ms, id,
 /// The WHERE clause shared by event pages and the histogram. Every value is
 /// a query parameter; only fixed SQL and generated parameter names are
 /// written into the text.
-fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
+pub(crate) fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
     // Whole services, single nodes of a service (`<app>:<server>` pairs),
     // or the unattributed lines of nodes the caller may view.
     let mut sql = String::from(
@@ -992,6 +997,10 @@ impl AnalyticsStore for ClickHouse {
             .into_iter()
             .filter_map(|b| LogLevel::parse_lenient(&b.level).map(|level| LogBucket { t: b.t, level, count: b.count }))
             .collect())
+    }
+
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        self.value_counts(q, sources, limit).await
     }
 
     /// Counts the rows, then deletes them with a mutation the answer waits

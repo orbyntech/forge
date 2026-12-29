@@ -46,8 +46,11 @@ mod tests {
             stack: None,
             source: None,
             levels: vec![forge_core::logs::LogLevel::Error],
-            filter: forge_core::log_filter::parse(r#"boom AND (Name = "x y" OR NOT @Service = 'api' OR N > 1.5)"#, 0)
-                .unwrap(),
+            filter: forge_core::log_filter::parse(
+                r#"boom AND (Name = "x y" OR NOT @Service = 'api' OR N > 1.5)"#,
+                forge_core::log_filter::ReaderClock::utc(Timestamp(0)),
+            )
+            .unwrap(),
             from: Some(Timestamp(1)),
             to: Some(Timestamp(2)),
             page: LogPage::Older(None),
@@ -81,6 +84,12 @@ mod tests {
             Request::Telemetry { server, now: Timestamp(5), metrics_len: 3 },
             Request::QueryLogs { query: query(), now: Timestamp(9) },
             Request::LogHistogram { query: query(), now: Timestamp(9) },
+            Request::LogValues {
+                query: query(),
+                now: Timestamp(9),
+                sources: forge_core::log_filter::ValueField::parse("Level").unwrap().sources,
+                limit: 20,
+            },
             Request::ContainerHistory { server, container: Some("db".into()), from: 1, to: 2, limit: 3 },
         ];
 

@@ -5,6 +5,7 @@ use super::FilterError;
 use super::expr::{Cmp, LogExpr, Operand, PropertyName, Test, TextColumn, TimeColumn};
 use super::fields::{self, Builtin};
 use super::lexer::Op;
+use super::moment::Moment;
 use super::time_text;
 use crate::log_level::{LogLevel, SENT_LEVEL};
 
@@ -36,11 +37,18 @@ pub(super) enum LiteralValue {
     Number(f64),
     Bool,
     Null,
+    /// Relative to now, epoch ms.
+    Moment(i64),
 }
 
 impl Literal {
     pub(super) fn quoted(raw: String, at: usize) -> Self {
         Self { value: LiteralValue::Text, raw, at }
+    }
+
+    /// `now()` or `now() - 1h`.
+    pub(super) fn moment(m: Moment, at: usize) -> Self {
+        Self { value: LiteralValue::Moment(m.at), raw: m.raw, at }
     }
 
     /// A value without quotes: a number, `true`, `false`, `null`, else text.
@@ -117,7 +125,7 @@ pub(super) fn build(
     ]))
 }
 
-fn property(name: &str, dotted: bool) -> PropertyName {
+pub(super) fn property(name: &str, dotted: bool) -> PropertyName {
     let steps: Vec<String> = name.split('.').map(str::to_owned).collect();
     let nested = dotted && steps.len() > 1 && steps.iter().all(|s| !s.is_empty());
 
@@ -183,6 +191,7 @@ impl Context<'_> {
         Ok(match (&l.value, cmp) {
             (LiteralValue::Number(n), Cmp::Eq) if n.abs() >= EXACT_INTEGER => Test::Equals(l.raw.clone()),
             (LiteralValue::Number(n), _) => Test::Number(cmp, *n),
+            (LiteralValue::Moment(ms), _) => Test::Time(cmp, *ms),
             (LiteralValue::Bool, Cmp::Eq) => Test::Equals(l.raw.to_ascii_lowercase()),
             (LiteralValue::Text, Cmp::Eq) => Test::Equals(l.raw.clone()),
             (LiteralValue::Text, _) => match time_text::parse(&l.raw, self.utc_offset_min) {
@@ -197,6 +206,7 @@ impl Context<'_> {
 
     fn time(&self, column: TimeColumn, cmp: Cmp, l: &Literal) -> Result<LogExpr, FilterError> {
         let at = match l.value {
+            LiteralValue::Moment(ms) => Some(ms),
             LiteralValue::Number(_) => l.raw.parse::<i64>().ok(),
             _ => time_text::parse(&l.raw, self.utc_offset_min),
         };
@@ -217,11 +227,18 @@ impl Context<'_> {
     }
 
     fn wants_a_date(&self, l: &Literal) -> FilterError {
-        FilterError::new(l.at, format!("`{}` needs a date such as '2026-10-16' or '2026-10-16 08:30'", self.name.text))
+        FilterError::new(
+            l.at,
+            format!("`{}` needs a date such as '2026-10-16' or '2026-10-16 08:30', or now() - 1h", self.name.text),
+        )
     }
 
     /// `LIKE`, `CONTAINS`, `STARTS WITH` and `ENDS WITH`.
     fn pattern(&self, target: &Target, l: &Literal, test: Test) -> Result<LogExpr, FilterError> {
+        if matches!(l.value, LiteralValue::Moment(_)) {
+            return Err(FilterError::new(l.at, "now() can be compared with =, <, >, <= and >=, or BETWEEN"));
+        }
+
         match target {
             Target::Property(p) => Ok(LogExpr::Value(Operand::Property(p.clone()), test)),
             Target::Builtin(Builtin::Text(c)) => Ok(LogExpr::Value(Operand::Column(*c), test)),

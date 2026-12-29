@@ -137,7 +137,7 @@ async fn writes_pages_and_filters_logs() {
         stack: None,
         source: None,
         levels,
-        filter: forge_core::log_filter::parse(filter, 0).unwrap(),
+        filter: forge_core::log_filter::parse(filter, forge_core::log_filter::ReaderClock::utc(Timestamp(0))).unwrap(),
         from: None,
         to: None,
         page,

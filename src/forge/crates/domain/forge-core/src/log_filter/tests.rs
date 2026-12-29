@@ -6,6 +6,9 @@ use crate::{ServiceId, Timestamp};
 
 /// 2026-10-16T08:30:00Z
 const AT: &str = "2026-10-16T08:30:00Z";
+const AT_MS: i64 = 1_792_139_400_000;
+/// A quarter of an hour after the event.
+const UTC: ReaderClock = ReaderClock::utc(Timestamp(AT_MS + 900_000));
 
 fn event() -> LogEvent {
     let body = json!({
@@ -20,7 +23,7 @@ fn event() -> LogEvent {
 }
 
 fn matches(q: &str) -> bool {
-    parse(q, 0).unwrap_or_else(|e| panic!("{q}: {e}")).is_none_or(|e| e.matches(&event()))
+    parse(q, UTC).unwrap_or_else(|e| panic!("{q}: {e}")).is_none_or(|e| e.matches(&event()))
 }
 
 fn check(yes: &[&str], no: &[&str]) {
@@ -45,12 +48,12 @@ fn free_text_finds_words_in_any_order_and_quoted_phrases() {
 fn text_that_only_looks_odd_never_fails() {
     for q in ["can't open", "a -> b", "failed (", "\"timed ou", "x => y", "a, b", "http://x/y?a=b", "5 > 3", "50%", ")"]
     {
-        assert!(parse(q, 0).is_ok(), "{q}");
+        assert!(parse(q, UTC).is_ok(), "{q}");
     }
 
     // A pasted line stays one phrase.
     let line = "word ".repeat(40);
-    assert_eq!(parse(&line, 0).unwrap(), Some(LogExpr::Text(line.trim().to_owned())));
+    assert_eq!(parse(&line, UTC).unwrap(), Some(LogExpr::Text(line.trim().to_owned())));
     assert!(matches("\"timed ou"));
 }
 
@@ -167,7 +170,7 @@ fn has_built_in_names() {
 fn an_applications_own_level_name_is_found() {
     let mut e = event();
     e.properties.insert("@l".into(), json!("Audit"));
-    let run = |q: &str, e: &LogEvent| parse(q, 0).unwrap().unwrap().matches(e);
+    let run = |q: &str, e: &LogEvent| parse(q, UTC).unwrap().unwrap().matches(e);
 
     for q in ["@Level = 'audit'", "Level = 'Audit'", "@Level IN ('Fatal', 'Audit')", "@Level LIKE 'aud%'"] {
         assert!(run(q, &e), "{q}");
@@ -183,7 +186,7 @@ fn an_applications_own_level_name_is_found() {
 fn an_events_own_property_wins_over_the_built_in_name() {
     let mut e = event();
     e.properties.insert("Source".into(), json!("import"));
-    let run = |q: &str| parse(q, 0).unwrap().unwrap().matches(&e);
+    let run = |q: &str| parse(q, UTC).unwrap().unwrap().matches(&e);
 
     assert!(run("Source = 'import'"));
     assert!(!run("Source = 'ingest'"));
@@ -192,12 +195,37 @@ fn an_events_own_property_wins_over_the_built_in_name() {
 
 #[test]
 fn dates_without_an_offset_are_the_readers() {
-    let run = |q: &str, offset| parse(q, offset).unwrap().unwrap().matches(&event());
+    let run =
+        |q: &str, utc_offset_min| parse(q, ReaderClock { utc_offset_min, ..UTC }).unwrap().unwrap().matches(&event());
 
     assert!(run("@Timestamp >= '2026-10-16 08:30'", 0));
     assert!(!run("@Timestamp > '2026-10-16 13:30'", 300), "13:30 at +05:00 is 08:30 UTC");
     assert!(run("@Timestamp >= '2026-10-16 13:30'", 300));
     assert!(run("@Timestamp >= '2026-10-16T08:30Z'", 300));
+}
+
+#[test]
+fn now_stands_for_the_time_of_the_search() {
+    check(
+        &[
+            "@Timestamp > now() - 1h",
+            "@Timestamp>now()-1h",
+            "@Timestamp > NOW() - 16m AND StatusCode = 503",
+            "(@Timestamp >= now() - 15m)",
+            "@Timestamp BETWEEN now() - 1d AND now()",
+            "@Timestamp BETWEEN now()-1h30m AND now()-10m",
+            "@Timestamp < now()",
+            "Due > now()",
+            "Due < now() + 1w",
+            "NOT @Timestamp > now() - 60s",
+        ],
+        &["@Timestamp > now() - 14m", "@Timestamp > now()", "Due < now()", "Due < now() + 2d", "Customer > now()"],
+    );
+    assert_eq!(parse("calls now() twice", UTC).unwrap(), words_of(&["calls", "now()", "twice"]), "text stays text");
+}
+
+fn words_of(words: &[&str]) -> Option<LogExpr> {
+    Some(LogExpr::All(words.iter().map(|w| LogExpr::Text((*w).to_owned())).collect()))
 }
 
 #[test]
@@ -215,12 +243,16 @@ fn mistakes_name_their_place() {
         ("@Levle = 'Error'", 1, "not a built-in name"),
         ("@Level > 'Audit'", 10, "no place among the levels"),
         ("@Timestamp > 'soon'", 14, "needs a date"),
+        ("@Timestamp > now() - soon", 14, "now() - 1h"),
+        ("@Timestamp > now() - ", 14, "now() - 1h"),
+        ("@Timestamp > now() - 99999999999w", 14, "now() - 1h"),
+        ("Path LIKE now()", 11, "BETWEEN"),
         ("Retry > true", 9, "can only be compared"),
         ("a AND ()", 8, "expected a condition"),
         ("Status BETWEEN 1 OR 2", 18, "second value"),
         ("a/b = 1 AND c = 2", 1, "double quotes"),
     ] {
-        let e = parse(q, 0).expect_err(q);
+        let e = parse(q, UTC).expect_err(q);
         assert_eq!(e.position, at, "{q}: {e}");
         assert!(e.message.contains(text), "{q}: {e}");
         assert!(e.to_string().ends_with(&format!("(character {at})")));
@@ -229,17 +261,17 @@ fn mistakes_name_their_place() {
 
 #[test]
 fn size_and_depth_are_limited() {
-    assert!(parse(&"x".repeat(MAX_FILTER_CHARS + 1), 0).is_err());
-    assert!(parse(&vec!["a = 1"; MAX_CONDITIONS + 1].join(" OR "), 0).is_err());
-    assert!(parse(&vec!["a = 1"; MAX_CONDITIONS].join(" OR "), 0).is_ok());
-    assert!(parse(&format!("{}a = 1{}", "(".repeat(30), ")".repeat(30)), 0).is_err());
-    assert!(parse(&format!("{} a = 1", "NOT ".repeat(1000)), 0).is_err());
+    assert!(parse(&"x".repeat(MAX_FILTER_CHARS + 1), UTC).is_err());
+    assert!(parse(&vec!["a = 1"; MAX_CONDITIONS + 1].join(" OR "), UTC).is_err());
+    assert!(parse(&vec!["a = 1"; MAX_CONDITIONS].join(" OR "), UTC).is_ok());
+    assert!(parse(&format!("{}a = 1{}", "(".repeat(30), ")".repeat(30)), UTC).is_err());
+    assert!(parse(&format!("{} a = 1", "NOT ".repeat(1000)), UTC).is_err());
 }
 
 #[test]
 fn names_of_places_are_replaced_by_the_server() {
     let e = event();
-    let q = parse("@Service = 'API' OR @Node IN ('lab-a')", 0).unwrap().unwrap();
+    let q = parse("@Service = 'API' OR @Node IN ('lab-a')", UTC).unwrap().unwrap();
     assert!(q.names(PlaceKind::Service) && q.names(PlaceKind::Node) && !q.names(PlaceKind::Project));
     assert!(!q.matches(&e), "an unresolved name matches nothing");
 
@@ -260,4 +292,33 @@ fn lists_properties_with_their_values() {
     assert_eq!(get("User.Name").values[0].value, "ann");
     assert_eq!(get("User.Roles").kind, PropertyKind::Other);
     assert!(!found.iter().any(|f| f.name == "Cached"), "null values are left out");
+}
+
+#[test]
+fn a_name_reads_the_value_a_condition_compares() {
+    let mut e = event();
+    let read = |name: &str, e: &LogEvent| {
+        value_of(e, &ValueField::parse(name).unwrap_or_else(|x| panic!("{name}: {x}")).sources).map(|v| v.into_owned())
+    };
+
+    assert_eq!(read("Customer", &e).as_deref(), Some("Acme GmbH"));
+    assert_eq!(read("StatusCode", &e).as_deref(), Some("503"));
+    assert_eq!(read("User.Name", &e).as_deref(), Some("ann"));
+    assert_eq!(read("k8s.pod", &e).as_deref(), Some("web-1"));
+    assert_eq!(read("my name", &e).as_deref(), Some("x"));
+    assert_eq!(read("Cached", &e), None);
+    assert_eq!(read("@Level", &e).as_deref(), Some("Error"));
+    assert_eq!(read("Source", &e).as_deref(), Some("ingest"), "no property of that name");
+    assert_eq!(read("@Service", &e), e.service_id.map(|id| id.to_string()));
+    assert_eq!(read("@Node", &e), None);
+    e.properties.insert(crate::log_level::SENT_LEVEL.into(), json!("Audit"));
+    e.properties.insert("Source".into(), json!("import"));
+    assert_eq!(read("Level", &e).as_deref(), Some("Audit"));
+    assert_eq!(read("Source", &e).as_deref(), Some("import"));
+
+    assert_eq!(ValueField::parse("@Environment").unwrap().place, Some(PlaceKind::Environment));
+
+    for name in ["", " ", "@Levle", "@Timestamp", "@EventType"] {
+        assert!(ValueField::parse(name).is_err(), "{name}");
+    }
 }

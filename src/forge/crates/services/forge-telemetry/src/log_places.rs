@@ -37,6 +37,25 @@ impl Places {
         })
     }
 
+    /// The name of `kind` that `id` stands for; text that is no id is its own
+    /// name, and an unknown id has none.
+    #[must_use]
+    pub fn name_of(&self, kind: PlaceKind, id: &str) -> Option<String> {
+        if kind == PlaceKind::Node {
+            let Ok(id) = id.parse::<ServerId>() else { return Some(id.to_owned()) };
+            return self.nodes.iter().find(|(n, _)| *n == id).map(|(_, name)| name.clone());
+        }
+
+        let Ok(id) = id.parse::<ServiceId>() else { return Some(id.to_owned()) };
+        let place = self.services.iter().find(|s| s.id == id)?;
+
+        match kind {
+            PlaceKind::Service | PlaceKind::Node => Some(place.name.clone()),
+            PlaceKind::Environment => place.environment.clone(),
+            PlaceKind::Project => place.project.clone(),
+        }
+    }
+
     fn services_where(&self, test: &Test, name: impl Fn(&ServicePlace) -> Option<&str>) -> LogExpr {
         LogExpr::Services(self.services.iter().filter(|s| test.matches(name(s))).map(|s| s.id).collect())
     }
@@ -44,7 +63,8 @@ impl Places {
 
 #[cfg(test)]
 mod tests {
-    use forge_core::log_filter::parse;
+    use forge_core::Timestamp;
+    use forge_core::log_filter::{ReaderClock, parse};
 
     use super::*;
 
@@ -62,7 +82,7 @@ mod tests {
             nodes: vec![(node, "lab-a".into())],
         };
         let ids = |list: &[usize]| LogExpr::Services(list.iter().map(|i| places.services[*i].id).collect());
-        let resolve = |q: &str| places.resolve(parse(q, 0).unwrap().unwrap());
+        let resolve = |q: &str| places.resolve(parse(q, ReaderClock::utc(Timestamp(0))).unwrap().unwrap());
 
         assert_eq!(resolve("@Service = 'API'"), ids(&[0, 1]));
         assert_eq!(

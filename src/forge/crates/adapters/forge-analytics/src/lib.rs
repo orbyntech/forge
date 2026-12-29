@@ -15,6 +15,7 @@ mod filter;
 mod schema;
 pub mod spool;
 mod sql;
+mod values;
 
 pub use clickhouse::{ClickHouse, ClickHouseTarget};
 pub use spool::ClickHouseSpoolWriter;

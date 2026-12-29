@@ -7,6 +7,8 @@
 //!   belong to no service need `view` on their node.
 //! - `GET  /api/v1/logs/histogram`: counts per level over a window.
 //! - `GET  /api/v1/logs/properties`: property names and values to search for.
+//! - `GET  /api/v1/logs/values`: the most frequent values of one name.
+//! - `GET  /api/v1/logs/export`: the events of a search as a file.
 //! - `GET|POST /api/v1/services/{id}/log-keys`, `DELETE
 //!   /api/v1/log-keys/{id}`: ingest keys. `log.manage`, audited.
 //! - `POST /api/v1/logs/purge`: deletes stored events (issue #93), never
@@ -14,9 +16,11 @@
 //!   `log.manage` on the service, or `analytics.configure` for the whole
 //!   store; an MFA-verified session; audited.
 
+mod export;
 mod ingest;
 mod keys;
 mod query;
+mod values;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -25,14 +29,17 @@ use axum::{Json, Router};
 use forge_core::analytics::Histogram;
 use forge_core::log_filter::{PropertyFacet, ValueCount, facets};
 use forge_core::log_level::SENT_LEVEL;
-use forge_core::logs::{LogLevel, LogPage, LogSource, LogStream};
+use forge_core::logs::LogPage;
 use forge_core::{Action, EntityKind, EntityRef, ServiceId, Timestamp};
+use forge_telemetry::log_view::LogEventView;
 use forge_telemetry::logs::LogsError;
 use serde::Serialize;
 use serde_json::json;
 
+use self::export::export;
 use self::keys::{create_key, list_keys, revoke_key};
 use self::query::build_query;
+use self::values::values;
 use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
@@ -47,6 +54,8 @@ pub fn routes() -> Router<AppState> {
         .route("/logs", get(events))
         .route("/logs/histogram", get(histogram))
         .route("/logs/properties", get(properties))
+        .route("/logs/values", get(values))
+        .route("/logs/export", get(export))
         .route("/logs/purge", post(purge))
         .route("/services/{id}/log-keys", get(list_keys).post(create_key))
         .route("/log-keys/{id}", delete(revoke_key))
@@ -68,45 +77,6 @@ fn logs_error(e: LogsError) -> ApiError {
         LogsError::Invalid(m) => ApiError::bad_request(m),
         LogsError::Domain(e) => e.into(),
     }
-}
-
-/// One event as the console shows it.
-#[derive(Debug, Serialize)]
-pub struct LogEventView {
-    pub id: forge_core::logs::EventId,
-    /// `null` for a container line that belongs to no service.
-    pub service_id: Option<ServiceId>,
-    /// The service's name (`null` with `service_id`).
-    pub service: Option<String>,
-    /// The service's environment, so services with the same name in
-    /// different environments or projects can be told apart.
-    pub environment_id: Option<forge_core::EnvironmentId>,
-    pub ts: i64,
-    pub node_ts: Option<i64>,
-    pub ingest_ts: i64,
-    pub level: LogLevel,
-    /// What the application calls the level, when that is not one of the six
-    /// (`Audit`); `level` is then the nearest one.
-    pub level_name: Option<String>,
-    pub message: String,
-    pub message_template: String,
-    pub exception: Option<String>,
-    pub trace_id: Option<String>,
-    pub span_id: Option<String>,
-    /// Eight hex digits.
-    pub event_type: String,
-    /// The node that sent the event, when Forge could tell (`null` otherwise).
-    pub server_id: Option<forge_core::ServerId>,
-    /// That node's console name.
-    pub node: Option<String>,
-    pub properties: serde_json::Map<String, serde_json::Value>,
-    /// `ingest`, `container`, `journal`, `file`, `syslog` or `gelf`.
-    pub source: LogSource,
-    /// Container lines: short container id, name, stack and stream.
-    pub container_id: Option<String>,
-    pub container_name: Option<String>,
-    pub stack: Option<String>,
-    pub stream: Option<LogStream>,
 }
 
 #[derive(Debug, Serialize)]
@@ -143,34 +113,7 @@ pub async fn events(
     nodes.sort_unstable();
     nodes.dedup();
     let node_names = state.logs.node_names(&nodes).await;
-    let events = events
-        .into_iter()
-        .map(|mut e| LogEventView {
-            level_name: e.properties.remove(SENT_LEVEL).and_then(|v| v.as_str().map(str::to_owned)),
-            node: e.server_id.and_then(|id| node_names.get(&id).cloned()),
-            server_id: e.server_id,
-            service: e.service_id.and_then(|id| names.get(&id).map(|l| l.name.clone())),
-            environment_id: e.service_id.and_then(|id| names.get(&id).map(|l| l.environment_id)),
-            id: e.id,
-            service_id: e.service_id,
-            ts: e.ts.0,
-            node_ts: e.node_ts.map(|t| t.0),
-            ingest_ts: e.ingest_ts.0,
-            level: e.level,
-            message: e.message,
-            message_template: e.message_template,
-            exception: e.exception,
-            trace_id: e.trace_id,
-            span_id: e.span_id,
-            event_type: format!("{:08x}", e.event_type),
-            properties: e.properties,
-            source: e.source,
-            container_id: e.container_id,
-            container_name: e.container_name,
-            stack: e.stack,
-            stream: e.stream,
-        })
-        .collect();
+    let events = events.into_iter().map(|e| LogEventView::new(e, &names, &node_names)).collect();
 
     Ok(Json(LogPageView { events, next, newest }))
 }

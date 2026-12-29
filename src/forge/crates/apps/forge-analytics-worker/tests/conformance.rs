@@ -28,6 +28,8 @@ use forge_core::logs::{
 };
 use forge_core::{ManualClock, ServerId, ServiceId, Timestamp};
 
+use filters::CLOCK;
+
 /// 2026-11-22T10:00:00Z, on a whole hour.
 const T0: i64 = 1_795_341_600_000;
 const MIN: i64 = 60_000;
@@ -188,11 +190,11 @@ async fn suite(store: Arc<dyn AnalyticsStore>) {
     // Filters.
     let q = LogQuery { levels: vec![LogLevel::Error, LogLevel::Warning], ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["three", "Two BOOM"]);
-    let q = LogQuery { filter: parse("boom", 0).unwrap(), ..base(&f) };
+    let q = LogQuery { filter: parse("boom", CLOCK).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["four", "Two BOOM"], "message or exception, any case");
-    let q = LogQuery { filter: parse("user=bob", 0).unwrap(), ..base(&f) };
+    let q = LogQuery { filter: parse("user=bob", CLOCK).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["Two BOOM"]);
-    let q = LogQuery { filter: parse("n=5", 0).unwrap(), ..base(&f) };
+    let q = LogQuery { filter: parse("n=5", CLOCK).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["three", "one"], "a number and its string");
     let q = LogQuery { nodes: vec![f.node2], ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["node two"]);

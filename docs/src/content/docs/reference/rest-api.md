@@ -3941,6 +3941,8 @@ Field mappings for every format are in
 | GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
 | GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
 | GET | `/logs/properties?services=&instances=&node=&container=&stack=&source=&levels=&from=&to=` | `log.read`, as for `/logs` → `{events, levels, properties}`: the properties of the newest 500 matching events, for suggestions. `events` is how many were read. `levels` lists `{value, count}` of the level names applications made up. Each property is `{name, kind, count, values}`: `kind` is `text`, `number`, `bool` or `other`, `count` the events that have it, and `values` up to 20 `{value, count}`, most frequent first. At most 200 properties. `q` is ignored |
+| GET | `/logs/values?name=&services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&limit=` | `log.read`, as for `/logs` → `{name, events, missing, distinct, values}`: how often each value of `name` occurs in the events the filters select. `events` have a value, `missing` have none, and `distinct` is the number of different values. Each of the `limit` most frequent `values` is `{value, count, cut}`; `cut` is `true` when the value is longer than the 500 characters shown. `400` for a name that is missing, unknown or cannot be counted (`@Timestamp`, `@Ingested`, `@EventType`) |
+| GET | `/logs/export?format=&services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&limit=` | `log.read`, as for `/logs` → the matching events as a file, newest first → [below](#get-logsexport). Audited as `logs.export` with `format`, `services`, `search`, `from`, `to` and `limit` |
 | POST | `/logs/purge` | With `service_id`: `log.manage` on the service. With `all: true`: `analytics.configure` on the platform. Either way an MFA-verified session (`403 step_up_required` otherwise) — `{service_id?, all?, before?}` → `{deleted}`, the number of events deleted. `service_id` limits the purge to that service's events (`404` when unknown). `all` (default `false`) must be `true` to purge without `service_id`: every stored event goes, node and container lines included; neither answers `400` (`name a service (service_id), or set all to purge every stored log event`). The audit log is never touched: it lives in the control-plane database. `before` (epoch ms) keeps events whose event time is at or after it. Works on DuckDB and ClickHouse (a ClickHouse purge waits for its delete mutation, so a following search no longer finds the events). Cannot be undone. Unknown fields answer `400`. Audited as `logs.purge` with `service`, `before` and `deleted` |
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
 | POST | `/services/{id}/log-keys` | `log.manage` on the service — `{name}` (1 to 80 characters, no control characters) → `201` `{key, token}`. Audited as `service.log_key.create` |
@@ -3994,11 +3996,13 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `source` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists in `log_files`, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers (`400` otherwise) |
 | `levels` | comma-separated level names | every level | For example `Warning,Error`; the names in the table above |
 | `q` | string | none | Words and conditions, for example `Customer = 'acme' AND (StatusCode >= 500 OR timeout)`; the language is in [Search the logs](/docs/guides/application-logs/#search-the-logs). At most 4000 characters, 100 conditions and 20 levels of brackets. `400` when it cannot be read; `detail` ends in the place, `(character 27)`. `@Service`, `@Environment` and `@Project` name only services the caller may read |
+| `name` | string, at most 200 characters | required | `/logs/values` only: a property (`Customer`, `User.Name`), or a built-in name such as `@Service`, `@Level` or `@MessageTemplate`. As in a search, a name without `@` is the event's own property first |
+| `format` | `csv` or `ndjson` | `csv` | `/logs/export` only |
 | `utc_offset` | integer, minutes | `0` | How far the caller's clock is ahead of UTC, for dates in `q` without an offset (`120` for UTC+2) |
 | `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
-| `before` | cursor | none | Older events than this cursor: the `next` of a previous page |
+| `before` | cursor | none | Older events than this cursor: the `next` of a previous page. `before` and `after` are read by `/logs` only |
 | `after` | cursor | none | Newer events than this cursor: the `newest` of a previous page (live tail). Not with `before` |
-| `limit` | integer | `100` | Events per page, clamped to 1 to 500. `/logs` only |
+| `limit` | integer | `100` | `/logs`: events per page, clamped to 1 to 500. `/logs/values`: values, 1 to 100, `10` by default. `/logs/export`: events, up to 100,000, which is the default |
 
 `/logs` returns events newest first. `next` is `null` at the end of the log.
 With `after`, an empty page keeps `newest` equal to the cursor passed.
@@ -4008,6 +4012,25 @@ The histogram window may be at most 31 days. Its step is the smallest of
 1 day and 7 days that gives at most about 60 buckets. Each bucket is
 `{t, counts}`, where `counts` maps a level to a number; empty buckets are
 included.
+
+### `GET /logs/export`
+
+Streams the newest events that the filters select, so a large export takes
+little memory on the server.
+
+- `csv`: a header line, then the columns `time_utc`, `level`, `project`,
+  `environment`, `service`, `node`, `source`, `container`, `stream`,
+  `message`, `exception`, `trace_id`, `span_id`, `event_type`, `id` and
+  `properties` (a JSON object). `level` is the application's own name when it
+  has one. A field that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+  return gets a `'` in front, so a spreadsheet does not run it.
+- `ndjson`: one [event object](#event-object) per line, with `environment`
+  and `project` names added.
+
+A mistake in the filters answers `400` before anything is sent. When reading
+stops later, the connection ends without completing the file, so a client
+sees that it was cut short. The answer has a `Content-Disposition` header
+with a file name.
 
 ### Event object
 
@@ -4073,7 +4096,7 @@ and answer `409` to a reveal.
 | `503` | `analytics_unavailable` | The analytics database cannot be reached, or the worker did not answer in time; clients should retry |
 | `503` | `ingest_busy` | Ingest: more than 4,096 requests, or more than `ingest_max_queued_mb` of parsed events, are waiting to be stored; clients should retry shortly |
 | `503` | `ingest_disk_low` | Ingest: the analytics engine has less free disk than `min_free_disk_mb`; clients should retry later |
-| `503` | `search_busy` | `/logs` or `/logs/histogram`: `search_max_concurrent` searches are already running; retry shortly |
+| `503` | `search_busy` | `/logs`, `/logs/histogram`, `/logs/values` or the start of `/logs/export`: `search_max_concurrent` searches are already running; retry shortly |
 
 **How ingest stores events.** `forge-server` checks the key and passes the
 body to the analytics worker, which parses it. Forge does not run one
@@ -4088,7 +4111,8 @@ interval longer than the insert itself. A request still waiting after 30
 seconds fails with `503`; if its insert had already started, the retry
 can store its events a second time (delivery is at least once).
 
-**Search limits.** `/logs` and `/logs/histogram` run under the
+**Search limits.** `/logs`, `/logs/histogram`, `/logs/values` and each page
+of 500 events that `/logs/export` reads run under the
 [analytics settings](#analytics-settings): at most `search_max_concurrent`
 at once, each stopped after `search_timeout_secs`, with `search_threads` and
 `search_memory_mb` passed to the engine. When `search_max_lookback_days` is

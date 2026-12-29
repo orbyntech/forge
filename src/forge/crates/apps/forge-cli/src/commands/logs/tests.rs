@@ -17,3 +17,13 @@ fn purge_bodies_keep_their_wire_form() {
 fn log_key_bodies_keep_their_wire_form() {
     assert_eq!(log_key_body("api-prod".into()).ok(), Some(json!({ "name": "api-prod" })));
 }
+
+#[test]
+fn the_export_file_names_its_format() {
+    let format = |f: &str| export_format(std::path::Path::new(f)).ok();
+    assert_eq!(format("errors.csv"), Some("csv"));
+    assert_eq!(format("a/errors.NDJSON"), Some("ndjson"));
+    assert_eq!(format("-"), Some("ndjson"));
+    assert_eq!(format("errors.xlsx"), None);
+    assert_eq!(format("errors"), None);
+}
