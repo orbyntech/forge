@@ -226,6 +226,7 @@ impl DeploymentDoc {
             stabilization_secs: h.stabilization_period.0,
             drain_secs: self.spec.traffic.drain_timeout.0,
             auto_rollback: self.spec.rollback.automatic,
+            rollback_declined: !self.spec.rollback.automatic,
             retain_releases: self.spec.rollback.retain_releases,
         })
     }

@@ -1412,17 +1412,20 @@ forge -o json nodes processes <node> --filter nginx
 Captured with `--limit 5`:
 
 ```text
-PID    USER         CPU                  MEM%  COMMAND
-18153  forge-agent  0.20000000298023224  1.4   forge-agent
-3709   root         0.20000000298023224  4.2   containerd
-1      root         0.10000000149011612  1.5   systemd
-18152  root         0.10000000149011612  1.1   forge-agent-hel
-262    root         0.0                  2.4   systemd-journal
+PID    USER         CPU  MEM%  COMMAND
+18153  forge-agent  0.2  1.4   forge-agent
+3709   root         0.2  4.2   containerd
+1      root         0.1  1.5   systemd
+18152  root         0.1  1.1   forge-agent-helper
+262    root         0.0  2.4   systemd-journald
 ```
+
+`CPU` is in percent of one core, as in `htop`; the console's **Task manager**
+shows the part of the whole machine.
 
 With `-o json`, every field the agent reports for each process. `mem` and
 `virt` are bytes, `started` is epoch seconds, `time` is the seconds since
-the process started.
+the process started and `cpu_time` the seconds of CPU time it has used.
 Captured on Linux: the first row of `--filter "sleep 361" --sort pid` (formatted; the CLI prints
 one line):
 
@@ -1453,8 +1456,9 @@ The fields differ by the node's OS:
 
 | Field | Linux | Windows |
 | --- | --- | --- |
-| `user` | The owner's name from `/etc/passwd`, else the uid | The owner's account: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name. Other owners, such as domain accounts, show as the SID (`S-1-5-21-…`) |
+| `user` | The owner's name from `/etc/passwd`, else the uid; in a container the uid inside it, or `root` | The owner's account: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name. Other owners, such as domain accounts, show as the SID (`S-1-5-21-…`) |
 | `state` | The htop letter: `R`, `S`, `D`, `Z`, `T`, `X` or `?` | `null` |
+| `container`, `unit` | The container's id, or the systemd service or scope | `null` |
 | `nice` | Integer, `-20` to `19` | Not present. Forge does not read a process's priority class on Windows |
 
 `started` is the value that [`forge nodes kill`](#forge-nodes-kill) and

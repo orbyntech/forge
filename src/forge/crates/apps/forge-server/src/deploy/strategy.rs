@@ -209,7 +209,9 @@ impl DeployService {
             return Ok((default_policy(), Value::Null));
         };
 
-        Ok((serde_json::from_value(r.policy).map_err(DomainError::internal)?, r.artifact))
+        let policy: RolloutPolicy = serde_json::from_value(r.policy).map_err(DomainError::internal)?;
+
+        Ok((policy.for_next_deploy(r.source.is_some()), r.artifact))
     }
 
     /// Prepares a release of the definition as it is stored, with `change`

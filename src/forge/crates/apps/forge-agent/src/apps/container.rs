@@ -379,8 +379,8 @@ pub(crate) async fn container(
         "probe" => {
             let ready = match current_container(socket, spec, t).await {
                 Ok(Some(id)) => container_ready(&id).await,
-                Ok(None) => (false, "the container does not exist".into()),
-                Err(e) => (false, e.to_string()),
+                Ok(None) => Ready::no("the container does not exist"),
+                Err(e) => Ready::no(e.to_string()),
             };
 
             return Ok(probe(spec, ready).await);

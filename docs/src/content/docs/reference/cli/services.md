@@ -330,9 +330,9 @@ forge -o json services health api | jq '.result.policy' > policy.json
 
 ```text
 PURPOSE    NAME     ENABLED  SUMMARY
-startup    init     yes      Check GET http://the workload:8080/health/startup every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
-readiness  api      yes      Check GET http://the workload:8080/health/ready every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
-liveness   tcp      yes      Open a TCP connection to the workload port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
+startup    init     yes      Check GET /health/startup on the node's port 8080 (http) every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
+readiness  api      yes      Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
+liveness   tcp      yes      Open a TCP connection to the node's port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
 ```
 
 With `-o json`, the API response: `policy`, `summaries`, `legacy_healthcheck`
@@ -350,7 +350,9 @@ and `updated_at`. See
 
 Sets the service's health checks. Use flags to add, replace or remove one
 check, or `--file` to replace the whole policy. The service's nodes run the
-new checks at once, without a deploy. Prints the checks that now apply.
+new checks at once, without a deploy. Prints the checks that now apply, and a
+`warning:` line on standard error for each check that asks a port the service's
+container does not publish.
 
 Needs `health.configure` on the service, and `health.command` (MFA) when a
 check in the file runs a command or a script.
@@ -366,8 +368,8 @@ forge services set-health [OPTIONS] <SERVICE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | none | yes | The service | `api` |
-| `--http <PORT[/PATH]>` | port and path | none | no | Add an HTTP check; any 2xx answer passes | `8080/healthz` |
-| `--tcp <PORT>` | port | none | no | Add a check that connects to this port | `5432` |
+| `--http <PORT[/PATH]>` | port and path | none | no | Add an HTTP check of this port on the node; any 2xx answer passes. For a container, use the published port: 8080 with `8080:80` | `8080/healthz` |
+| `--tcp <PORT>` | port | none | no | Add a check that connects to this port on the node | `5432` |
 | `--for <PURPOSE>` | `startup`, `readiness` or `liveness` | `readiness` | no | What the check added or removed is for | `liveness` |
 | `--name <NAME>` | check name | `http` or `tcp` | no | The new check's name. A check of the same name and purpose is replaced | `api` |
 | `--remove <NAME>` | check name | none | no | Remove this check from the purpose in `--for` | `api` |

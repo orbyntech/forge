@@ -2,6 +2,7 @@
 
 use forge_catalog::deploy as cat;
 use serde_json::Value;
+use tokio::time::Instant;
 
 use crate::deploy::TrafficSample;
 
@@ -22,6 +23,37 @@ pub(super) fn failing_checks(out: &Value) -> String {
         })
         .collect();
     if failing.is_empty() { "not ready".into() } else { failing.join("; ") }
+}
+
+/// Since when a copy has been ready without a restart.
+#[derive(Debug, Default)]
+pub(super) struct Ready {
+    since: Option<Instant>,
+    run: Option<String>,
+}
+
+impl Ready {
+    /// A probe found the copy ready at `now`. `run` names this start of its
+    /// program (agents before 0.1.9 do not say). Returns since when it has
+    /// been ready, and whether it restarted since the last ready probe.
+    pub(super) fn ready(&mut self, run: Option<&str>, now: Instant) -> (Instant, bool) {
+        let restarted = self.run.is_some() && run.is_some() && self.run.as_deref() != run;
+
+        if restarted {
+            self.since = None;
+        }
+
+        if run.is_some() {
+            self.run = run.map(str::to_owned);
+        }
+
+        (*self.since.get_or_insert(now), restarted)
+    }
+
+    /// A probe found it not ready, or did not answer.
+    pub(super) fn lost(&mut self) {
+        self.since = None;
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,9 +87,29 @@ pub(super) fn judge(a: &cat::Analysis, s: &TrafficSample) -> Verdict {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_restart_starts_the_stable_time_again() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut r = Ready::default();
+
+        assert_eq!(r.ready(Some("run-1"), at(0)), (at(0), false));
+        assert_eq!(r.ready(Some("run-1"), at(1)), (at(0), false));
+        assert_eq!(r.ready(Some("run-2"), at(2)), (at(2), true));
+        r.lost();
+        assert_eq!(r.ready(Some("run-3"), at(4)), (at(4), true), "also when a probe saw it down in between");
+
+        // An agent that does not say: as before.
+        let mut old = Ready::default();
+        old.ready(None, at(0));
+        assert_eq!(old.ready(None, at(3)), (at(0), false));
+    }
 
     #[test]
     fn canary_gates_judge_errors_latency_and_volume() {

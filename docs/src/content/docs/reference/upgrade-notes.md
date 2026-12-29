@@ -11,6 +11,24 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## A failed release goes back to the one before by itself
+
+A service that follows its release strategy without a deployment document used
+to stay on the release that failed. With `recreate`, the service was then down
+until someone rolled it back. Forge now starts the release before again, as it
+already did for services with a document. This does not undo a database
+migration, so the release before must work with the new schema. To keep a failed
+release in place, deploy a [document](/docs/reference/deployment-yaml/#specrollback)
+with `rollback.automatic: false` once; later deploys keep that.
+
+## A node's network figure counts each packet once
+
+The agent used to add up every interface of a node. Traffic of a container
+also passes its virtual interface and a Docker bridge, so it was counted up to
+three times. An updated agent counts the hardware interfaces only, so the
+network charts of nodes with containers drop when the agent is updated. The
+traffic itself has not changed. History from before keeps the old figures.
+
 ## Stopped services follow their restart policy
 
 Forge used to start every copy that stopped by itself again, whatever the

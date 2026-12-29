@@ -947,6 +947,11 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
 .tm-sec h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--color-muted)}
 .tm-cores{display:flex;flex-wrap:wrap;gap:6px}
 .tm-core{display:inline-flex;gap:4px;align-items:center;font-size:12px;border:1px solid var(--color-line);border-radius:8px;padding:3px 8px;font-family:var(--font-mono,monospace)}
+/* Group rows with totals under the columns (`GroupLevel.cells`). */
+.t tr.gcells td:not(:first-child){padding:0 14px !important;font-weight:600}
+.t tr.gcells .ghb{min-width:0}
+.t tr.gcells:has([aria-expanded="false"]) td{background:var(--color-panel)}
+@media (max-width:760px){.t tr.gcells{display:flex !important;align-items:center;background:color-mix(in srgb,var(--color-accent-soft) 55%,var(--color-panel))}.t tr.gcells:has([aria-expanded="false"]){background:none}.t tr.gcells td{border:0;background:none !important}.t tr.gcells td:first-child{flex:1 1 0;min-width:0;width:auto !important}.t tr.gcells td:not(:first-child){flex:none;width:auto !important;padding:0 12px 0 0 !important}.t tr.gcells td:not(:first-child)::before{display:none}.t tr.gcells td:empty{display:none}}
 .tm-kid{gap:8px;padding:4px 0;border-bottom:1px dashed var(--color-line);font-size:12px}
 .tm-env{line-height:1.7}
 .tm-coregrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}

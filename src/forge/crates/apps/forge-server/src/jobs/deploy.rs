@@ -22,26 +22,28 @@ use async_trait::async_trait;
 use forge_catalog::AppSpec;
 use forge_catalog::deploy::{self as cat, ArtifactRef, Plan, RolloutPolicy, Slot, Step, Target, Weight};
 use forge_core::deploy::{
-    Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
-    ReleaseRepository, SlotRecord,
+    Deployment, DeploymentEvent, DeploymentRepository, DeploymentRequest, DeploymentState, Release, ReleaseRepository,
+    SlotRecord,
 };
-use forge_core::model::{AuditEvent, AuditOutcome, Service, SlotState};
+use forge_core::model::{AuditEvent, AuditOutcome, Service};
 use forge_core::ports::{AuditRecorder, ServiceRepository};
 use forge_core::{Action, Clock, DeploymentId, EntityKind, EntityRef, JobId, ServerId, ServiceId};
 use forge_jobs::{JobEngine, JobHandler, StepContext, StepError};
-use forge_nodes::node_fit::Needs;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::deploy::{DeployService, RolloutEffects, Starter, release_app};
+use crate::deploy::{DeployService, RolloutEffects, release_app};
 use crate::jobs::AppJob;
 
 mod edges;
+mod failure;
 mod gates;
+mod ready;
 mod removed;
 mod serving;
+mod start;
 
-use gates::{Verdict, failing_checks, judge};
+use gates::{Verdict, judge};
 
 /// Longest a deploy on one node may take (image pulls, runtime installs).
 const DEPLOY_WAIT: Duration = Duration::from_secs(35 * 60);
@@ -306,184 +308,6 @@ impl DeployJob {
         f(&mut i);
         i.updated_at = self.clock.now();
         self.apps.put_instance(&i).await?;
-
-        Ok(())
-    }
-
-    async fn start_one(&self, d: &Deployment, r: &Run<'_>, t: &Target) -> Done {
-        let server = server_of(&t.server_id)?;
-        let (spec, map) = self.copy_spec(r, t).await?;
-        self.runner.runtimes_ready(&spec, server).await?;
-        let named = super::app::build_spec(&release_app(&r.app, &r.release), None).map_err(Stop::Failed)?;
-        self.runner.require_fit(&Needs::of(&named), server, &r.principal).await?;
-        let roots = forge_core::stacks::bind_roots(self.runner.files.as_ref(), server).await;
-
-        if let Some(v) =
-            super::app::privileged_mounts(&spec, &roots).into_iter().find(|v| !r.payload.privileged_mounts.contains(v))
-        {
-            return Err(Stop::Failed(format!(
-                "volume `{v}` is outside the app folder and the approved file roots; it needs stack.privileged \
-                 (an administrator with MFA): deploy again as one"
-            )));
-        }
-
-        // A new side-by-side slot takes no traffic until a route step moves
-        // it there; a copy replaced in place keeps what it had, and one that
-        // never ran (a first release) serves at once.
-        let weight = match self.slot_row(r.app.id, server, t.slot).await? {
-            Some(row) => row.weight,
-            None if t.slot.is_none() => 100,
-            None => 0,
-        };
-
-        let mut row = SlotRecord {
-            service_id: r.app.id,
-            server_id: server,
-            slot: Slot::name(t.slot).to_owned(),
-            release_number: r.release.number,
-            weight,
-            state: SlotState::Starting,
-            ports: json!(map.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>()),
-            updated_at: self.clock.now(),
-        };
-        self.deploys.put_slot(&row).await?;
-        self.set_instance(r.app.id, server, |i| {
-            i.status = forge_core::model::InstanceStatus::Deploying;
-            i.last_error = None;
-        })
-        .await?;
-        self.event(d.id, "info", Some(server), format!("starting release {} on {}", r.release.number, r.copy(t))).await;
-
-        let wait = self.runner.wait_with_stop(&r.app, server, "deploy", DEPLOY_WAIT).await?;
-
-        let out = match self.runner.send(&r.principal, r.app.workspace_id, server, "deploy", &spec, wait).await {
-            Ok(o) => o,
-            Err(e) => {
-                let msg = match &e {
-                    StepError::Retryable(m) | StepError::Fatal(m) => m.clone(),
-                };
-
-                row.state = SlotState::Failed;
-                self.deploys.put_slot(&row).await?;
-                self.record_start_failure(r.app.id, &row, &msg).await?;
-
-                return Err(e.into());
-            }
-        };
-
-        // A tag resolves to a digest on the first node; the rest pull that.
-        if let Ok(ArtifactRef::Image { image, digest: None }) =
-            serde_json::from_value::<ArtifactRef>(self.fresh_release(r).await?.artifact)
-            && let Some(dg) = out.get("image_digest").and_then(Value::as_str).filter(|d| d.starts_with("sha256:"))
-        {
-            let pinned = ArtifactRef::Image { image, digest: Some(dg.to_owned()) };
-            self.releases
-                .set_release_artifact(
-                    r.release.id,
-                    &serde_json::to_value(&pinned).map_err(|e| Stop::Failed(e.to_string()))?,
-                )
-                .await?;
-            self.event(d.id, "info", Some(server), format!("pinned the image to {dg}")).await;
-        }
-
-        row.state = SlotState::Started;
-        row.updated_at = self.clock.now();
-        self.deploys.put_slot(&row).await?;
-
-        // Next to a copy that serves, the instance keeps that copy's state.
-        let beside = self.serves_beside(r.app.id, &row).await?;
-        let state = out.get("state").and_then(Value::as_str).map(str::to_owned).filter(|_| !beside);
-        self.set_instance(r.app.id, server, |i| {
-            i.status = forge_core::model::InstanceStatus::Deployed;
-
-            if state.is_some() {
-                i.state = state;
-            }
-
-            if row.weight > 0 {
-                serving::serves(i, r.release.number, r.job);
-            }
-        })
-        .await?;
-        self.runner.ensure_app_root(&r.principal, &release_app(&r.app, &r.release), server).await?;
-
-        Ok(())
-    }
-
-    /// Waits until copy `t` is ready, then stays ready for the
-    /// stabilization period.
-    async fn gate_one(&self, d: &Deployment, r: &Run<'_>, t: &Target) -> Done {
-        let server = server_of(&t.server_id)?;
-        let (spec, _) = self.copy_spec(r, t).await?;
-
-        // The copies of a step start together: this one may have run a while
-        // before the slowest was up.
-        let row = self.slot_row(r.app.id, server, t.slot).await?;
-        let ran = row.filter(|s| s.state == SlotState::Started).map_or(0, |s| self.clock.now().0 - s.updated_at.0);
-        let ran = Duration::from_millis(u64::try_from(ran).unwrap_or(0));
-        let start = tokio::time::Instant::now();
-        let deadline = start + Duration::from_secs(r.policy.startup_timeout_secs);
-        let stable_for = Duration::from_secs(r.policy.stabilization_secs);
-        let mut ready_since: Option<tokio::time::Instant> = None;
-        let mut why = String::from("no answer yet");
-
-        let healthy_after = loop {
-            self.aborted(d.id).await?;
-
-            match self.runner.send(&r.principal, r.app.workspace_id, server, "probe", &spec, PROBE_WAIT).await {
-                Ok(out) if out["ready"] == true => {
-                    let since = *ready_since.get_or_insert_with(tokio::time::Instant::now);
-                    if since.elapsed() >= stable_for {
-                        break ran + (since - start);
-                    }
-                }
-                Ok(out) => {
-                    ready_since = None;
-                    why = failing_checks(&out);
-                }
-                // A node too old for `probe`: say so rather than wait.
-                Err(StepError::Fatal(m)) if m.contains("unknown action") => {
-                    return Err(Stop::Failed(format!(
-                        "{} cannot probe copies: update its agent ({m})",
-                        r.name(&t.server_id)
-                    )));
-                }
-                Err(StepError::Fatal(m) | StepError::Retryable(m)) => {
-                    ready_since = None;
-                    why = m;
-                }
-            }
-
-            if tokio::time::Instant::now() >= deadline {
-                if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-                    row.state = SlotState::Failed;
-                    row.updated_at = self.clock.now();
-                    self.deploys.put_slot(&row).await?;
-                }
-
-                return Err(Stop::Failed(format!(
-                    "{} did not become ready and stable within {}s: {why}",
-                    r.copy(t),
-                    r.policy.startup_timeout_secs
-                )));
-            }
-
-            tokio::time::sleep(self.tick.min(PROBE_EVERY)).await;
-        };
-
-        if let Some(mut row) = self.slot_row(r.app.id, server, t.slot).await? {
-            row.state = SlotState::Ready;
-            row.updated_at = self.clock.now();
-            self.deploys.put_slot(&row).await?;
-        }
-
-        self.event(
-            d.id,
-            "info",
-            Some(server),
-            format!("{} is ready: healthy after {:.1}s", r.copy(t), healthy_after.as_secs_f64()),
-        )
-        .await;
 
         Ok(())
     }
@@ -755,102 +579,6 @@ impl DeployJob {
             Err(Stop::Aborted(m)) => {
                 self.fail(&mut d, &r, &plan, &m, true, ctx).await;
                 Err(StepError::Fatal(m))
-            }
-        }
-    }
-
-    /// Ends a failed or aborted rollout: removes new copies that never took
-    /// traffic, frees the service and, when copies that took traffic remain
-    /// and the policy allows, starts a rollback to the previous release.
-    async fn fail(&self, d: &mut Deployment, r: &Run<'_>, plan: &Plan, why: &str, aborted: bool, ctx: &StepContext) {
-        self.event(d.id, "error", None, why.to_owned()).await;
-        let slots = self.deploys.list_slots(r.app.id).await;
-        let known = slots.is_ok();
-        let slots = slots.unwrap_or_default();
-        let started: Vec<&Target> =
-            plan.steps.iter().take(usize::try_from(d.step + 1).unwrap_or(0)).flat_map(Step::started).collect();
-        let mut switched = false;
-
-        for t in started {
-            let Ok(server) = server_of(&t.server_id) else { continue };
-            let name = Slot::name(t.slot);
-            let row = slots.iter().find(|s| s.server_id == server && s.slot == name);
-
-            // Refused before it started: nothing to remove.
-            if known && row.is_none() && plan.slotted && t.slot.is_some() {
-                continue;
-            }
-
-            let took_traffic = row.is_some_and(|s| s.weight > 0) || t.slot.is_none() || !plan.slotted;
-            if took_traffic {
-                switched |= row.is_none_or(|s| s.release_number == d.release_number);
-                continue;
-            }
-
-            match self.stop_one(d, r, t).await {
-                Ok(()) => {}
-                Err(Stop::Retry(m) | Stop::Failed(m) | Stop::Aborted(m)) => {
-                    self.event(d.id, "warn", Some(server), format!("could not remove {}: {m}", r.copy(t))).await;
-                }
-            }
-        }
-
-        let rollback =
-            !aborted && r.policy.auto_rollback && d.kind == DeploymentKind::Apply && d.from_release > 0 && switched;
-        d.state = if aborted { DeploymentState::Aborted } else { DeploymentState::Failed };
-        d.error = Some(why.to_owned());
-        d.finished_at = Some(self.clock.now());
-
-        if let Err(e) = self.save(d).await {
-            tracing::error!(deployment = %d.id, error = ?e, "could not record the failed deployment");
-            return;
-        }
-
-        let action = if aborted { "deployment.aborted" } else { "deployment.failed" };
-        self.audit(
-            &r.principal,
-            d,
-            action,
-            false,
-            json!({ "service": r.app.name, "release": d.release_number, "error": why }),
-        )
-        .await;
-
-        if !rollback {
-            return;
-        }
-
-        let Some(engine) = self.engine.get() else { return };
-        let started = async {
-            let prepared = self.service.prepare_release(&r.app, d.from_release).await?;
-            let who = Starter {
-                principal: ctx.job.principal.clone(),
-                context: ctx.job.context,
-                privileged_mounts: r.payload.privileged_mounts.clone(),
-            };
-            self.service.start(prepared, DeploymentKind::AutoRollback, &who, engine).await
-        };
-
-        match started.await {
-            Ok(back) => {
-                d.state = DeploymentState::RolledBack;
-                let _ = self.save(d).await;
-                self.event(
-                    d.id,
-                    "info",
-                    None,
-                    format!("rolling back to release {} (deployment {})", d.from_release, back.id),
-                )
-                .await;
-            }
-            Err(e) => {
-                self.event(
-                    d.id,
-                    "error",
-                    None,
-                    format!("the rollback to release {} could not start: {e}", d.from_release),
-                )
-                .await
             }
         }
     }

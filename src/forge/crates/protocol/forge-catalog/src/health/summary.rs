@@ -8,23 +8,24 @@ use super::*;
 pub fn summary(purpose: Purpose, c: &Check) -> String {
     let what = match &c.probe {
         Probe::Http(h) => {
-            let host = if h.host.is_empty() { "the workload".to_owned() } else { h.host.clone() };
-            format!(
-                "Check {} {}://{host}:{}{}",
-                match h.method {
-                    Method::Get => "GET",
-                    Method::Head => "HEAD",
-                },
-                match h.scheme {
-                    Scheme::Http => "http",
-                    Scheme::Https => "https",
-                },
-                h.port,
-                h.path
-            )
+            let method = match h.method {
+                Method::Get => "GET",
+                Method::Head => "HEAD",
+            };
+
+            let scheme = match h.scheme {
+                Scheme::Http => "http",
+                Scheme::Https => "https",
+            };
+
+            if h.host.is_empty() {
+                format!("Check {method} {} on the node's port {} ({scheme})", h.path, h.port)
+            } else {
+                format!("Check {method} {scheme}://{}:{}{}", h.host, h.port, h.path)
+            }
         }
         Probe::Tcp(t) => {
-            let host = if t.host.is_empty() { "the workload" } else { &t.host };
+            let host = if t.host.is_empty() { "the node's" } else { &t.host };
             format!("Open a TCP connection to {host} port {}", t.port)
         }
         Probe::Exec(e) => format!("Run `{}` as the app's account", e.argv.first().map_or("", String::as_str)),

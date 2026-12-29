@@ -51,6 +51,20 @@ impl Agent {
             Err(e) => CommandResult { operation_id: op, ok: false, error: e, ..Default::default() },
         };
 
+        // Reads leave the containers as they are; everything else may not.
+        if !matches!(
+            command,
+            forge_proto::Command::Ping(_)
+                | forge_proto::Command::CollectFacts(_)
+                | forge_proto::Command::ServiceStatus(_)
+                | forge_proto::Command::NetProbe(_)
+                | forge_proto::Command::ProcessList(_)
+                | forge_proto::Command::TunnelOpen(_)
+                | forge_proto::Command::HostNames(_)
+        ) {
+            self.recheck_containers.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+
         let long_running = match command {
             forge_proto::Command::PackageAction(_) => true,
             forge_proto::Command::ContainerAction(c) => c.op == "pull",

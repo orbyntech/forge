@@ -9,56 +9,97 @@ use crate::docker;
 
 use super::*;
 
-/// The default check of a container copy: running, and not unhealthy by
-/// its image HEALTHCHECK.
-pub(crate) async fn container_ready(name: &str) -> (bool, String) {
-    match docker::api("GET", &format!("/containers/{name}/json"), None, Duration::from_secs(10)).await {
-        Ok(Some(v)) => {
-            let running = v.pointer("/State/Running").and_then(Value::as_bool).unwrap_or(false);
-            let health = v.pointer("/State/Health/Status").and_then(Value::as_str).unwrap_or("");
+/// What the default check says about a copy.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Ready {
+    /// Why it is not ready; `None` when it is.
+    pub(crate) failing: Option<String>,
+    /// Names this start of its program: another value means that it
+    /// restarted. `None` when the node cannot tell.
+    pub(crate) run: Option<String>,
+}
 
-            if !running {
-                let s = v.pointer("/State/Status").and_then(Value::as_str).unwrap_or("not running");
-                (false, format!("the container is {s}"))
-            } else if health == "unhealthy" || health == "starting" {
-                (false, format!("the image HEALTHCHECK reports {health}"))
-            } else {
-                (true, String::new())
-            }
-        }
-        Ok(None) => (false, "the container does not exist".into()),
-        Err(e) => (false, e.to_string()),
+impl Ready {
+    pub(crate) fn no(why: impl Into<String>) -> Self {
+        Self { failing: Some(why.into()), run: None }
     }
+}
+
+/// The default check of a container copy: running, not between two
+/// restarts, and not unhealthy by its image HEALTHCHECK.
+pub(crate) async fn container_ready(name: &str) -> Ready {
+    match docker::api("GET", &format!("/containers/{name}/json"), None, Duration::from_secs(10)).await {
+        Ok(Some(v)) => container_state(&v),
+        Ok(None) => Ready::no("the container does not exist"),
+        Err(e) => Ready::no(e.to_string()),
+    }
+}
+
+/// [`container_ready`] from Docker's description of the container.
+pub(crate) fn container_state(v: &Value) -> Ready {
+    let state = &v["State"];
+    let health = state["Health"]["Status"].as_str().unwrap_or("");
+
+    // Docker calls a container that waits for its next restart running too.
+    let failing = if state["Restarting"] == true {
+        Some(format!("the container keeps ending and restarting (exit code {}); see its logs", state["ExitCode"]))
+    } else if state["Running"] != true {
+        Some(format!("the container is {}", state["Status"].as_str().unwrap_or("not running")))
+    } else if health == "unhealthy" || health == "starting" {
+        Some(format!("the image HEALTHCHECK reports {health}"))
+    } else {
+        None
+    };
+
+    Ready { failing, run: state["StartedAt"].as_str().map(str::to_owned) }
 }
 
 /// The default check of a native copy: the unit (or supervised process) is
 /// active, and its port accepts connections when it declares one.
-pub(crate) async fn native_ready(spec: &AppSpec) -> (bool, String) {
+pub(crate) async fn native_ready(spec: &AppSpec) -> Ready {
+    // Asked first: a restart after it shows up with the next probe.
+    let run = invocation(spec).await;
     let state = native_status(spec).await;
     if state != "active" {
-        return (false, format!("{} is {state}", spec.systemd_unit()));
+        return Ready::no(format!("{} is {state}", spec.systemd_unit()));
     }
 
     if let Some(port) = spec.listen_port {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         match tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(addr)).await {
             Ok(Ok(_)) => {}
-            Ok(Err(e)) => return (false, format!("port {port}: {e}")),
-            Err(_) => return (false, format!("port {port}: no answer within 2 s")),
+            Ok(Err(e)) => return Ready::no(format!("port {port}: {e}")),
+            Err(_) => return Ready::no(format!("port {port}: no answer within 2 s")),
         }
     }
 
-    (true, String::new())
+    Ready { failing: None, run }
+}
+
+/// What systemd names the unit's current start by; `None` without systemd,
+/// or when it does not say.
+async fn invocation(spec: &AppSpec) -> Option<String> {
+    if !has_systemd() {
+        return None;
+    }
+
+    let unit = format!("{}.service", spec.systemd_unit());
+
+    // No answer means only that a restart cannot be told; the state is asked next.
+    let id = sh("systemctl", &["show", "--property=InvocationID", "--value", &unit]).await.ok()?;
+
+    Some(id.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
 /// One readiness probe of a copy (#73): the default check, then each
 /// required HTTP and TCP readiness check of the workload. Checks that run
 /// code, reach another host or send vault-backed headers are left to the
 /// node's regular health runner and listed as skipped.
-pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
+pub(crate) async fn probe(spec: &AppSpec, default: Ready) -> Value {
     use forge_catalog::health::Probe;
-    let mut checks = vec![json!({ "name": "default", "ok": default.0, "detail": default.1 })];
-    let mut ready = default.0;
+    let mut ready = default.failing.is_none();
+    let detail = default.failing.as_deref().unwrap_or("");
+    let mut checks = vec![json!({ "name": "default", "ok": ready, "detail": detail })];
     let published = forge_catalog::health::published_addresses(&spec.ports);
 
     if let Some(policy) = &spec.health {
@@ -88,5 +129,5 @@ pub(crate) async fn probe(spec: &AppSpec, default: (bool, String)) -> Value {
         }
     }
 
-    json!({ "ready": ready, "checks": checks })
+    json!({ "ready": ready, "checks": checks, "run": default.run })
 }

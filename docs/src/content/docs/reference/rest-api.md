@@ -1099,9 +1099,11 @@ next pass (30 s); the old names stop resolving. Audited as
 | `summary.os` | string | `linux` or `windows` |
 | `summary.cpus` | number array | Usage per core, in percent |
 | `summary.cpu_total` | number | Usage of all cores, in percent |
+| `summary.cpu_processes` | number | What all processes together use, in percent of all cores. The rest of `cpu_total` went to the kernel and to programs that ended between two readings. From agent 0.1.9 |
 | `summary.load` | number array or `null` | Linux: load average over 1, 5 and 15 minutes. Windows: `null`, because Windows has no load average |
 | `summary.mem_total`, `summary.mem_used` | integer | Memory, in bytes |
 | `summary.swap_total`, `summary.swap_used` | integer | Swap, in bytes |
+| `summary.processes` | integer | Processes on the node, before `filter` and `limit`. From agent 0.1.9 |
 | `summary.tasks` | integer | Linux: processes and threads on the node, kernel threads included. Windows: processes. The list itself holds processes only |
 | `summary.running` | integer | Processes in the running state |
 | `summary.uptime` | integer | Seconds since the node booted |
@@ -1115,16 +1117,19 @@ Each entry of `processes`:
 | --- | --- | --- |
 | `pid` | integer | Process id |
 | `ppid` | integer or `null` | Parent process id |
-| `user` | string | Linux: the owner's name from `/etc/passwd`, else the uid. Windows: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name; any other owner, such as a domain account, as its SID (`S-1-5-21-…`) |
+| `user` | string | Linux: the owner's name from `/etc/passwd`, else the uid; for a process in a container the uid inside it, or `root`. Windows: `NT AUTHORITY\SYSTEM`, `NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\NETWORK SERVICE`, `Window Manager\DWM-<n>`, `Font Driver Host\UMFD-<n>` or a local account name; any other owner, such as a domain account, as its SID (`S-1-5-21-…`) |
 | `state` | string or `null` | Linux: the htop letter `R`, `S`, `D`, `Z`, `T`, `X` or `?`. Windows: `null` |
 | `nice` | integer or `null` | Linux only: the nice value, `-20` to `19`; `null` when it cannot be read. Not present on Windows: Forge does not read priority classes |
-| `cpu` | number | CPU usage since the previous snapshot, in percent of one core |
+| `cpu` | number | CPU usage since the previous snapshot, in percent of one core. Divide by the length of `summary.cpus` for the part of the machine. The first snapshot after 15 seconds without one measures for half a second |
 | `mem` | integer | Resident memory, in bytes |
 | `virt` | integer | Virtual memory, in bytes |
 | `mem_pct` | number | Resident memory, in percent of `summary.mem_total` |
 | `time` | integer | Seconds since the process started |
+| `cpu_time` | integer | Seconds of CPU time used since it started. From agent 0.1.9 |
 | `started` | integer | Start time, in seconds since the epoch. Pass it as `start_time` to the actions below |
-| `name` | string | Process name |
+| `name` | string | Process name. Linux keeps 15 characters; a longer name is completed from the command line |
+| `container` | string or `null` | Linux: the id of the container the process runs in. From agent 0.1.9 |
+| `unit` | string or `null` | Linux: its systemd service or scope, such as `nginx.service`; `null` in a container. From agent 0.1.9 |
 | `cmd` | string | Command line, at most 300 characters |
 
 `actions` per OS:
@@ -2719,7 +2724,7 @@ policy's fields are listed in [Health policy](/docs/reference/health-policy/).
 - `instances` has one entry per node the service is placed on: `{server_id, status, checks}`. `status` is `healthy`, `degraded`, `unhealthy` or `unknown` (see [Status per node](/docs/concepts/health-checks/#status-per-node)). Each check is `{purpose, name, state, reason, detail, stale, default, received_at}`; `state` reads `unknown` once stale, and `reason` is `node_offline` after the node went offline. Configured checks are listed even before the node reports them: `state` is `unknown` (or `disabled`) and `received_at` is `null`. Results of checks the policy no longer has are left out.
 - `PUT` sends the saved policy to every node the service is placed on, with the signed app command `health`. A node that reports results under another policy revision gets the policy again, at most once every 10 minutes per node and service. A node that reports results for a policy with an `exec` or `shell` check, or with a probe of a remote host, gets it again every 10 minutes. See [Policy delivery](/docs/reference/health-policy/#policy-delivery).
 - Each check's `detail` holds the output of a failed `exec` or `shell` run only when that check has `show_output: true`; otherwise it reads `exit code <n>`.
-- `warnings` lists `{code, server_id, message}`. `ambiguous_listen_port`: another service on that node declares the same listening port, so the default TCP check is off there.
+- `warnings` lists `{code, server_id?, message}`; without `server_id` it is about every node of the service. `ambiguous_listen_port`: another service on that node declares the same listening port, so the default TCP check is off there. `unpublished_port`: a check asks a port of the node that the service's container does not publish.
 - `legacy_healthcheck` is the container's Docker `HEALTHCHECK`, if any. Docker runs it; Forge doesn't convert it.
 - `can_configure` and `can_command` say whether you may save HTTP/TCP checks (`health.configure`) and exec/shell checks (`health.command`). With MFA required, `can_command` is `true` only in an MFA-verified session.
 - `validate` reports unknown fields and wrong types as an error with an empty `field`, instead of a `400`.
@@ -2747,7 +2752,7 @@ curl -s -X POST -H "Authorization: Bearer <api-key>" -H "Content-Type: applicati
       "purpose": "readiness",
       "name": "api",
       "enabled": true,
-      "summary": "Check GET http://the workload:8080/ready every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success."
+      "summary": "Check GET /ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success."
     }
   ],
   "runs_code": false
