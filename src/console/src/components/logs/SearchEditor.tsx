@@ -43,7 +43,7 @@ function Coloured({ text, bad }: { text: string; bad?: number }) {
   );
 }
 
-/** Keyed on the applied search by the page, so a changed URL resets the draft. */
+/** The draft follows the applied search; running one keeps the focus here, to correct or refine it. */
 export function SearchEditor({
   value,
   filter,
@@ -61,6 +61,7 @@ export function SearchEditor({
   error?: ReturnType<typeof searchError>;
   onRun: (q: string) => void;
 }) {
+  const [applied, setApplied] = useState(value);
   const [draft, setDraft] = useState(value);
   const [caret, setCaret] = useState(value.length);
   const [open, setOpen] = useState(false);
@@ -69,6 +70,13 @@ export function SearchEditor({
   const [recent, setRecent] = usePref("forge.logs.search.recent", readRecent, JSON.stringify);
   const box = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
+  // Another search was applied, here or through the URL.
+  if (value !== applied) {
+    setApplied(value);
+    setDraft(value);
+    setCaret(value.length);
+    setActive(-1);
+  }
   const properties = useLogProperties(filter, open);
 
   const hints = open ? suggest(draft, caret, properties.data?.properties ?? [], { ...builtinValues, level: [...(builtinValues.level ?? []), ...(properties.data?.levels ?? [])] }) : undefined;
@@ -193,7 +201,7 @@ export function SearchEditor({
               aria-label="Clear the search"
               title="Clear"
               onClick={() => {
-                setDraft("");
+                write("", 0);
                 onRun("");
               }}
             >

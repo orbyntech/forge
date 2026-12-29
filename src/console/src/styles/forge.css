@@ -389,10 +389,12 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .shist-p { position: relative; margin-top: 8px; border-top: 1px dashed var(--color-line); border-bottom: 1px solid var(--color-line); background: linear-gradient(var(--color-line), var(--color-line)) 0 50% / 100% 1px no-repeat; }
 .shist-m { position: absolute; left: 0; top: 2px; font-size: 10px; line-height: 1; color: var(--color-faint); background: var(--color-panel); padding: 1px 4px 1px 0; pointer-events: none; }
 .shist-b { position: relative; display: flex; align-items: flex-end; height: 76px; }
+.shist-b.zoomable { user-select: none; touch-action: pan-y; } .shist-w.on { color: var(--color-accent); font-weight: 560; }
 .shist-e { width: 100%; align-self: center; text-align: center; font-size: 12px; color: var(--color-faint); }
 .shist-b .load { flex: 1; height: 30%; margin: 0 1.5px; border-radius: 2px 2px 0 0; background: var(--color-panel-2); animation: fpulse 1.2s infinite; }
 .shist-c { flex: 1; min-width: 0; height: 100%; padding: 0 1.5px; border: 0; background: none; display: flex; align-items: flex-end; border-radius: 3px 3px 0 0; }
 button.shist-c { cursor: zoom-in; } .shist-c:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.shist-c.sel { background: color-mix(in srgb, var(--color-accent) 18%, transparent); border-radius: 0; }
 .shist-s { width: 100%; display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; }
 .shist-s > span { flex: 0 1 0; min-height: 0; }
 .shist-x { position: relative; height: 16px; margin-top: 3px; font-size: 10.5px; color: var(--color-faint); font-variant-numeric: tabular-nums; }

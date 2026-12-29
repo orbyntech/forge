@@ -207,11 +207,14 @@ impl Services {
                 analytics_enabled,
             },
         ));
+        let hub = Arc::new(CommandQueue::new());
+        let woken = hub.clone();
         let analytics_maps = Arc::new(forge_telemetry::analytics_worker::MapsPublisher::new(
             forge_telemetry::analytics_worker::MapsDeps {
                 servers: Arc::new(store.clone()),
                 services: Arc::new(store.clone()),
                 keys: Arc::new(store.clone()),
+                wake_node: Box::new(move |node| woken.notifier(node).notify_one()),
             },
         ));
 
@@ -359,7 +362,6 @@ impl Services {
         };
 
         let ssh_ca = Arc::new(forge_ssh::SshUserCa::load_or_create(&data.join("keys/ssh_user_ca"))?);
-        let hub = Arc::new(CommandQueue::new());
 
         let dist = Arc::new(AgentDist::scan(&config.agent_dist_dir(), crate::VERSION));
         let mut registry = JobRegistry::new();
@@ -856,6 +858,7 @@ impl Services {
             analytics: analytics_client.clone(),
             logs,
             log_signals,
+            analytics_maps: analytics_maps.clone(),
             container_telemetry: container_telemetry.clone(),
             analytics_control,
             analytics_queries: Arc::new(forge_telemetry::analytics_queries::AnalyticsQueries {

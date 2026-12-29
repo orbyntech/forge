@@ -186,8 +186,11 @@ impl ServiceRepository for Store {
     }
 
     async fn delete_service(&self, id: ServiceId) -> DomainResult<()> {
-        // Releases, deployments, deploy runs and slots (#73) go with the service.
+        // Releases, deployments, deploy runs and slots (#73) go with the
+        // service. Its log keys go first: should a later step fail, a key too
+        // few is better than one that outlives the service.
         for q in [
+            "DELETE FROM log_ingest_keys WHERE service_id = $1",
             "DELETE FROM deploy_run_jobs WHERE run_id IN (SELECT id FROM deploy_runs WHERE service_id = $1)",
             "DELETE FROM deploy_runs WHERE service_id = $1",
             "DELETE FROM deployment_events WHERE deployment_id IN (SELECT id FROM deployments WHERE service_id = $1)",

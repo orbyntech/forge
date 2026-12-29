@@ -44,11 +44,18 @@ fn node_names(s: &Server) -> Vec<String> {
 }
 
 /// Wiring for [`MapsPublisher::new`].
-#[derive(Debug)]
 pub struct MapsDeps {
     pub servers: Arc<dyn ServerRepository>,
     pub services: Arc<dyn ServiceRepository>,
     pub keys: Arc<dyn LogKeyRepository>,
+    /// Ends the wait of a node's heartbeat, so it gets its new keys now.
+    pub wake_node: Box<dyn Fn(ServerId) + Send + Sync>,
+}
+
+impl std::fmt::Debug for MapsDeps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MapsDeps").finish_non_exhaustive()
+    }
 }
 
 /// Builds and pushes the maps.
@@ -162,6 +169,16 @@ fn node_keys(maps: &AnalyticsMaps) -> NodeKeys {
         .collect()
 }
 
+/// The nodes whose list of keys differs between `old` and `new`.
+fn changed_nodes(old: &NodeKeys, new: &NodeKeys) -> Vec<ServerId> {
+    let mut nodes: Vec<ServerId> = old.keys().chain(new.keys()).copied().collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    nodes.retain(|n| old.get(n) != new.get(n));
+
+    nodes
+}
+
 impl MapsPublisher {
     #[must_use]
     pub fn new(d: MapsDeps) -> Self {
@@ -261,11 +278,24 @@ impl MapsPublisher {
         g.as_ref().map(|m| m.get(&node).cloned().unwrap_or_default())
     }
 
+    /// Replaces the per-node keys and wakes the nodes whose keys changed, so
+    /// a new key works, and a revoked one stops, without waiting for the
+    /// next heartbeat. Not after a start, when every node would answer at once.
+    fn publish_keys(&self, keys: NodeKeys) {
+        let first = self.node_log_apps.read().unwrap_or_else(PoisonError::into_inner).is_none();
+        let new = Arc::new(keys);
+        let old = std::mem::replace(&mut *self.node_keys.write().unwrap_or_else(PoisonError::into_inner), new.clone());
+
+        if !first {
+            changed_nodes(&old, &new).into_iter().for_each(|node| (self.d.wake_node)(node));
+        }
+    }
+
     /// Rebuilds the maps and the per-node keys, and pushes the maps when
     /// they or the worker changed since the last push.
     pub async fn sync(&self, client: &WorkerClient) -> Result<bool, SyncError> {
         let (maps, log_apps) = self.build_with_log_apps().await?;
-        *self.node_keys.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(node_keys(&maps));
+        self.publish_keys(node_keys(&maps));
         *self.node_log_apps.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(log_apps));
 
         if !client.connected() {
@@ -326,6 +356,19 @@ pub async fn run(publisher: Arc<MapsPublisher>, client: Arc<WorkerClient>, mut s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_nodes_with_other_keys_are_woken() {
+        let (a, b, c) = (ServerId::new(), ServerId::new(), ServerId::new());
+        let keys = |n: u8| Arc::new(vec![forge_proto::messages::IngestKey { hash: vec![n], service_id: "s".into() }]);
+        let old = NodeKeys::from([(a, keys(1)), (b, keys(1))]);
+        let new = NodeKeys::from([(a, keys(1)), (b, keys(2)), (c, keys(3))]);
+        let mut want = vec![b, c];
+        want.sort_unstable();
+
+        assert_eq!(changed_nodes(&old, &new), want);
+        assert_eq!(changed_nodes(&new, &NodeKeys::new()).len(), 3, "revoked everywhere");
+    }
 
     #[test]
     fn a_node_collects_logs_only_of_marked_services_placed_on_it() {

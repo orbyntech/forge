@@ -97,7 +97,7 @@ async fn an_export_walks_every_page_newest_first() {
 
     let csv = drain(log.export(AuditFilter::default(), ExportFormat::Csv)).await;
     let lines: Vec<&str> = csv.lines().collect();
-    assert_eq!(lines[0], "seq,id,at,actor,action,resource,workspace_id,outcome,source_ip,details,hash");
+    assert_eq!(lines[0], "\u{feff}seq,id,at,actor,action,resource,workspace_id,outcome,source_ip,details,hash");
     assert_eq!(lines.len(), 1 + 1_203);
     assert!(lines[1].starts_with("1203,"), "newest first: {}", lines[1]);
     assert!(lines[1].contains("\"{\"\"note\"\":\"\"a, \\\"\"quoted\\\"\" value\"\"}\""), "{}", lines[1]);

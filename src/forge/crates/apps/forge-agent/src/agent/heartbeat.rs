@@ -151,10 +151,19 @@ impl Agent {
     /// [`CONTAINER_CHECK_GAP`]. Listing containers costs Docker a good part
     /// of a second of CPU time, and heartbeats follow each other closely
     /// while somebody watches the node (D-342).
+    ///
+    /// After such a command the next push goes out even when nothing looks
+    /// different: the server records the command's answer too, and the
+    /// answer may be older than what was pushed before it.
     fn container_check_due(&mut self) -> bool {
         let now = self.started.elapsed();
         let changed = self.recheck_containers.swap(false, Ordering::Relaxed);
         let due = check_due(self.containers_checked, now, changed);
+
+        if changed {
+            self.stack_push.0 = 0;
+            self.app_push.0 = 0;
+        }
 
         if due {
             self.containers_checked = Some(now);

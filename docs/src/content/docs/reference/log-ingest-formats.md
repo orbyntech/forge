@@ -121,7 +121,8 @@ See [Configuration: `[analytics.listener]`](/docs/reference/configuration/#analy
 Every format ends in one of six levels. A level name is matched in any case
 against the names in the [level table](/docs/reference/rest-api/#ingest-body)
 (`warn`, `WARNING`, `err`, `critical`, …). A missing or unknown level is
-`Information`.
+`Information`. A name that is more than a spelling of one of the six, such as
+`Notice` or `Audit`, [is kept](/docs/guides/application-logs/#levels-of-your-own).
 
 | Level | OTLP `severityNumber` | pino number |
 | --- | --- | --- |

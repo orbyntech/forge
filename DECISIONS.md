@@ -2422,7 +2422,7 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 
 ## D-347 An application's own level name is kept beside the six levels
 
-**Status.** In force. Extends D-128.
+**Status.** In force. Extends D-128. Amended by D-349.
 **Decision.** Events keep one of six levels. A name Forge does not know (`Audit`, `SEVERE`, pino's `35`) is stored as the property `@l`, returned as `level_name`, and counts as the nearest level. `@Level = 'Audit'` finds the name; order comparisons use the six.
 **Why.** Unknown names became Information and the name was lost. A free-form level column would break colours, counts, alerts and ordering in every engine.
 **Notes.** The property needs no migration: services cannot send a name that starts with `@` by accident. Names such as `audit` stay out of the plain-text reader, where a sentence may start with them.
@@ -2433,3 +2433,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** `GET /logs/values` counts the values of one name inside the engine, over every event the search selects. `GET /logs/export` reads the search page by page and streams at most 100,000 events as CSV or JSON lines. Both take the filters of `GET /logs` and `log.read`, without a second factor, and an export is audited with its search. `now()` in a search is the server's time when it is read.
 **Why.** Counting what the page has loaded would mislead. The same events can be read page by page, so a step-up would only be in the way. The export of the whole store (D-297) passes by the rights on services and keeps its MFA.
 **Notes.** Long exports give their search slot back between pages. The panel with the events around one uses the existing cursors.
+
+## D-349 Notice, Alert and Emergency keep their names
+
+**Status.** In force. Amends D-347.
+**Decision.** `notice`, `alert`, `emergency` and `emerg` still count as Information and Fatal, and are now kept as the event's own level name, also when a plain line has them in its prefix. `@Level = 'Notice'` finds the name; `>=` and the like use the level it counts as. `trace`, `critical` and `crit` stay spellings of Verbose and Fatal.
+**Why.** Syslog-style loggers use these beside `info` and `critical`, so searching for Notice returned every Information event. `Critical` is what .NET and Python call their highest level: a name of its own would split Fatal in two.
+**Notes.** Stored events do not change. The syslog receiver still stores one of the six.
+
+## D-350 Log ingest keys go with their service
+
+**Status.** In force. Extends D-128.
+**Decision.** Deleting a service deletes its log ingest keys, first of all its rows, and tells the nodes and the analytics worker at once. A key is accepted only while its service exists. Migration 0034 removes the keys of services deleted earlier.
+**Why.** A key names a service, and the right to revoke it is checked on that service. Without the service nobody could list or revoke the key.
+**Notes.** Stored log events stay until their retention ends or somebody purges them.

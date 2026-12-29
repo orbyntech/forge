@@ -135,7 +135,7 @@ async fn an_export_holds_every_event_once_and_waits_for_a_slot() {
     assert!(text.lines().nth(1).unwrap().contains("event 123"), "newest first");
 
     let empty = whole(export(Reader::default(), LogFileFormat::Csv, 10)).await;
-    assert_eq!(empty, format!("{CSV_HEADER}\n"));
+    assert_eq!(empty, format!("\u{feff}{CSV_HEADER}\n"), "Excel needs the byte order mark");
     assert_eq!(whole(export(Reader::default(), LogFileFormat::Ndjson, 10)).await, "");
 }
 
@@ -149,6 +149,14 @@ async fn an_export_that_fails_says_so_and_ends() {
     let always_busy = Reader { busy: AtomicU32::new(u32::MAX), ..Reader::default() };
     let mut export = super::tests::export(always_busy, LogFileFormat::Csv, 5);
     assert!(matches!(export.next_chunk().await, Err(AnalyticsError::SearchBusy)));
+}
+
+#[test]
+fn a_page_holds_more_small_events_and_fewer_large_ones() {
+    assert_eq!(next_page(500, 500 * 900), 4_660);
+    assert_eq!(next_page(500, 500 * 100), MAX_PAGE_EVENTS);
+    assert_eq!(next_page(500, 500 * 60_000), 69);
+    assert_eq!(next_page(10, 10 * 1_000_000), MIN_PAGE);
 }
 
 #[test]

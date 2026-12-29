@@ -9,6 +9,10 @@ use crate::{Store, db_err};
 
 const COLUMNS: &str = "id, service_id, name, prefix, created_by, created_at, last_used_at, managed";
 
+/// A key is worth nothing without its service, also when it was created just
+/// while the service was deleted.
+const OF_A_SERVICE: &str = "EXISTS (SELECT 1 FROM services s WHERE s.id = log_ingest_keys.service_id)";
+
 fn key_row(r: &AnyRow) -> DomainResult<LogKey> {
     Ok(LogKey {
         id: parsed(r, "id")?,
@@ -65,7 +69,7 @@ impl LogKeyRepository for Store {
     }
 
     async fn find_log_key(&self, token_hash: &str) -> DomainResult<Option<LogKey>> {
-        let r = sqlx::query(&format!("SELECT {COLUMNS} FROM log_ingest_keys WHERE token_hash = $1"))
+        let r = sqlx::query(&format!("SELECT {COLUMNS} FROM log_ingest_keys WHERE token_hash = $1 AND {OF_A_SERVICE}"))
             .bind(token_hash)
             .fetch_optional(self.pool())
             .await
@@ -112,11 +116,13 @@ impl LogKeyRepository for Store {
     }
 
     async fn list_log_key_hashes(&self, limit: u32) -> DomainResult<Vec<forge_core::analytics::KeyService>> {
-        let rows = sqlx::query("SELECT token_hash, service_id FROM log_ingest_keys ORDER BY id LIMIT $1")
-            .bind(i64::from(limit))
-            .fetch_all(self.pool())
-            .await
-            .map_err(db_err)?;
+        let rows = sqlx::query(&format!(
+            "SELECT token_hash, service_id FROM log_ingest_keys WHERE {OF_A_SERVICE} ORDER BY id LIMIT $1"
+        ))
+        .bind(i64::from(limit))
+        .fetch_all(self.pool())
+        .await
+        .map_err(db_err)?;
         rows.iter()
             .map(|r| {
                 Ok(forge_core::analytics::KeyService {
