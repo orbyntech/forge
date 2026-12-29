@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+
+import type { Alarm } from "../api/alerts";
+import type { Environment, Project, Server, Service, ServiceInstance } from "../api/types";
+import { buildTree } from "./explorerTree";
+import { attention, countStates, envServices, projectRank } from "./overview";
+
+const node = (id: string, status: Server["status"] = "online") => ({ id, hostname: id, status, last_seen_at: 5 }) as unknown as Server;
+const inst = (server_id: string, over: Partial<ServiceInstance> = {}): ServiceInstance => ({ service_id: "", server_id, role: "active", status: "deployed", state: "running", last_job_id: null, last_error: null, updated_at: 0, desired: "running", ...over });
+const service = (id: string, ...instances: ServiceInstance[]) => ({ id, name: id, environment_id: "e", runtime: "container", spec: {}, slots: [], instances }) as unknown as Service;
+const env = { id: "e", name: "production", project_id: "p", cluster_id: null, protected: false } as unknown as Environment;
+const project = { id: "p", name: "shop", description: "" } as unknown as Project;
+const nodes = [node("lab-a"), node("lab-b", "offline")];
+const tree = buildTree(
+  [project],
+  [env],
+  [
+    service("api", inst("lab-a")),
+    service("web", inst("lab-a"), inst("lab-a2", { state: "exited" })),
+    service("worker", inst("lab-a", { state: "missing" })),
+    service("search", inst("lab-b")),
+    service("cron", inst("lab-a", { state: "exited", desired: "stopped" })),
+    service("migrate", inst("lab-a", { state: "completed" })),
+  ],
+  nodes,
+);
+const none = { alarms: [], nodes: [], tree: [], certificates: [], disk: new Map<string, number>() };
+
+describe("overview", () => {
+  it("gives every service one state, problems first", () => {
+    const first = tree[0]?.envs[0];
+    expect(first && envServices(first).map((x) => [x.s.name, x.state])).toEqual([
+      ["search", "down"],
+      ["worker", "down"],
+      ["web", "degraded"],
+      ["cron", "off"],
+      ["api", "ok"],
+      ["migrate", "ok"],
+    ]);
+    expect(tree.map(projectRank)).toEqual([0]);
+    expect(countStates(tree)).toEqual({ ok: 2, busy: 0, degraded: 1, down: 2, off: 1, unknown: 0 });
+  });
+
+  it("lists a problem once: by its alarm, or by its node", () => {
+    const alarm = { id: "al", state: "firing", severity: "critical", title: "Service stopped", resource: { kind: "service", id: "worker" }, server: "lab-a", fired_at: 9 } as unknown as Alarm;
+    const got = attention({ ...none, alarms: [alarm], nodes, tree });
+    expect(got.map((a) => a.key)).toEqual(["alarm:al", "node:lab-b", "service:web"]);
+    expect(got[0]?.detail).toBe("worker · shop / production on lab-a");
+  });
+
+  it("warns about full disks and certificates before they fail", () => {
+    const got = attention({ ...none, nodes: [node("lab-a")], disk: new Map([["lab-a", 91]]), certificates: [{ id: "c1", name: "shop", days_left: 2 }, { id: "c2", name: "blog", days_left: 60 }] });
+    expect(got.map((a) => [a.title, a.tone])).toEqual([
+      ["Certificate expires in 2 days", "bad"],
+      ["lab-a disk is 91% full", "warn"],
+    ]);
+  });
+});

@@ -1,22 +1,29 @@
-// Overview (design/plans/mockups/index.html): what is running, what changed,
-// and quick ways into the work. No problem list: problems live on Alerts and
-// on each object's page.
+// Overview: what needs someone now, what is running and where, how full the
+// fleet is, what changed, and quick ways into the work.
 import { Link } from "@tanstack/react-router";
-import { Bell, Box, Container, FolderKanban, LayoutGrid, Loader2, Network, Plus, Rocket, Server, Zap } from "lucide-react";
+import { Bell, Box, LayoutGrid, Loader2, Network, Plus, Rocket, Server } from "lucide-react";
 import { useMemo } from "react";
 
 import { useAlarmStats, useAlarms } from "../api/alerts";
-import { useClusters, useMe, useProjects, useServers, useServices } from "../api/hooks";
+import { useWorkloads } from "../api/explorer";
+import { useClusters, useLatestMetrics, useMe, useProjects, useServers, useServices } from "../api/hooks";
+import { useCertificates } from "../api/ingress";
 import { type MetricsHistory, useMetricsHistory } from "../api/metrics";
-import type { Cluster, Project, Server as Node, Service } from "../api/types";
-import { type DeployBucket, feedDeployActive, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
+import type { Cluster, Server as Node } from "../api/types";
+import { type DeployBucket, feedDeployActive, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import { RecentDeployments } from "../components/deploy/RecentDeployments";
-import { isUp, liveState } from "../components/InstanceState";
-import { MiniArea, MiniBars, type MiniPoint, dayLabel, hourLabel } from "../components/charts/Mini";
+import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel, hourLabel } from "../components/charts/Mini";
+import { usageOf } from "../components/infra/parts";
+import { AlertsWeek } from "../components/overview/AlertsWeek";
+import { AttentionCard } from "../components/overview/AttentionCard";
+import { FleetCard } from "../components/overview/FleetCard";
+import { QuickStart } from "../components/overview/QuickStart";
+import { ServiceMap } from "../components/overview/ServiceMap";
 import { Skeleton } from "../components/ui";
 import { PackageUpdatesCard } from "../components/updates/PackageUpdatesCard";
-import { Card, FEmpty, Hint, Kpi, PageHead, Pill, StatusBadge } from "../components/ui/forge";
+import { Card, FEmpty, Hint, Kpi, PageHead, Pill } from "../components/ui/forge";
+import { attention, countStates } from "../lib/overview";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -27,11 +34,6 @@ const hourStart = () => Math.floor(Date.now() / HOUR) * HOUR;
 function greeting(): string {
   const h = new Date().getHours();
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
-
-/** A service is running when at least one active placement runs, or finished its one-off task. */
-function serviceRunning(s: Service, nodes: Map<string, Node>): boolean {
-  return (Array.isArray(s.instances) ? s.instances : []).some((i) => i.role !== "standby" && isUp(liveState(i, nodes.get(i.server_id))));
 }
 
 /** Points of a metrics series; null where no node reported. */
@@ -61,9 +63,15 @@ export function Overview() {
   const alarmStats = useAlarmStats(7 * DAY);
 
   const nodes = useMemo(() => (Array.isArray(servers.data) ? servers.data : []), [servers.data]);
-  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const work = useWorkloads();
+  const latest = useLatestMetrics().data;
+  const certificates = useCertificates().data;
   const svcList = Array.isArray(services.data) ? services.data : [];
-  const running = svcList.filter((s) => serviceRunning(s, nodeMap)).length;
+  const states = useMemo(() => countStates(work.tree), [work.tree]);
+  const needs = useMemo(() => {
+    const disk = new Map(Object.entries(latest && typeof latest === "object" ? latest : {}).flatMap(([id, m]) => ((d) => (d === undefined ? [] : [[id, d] as const]))(usageOf(m).disk)));
+    return attention({ alarms: alarms.data ?? [], nodes, tree: work.tree, certificates: Array.isArray(certificates) ? certificates : [], disk });
+  }, [alarms.data, nodes, work.tree, certificates, latest]);
   const online = nodes.filter((n) => n.status === "online").length;
   const offline = nodes.filter((n) => n.status === "offline").length;
   const open = (Array.isArray(alarms.data) ? alarms.data : []).filter((a) => a.state === "firing");
@@ -109,14 +117,27 @@ export function Overview() {
         }
       />
 
-      <div className="grid g4 mb">
+      <AttentionCard items={needs} ready={!work.isLoading && !servers.isLoading && !alarms.isLoading && !work.error && !servers.isError && !alarms.isError} calm="No open alerts, every node is online and no service is down." />
+
+      <div className="grid g4 mb ov-kpis">
         <Kpi
           icon={<Box className="i" />}
           label="Services"
-          value={services.isLoading || services.isError ? "—" : <>{running}<span className="faint text-sm">/{svcList.length}</span></>}
+          value={services.isLoading || services.isError ? "—" : <>{states.ok + states.busy}<span className="faint text-sm">/{svcList.length}</span></>}
           sub={services.isError ? "Services unavailable" : "running"}
-          tone={services.isError ? "bad" : undefined}
-          art={fleet.data?.points.length ? <MiniArea points={metricPoints(fleet.data, "cpu_pct")} unit="%" caption="Fleet CPU · 24h" max={100} /> : <span className="xs faint">{metricNote(fleet, "Fleet CPU")}</span>}
+          tone={services.isError || states.down ? "bad" : states.degraded ? "warn" : undefined}
+          art={
+            svcList.length ? (
+              <SegBar
+                parts={[
+                  { v: states.ok + states.busy, color: "ok" as const, label: "Up" },
+                  { v: states.degraded, color: "warn" as const, label: "Degraded" },
+                  { v: states.down, color: "bad" as const, label: "Down" },
+                  { v: states.off + states.unknown, color: "mute" as const, label: "Other" },
+                ].filter((p) => p.v > 0)}
+              />
+            ) : undefined
+          }
         />
         <Kpi
           icon={<Server className="i" />}
@@ -128,7 +149,7 @@ export function Overview() {
         />
         <Kpi
           icon={<Rocket className="i" />}
-          label="Deploys today"
+          label={<span className="whitespace-nowrap">Deploys today</span>}
           value={stats.isError || stats.isLoading ? "—" : sum("total", today)}
           sub={
             stats.isError ? (
@@ -136,11 +157,11 @@ export function Overview() {
             ) : (
               <>
                 {inProgress > 0 && (
-                  <span className="row" style={{ display: "inline-flex", gap: 4 }} title="Deploys under way">
-                    <Loader2 className="i animate-spin" aria-hidden /> {inProgress} in progress ·{" "}
+                  <span className="row" style={{ gap: 4, whiteSpace: "nowrap" }} title="Deploys under way">
+                    <Loader2 className="i animate-spin" aria-hidden /> {inProgress} in progress
                   </span>
                 )}
-                {[`${sum("failed", today)} failed`, `${sum("rolled_back", today)} rolled back`].join(" · ")}
+                <span title={`${sum("rolled_back", today)} rolled back`}>{sum("failed", today) || "none"} failed</span>
               </>
             )
           }
@@ -148,7 +169,7 @@ export function Overview() {
         />
         <Kpi
           icon={<Bell className="i" />}
-          label="Open alerts"
+          label={<span className="whitespace-nowrap">Open alerts</span>}
           value={alarms.isError ? "—" : open.length}
           sub={alarms.isError ? "Alarms unavailable" : critical ? `${critical} critical` : "none critical"}
           tone={critical ? "bad" : open.length ? "warn" : undefined}
@@ -158,24 +179,9 @@ export function Overview() {
 
       <div className="split">
         <div className="col">
-          <Card title="Projects" icon={<FolderKanban className="i" />} aside={<Link className="btn sm" to="/projects">All projects</Link>}>
-            {projects.isError ? (
-              <Hint tone="bad">Projects could not be loaded.</Hint>
-            ) : projects.isLoading ? (
-              <Skeleton rows={2} />
-            ) : projectList.length === 0 ? (
-              <FEmpty icon={<FolderKanban className="i" />} title="Create your first project" action={<Link className="btn pri sm" to="/projects/new"><Plus className="i" />New project</Link>}>
-                A project holds environments (production, staging) and their services.
-              </FEmpty>
-            ) : (
-              <div className="grid g2">
-                {projectList.map((p) => (
-                  <ProjectCard key={p.id} p={p} services={svcList} nodes={nodeMap} />
-                ))}
-              </div>
-            )}
-          </Card>
-          <Card title="Clusters" icon={<Network className="i" />} aside={<Link className="btn sm" to="/clusters">All clusters</Link>}>
+          <ServiceMap w={work} />
+          <FleetCard nodes={nodes} services={svcList} />
+          <Card title="Clusters" icon={<Network className="i" />} aside={<Link className="btn sm" to="/clusters">{clusterList.length > 4 ? `All ${clusterList.length} clusters` : "All clusters"}</Link>}>
             {clusters.isError ? (
               <Hint tone="bad">Clusters could not be loaded.</Hint>
             ) : clusters.isLoading ? (
@@ -186,77 +192,21 @@ export function Overview() {
               </FEmpty>
             ) : (
               <div className="grid g2">
-                {clusterList.map((c) => (
+                {clusterList.slice(0, 4).map((c) => (
                   <ClusterCard key={c.id} c={c} nodes={servers.isSuccess ? nodes : null} />
                 ))}
               </div>
             )}
           </Card>
+          <AlertsWeek />
         </div>
         <div className="col">
-          <Card title="Quick start" icon={<Zap className="i" />}>
-            <div className="col" style={{ gap: 8 }}>
-              <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/projects/new">
-                <FolderKanban className="i" />
-                Create a project
-              </Link>
-              <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/services/new">
-                <Rocket className="i" />
-                Deploy a service
-              </Link>
-              <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/templates">
-                <Container className="i" />
-                Start from a template
-              </Link>
-              <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/clusters/new">
-                <Network className="i" />
-                Create a cluster
-              </Link>
-              <Link className="btn" style={{ justifyContent: "flex-start", height: 40 }} to="/nodes/add">
-                <Server className="i" />
-                Add a node
-              </Link>
-            </div>
-          </Card>
+          <QuickStart />
           <PackageUpdatesCard />
           <RecentDeployments />
         </div>
       </div>
     </>
-  );
-}
-
-function ProjectCard({ p, services, nodes }: { p: Project; services: Service[]; nodes: Map<string, Node> }) {
-  const envs = Array.isArray(p.environments) ? p.environments : [];
-  const envIds = new Set(envs.map((e) => e.id));
-  const mine = services.filter((s) => envIds.has(s.environment_id));
-  const down = mine.filter((s) => (s.instances ?? []).length > 0 && !serviceRunning(s, nodes)).length;
-  return (
-    <Link className="card click" style={{ padding: 14, color: "inherit", textDecoration: "none" }} to="/projects/$projectId" params={{ projectId: p.id }}>
-      <div className="row">
-        <span className="tile" style={{ ["--c" as string]: projectColor(p) }}>
-          {(p.name.trim()[0] ?? "?").toUpperCase()}
-        </span>
-        <div className="grow" style={{ minWidth: 0 }}>
-          <b className="trunc" title={p.name} style={{ display: "block" }}>
-            {p.name}
-          </b>
-          <div className="xs faint">
-            {envs.length} environment{envs.length === 1 ? "" : "s"} · {p.service_count ?? mine.length} services
-          </div>
-        </div>
-        {down ? <StatusBadge status="degraded" label={`${down} not running`} /> : mine.length ? <StatusBadge status="healthy" /> : null}
-      </div>
-      {envs.length > 0 && (
-        <div className="row wrap mt" style={{ gap: 4 }}>
-          {envs.map((e) => (
-            <Pill key={e.id} tone="line">
-              {e.name}
-            </Pill>
-          ))}
-        </div>
-      )}
-    </Link>
   );
 }
 
