@@ -114,7 +114,7 @@ ID        NAME        PREFIX      CREATED                  LAST USED
 ```
 
 `forge services log-keys revoke <key-id>` asks you to type the key id;
-`--yes` cannot skip it. See
+`--yes` cannot skip it. Deleting the service deletes its keys too. See
 [`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-create).
 
 ![A service page's Log ingest keys panel with one active key](../../../assets/screenshots/application-logs-ingest-keys.webp)
@@ -177,8 +177,8 @@ that you set yourself wins over the injected one.
    `%20` to a space; a plain space works in most SDKs too.
 4. Save and deploy the service.
 
-The node accepts a key only for services placed on that node. It learns
-new keys with its next heartbeat, within a few seconds.
+The node accepts a key only for services placed on that node. Forge sends it
+a new key at once, which takes a second or two while the node is connected.
 
 **An app outside the fleet.** Use the Forge server's base URL, for example
 `https://<forge-server>`, and pass the key in the same variables:
@@ -965,8 +965,9 @@ for every format's answer.
    service's page to open it filtered to that service. Choose the time to
    look at first: **15 m**, **1 h**, **6 h**, **24 h**, **7 d**, **All**, or
    **Custom** for a start and end date. Every other filter and the search
-   work inside that time. Select a bar of the chart to zoom into it, and
-   **Reset zoom** to go back to the range you had before.
+   work inside that time. Select a bar of the chart to zoom into it, or
+   drag over several to zoom into all of them. **Reset zoom** goes back to
+   the range you had before.
 2. Open the **Service** filter, or keep **All services** to see every
    service you may read. Services are grouped by project, then environment,
    so services with the same name in different environments stay apart.
@@ -1109,10 +1110,11 @@ properties: `DueDate < now()`.
 While you type:
 
 - The box suggests property names from recent events, the conditions, and
-  the values a property had. <kbd>Tab</kbd> takes the marked suggestion,
+  the values a property had. When one service writes most of the events, the
+  names of the others are suggested too. <kbd>Tab</kbd> takes the marked suggestion,
   the arrow keys choose another one and <kbd>Esc</kbd> closes the list.
-- <kbd>Enter</kbd> runs the search; <kbd>Shift</kbd>+<kbd>Enter</kbd> starts
-  a new line. The box grows with the text. The buttons on its right clear
+- <kbd>Enter</kbd> runs the search and leaves the cursor in the box, so you
+  can go on typing; <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. The box grows with the text. The buttons on its right clear
   it, lay a long search out over lines, and make the box larger.
 - In an empty box, the list also offers your recent searches. The browser
   keeps them; use a signal to keep one for good.
@@ -1157,7 +1159,8 @@ newest first, up to 100,000:
 
 - **CSV** for a spreadsheet. Times are in UTC, and the properties are one
   column of JSON. Text that a spreadsheet would run as a formula gets a `'`
-  in front.
+  in front. Excel shows only minutes and seconds of the time until you give
+  the column a format such as `yyyy-mm-dd hh:mm:ss.000`.
 - **JSON lines** for scripts: one event per line, with the fields of the
   [event object](/docs/reference/rest-api/#event-object).
 
@@ -1175,6 +1178,8 @@ keeps that name and counts the event under the nearest of the six:
 
 | The application sends | Counts as |
 | --- | --- |
+| `notice` | Information |
+| `alert`, `emergency`, `emerg` | Fatal |
 | `finest`, `finer`, `silly`, `all`, or a number below 20 | Verbose |
 | `fine`, `config`, `http`, or 20 to 29 | Debug |
 | `success`, `audit`, or 30 to 39 | Information |
@@ -1186,7 +1191,11 @@ keeps that name and counts the event under the nearest of the six:
 The row shows the application's own name, and `@Level = 'Audit'` finds
 exactly those events. The colour, the counts above the chart and searches
 such as `@Level >= 'Warning'` go by the level it counts as. Names are kept
-up to 40 characters. Events stored before Forge 0.1.10 do not have them.
+up to 40 characters. Events stored before Forge 0.1.10 do not have them, and
+`notice`, `alert` and `emergency` are kept from Forge 0.1.11 on.
+
+Other spellings of the six, such as `warn`, `trace` or `critical`, are not
+names of their own: `trace` is Verbose and `critical` is Fatal.
 
 ### 5. Save filters as signals
 

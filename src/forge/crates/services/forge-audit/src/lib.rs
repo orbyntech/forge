@@ -28,7 +28,7 @@ use tokio::sync::Mutex;
 
 pub use checkpoint::{Checkpoint, CheckpointFiles};
 pub use checkpointer::{CheckpointProblem, Checkpointer};
-pub use export::{AuditExport, CSV_HEADER, ExportFormat, MAX_EXPORT_ROWS, csv_field, csv_line};
+pub use export::{AuditExport, BYTE_ORDER_MARK, CSV_HEADER, ExportFormat, MAX_EXPORT_ROWS, csv_field, csv_line};
 pub use histogram::{AuditHistogram, AuditHistogramBucket, MAX_BUCKETS};
 pub use signer::{AuditSigner, AuditVerifier};
 

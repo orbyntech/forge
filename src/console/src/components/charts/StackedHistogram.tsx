@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ZoomOut } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type PointerEvent, type ReactNode, useId, useState } from "react";
 
 import { readPref, writePref } from "../../app/prefs";
 import { rangeLabel } from "../filters/TimeRange";
@@ -41,6 +41,45 @@ function ticks(from: number, to: number): { at: number; label: string }[] {
   return [0, 25, 50, 75, 100].map((at) => ({ at, label: fmt.format(from + (span * at) / 100) }));
 }
 
+/** The bars dragged over, from the one the pointer went down on. */
+interface Drag {
+  start: number;
+  end: number;
+}
+
+/** Picks a range of `count` bars by dragging. A press that stays on one bar is left to that bar's click. */
+function useBarDrag(count: number, onPick: (first: number, last: number) => void) {
+  const [drag, setDrag] = useState<Drag>();
+  const barAt = (e: PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - box.left) / Math.max(1, box.width)) * count)));
+  };
+  const range = drag && drag.start !== drag.end ? { first: Math.min(drag.start, drag.end), last: Math.max(drag.start, drag.end) } : undefined;
+  return {
+    range,
+    handlers: {
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        if (e.button === 0 && e.isPrimary) setDrag({ start: barAt(e), end: barAt(e) });
+      },
+      onPointerMove: (e: PointerEvent<HTMLElement>) => {
+        if (!drag) return;
+        // The button was let go outside the window.
+        if (e.buttons === 0) return setDrag(undefined);
+        const end = barAt(e);
+        if (end === drag.end) return;
+        // Only now: a captured pointer would take the click from the bar.
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ ...drag, end });
+      },
+      onPointerUp: () => {
+        setDrag(undefined);
+        if (range) onPick(range.first, range.last);
+      },
+      onPointerCancel: () => setDrag(undefined),
+    },
+  };
+}
+
 /**
  * Counts per time bucket as stacked bars, under a header with the total and
  * the window that also hides them (remembered in `storageKey`). Series stack
@@ -75,17 +114,23 @@ export function StackedHistogram({
   total?: number;
   /** At the right of the header, for example what each colour means. */
   legend?: ReactNode;
-  /** Makes each bar a button that picks its slice of time. */
+  /** Makes each bar a button that picks its slice of time; dragging over bars picks all of them. */
   onPick?: (from: number, to: number) => void;
   /** Shows "Reset zoom" beside the window. */
   onReset?: () => void;
 }) {
   const [shown, setShown] = useChartShown(storageKey);
   const id = useId();
+  const step = buckets.length > 1 ? buckets[1]!.t - buckets[0]!.t : (to ?? 0) - (from ?? 0);
+  const slice = (first: number, last: number) => ({ from: buckets[first]?.t ?? 0, to: (buckets[last]?.t ?? 0) + step });
+  const { range, handlers } = useBarDrag(buckets.length, (first, last) => {
+    const s = slice(first, last);
+    onPick?.(s.from, s.to);
+  });
+  const dragged = range && slice(range.first, range.last);
   if (error) return <ErrorNote error={error} />;
   const totals = buckets.map((b) => series.reduce((s, x) => s + (b.counts[x.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
-  const step = buckets.length > 1 ? buckets[1]!.t - buckets[0]!.t : (to ?? 0) - (from ?? 0);
   const total = totalOverride ?? totals.reduce((a, b) => a + b, 0);
   const quiet = loading || !!empty || buckets.length === 0;
   return (
@@ -95,7 +140,7 @@ export function StackedHistogram({
           {shown ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           <b>{loading ? "…" : nf.format(total)}</b> {noun}
         </button>
-        <span className="shist-w">{rangeLabel(from, to)}</span>
+        <span className={`shist-w ${dragged ? "on" : ""}`}>{dragged ? rangeLabel(dragged.from, dragged.to) : rangeLabel(from, to)}</span>
         {onReset && (
           <button type="button" className="shist-r" title="Back to the time range before zooming" onClick={onReset}>
             <ZoomOut aria-hidden /> Reset zoom
@@ -111,7 +156,7 @@ export function StackedHistogram({
                 {compact.format(max)}
               </span>
             )}
-            <div className="shist-b" aria-label={`${noun} per interval by ${series.map((s) => s.label).join(", ")}`} role={onPick ? "group" : "img"}>
+            <div className={`shist-b ${onPick && !quiet ? "zoomable" : ""}`} {...(onPick && !quiet ? handlers : {})} aria-label={`${noun} per interval by ${series.map((s) => s.label).join(", ")}`} role={onPick ? "group" : "img"}>
               {empty ? (
                 <div className="shist-e">{empty}</div>
               ) : loading ? (
@@ -125,7 +170,7 @@ export function StackedHistogram({
                   const pick = onPick && { type: "button" as const, onClick: () => onPick(b.t, b.t + step), "aria-label": `Show ${time(b.t)}, ${nf.format(n)} ${noun}` };
                   const parts = series.filter((s) => b.counts[s.key]);
                   return (
-                    <Bar key={b.t} {...pick} className="shist-c" title={`${time(b.t)}\n${parts.map((s) => `${s.label}: ${nf.format(b.counts[s.key] ?? 0)}`).join("\n") || `No ${noun}`}`}>
+                    <Bar key={b.t} {...pick} className={`shist-c ${range && i >= range.first && i <= range.last ? "sel" : ""}`} title={`${time(b.t)}\n${parts.map((s) => `${s.label}: ${nf.format(b.counts[s.key] ?? 0)}`).join("\n") || `No ${noun}`}`}>
                       {/* A few events next to thousands still show: 3 px at least. */}
                       {n > 0 && (
                         <span className="shist-s" style={{ height: `max(3px, ${(n / max) * 100}%)` }}>

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::analytics::{AnalyticsError, AnalyticsReader};
-use forge_core::csv::csv_field;
-use forge_core::logs::{LogEvent, LogPage, LogQuery};
+use forge_core::csv::{BYTE_ORDER_MARK, csv_field};
+use forge_core::logs::{LogEvent, LogPage, LogQuery, MAX_PAGE_EVENTS};
 use forge_core::model::Service;
 use forge_core::{ServerId, ServiceId, Timestamp, shown_time};
 use serde::{Deserialize, Serialize};
@@ -19,8 +19,12 @@ use crate::log_view::LogEventView;
 pub const AUDIT_EXPORT: &str = "logs.export";
 /// Most events one export holds.
 pub const MAX_EXPORT_EVENTS: u32 = 100_000;
-/// Events read at a time.
-const PAGE: u32 = 500;
+/// Events read first, and the fewest and most read at a time after that.
+const FIRST_PAGE: u32 = 500;
+const MIN_PAGE: u32 = 50;
+/// About how much text one page holds. Every page is a search of its own, so
+/// small events are read many at a time and large ones few.
+const PAGE_BYTES: usize = 4 * 1024 * 1024;
 /// How often, and how many times, a page waits for a free search slot.
 const BUSY_WAIT: Duration = Duration::from_millis(250);
 const BUSY_TRIES: u32 = 60;
@@ -96,6 +100,8 @@ pub struct LogExport {
     names: ExportNames,
     format: LogFileFormat,
     left: u32,
+    /// Events to read next.
+    page: u32,
     started: bool,
 }
 
@@ -111,7 +117,7 @@ impl LogExport {
     ) -> Self {
         let query = LogQuery { page: LogPage::Older(None), ..query };
 
-        Self { analytics, query, names, format, left: limit.min(MAX_EXPORT_EVENTS), started: false }
+        Self { analytics, query, names, format, left: limit.min(MAX_EXPORT_EVENTS), page: FIRST_PAGE, started: false }
     }
 
     /// The next chunk of text (whole lines), or `None` when the export is
@@ -120,12 +126,13 @@ impl LogExport {
         let mut out = String::new();
 
         if !self.started && self.format == LogFileFormat::Csv {
+            out.push(BYTE_ORDER_MARK);
             out.push_str(CSV_HEADER);
             out.push('\n');
         }
 
         self.started = true;
-        self.query.limit = self.left.min(PAGE);
+        self.query.limit = self.left.min(self.page);
 
         if self.left > 0 {
             let page = match self.page().await {
@@ -137,11 +144,14 @@ impl LogExport {
             };
 
             self.advance(&page);
+            let read = page.len();
 
             for e in page {
                 out.push_str(&self.line(e)?);
                 out.push('\n');
             }
+
+            self.page = next_page(read, out.len());
         }
 
         Ok((!out.is_empty()).then_some(out))
@@ -189,6 +199,14 @@ impl LogExport {
             }
         }
     }
+}
+
+/// How many events fill about [`PAGE_BYTES`], going by the last `read` events
+/// that took `bytes`.
+fn next_page(read: usize, bytes: usize) -> u32 {
+    let each = (bytes / read.max(1)).max(1);
+
+    u32::try_from(PAGE_BYTES / each).unwrap_or(u32::MAX).clamp(MIN_PAGE, MAX_PAGE_EVENTS)
 }
 
 /// `2025-11-16 09:30:00.250`, which spreadsheets read as a time.

@@ -184,7 +184,8 @@ forge audit export [OPTIONS] --out <OUT>
 The CSV columns are `seq`, `id`, `at`, `actor`, `action`, `resource`,
 `workspace_id`, `outcome`, `source_ip`, `details` (JSON) and `hash`. A field
 that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in
-front, so a spreadsheet does not run it as a formula. Each NDJSON line is one
+front, so a spreadsheet does not run it as a formula. A CSV file starts with a
+UTF-8 byte order mark for Excel; `--out -` leaves it out. Each NDJSON line is one
 entry, as in [`forge audit list`](#forge-audit-list) with `-o json`.
 
 **Examples**

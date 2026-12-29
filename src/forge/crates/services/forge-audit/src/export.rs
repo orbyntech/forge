@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-pub use forge_core::csv::csv_field;
+pub use forge_core::csv::{BYTE_ORDER_MARK, csv_field};
 use forge_core::model::{AuditEntry, AuditFilter};
 use forge_core::ports::AuditRepository;
 use forge_core::{DomainError, DomainResult};
@@ -113,6 +113,7 @@ impl AuditExport {
             self.started = true;
 
             if self.format == ExportFormat::Csv {
+                out.push(BYTE_ORDER_MARK);
                 out.push_str(CSV_HEADER);
                 out.push('\n');
             }

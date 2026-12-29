@@ -51,7 +51,7 @@ pub fn parse(input: &str, clock: ReaderClock) -> Result<Option<LogExpr>, FilterE
         return Ok(words(input));
     }
 
-    if let Some(e) = broken {
+    if let Some(e) = broken.or_else(|| mistyped_operator(input, &tokens)) {
         return Err(e);
     }
 
@@ -93,6 +93,31 @@ fn starts_condition(tokens: &[Token], i: usize) -> bool {
         Some(Tok::Op(_)) => matches!(tokens.get(i + 2).map(|t| &t.tok), None | Some(Tok::Word(_) | Tok::Quoted { .. })),
         _ => keyword_at(tokens, i + 1, false).is_some(),
     }
+}
+
+/// Operators people type by mistake. As plain text they would find nothing
+/// without a word about it.
+const MISTYPED: [&str; 6] = ["===", "!==", ">==", "<==", "=!=", "<>="];
+/// These also occur in text (`key => value`), so only before a number.
+const MISTYPED_BEFORE_NUMBER: [&str; 2] = ["=>", "=<"];
+
+/// The first operator after a name that is not one, such as `Status >== 500`.
+fn mistyped_operator(input: &str, tokens: &[Token]) -> Option<FilterError> {
+    tokens.windows(2).enumerate().find_map(|(i, pair)| {
+        let [name, op] = pair else { return None };
+
+        if !can_be_name(&name.tok) || !matches!(op.tok, Tok::Op(_)) {
+            return None;
+        }
+
+        let written: String = input.chars().skip(op.at).take_while(|c| "=<>!".contains(*c)).collect();
+        let value = tokens[i + 1..].iter().find(|t| !matches!(t.tok, Tok::Op(_)));
+        let number = matches!(value.map(|t| &t.tok), Some(Tok::Word(w)) if w.parse::<f64>().is_ok());
+        let wrong =
+            MISTYPED.contains(&written.as_str()) || (number && MISTYPED_BEFORE_NUMBER.contains(&written.as_str()));
+
+        wrong.then(|| FilterError::new(op.at, format!("`{written}` is not an operator; use =, !=, <, <=, > or >=")))
+    })
 }
 
 /// Whether text can stand on the left of a condition: letters, digits, `_`,

@@ -575,7 +575,7 @@ capabilities, devices and sysctls).
 
 ### forge services delete
 
-Deletes a service. Every instance must be removed from its node first;
+Deletes a service and its log ingest keys. Every instance must be removed from its node first;
 instances that were placed but never deployed (`pending`) do not count. When it
 is still on a node, the command stops before it asks, and prints the commands
 that take it off. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot

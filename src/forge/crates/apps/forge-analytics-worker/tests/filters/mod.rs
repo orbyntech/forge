@@ -12,7 +12,7 @@ use forge_core::{ServerId, ServiceId, Timestamp};
 const NOW: i64 = 1_795_341_600_000;
 pub const CLOCK: ReaderClock = ReaderClock::utc(Timestamp(NOW));
 
-const EVENTS: [&str; 13] = [
+const EVENTS: [&str; 14] = [
     r#"{"@t":"2026-11-22T09:00:00Z","@mt":"Payment for {Customer} timed out","@l":"Error","@x":"TimeoutException: slow","Customer":"Acme GmbH","Status":503}"#,
     r#"{"@t":"2026-11-22T09:00:01Z","@mt":"ok","Customer":"acme","Status":"503","Ms":12.5,"Retry":true}"#,
     r#"{"@t":"2026-11-22T09:00:02Z","@mt":"100% of C:\\temp\\x is \"full\"","@l":"Warning","Path":"C:\\temp\\x_1","Status":null}"#,
@@ -26,6 +26,7 @@ const EVENTS: [&str; 13] = [
     r#"{"@t":"2026-11-22T09:00:10Z","@mt":"flags","@l":"Fatal","Retry":false,"Ms":0,"Status":"inf","@tr":"0af7651916cd43dd8448eb211c80319c"}"#,
     r#"{"@t":"2026-11-22T09:00:11Z","@mt":"no properties","@l":"Debug"}"#,
     r#"{"@t":"2026-11-22T09:00:12Z","@mt":"signed in","@l":"Audit"}"#,
+    r#"{"@t":"2026-11-22T09:00:13Z","@mt":"rotated","@l":"Notice"}"#,
 ];
 
 const SEARCHES: &[&str] = &[
@@ -99,6 +100,9 @@ const SEARCHES: &[&str] = &[
     "@Level != 'Debug'",
     "@Level = 'audit'",
     "@Level != 'Audit'",
+    "@Level = 'Notice'",
+    "@Level != 'Notice'",
+    "@Level >= 'Notice'",
     "@Level IN ('Audit', 'Fatal')",
     "Level LIKE 'a%'",
     "@Message = 'ok'",

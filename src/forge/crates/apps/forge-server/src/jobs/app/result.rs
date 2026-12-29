@@ -105,8 +105,19 @@ impl AppJob {
             }
         }
 
-        let crash = if p.action == "deploy" { self.crash(ctx, &p, &out).await? } else { None };
-        let state = self.reported_state(p.service_id, &out).await?;
+        let mut state = self.reported_state(p.service_id, &out).await?;
+        let mut crash = None;
+
+        // While the copy is watched the node reports what becomes of it, and
+        // only once: its first answer must not replace that afterwards.
+        if p.action == "deploy" {
+            if let Some(first) = state.take() {
+                self.update(&p, ctx, |i| i.state = Some(first)).await?;
+            }
+
+            crash = self.crash(ctx, &p, &out).await?;
+        }
+
         let release = ctx.state_value("release").and_then(Value::as_str).map(str::to_owned);
 
         // Also after a crash: this copy is the one the node has now, and the

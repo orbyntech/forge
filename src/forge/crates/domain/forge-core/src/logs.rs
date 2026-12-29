@@ -221,6 +221,9 @@ impl LogQuery {
     }
 }
 
+/// Most events an engine returns for one page.
+pub const MAX_PAGE_EVENTS: u32 = 5_000;
+
 /// Per-search resource limits passed to the analytics engine. `0` leaves
 /// the engine's own default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -784,6 +787,7 @@ pub(crate) fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, V
     let prefix = trimmed[..trimmed.len() - rest.len()].trim_end();
 
     if !prefix.is_empty() {
+        log_level::keep_prefix_name(prefix, &mut props);
         props.insert("prefix".into(), Value::String(prefix.to_owned()));
     }
 

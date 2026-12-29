@@ -24,9 +24,11 @@ pub async fn save_export(g: &Global, api: &mut Api, path: &str, format: &str, de
 
     if to_stdout {
         let mut stdout = std::io::stdout().lock();
+        let mut start = true;
 
         while let Some(chunk) = resp.chunk().await.map_err(|e| CliError::new(Exit::Transport, e.to_string()))? {
-            stdout.write_all(&chunk)?;
+            stdout.write_all(if start { without_mark(&chunk) } else { &chunk })?;
+            start = false;
         }
 
         stdout.flush()?;
@@ -71,6 +73,12 @@ pub async fn save_export(g: &Global, api: &mut Api, path: &str, format: &str, de
     Ok(())
 }
 
+/// The start of an export without the byte order mark that a CSV has for
+/// Excel: the next program in a pipe would read it as part of the first name.
+fn without_mark(chunk: &[u8]) -> &[u8] {
+    chunk.strip_prefix("\u{feff}".as_bytes()).unwrap_or(chunk)
+}
+
 /// Counts the records of a file; a line break inside a quoted CSV field,
 /// such as a stack trace, does not end one.
 struct RowCount {
@@ -103,6 +111,12 @@ impl RowCount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pipe_gets_no_byte_order_mark() {
+        assert_eq!(without_mark("\u{feff}time".as_bytes()), b"time");
+        assert_eq!(without_mark(b"{}"), b"{}");
+    }
 
     #[test]
     fn a_record_may_span_lines() {

@@ -37,6 +37,8 @@ pub struct TelemetryArea {
     pub analytics: Arc<dyn AnalyticsReader>,
     /// Service logs: ingest keys and the log console (D-128).
     pub logs: Arc<Logs>,
+    /// Hands new and revoked ingest keys to the nodes.
+    pub analytics_maps: Arc<forge_telemetry::analytics_worker::MapsPublisher>,
     /// Per-user saved log filters (signals).
     pub log_signals: Arc<LogSignalService>,
     /// Logs and metrics of every Docker container on the nodes.
