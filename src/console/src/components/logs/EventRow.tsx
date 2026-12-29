@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, useState } from "react";
 
 import { type EnvPath, serviceFullPath } from "../../api/envPaths";
 import type { LogEvent, LogSource } from "../../api/logs";
+import { equals } from "../../lib/logQuery";
 import { shortId } from "../../lib/shortId";
 import { CopyIcon, time } from "../ui";
 import { LEVEL } from "./levels";
@@ -22,10 +23,24 @@ const SOURCE_TITLE: Record<LogSource, string> = {
   gelf: "Received by the node's GELF receiver",
 };
 
-/** A query token for `name = value`, quoted unless it is a bare word. */
-function token(name: string, v: unknown): string {
-  const s = show(v);
-  return `${name}=${/^[\w.-]+$/.test(s) ? s : `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`}`;
+/** Adds a condition to the search. */
+type OnCondition = (condition: string) => void;
+
+/** "= filter" and "≠ hide" for one value of the event. */
+function Conditions({ name, value, onAdd }: { name: string; value: unknown; onAdd: OnCondition }) {
+  const same = equals(name, value);
+  // `NOT` rather than `!=`: hiding a value keeps the events that have none.
+  const other = `NOT ${same}`;
+  return (
+    <span className="ev-cond">
+      <button type="button" className="linkbtn xs" title={`Only events like this: ${same}`} onClick={() => onAdd(same)}>
+        = filter
+      </button>
+      <button type="button" className="linkbtn xs" title={`Without events like this: ${other}`} onClick={() => onAdd(other)}>
+        ≠ hide
+      </button>
+    </span>
+  );
 }
 
 /** Renders the message template with property values highlighted; falls back to the rendered message. */
@@ -86,7 +101,7 @@ export interface RowContext {
 }
 
 /** One event: time, level chip, message, then where it came from (without what the filter fixes). */
-export function EventRow({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onToken: (t: string) => void }) {
+export function EventRow({ e, env, fresh, ctx, onAdd }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onAdd: OnCondition }) {
   const [open, setOpen] = useState(false);
   const lv = LEVEL[e.level] ?? LEVEL.Information;
   const showService = !(ctx.service && e.service_id === ctx.service);
@@ -98,8 +113,8 @@ export function EventRow({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: En
         <time className="mono" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
           {clock(e.ts)}
         </time>
-        <span className={`lchip ${lv.cls}`} title={e.level}>
-          {lv.short}
+        <span className={`lchip ${lv.cls} ${e.level_name ? "own" : ""}`} title={e.level_name ? `${e.level_name} (counts as ${e.level})` : e.level}>
+          {e.level_name || lv.short}
         </span>
         <span className="msg">
           <Message e={e} />
@@ -117,12 +132,12 @@ export function EventRow({ e, env, fresh, ctx, onToken }: { e: LogEvent; env: En
           )}
         </span>
       </button>
-      {open && <Detail e={e} env={env} onToken={onToken} />}
+      {open && <Detail e={e} env={env} onAdd={onAdd} />}
     </li>
   );
 }
 
-function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; onToken: (t: string) => void }) {
+function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAdd: OnCondition }) {
   const props = Object.entries(e.properties ?? {});
   return (
     <div className="ev-d">
@@ -138,6 +153,12 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
       <div className="pgrid">
         <div className="pk">Time</div>
         <div className="pv">{time(e.ts)}</div>
+        <div className="pk">Level</div>
+        <div className="pv">
+          {e.level_name || e.level}
+          {e.level_name && <span className="faint"> (counts as {e.level})</span>}
+          <Conditions name="@Level" value={e.level_name || e.level} onAdd={onAdd} />
+        </div>
         <div className="pk">Service</div>
         <div className="pv">
           {e.service_id ? (
@@ -147,6 +168,7 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
           ) : (
             "—"
           )}
+          {e.service && <Conditions name="@Service" value={e.service} onAdd={onAdd} />}
         </div>
         {e.service_id && env && (
           <>
@@ -159,6 +181,7 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
               ) : (
                 env.path
               )}
+              {env.environment && <Conditions name="@Environment" value={env.environment} onAdd={onAdd} />}
             </div>
           </>
         )}
@@ -171,9 +194,13 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
           ) : (
             (e.node ?? "—")
           )}
+          {e.node && <Conditions name="@Node" value={e.node} onAdd={onAdd} />}
         </div>
         <div className="pk">Source</div>
-        <div className="pv">{e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source}</div>
+        <div className="pv">
+          {e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source}
+          <Conditions name="@Source" value={e.source} onAdd={onAdd} />
+        </div>
         {e.container_name && (
           <>
             <div className="pk">Container</div>
@@ -185,23 +212,34 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
               ) : (
                 <span className="mono">{e.container_name}</span>
               )}
+              <Conditions name="@Container" value={e.container_name} onAdd={onAdd} />
             </div>
           </>
         )}
         {e.stack && (
           <>
             <div className="pk">Stack</div>
-            <div className="pv">{e.stack}</div>
+            <div className="pv">
+              {e.stack}
+              <Conditions name="@Stack" value={e.stack} onAdd={onAdd} />
+            </div>
           </>
         )}
         {e.event_type && (
           <>
             <div className="pk">Event type</div>
-            <div className="pv mono">{e.event_type}</div>
+            <div className="pv">
+              <span className="mono">{e.event_type}</span>
+              <Conditions name="@EventType" value={e.event_type} onAdd={onAdd} />
+            </div>
           </>
         )}
         <div className="pk">Trace</div>
-        <div className="pv mono">{e.trace_id ?? "—"}{e.trace_id && <CopyIcon text={e.trace_id} label="Copy trace id" />}</div>
+        <div className="pv">
+          <span className="mono">{e.trace_id ?? "—"}</span>
+          {e.trace_id && <CopyIcon text={e.trace_id} label="Copy trace id" />}
+          {e.trace_id && <Conditions name="@TraceId" value={e.trace_id} onAdd={onAdd} />}
+        </div>
         {e.span_id && (
           <>
             <div className="pk">Span</div>
@@ -216,10 +254,8 @@ function Detail({ e, env, onToken }: { e: LogEvent; env: EnvPath | undefined; on
               {k}
             </div>
             <div className="pv">
-              <span className="mono select-text">{show(v)}</span>{" "}
-              <button type="button" className="linkbtn xs" title={`Add ${token(k, v)} to the search`} onClick={() => onToken(token(k, v))}>
-                = filter
-              </button>
+              <span className="mono select-text">{show(v)}</span>
+              <Conditions name={k} value={v} onAdd={onAdd} />
             </div>
           </Fragment>
         ))}

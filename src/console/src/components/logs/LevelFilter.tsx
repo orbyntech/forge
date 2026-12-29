@@ -1,4 +1,4 @@
-// The level pills, each with its count in the window.
+// The levels, each with its count in the window: the legend of the chart, and the filter.
 import { useMemo } from "react";
 
 import { LOG_LEVELS, type LogFilter, type LogHistogram, type LogLevel } from "../../api/logs";
@@ -21,20 +21,18 @@ export function LevelFilter({ filter, onChange, histogram }: { filter: LogFilter
   };
   return (
     <div className="seq-lv" role="group" aria-label="Levels">
-      <span className="faint xs">Level</span>
-      <div className="lvseg">
         {LOG_LEVELS.map((l) => {
-          const n = histogram ? counts[l] : undefined;
+          // With a level filter, the server counts only the chosen levels.
+          const n = histogram && (!on.size || on.has(l)) ? counts[l] : undefined;
           return (
-            <button key={l} type="button" className={on.has(l) ? "on" : ""} aria-pressed={on.has(l)} onClick={() => toggle(l)} title={`${on.has(l) ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the window)` : ""}`}>
+            <button key={l} type="button" className={`lvb ${on.has(l) ? "on" : on.size || n === 0 ? "dim" : ""}`} aria-pressed={on.has(l)} onClick={() => toggle(l)} title={`${on.has(l) ? "Hide" : "Show only"} ${l}${n !== undefined ? ` (${nf.format(n)} in the window)` : ""}`}>
               <span className={`ldot ${LEVEL[l].cls}`} />
               <span className="lname">{l}</span>
               <span className="lshort">{LEVEL[l].short}</span>
-              <span className="c">{n === undefined ? "—" : nf.format(n)}</span>
+              {n !== undefined && <span className="c">{nf.format(n)}</span>}
             </button>
           );
         })}
-      </div>
       {on.size > 0 && (
         <button type="button" className="linkbtn" onClick={() => onChange({ ...filter, levels: undefined })}>
           All levels

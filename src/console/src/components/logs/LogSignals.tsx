@@ -1,31 +1,34 @@
-import { Bookmark, BookmarkPlus, X } from "lucide-react";
+import { Bookmark, BookmarkPlus } from "lucide-react";
 import { useState } from "react";
 
-import { type LogFilter, type LogSignal, hasFilter, isSignal, signalFilter, useDeleteLogSignal, useLogSignals, useSaveLogSignal } from "../../api/logs";
+import { type LogFilter, type LogSignal, hasFilter, isSignal, narrowed, signalFilter, useDeleteLogSignal, useLogSignals, useSaveLogSignal, useUpdateLogSignal } from "../../api/logs";
 import { errorText, useToast } from "../../app/toast";
-import { Button, Confirm, Field, Input, Modal } from "../ui";
+import { Button, Confirm, Field, Input, Modal, RowMenu } from "../ui";
 
 /** The filter a signal applies on the Logs page. */
 const toFilter = (s: LogSignal): LogFilter => ({ ...s.filter });
 
 /**
  * The user's saved log filters ("signals", as in Seq): one click applies a
- * signal, **Save filter** stores the current filter under a name, and the
- * cross on a chip deletes it. Signals are personal.
+ * signal, its menu adds it to the current filter, saves the current filter
+ * in it, renames or deletes it. **Save filter** stores the current filter
+ * under a new name. Signals are personal and keep no time range.
  */
 export function LogSignals({ filter, onApply }: { filter: LogFilter; onApply: (f: LogFilter) => void }) {
   const signals = useLogSignals();
   const remove = useDeleteLogSignal();
+  const update = useUpdateLogSignal();
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<LogSignal | null>(null);
+  const [renaming, setRenaming] = useState<LogSignal | null>(null);
   const list = signals.data ?? [];
   const active = list.find((s) => isSignal(filter, s));
   const canSave = hasFilter(filter) && !active;
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="inline-flex items-center gap-1 text-faint">
+    <div className="seq-sig">
+      <span className="inline-flex items-center gap-1 text-faint" title="Your saved filters">
         <Bookmark className="size-3.5" /> Signals
       </span>
       {signals.isError ? (
@@ -36,27 +39,44 @@ export function LogSignals({ filter, onApply }: { filter: LogFilter; onApply: (f
         list.map((s) => {
           const on = s.id === active?.id;
           return (
-            <span key={s.id} className={`inline-flex items-center rounded-full border ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:border-accent/50"}`}>
+            <span key={s.id} className={`sig ${on ? "on" : ""}`}>
               <button
                 type="button"
-                className="rounded-l-full py-0.5 pr-1 pl-2.5 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                className="sig-b"
                 aria-pressed={on}
                 title={on ? `${s.name} is applied; select to clear it` : `Apply ${s.name}`}
                 onClick={() => onApply(on ? {} : toFilter(s))}
               >
                 {s.name}
               </button>
-              <button type="button" className="rounded-r-full py-0.5 pr-2 pl-0.5 text-faint hover:text-bad focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Delete signal ${s.name}`} title="Delete signal" onClick={() => setDeleting(s)}>
-                <X className="size-3" />
-              </button>
+              <span className="sig-m">
+              <RowMenu
+                label={`Actions for signal ${s.name}`}
+                actions={[
+                  { label: "Add to the current filter", disabled: on, onSelect: () => onApply(narrowed(filter, s.filter)) },
+                  {
+                    label: "Save the current filter here",
+                    disabled: on || !hasFilter(filter),
+                    onSelect: () =>
+                      update.mutate(
+                        { id: s.id, name: s.name, filter: signalFilter(filter) },
+                        { onSuccess: () => toast(`${s.name} now holds the current filter`), onError: (e) => toast(errorText(e), "error") },
+                      ),
+                  },
+                  { label: "Rename…", onSelect: () => setRenaming(s) },
+                  { label: "Delete…", danger: true, onSelect: () => setDeleting(s) },
+                ]}
+              />
+              </span>
             </span>
           );
         })
       )}
-      <Button className="ml-auto h-6 px-2 text-xs" variant="ghost" disabled={!canSave} title={active ? `This filter is saved as ${active.name}` : hasFilter(filter) ? "Save the current filter as a signal" : "Filter the logs first"} onClick={() => setSaving(true)}>
+      <button type="button" className="sig-save" disabled={!canSave} title={active ? `This filter is saved as ${active.name}` : hasFilter(filter) ? "Save the current filter as a signal" : "Filter the logs first"} onClick={() => setSaving(true)}>
         <BookmarkPlus className="size-3.5" /> Save filter
-      </Button>
+      </button>
       {saving && <SaveSignal filter={filter} onClose={() => setSaving(false)} />}
+      {renaming && <SaveSignal signal={renaming} filter={renaming.filter} onClose={() => setRenaming(null)} />}
       {deleting && (
         <Confirm
           open
@@ -77,17 +97,23 @@ export function LogSignals({ filter, onApply }: { filter: LogFilter; onApply: (f
   );
 }
 
-/** Names the current filter and saves it as a signal. */
-function SaveSignal({ filter, onClose }: { filter: LogFilter; onClose: () => void }) {
-  const save = useSaveLogSignal();
-  const [name, setName] = useState("");
+/** Names a filter and saves it as a signal, or renames `signal`. */
+function SaveSignal({ filter, signal, onClose }: { filter: LogFilter; signal?: LogSignal; onClose: () => void }) {
+  const create = useSaveLogSignal();
+  const update = useUpdateLogSignal();
+  const save = signal ? update : create;
+  const [name, setName] = useState(signal?.name ?? "");
   const parts = Object.entries(signalFilter(filter))
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`);
-  const submit = () => save.mutate({ name: name.trim(), filter: signalFilter(filter) }, { onSuccess: onClose });
+  const submit = () => {
+    const body = { name: name.trim(), filter: signalFilter(filter) };
+    if (signal) update.mutate({ ...body, id: signal.id }, { onSuccess: onClose });
+    else create.mutate(body, { onSuccess: onClose });
+  };
 
   return (
-    <Modal open onOpenChange={(o) => !o && onClose()} title="Save filter as a signal" description="A signal is a named filter you can apply with one click. Only you see your signals.">
+    <Modal open onOpenChange={(o) => !o && onClose()} title={signal ? "Rename signal" : "Save filter as a signal"} description="A signal is a named filter you can apply with one click, in any time range. Only you see your signals.">
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -111,7 +137,7 @@ function SaveSignal({ filter, onClose }: { filter: LogFilter; onClose: () => voi
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={!name.trim() || save.isPending}>
-            Save signal
+            {signal ? "Rename" : "Save signal"}
           </Button>
         </div>
       </form>

@@ -2,8 +2,8 @@ import { NotFound } from "./NotFound";
 import { RouteError } from "./RouteError";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 
-import { csv, optOneOf, optPosInt, optStr, toCsv } from "../lib/search";
-import { LOG_SOURCES } from "../api/logs";
+import { csv, optOneOf, optPosInt, optStr, optText, toCsv } from "../lib/search";
+import { LOG_RANGES, type LogRange, LOG_SOURCES } from "../api/logs";
 import { Layout } from "./Layout";
 
 // Each page is its own chunk so the initial bundle stays small. Routes are
@@ -118,6 +118,10 @@ export interface LogsSearch {
   source?: (typeof LOG_SOURCE_VALUES)[number];
   levels?: string;
   q?: string;
+  /** A window back from now, or `from` and `to` (epoch ms). */
+  range?: LogRange;
+  from?: number;
+  to?: number;
 }
 const logs = createRoute({
   getParentRoute: parent,
@@ -130,7 +134,10 @@ const logs = createRoute({
     stack: optStr(s.stack),
     source: optOneOf(s.source, LOG_SOURCE_VALUES),
     levels: optStr(s.levels),
-    q: optStr(s.q),
+    q: optText(s.q),
+    range: optOneOf(s.range, LOG_RANGES),
+    from: optPosInt(s.from),
+    to: optPosInt(s.to),
   }),
   component: lazyRouteComponent(() => import("../pages/Logs"), "Logs"),
 });

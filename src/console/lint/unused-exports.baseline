@@ -121,7 +121,6 @@ src/api/logFollow.ts LogFollow
 src/api/logs.ts LogPage
 src/api/logs.ts LogSignalFilter
 src/api/logs.ts LogStream
-src/api/logs.ts useUpdateLogSignal
 src/api/notifications.ts DeliveryRecipients
 src/api/notifications.ts EmailBody
 src/api/notifications.ts EmailSettings
@@ -273,7 +272,6 @@ src/components/filters/FilterBar.tsx FilterOption
 src/components/filters/FilterBar.tsx StatusFilter
 src/components/filters/TimeRange.tsx RangePreset
 src/components/filters/TimeRange.tsx TimeRangeValue
-src/components/filters/TimeRange.tsx rangeLabel
 src/components/health/CheckCard.tsx FieldError
 src/components/health/InstanceHealth.tsx HealthChecksList
 src/components/health/InstanceHealth.tsx overallStatus

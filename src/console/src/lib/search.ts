@@ -6,6 +6,9 @@
 /** A non-empty string, else undefined. */
 export const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 
+/** Free text; the router reads a link such as `?q=503` or `?q=true` as a number or a boolean. */
+export const optText = (v: unknown): string | undefined => optStr(typeof v === "number" || typeof v === "boolean" ? String(v) : v);
+
 /** A positive integer (also from a numeric string, as URLs carry), else undefined. */
 export const optPosInt = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
