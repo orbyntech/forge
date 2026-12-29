@@ -779,7 +779,8 @@ The page has the tabs **Overview**, **Network**, **Configuration**, **Health**, 
 The **⋯** menu next to it
 holds **Expose through ingress**, **Open Ingress** and **Delete service**.
 **Delete service** asks for confirmation and is disabled until you remove the
-service from every node (node row **⋯** → **Remove from node**).
+service from every node (node row **⋯** → **Remove from node**). Its log
+ingest keys are deleted with it, so nothing can send logs with them any more.
 
 Tags under the title show the app's **service IP** and its internal names
 (`api.payments`, `api.payments.lab.forge.internal`). Click a tag to copy it.

@@ -169,6 +169,46 @@ async fn ingest_keys_can_be_revealed_by_admins() {
     assert!(text.contains("service.log_key.reveal") && !text.contains(&token), "audited, without the token");
 }
 
+/// The log keys of a service go with it: they send nothing afterwards.
+#[tokio::test]
+async fn deleting_a_service_ends_its_log_keys() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, cl) = admin.post("/api/v1/clusters", json!({"name": "logs"})).await;
+    let (_, project) = admin.post("/api/v1/projects", json!({"name": "logs"})).await;
+    let (_, env) = admin
+        .post("/api/v1/environments", json!({"name": "prod", "cluster_id": cl["id"], "project_id": project["id"]}))
+        .await;
+    let mut services = Vec::new();
+
+    for name in ["api", "worker"] {
+        let body =
+            json!({ "environment_id": env["id"], "name": name, "runtime": "systemd", "command": "python3 app.py" });
+        let (s, svc) = admin.post("/api/v1/services", body).await;
+        assert_eq!(s, StatusCode::CREATED, "{svc}");
+        let id = svc["id"].as_str().unwrap().to_owned();
+        let (s, key) = admin.post(&format!("/api/v1/services/{id}/log-keys"), json!({ "name": "app" })).await;
+        assert_eq!(s, StatusCode::CREATED, "{key}");
+        services.push((id, key));
+    }
+
+    let known = |key: &serde_json::Value| {
+        let (logs, token) = (h.app.state.telemetry_area.logs.clone(), key["token"].as_str().unwrap().to_owned());
+
+        async move { logs.key_for(&token).await.is_ok() }
+    };
+    let (gone, stays) = (&services[0], &services[1]);
+    assert!(known(&gone.1).await && known(&stays.1).await);
+
+    let (s, e) = admin.call(Method::DELETE, &format!("/api/v1/services/{}", gone.0), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{e}");
+    assert!(!known(&gone.1).await, "the key of the deleted service");
+    assert!(known(&stays.1).await, "the key of another service");
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM log_ingest_keys").fetch_one(h.app.state.store.pool()).await.unwrap();
+    assert_eq!(left, 1);
+}
+
 /// #13 inventory: keys expire by default, and admins can revoke anyone's.
 #[tokio::test]
 async fn api_keys_expire_by_default_and_admins_can_revoke_them() {

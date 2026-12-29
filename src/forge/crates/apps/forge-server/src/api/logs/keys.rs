@@ -36,6 +36,7 @@ pub async fn create_key(
     let app = app.ok_or_else(|| ApiError::not_found("service not found"))?;
     let Principal::User(user) = caller.principal();
     let created = state.logs.create_key(id, &body.name, Some(user)).await.map_err(logs_error)?;
+    state.analytics_maps.nudge();
     caller
         .audit(
             AUDIT_KEY_CREATE,
@@ -59,6 +60,7 @@ pub async fn revoke_key(
     let workspace =
         state.logs.services(Some(key.service_id)).await.map_err(logs_error)?.first().map(|a| a.workspace_id);
     state.logs.revoke_key(id).await.map_err(logs_error)?;
+    state.analytics_maps.nudge();
     caller
         .audit(
             AUDIT_KEY_REVOKE,

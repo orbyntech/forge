@@ -7,7 +7,7 @@ use super::fields::{self, Builtin};
 use super::lexer::Op;
 use super::moment::Moment;
 use super::time_text;
-use crate::log_level::{LogLevel, SENT_LEVEL};
+use crate::log_level::{LogLevel, SENT_LEVEL, is_spelling};
 
 const DAY_MS: i64 = 86_400_000;
 /// Whole numbers from here on are not all exact as `f64`, so they are compared as text.
@@ -265,11 +265,15 @@ fn exists(target: &Target) -> LogExpr {
 }
 
 /// Levels compare by severity: `@Level >= 'Warning'`. Another name is one of
-/// the application's own, which has no place in that order.
+/// the application's own, which has no place in that order. `Notice` and the
+/// like are both: `=` finds the name, the order takes the level it counts as.
 fn level(cmp: Cmp, l: &Literal) -> Result<LogExpr, FilterError> {
+    if cmp == Cmp::Eq && !is_spelling(&l.raw) {
+        return Ok(sent_level(any_case(Test::Equals(l.raw.clone()))));
+    }
+
     match LogLevel::parse_lenient(&l.raw) {
         Some(want) => Ok(LogExpr::Levels(LogLevel::ALL.into_iter().filter(|level| cmp.holds(level, &want)).collect())),
-        None if cmp == Cmp::Eq => Ok(sent_level(any_case(Test::Equals(l.raw.clone())))),
         None => {
             let names: Vec<&str> = LogLevel::ALL.iter().map(|level| level.as_str()).collect();
             let text =

@@ -12,7 +12,7 @@ use duckdb::Connection;
 use forge_core::analytics::{
     ContainerPoint, ContainerRowOut, ContainerSeries, NodePoint, ProcessUsage, Resolution, TopBy, group_series,
 };
-use forge_core::logs::{LogBucket, LogEvent, LogLevel, LogPage, LogQuery, LogSource, LogStream};
+use forge_core::logs::{LogBucket, LogEvent, LogLevel, LogPage, LogQuery, LogSource, LogStream, MAX_PAGE_EVENTS};
 use forge_core::{ServerId, Timestamp};
 
 use crate::Error;
@@ -160,7 +160,7 @@ pub fn query_logs(cat: &std::sync::Arc<Catalog>, c: &Connection, q: &LogQuery) -
         let _ = write!(wh, " AND (ts {op} {ts} OR (ts = {ts} AND id {op} {id}))");
     }
 
-    let limit = p.int(i64::from(q.limit.clamp(1, 1000)));
+    let limit = p.int(i64::from(q.limit.clamp(1, MAX_PAGE_EVENTS)));
     let sql = format!("SELECT {LOG_COLUMNS} FROM ({src}) WHERE {wh} ORDER BY ts {order}, id {order} LIMIT {limit}");
     let mut st = c.prepare(&sql)?;
     let rows = st.query_map(duckdb::params_from_iter(p.values()), log_event)?;

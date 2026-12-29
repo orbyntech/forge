@@ -12,6 +12,9 @@ use serde_json::{Map, Value};
 pub const SENT_LEVEL: &str = "@l";
 /// Longest level name kept.
 const MAX_NAME_CHARS: usize = 40;
+/// Syslog's levels between Forge's six: they count as one of the six, and
+/// keep their name because they say more than it does.
+const FINER: [&str; 4] = ["notice", "alert", "emergency", "emerg"];
 
 /// Severity, Serilog's names. Ordered from least to most severe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -75,19 +78,20 @@ impl FromStr for LogLevel {
     }
 }
 
-/// Reads the level an application sent. A name Forge does not know keeps its
-/// wording in `props` ([`SENT_LEVEL`]) and counts as the nearest level;
-/// `None` when nothing tells which that is.
+/// Whether `name` is only another spelling of one of the six levels, such as
+/// `WARN`, and not a level of its own, such as `Notice` or `Audit`.
+pub(crate) fn is_spelling(name: &str) -> bool {
+    LogLevel::parse_lenient(name).is_some() && !FINER.iter().any(|own| name.trim().eq_ignore_ascii_case(own))
+}
+
+/// Reads the level an application sent. A name that is not a spelling of the
+/// six keeps its wording in `props` ([`SENT_LEVEL`]) and counts as the
+/// nearest level; `None` when nothing tells which that is.
 pub(crate) fn sent(name: &str, props: &mut Map<String, Value>) -> Option<LogLevel> {
     let name = name.trim();
-
-    if let Some(level) = LogLevel::parse_lenient(name) {
-        return Some(level);
-    }
-
     keep_name(name, props);
 
-    nearest(name)
+    LogLevel::parse_lenient(name).or_else(|| nearest(name))
 }
 
 /// Keeps `name` when it is a level name of the application's own.
@@ -95,8 +99,18 @@ pub(crate) fn keep_name(name: &str, props: &mut Map<String, Value>) {
     let name = name.trim();
     let fits = !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS && !name.chars().any(char::is_control);
 
-    if fits && LogLevel::parse_lenient(name).is_none() {
+    if fits && !is_spelling(name) {
         props.insert(SENT_LEVEL.into(), Value::String(name.to_owned()));
+    }
+}
+
+/// [`keep_name`] for the level word in the prefix of a plain line, such as
+/// `2026-10-16 08:30:00 [notice]`.
+pub(crate) fn keep_prefix_name(prefix: &str, props: &mut Map<String, Value>) {
+    let mut words = prefix.rsplit(|c: char| !c.is_alphanumeric());
+
+    if let Some(word) = words.find(|w| LogLevel::parse_lenient(w).is_some()) {
+        keep_name(word, props);
     }
 }
 
@@ -137,10 +151,28 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_line_keeps_a_finer_level_too() {
+        let read = |line: &str| {
+            let (level, message, props) = crate::logs::plain_line(line);
+
+            (level, message, props.get(SENT_LEVEL).and_then(Value::as_str).map(str::to_owned))
+        };
+
+        let nginx = read("2026/10/16 08:30:00 [notice] 1#1: start worker");
+        assert_eq!(nginx, (Some(LogLevel::Information), "1#1: start worker".into(), Some("notice".into())));
+        let plain = read("2026-10-16 08:30:00 WARN disk is full");
+        assert_eq!(plain, (Some(LogLevel::Warning), "disk is full".into(), None));
+        assert_eq!(read("notice the gap").2, None, "a sentence");
+    }
+
+    #[test]
     fn a_name_of_the_applications_own_is_kept() {
         assert_eq!(read(" WARN "), (Some(LogLevel::Warning), None), "a known name needs no copy");
         assert_eq!(read("Audit"), (Some(LogLevel::Information), Some("Audit".into())));
         assert_eq!(read("SEVERE"), (Some(LogLevel::Error), Some("SEVERE".into())));
+        assert_eq!(read("Notice"), (Some(LogLevel::Information), Some("Notice".into())));
+        assert_eq!(read("ALERT"), (Some(LogLevel::Fatal), Some("ALERT".into())));
+        assert_eq!(read("Critical"), (Some(LogLevel::Fatal), None), "the usual word for Fatal");
         assert_eq!(read("Security"), (None, Some("Security".into())));
         assert_eq!(read("35"), (Some(LogLevel::Information), Some("35".into())));
         assert_eq!(read("  "), (None, None));

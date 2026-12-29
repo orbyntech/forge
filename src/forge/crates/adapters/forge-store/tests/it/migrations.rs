@@ -169,8 +169,33 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // grants, D-333); 0030 and 0031 add columns only (command history,
     // access windows); 0032 adds 4 tables and 5 indexes (command rules,
     // requests, decisions and break-glass, D-336); 0033 adds 1 table and 1
-    // index (terminal recordings, D-337).
+    // index (terminal recordings, D-337); 0034 only deletes rows.
     assert_eq!(objects, 200, "tables and indexes after all migrations");
+}
+
+/// Migration 0034 removes the log keys whose service is gone, and no other.
+#[tokio::test]
+async fn log_keys_without_a_service_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forge.db");
+    let old = Store::open_sqlite_until(&path, 33).await.unwrap();
+
+    // Bare rows: no workspace or environment behind the service.
+    sqlx::query("PRAGMA foreign_keys = OFF").execute(old.pool()).await.unwrap();
+
+    for sql in [
+        "INSERT INTO services (id, workspace_id, environment_id, name, runtime, spec, env, created_by, created_at, updated_at)
+         VALUES ('svc-1', 'ws-1', 'env-1', 'api', 'container', '{}', '[]', 'user:u1', 5, 5)",
+        "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_at)
+         VALUES ('k1', 'svc-1', 'kept', 'flk_1', 'h1', 5), ('k2', 'svc-gone', 'left', 'flk_2', 'h2', 5)",
+    ] {
+        sqlx::query(sql).execute(old.pool()).await.unwrap();
+    }
+
+    old.pool().close().await;
+    let new = Store::open_sqlite(&path).await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar("SELECT id FROM log_ingest_keys").fetch_all(new.pool()).await.unwrap();
+    assert_eq!(left, ["k1"]);
 }
 
 /// `object_store_adoptions` columns the test reads.

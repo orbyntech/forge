@@ -128,13 +128,10 @@ pub async fn histogram(
     Ok(Json(state.analytics.log_histogram(&query).await?))
 }
 
-/// Events read for [`properties`].
-const PROPERTIES_SAMPLE: u32 = 500;
-
 /// The properties of recent events.
 #[derive(Debug, Serialize)]
 pub struct LogPropertiesView {
-    /// The newest events that were read for this.
+    /// The events that were read for this.
     pub events: usize,
     /// Level names of the applications' own, most frequent first.
     pub levels: Vec<ValueCount>,
@@ -142,17 +139,17 @@ pub struct LogPropertiesView {
     pub properties: Vec<PropertyFacet>,
 }
 
-/// `GET /api/v1/logs/properties`: which properties the newest matching
-/// events have, for suggestions while typing. It takes the filters of
+/// `GET /api/v1/logs/properties`: which properties recent matching events of
+/// every service have, for suggestions while typing. It takes the filters of
 /// `GET /logs`, ignores the search text, and reads what that would show.
 pub async fn properties(
     State(state): State<TelemetryState>,
     caller: Caller,
     Query(mut q): Query<LogsQuery>,
 ) -> ApiResult<Json<LogPropertiesView>> {
-    (q.q, q.limit) = (None, Some(PROPERTIES_SAMPLE));
+    q.q = None;
     let (query, _) = build_query(&state, &caller, &q).await?;
-    let events = state.analytics.query_logs(&query).await?;
+    let events = forge_telemetry::log_properties::sample(state.analytics.as_ref(), query).await?;
 
     let (levels, properties): (Vec<_>, Vec<_>) = facets(&events).into_iter().partition(|f| f.name == SENT_LEVEL);
     let levels = levels.into_iter().flat_map(|f| f.values).collect();

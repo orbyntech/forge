@@ -46,8 +46,20 @@ fn free_text_finds_words_in_any_order_and_quoted_phrases() {
 
 #[test]
 fn text_that_only_looks_odd_never_fails() {
-    for q in ["can't open", "a -> b", "failed (", "\"timed ou", "x => y", "a, b", "http://x/y?a=b", "5 > 3", "50%", ")"]
-    {
+    for q in [
+        "can't open",
+        "a -> b",
+        "failed (",
+        "\"timed ou",
+        "x => y",
+        "a == > b",
+        "== done",
+        "a, b",
+        "http://x/y?a=b",
+        "5 > 3",
+        "50%",
+        ")",
+    ] {
         assert!(parse(q, UTC).is_ok(), "{q}");
     }
 
@@ -182,6 +194,28 @@ fn an_applications_own_level_name_is_found() {
     assert!(run(&format!("@Level = '{}'", e.level), &e), "it still has one of the six levels");
 }
 
+/// `Notice` counts as Information, but asking for it finds only that name.
+#[test]
+fn a_finer_level_is_found_by_its_name() {
+    let notice = parse_batch(
+        r#"{"@m":"rotated","@l":"Notice"}"#,
+        IngestContext { service_id: ServiceId::new(), server_id: None, node_ts: None, now: Timestamp(0) },
+    )
+    .unwrap()
+    .remove(0);
+    let run = |q: &str| parse(q, UTC).unwrap().unwrap().matches(&notice);
+
+    for q in ["@Level = 'notice'", "@Level = 'Information'", "@Level >= 'Notice'", "@Level LIKE 'not%'"] {
+        assert!(run(q), "{q}");
+    }
+
+    for q in ["@Level != 'Notice'", "@Level = 'Alert'", "@Level > 'Notice'"] {
+        assert!(!run(q), "{q}");
+    }
+
+    check(&["@Level != 'Alert'"], &["@Level = 'Alert'", "@Level = 'Notice'"]);
+}
+
 #[test]
 fn an_events_own_property_wins_over_the_built_in_name() {
     let mut e = event();
@@ -251,6 +285,10 @@ fn mistakes_name_their_place() {
         ("a AND ()", 8, "expected a condition"),
         ("Status BETWEEN 1 OR 2", 18, "second value"),
         ("a/b = 1 AND c = 2", 1, "double quotes"),
+        ("Status >== 500", 8, "`>==` is not an operator"),
+        ("Status===500", 7, "`===` is not an operator"),
+        ("Status => 500", 8, "`=>` is not an operator"),
+        ("a = 1 AND Status !== 5", 18, "`!==` is not an operator"),
     ] {
         let e = parse(q, UTC).expect_err(q);
         assert_eq!(e.position, at, "{q}: {e}");

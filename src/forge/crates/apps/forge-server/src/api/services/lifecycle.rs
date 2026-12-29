@@ -125,6 +125,9 @@ pub async fn delete(
     }
 
     state.store.delete_service(id).await?;
+
+    // Its log keys are gone: the nodes and the worker stop taking them now.
+    state.analytics_maps.nudge();
     state.health.health_secrets.forget(id);
 
     if let Err(e) = state.deploy.forget_strategy(id).await {

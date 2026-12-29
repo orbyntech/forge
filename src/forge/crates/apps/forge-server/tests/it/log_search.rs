@@ -163,7 +163,7 @@ async fn exports(admin: &Client, reader: &Client, ids: &[String]) {
     let csv = csv.as_str().unwrap_or_else(|| panic!("{csv}"));
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 3, "{csv}");
-    assert_eq!(lines[0], forge_telemetry::log_export::CSV_HEADER);
+    assert_eq!(lines[0], format!("\u{feff}{}", forge_telemetry::log_export::CSV_HEADER));
     assert!(lines[1..].iter().any(|l| l.starts_with("2026-10-16 09:00:00.000,Security,shop,staging,api,")), "{csv}");
 
     let path = "/api/v1/logs/export?format=ndjson";

@@ -956,7 +956,7 @@ impl AnalyticsStore for ClickHouse {
             params.push(("cid".into(), c.id.to_string()));
         }
 
-        params.push(("limit".into(), q.limit.clamp(1, 1000).to_string()));
+        params.push(("limit".into(), q.limit.clamp(1, forge_core::logs::MAX_PAGE_EVENTS).to_string()));
 
         // `order` is one of two fixed words.
         let sql = format!(

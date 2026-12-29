@@ -12,6 +12,7 @@ pub mod container_telemetry;
 pub mod fleet;
 pub mod log_export;
 pub mod log_places;
+pub mod log_properties;
 pub mod log_signals;
 pub mod log_values;
 pub mod log_view;

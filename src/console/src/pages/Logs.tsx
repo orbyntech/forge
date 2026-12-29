@@ -158,7 +158,7 @@ export function Logs() {
               Suggestions come from recent events. Names with an <code>@</code>, such as <code>@Level</code> or <code>@Service</code>, are the same for every event.
             </p>
             <p>
-              Click a level to filter, a bar of the chart to zoom in, or <b>= filter</b> and <b>≠ hide</b> on a value of an event. <b>Live</b> keeps loading new events.
+              Click a level to filter, a bar of the chart to zoom in (or drag over several), or <b>= filter</b> and <b>≠ hide</b> on a value of an event. <b>Live</b> keeps loading new events.
             </p>
           </>
         }
@@ -206,7 +206,7 @@ export function Logs() {
               </button>
               <ExportMenu filter={filter} disabled={mistake ? "The search could not be read" : !rows.length ? "No events to export" : undefined} />
             </div>
-            <SearchEditor key={filter.q ?? ""} value={filter.q ?? ""} filter={filter} builtinValues={builtinValues} loading={events.isFetching} error={mistake} onRun={run} />
+            <SearchEditor value={filter.q ?? ""} filter={filter} builtinValues={builtinValues} loading={events.isFetching} error={mistake} onRun={run} />
             <LogSignals filter={filter} onApply={(f) => setFilter({ ...f, ...keepTime })} />
           </div>
           <div className="seq-hist" hidden={!!mistake}>
