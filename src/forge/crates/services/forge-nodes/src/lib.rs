@@ -27,6 +27,7 @@ pub mod node_fit;
 pub mod node_logins;
 pub mod node_rpc;
 pub mod onboarding;
+pub mod package_states;
 pub mod package_updates;
 pub mod package_versions;
 pub mod packages;

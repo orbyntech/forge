@@ -56,6 +56,7 @@ pub mod remote;
 pub mod remote_requests;
 pub mod remote_rules;
 pub mod reserved_ports;
+pub mod service_copies;
 pub mod service_traffic;
 pub mod shown_time;
 pub mod sign_in;

@@ -53,28 +53,10 @@ pub(super) async fn heartbeat(
     // the agent changes version (facts.rs).
     state.facts_collector().maybe_collect(server.id, server.agent_version != hb.agent_version);
 
-    // Compose containers that changed since the last push: stored rows and
-    // names follow them between deploys (D-172).
-    if let Some(st) = &hb.stack_states {
-        let (state, id, json) = (state.clone(), server.id, st.states_json.clone());
-        tokio::spawn(async move {
-            let ports = forge_stacks::stack_states::StatePorts {
-                stacks: &state.store,
-                tenancy: &state.store,
-                clock: state.clock.as_ref(),
-            };
-
-            if forge_stacks::stack_states::ingest(ports, id, &json).await {
-                state.nodes.names.poke();
-            }
-        });
-    }
-
-    // Native service containers that changed since the last push: the
-    // reconciler records their state and drift (D-177).
-    if let Some(st) = &hb.app_states {
-        let (reconciler, id, json, names) = (state.reconciler.clone(), server.id, st.states_json.clone(), st.names);
-        tokio::spawn(async move { reconciler.observe_node(id, &json, names).await });
+    // What runs on the node: containers and the services of packages.
+    if let Some(seen) = super::states::ReportedStates::take(&mut hb) {
+        let (state, id) = (state.clone(), server.id);
+        tokio::spawn(async move { super::states::record(&state, id, seen).await });
     }
 
     // Containers that ended by themselves, for the console's live events (D-324).
@@ -90,7 +72,7 @@ pub(super) async fn heartbeat(
         tokio::spawn(async move { log.received(id, commands).await });
     }
 
-    // Adopted systemd units: their state, and checks for new ones (D-298).
+    // Systemd units: their state, and checks for newly adopted ones (D-298).
     if let Some(units) = &hb.unit_states {
         let (ingest, id, units) = (state.health_area.ingest.clone(), server.id, units.clone());
         tokio::spawn(async move { ingest.observe_units(id, &units).await });
@@ -163,6 +145,7 @@ pub(super) async fn heartbeat(
 
     let renew = peer.0.as_ref().is_some_and(|p| forge_pki::renewal_due(p.not_before, p.not_after, now));
     let container_telemetry = container_telemetry_config(&state, server.id).await;
+    let watched_packages = state.nodes.package_states.watched(server.id).await;
 
     proto(&HeartbeatResponse {
         commands,
@@ -172,6 +155,7 @@ pub(super) async fn heartbeat(
         container_logs_ack,
         analytics: analytics_config(&state, server.id),
         server_keys: Some(state.agent_keys.announcement(&server.id.to_string(), state.clock.now())),
+        watched_packages,
     })
 }
 

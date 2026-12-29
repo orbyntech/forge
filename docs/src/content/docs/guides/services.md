@@ -832,6 +832,8 @@ or with `x-forge.console` in a
 | --- | --- |
 | `running` | The node last reported the service or container as running |
 | `stopped` | The node reported it stopped (inactive or exited) |
+| `completed` | A one-off task of a compose stack ended without an error |
+| `missing` | The node no longer has a container for this compose service |
 | `failed` | The service failed, or its last deployment failed. Hover for the error |
 | `node offline` | The node's agent is offline, so Forge cannot tell. Hover for the last reported state |
 | `deploying`, `starting`, … | A job is running on that node |

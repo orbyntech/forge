@@ -628,7 +628,11 @@ Apps outside the fleet still post to `POST /api/events/raw` on
 See D-142.
 
 **Service reconciler.** Agents push the state of each native service
-container (label `forge.app`) in `Heartbeat.app_states` when it changes.
+container (label `forge.app`) in `Heartbeat.app_states` when it changes and
+every minute, and compose containers, systemd units and package services the
+same way. A state nobody repeated for 5 minutes is unknown to alert rules; the
+default health check of adopted containers and compose services comes from
+these lists (D-352).
 `forge-server` records it on the instance and marks it `drifted` when no
 container runs the release of the last deploy. Every 15 s the
 `ServiceReconciler` (`src/forge/crates/apps/forge-server/src/reconcile.rs`, ports only)

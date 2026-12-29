@@ -118,6 +118,28 @@ impl InstallationRepository for Store {
         tx.commit().await.map_err(db_err)
     }
 
+    async fn observe_installations(
+        &self,
+        server: ServerId,
+        states: &[(InstallationId, String)],
+        at: Timestamp,
+    ) -> DomainResult<()> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        for (id, state) in states {
+            sqlx::query("UPDATE installations SET state = $1, updated_at = $2 WHERE id = $3 AND server_id = $4")
+                .bind(state)
+                .bind(at.0)
+                .bind(id.to_string())
+                .bind(server.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+
+        tx.commit().await.map_err(db_err)
+    }
+
     async fn put_releases(&self, product: &str, releases: &[PackageRelease]) -> DomainResult<()> {
         let mut tx = self.pool().begin().await.map_err(db_err)?;
         sqlx::query("DELETE FROM package_releases WHERE product = $1")

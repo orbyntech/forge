@@ -4,7 +4,7 @@
  * with health and rollout rolled up. No React, no I/O.
  */
 import type { Project, Service, ServiceInstance, Environment, Server } from "../api/types";
-import { RUNNING_STATES, liveState, type LiveState } from "../components/InstanceState";
+import { RUNNING_STATES, isUp, liveState, type LiveState } from "../components/InstanceState";
 import { copyNameOf } from "../components/service-editor/sections";
 import { busyStatus, podsOf, servingInstance, type Pod } from "./pods";
 import { shortId } from "./shortId";
@@ -73,7 +73,9 @@ const UNASSIGNED_KEY = "project:unassigned";
  * decide when they have evidence, otherwise the reported state.
  */
 function placementHealth(i: ServiceInstance, check?: CheckStatus, live: LiveState = liveState(i, undefined)): RunHealth {
-  if (live.kind === "stopped" || live.kind === "not-deployed") return "stopped";
+  if (live.kind === "stopped") return i.state === "missing" ? "bad" : "stopped";
+  if (live.kind === "not-deployed") return "stopped";
+  if (live.kind === "completed") return "ok";
   if (live.kind === "failed") return "bad";
   if (live.kind === "node-offline") return "unknown";
   if (check === "healthy") return "ok";
@@ -181,7 +183,7 @@ export function replicaProblems(placements: readonly TreePlacement[]): ReplicaPr
   for (const p of placements) {
     const i = p.instance;
     if (i.role !== "active" || i.desired === "stopped" || i.status === "pending" || p.live.kind === "changing") continue;
-    if (p.live.kind !== "running") out.down.push({ node: p.nodeName, label: p.live.label });
+    if (!isUp(p.live)) out.down.push({ node: p.nodeName, label: p.live.label });
     else if (p.check === "degraded" || p.check === "unhealthy") out.failing.push({ node: p.nodeName, check: p.check });
   }
   return out;

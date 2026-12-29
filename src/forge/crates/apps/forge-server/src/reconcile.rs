@@ -80,8 +80,7 @@ pub const AUDIT_RECOVERED: &str = "service.reconcile.recovered";
 /// Audit: an action was needed but there is no one to act as.
 pub const AUDIT_REFUSED: &str = "service.reconcile.refused";
 
-/// Instance state when the node reports no container for it.
-pub const STATE_MISSING: &str = "missing";
+pub use forge_core::service_copies::STATE_MISSING;
 
 /// What the reconciler does with one instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -953,6 +952,7 @@ mod tests {
             exit_code: None,
             container_id: "c".into(),
             name: None,
+            health: String::new(),
         };
 
         let seen = observe(&[row("3", "exited"), row("4", "running")], "prod/web", Some("3"));
@@ -978,6 +978,7 @@ mod tests {
             exit_code: Some(0),
             container_id: "c".into(),
             name: name.map(str::to_owned),
+            health: String::new(),
         };
 
         let seen =
@@ -1009,6 +1010,7 @@ mod tests {
             exit_code: None,
             container_id: id.into(),
             name: Some(name.into()),
+            health: String::new(),
         };
 
         // Renamed: still the same container.

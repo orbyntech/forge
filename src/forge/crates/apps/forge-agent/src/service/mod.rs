@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::error::{AgentError, AgentResult};
 
+pub mod packages;
 #[cfg(target_os = "linux")]
 mod systemd;
 #[cfg(windows)]

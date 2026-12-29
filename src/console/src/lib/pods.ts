@@ -75,7 +75,7 @@ function servingLook(i: ServiceInstance, live: LiveState, check: CheckStatus | u
     case "changing":
       return { tone: "warn", busy: true, state: live.label, why: live.why };
     case "stopped":
-      return i.desired === "stopped" ? look("off", "stopped", "Stopped on purpose") : look("bad", "stopped");
+      return i.desired === "stopped" ? look("off", "stopped", "Stopped on purpose") : look("bad", live.label);
     case "failed":
       return look("bad", "failed");
     default:

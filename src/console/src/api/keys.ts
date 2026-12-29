@@ -74,5 +74,6 @@ export const keys = {
   alarmAll: ["alarm"] as const,
   alarm: (id: string | null) => ["alarm", id] as const,
   alertRules: ["alert-rules"] as const,
+  alertRule: (id: string) => ["alert-rules", id] as const,
   serviceAccounts: ["service-accounts"] as const,
 };

@@ -81,6 +81,10 @@ service after adoption if the container uses one.
   its original name.
 - The service reconciler leaves an adopted service alone. It is not
   restarted or moved to another node.
+- The node reports the container's state when it changes and every minute, and
+  Forge's default health check reads it from there. The container is not touched
+  for it. If someone stops or removes the container, the service shows it, and
+  your [alert rules](/docs/guides/alerts/) see it.
 - The first deploy stops the adopted container and creates the normal
   `forge-app-<environment>-<service>` container. Once the new container
   runs, Forge removes the old one. If the new container fails to start,
@@ -161,7 +165,7 @@ Forge only reads the unit's state when you adopt it. Afterwards:
 - The default health check reads the unit's state, plus a TCP connect to
   the listen port when you give one. It starts within a minute of the
   adoption, and you can add your own [health checks](/docs/concepts/health-checks/).
-- The node reports when the unit's state changes. A unit someone stops on the
+- The node reports the unit's state when it changes and every minute. A unit someone stops on the
   node shows `inactive` and raises the **Instance failed** and **Liveness
   failing** [alerts](/docs/guides/alerts/), if you have those rules. A unit
   you stop from Forge raises only the liveness alert.

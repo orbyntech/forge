@@ -59,7 +59,8 @@ fn the_rule_view_matches_the_patched_rule() {
     for condition in [Some("> 85 for 30 min".to_owned()), None] {
         let mut expected = serde_json::to_value(&rule).expect("serialise");
         expected["condition"] = json!(condition);
-        let view = RuleView { rule: rule.clone(), condition };
+        expected["coverage"] = json!(null);
+        let view = RuleView { rule: rule.clone(), condition, coverage: None };
 
         assert_eq!(serde_json::to_value(&view).expect("serialise"), expected);
     }

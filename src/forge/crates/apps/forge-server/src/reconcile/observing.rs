@@ -2,11 +2,12 @@
 //! instances: state, exit code and drift.
 
 use forge_core::ports::{InstanceObservation, StatusSwap};
-use forge_core::{DomainResult, ServerId};
+use forge_core::service_copies::{STATE_MISSING, ServiceCopies, ServiceCopy};
+use forge_core::{DomainResult, ServerId, ServiceId};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{STATE_MISSING, ServiceReconciler, swarm_managed};
+use super::{ServiceReconciler, swarm_managed};
 
 /// One container row an agent pushes (`Heartbeat.app_states`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -23,6 +24,9 @@ pub struct AppStateRow {
     pub exit_code: Option<i64>,
     #[serde(default)]
     pub container_id: String,
+    /// The image's `HEALTHCHECK` result; empty without one and from older agents.
+    #[serde(default)]
+    pub health: String,
     /// The container's name. Newer agents send it on every row, including
     /// containers without `forge.app`, so an adopted service (D-180) is
     /// followed by name. `None` from older agents.
@@ -65,6 +69,24 @@ pub fn adopted_row(
     })
 }
 
+/// The container of an adopted service for Forge's default check: such a
+/// service was never deployed, so its node has no check of its own (D-352).
+fn adopted_copies(service: ServiceId, rows: &[AppStateRow], id: Option<&str>) -> ServiceCopies {
+    let copies = rows
+        .iter()
+        .filter(|r| id.is_some_and(|i| r.container_id == i))
+        .map(|r| ServiceCopy {
+            name: r.name.clone().unwrap_or_else(|| r.container_id.clone()),
+            container_id: r.container_id.clone(),
+            state: r.state.clone(),
+            exit_code: r.exit_code,
+            health: r.health.clone(),
+        })
+        .collect();
+
+    ServiceCopies { service, copies, one_off: false }
+}
+
 /// What a push says about one instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observed {
@@ -101,20 +123,32 @@ pub fn observe(rows: &[AppStateRow], label: &str, deployed_release: Option<&str>
 
 impl ServiceReconciler {
     /// Records one node's push of its service containers: each instance's
-    /// state and exit code, and drift. Never fails the heartbeat.
-    pub async fn observe_node(&self, server: ServerId, states_json: &str, names: bool) {
+    /// state and exit code, and drift. Returns the containers of adopted
+    /// services, for their default check. Never fails the heartbeat.
+    pub async fn observe_node(&self, server: ServerId, states_json: &str, names: bool) -> Vec<ServiceCopies> {
         let rows: Vec<AppStateRow> = match serde_json::from_str(states_json) {
             Ok(r) => r,
-            Err(e) => return tracing::debug!(%server, error = %e, "malformed service container states"),
+            Err(e) => {
+                tracing::debug!(%server, error = %e, "malformed service container states");
+                return Vec::new();
+            }
         };
 
-        if let Err(e) = self.apply_observation(server, &rows, names).await {
+        self.apply_observation(server, &rows, names).await.unwrap_or_else(|e| {
             tracing::warn!(%server, error = %e, "recording service container states failed");
-        }
+            Vec::new()
+        })
     }
 
-    async fn apply_observation(&self, server: ServerId, rows: &[AppStateRow], names: bool) -> DomainResult<()> {
+    async fn apply_observation(
+        &self,
+        server: ServerId,
+        rows: &[AppStateRow],
+        names: bool,
+    ) -> DomainResult<Vec<ServiceCopies>> {
         let now = self.clock.now();
+        let mut reports = Vec::new();
+        let mut adopted = Vec::new();
 
         for app in self.services.list_server_services(server).await? {
             if app.runtime != forge_core::model::Runtime::Container || swarm_managed(&app) {
@@ -129,6 +163,8 @@ impl ServiceReconciler {
                     continue;
                 };
 
+                adopted.push(adopted_copies(app.id, rows, cid.as_deref()));
+
                 // A new id under the adopted name is a replaced container
                 // (recreated by hand or by Compose): followed from now on.
                 if let Some(cid) = cid.filter(|c| app.adopted_id.as_deref() != Some(c.as_str())) {
@@ -140,7 +176,7 @@ impl ServiceReconciler {
                 }
 
                 let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
-                self.services.observe_instance(app.id, server, &report).await?;
+                reports.push((app.id, report));
 
                 continue;
             }
@@ -150,7 +186,7 @@ impl ServiceReconciler {
             let env = app.spec.get("environment").and_then(Value::as_str).unwrap_or_default();
             let seen = observe(rows, &format!("{env}/{}", app.name), i.deployed_release.as_deref());
             let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
-            self.services.observe_instance(app.id, server, &report).await?;
+            reports.push((app.id, report));
 
             let swap = match (seen.drifted, &i.status) {
                 (Some(true), forge_core::model::InstanceStatus::Deployed) => {
@@ -168,6 +204,8 @@ impl ServiceReconciler {
             }
         }
 
-        Ok(())
+        self.services.observe_instances(server, &reports).await?;
+
+        Ok(adopted)
     }
 }

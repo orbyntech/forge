@@ -100,6 +100,7 @@ mod server_settings;
 mod servers;
 mod service_account_delete;
 mod service_adopt;
+mod service_alerts;
 mod service_files;
 mod service_places;
 mod service_registry_auth;

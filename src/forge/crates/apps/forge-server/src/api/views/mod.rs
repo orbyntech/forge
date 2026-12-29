@@ -46,6 +46,9 @@ pub struct RuleView {
     #[serde(flatten)]
     pub rule: AlertRule,
     pub condition: Option<String>,
+    /// How many of the rule's resources have current data; `null` for a rule
+    /// about events.
+    pub coverage: Option<forge_alerts::coverage::Coverage>,
 }
 
 #[cfg(test)]

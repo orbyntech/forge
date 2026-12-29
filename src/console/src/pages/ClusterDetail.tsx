@@ -24,7 +24,7 @@ import { UpgradeAgents } from "../components/cluster/UpgradeAgents";
 import { Boundary } from "../components/Boundary";
 import { ModeBadge, schedulerOf } from "../components/infra/parts";
 import { PinToggle } from "../components/Pins";
-import { liveState } from "../components/InstanceState";
+import { isUp, liveState } from "../components/InstanceState";
 import { ConvertDialog } from "../components/swarm/ConvertDialog";
 import { ErrorNote, Skeleton, bytes } from "../components/ui";
 import { Card, FEmpty, Hint, Kpi, PageHead, TabBar, type TabDef } from "../components/ui/forge";
@@ -87,7 +87,7 @@ export function ClusterDetail() {
   const svcRun = services.map((s) => {
     const list = Array.isArray(s.instances) ? s.instances : [];
     if (!list.length) return "none";
-    return list.every((i) => liveState(i, allNodes.find((n) => n.id === i.server_id)).kind === "running") ? "ok" : "other";
+    return list.every((i) => isUp(liveState(i, allNodes.find((n) => n.id === i.server_id)))) ? "ok" : "other";
   });
 
   const tabs: TabDef<Tab>[] = [

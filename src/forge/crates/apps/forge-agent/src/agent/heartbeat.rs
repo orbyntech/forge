@@ -20,14 +20,17 @@ impl Agent {
         let results: Vec<CommandResult> = std::mem::take(&mut self.pending_results);
         let containers = self.poll_containers().await;
 
-        let (stack_states, app_states) = if self.container_check_due() {
-            (self.poll_stack_states().await, self.poll_app_states().await)
+        let (stack_states, app_states, package_states) = if self.container_check_due() {
+            let packages = crate::service::packages::poll(&self.watched_packages, self.package_push).await;
+
+            (self.poll_stack_states().await, self.poll_app_states().await, packages)
         } else {
-            (None, None)
+            (None, None, None)
         };
 
         let (stack_states, stack_hash) = stack_states.unzip();
         let (app_states, app_hash) = app_states.unzip();
+        let (package_states, package_hash) = package_states.unzip();
         let container_exits = self.poll_container_exits().await;
         let last_exit = container_exits.last().map(|e| e.at_ms);
         let session_commands = self.poll_session_commands().await;
@@ -71,6 +74,7 @@ impl Agent {
             unit_states,
             container_exits,
             session_commands,
+            package_states,
         };
 
         let body = match self.link.request(http::Method::POST, paths::HEARTBEAT, hb.encode_to_vec()).await {
@@ -107,9 +111,17 @@ impl Agent {
             self.unit_push = Some((h, sent_at));
         }
 
+        if let Some(h) = package_hash {
+            self.package_push = Some((h, sent_at));
+        }
+
         let resp = HeartbeatResponse::decode(body.as_slice())?;
         if let Some(c) = &resp.container_telemetry {
             self.containers = Some(c.clone());
+        }
+
+        if let Some(w) = &resp.watched_packages {
+            self.watched_packages.clone_from(&w.packages);
         }
 
         if let Some(signed) = &resp.server_keys {
@@ -173,8 +185,8 @@ impl Agent {
     }
 
     /// The compose container rows to push with this heartbeat and their
-    /// hash, when they changed since the last delivered push and the gap
-    /// has passed. The caller records the hash once the heartbeat succeeds.
+    /// hash, when they changed since the last delivered push or that push is
+    /// a minute old. The caller records the hash once the heartbeat succeeds.
     async fn poll_stack_states(&mut self) -> Option<(forge_proto::messages::StackStates, u64)> {
         let (states_json, h) = poll_states(crate::helper::HelperRequest::StackStates {}, self.stack_push).await?;
 
@@ -278,7 +290,7 @@ fn current_rss() -> u64 {
 
 /// Asks the helper for container rows (`req`) and returns them with their
 /// hash when they changed since `last` (hash, when pushed) and the push gap
-/// has passed. `None` without a helper, or when it cannot answer.
+/// has passed, or when `last` is due to be said again. `None` without a helper, or when it cannot answer.
 async fn poll_states(req: crate::helper::HelperRequest, last: (u64, Option<Instant>)) -> Option<(String, u64)> {
     if cfg!(not(unix)) || !tokio::fs::try_exists(crate::helper::SOCKET).await.unwrap_or(false) {
         return None;
@@ -299,11 +311,7 @@ async fn poll_states(req: crate::helper::HelperRequest, last: (u64, Option<Insta
     let h =
         states_json.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
 
-    if h == last.0 {
-        return None;
-    }
-
-    Some((states_json, h))
+    crate::health::units::due(last.1.map(|at| (last.0, at)), h).then_some((states_json, h))
 }
 
 #[cfg(test)]

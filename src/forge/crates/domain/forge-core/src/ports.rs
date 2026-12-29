@@ -688,6 +688,18 @@ pub trait ServiceRepository: Send + Sync + std::fmt::Debug {
         let _ = (app, server, observed);
         Err(crate::error::DomainError::Internal("instance reports are not supported by this store".into()))
     }
+    /// [`Self::observe_instance`] for many services of one node, together.
+    async fn observe_instances(
+        &self,
+        server: ServerId,
+        observed: &[(ServiceId, InstanceObservation)],
+    ) -> DomainResult<()> {
+        for (app, seen) in observed {
+            self.observe_instance(*app, server, seen).await?;
+        }
+
+        Ok(())
+    }
     /// Sets an instance's status to `to` only while it is still `from`
     /// (D-177), so a background change never overwrites a job's. `false`
     /// when it was not `from`.
@@ -754,6 +766,14 @@ pub trait InstallationRepository: Send + Sync + std::fmt::Debug {
     ) -> DomainResult<Option<Installation>>;
     async fn list_installations(&self, server: Option<ServerId>) -> DomainResult<Vec<Installation>>;
     async fn delete_installation(&self, id: InstallationId) -> DomainResult<()>;
+    /// Records the service states a node reported for its installations
+    /// (D-352), and nothing else of them. Ids of other nodes are ignored.
+    async fn observe_installations(
+        &self,
+        server: ServerId,
+        states: &[(InstallationId, String)],
+        at: Timestamp,
+    ) -> DomainResult<()>;
     /// Replaces the stored release lines of one product.
     async fn put_releases(&self, product: &str, releases: &[PackageRelease]) -> DomainResult<()>;
     async fn list_releases(&self) -> DomainResult<Vec<PackageRelease>>;

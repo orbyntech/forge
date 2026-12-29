@@ -16,6 +16,7 @@
 pub mod alarms;
 pub mod alerting;
 pub mod catalog;
+pub mod coverage;
 pub mod notify;
 pub mod notify_mail;
 pub mod notifying;

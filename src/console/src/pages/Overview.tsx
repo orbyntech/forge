@@ -12,7 +12,7 @@ import type { Cluster, Project, Server as Node, Service } from "../api/types";
 import { type DeployBucket, feedDeployActive, projectColor, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import { RecentDeployments } from "../components/deploy/RecentDeployments";
-import { liveState } from "../components/InstanceState";
+import { isUp, liveState } from "../components/InstanceState";
 import { MiniArea, MiniBars, type MiniPoint, dayLabel, hourLabel } from "../components/charts/Mini";
 import { Skeleton } from "../components/ui";
 import { PackageUpdatesCard } from "../components/updates/PackageUpdatesCard";
@@ -29,9 +29,9 @@ function greeting(): string {
   return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** A service is running when at least one active placement runs. */
+/** A service is running when at least one active placement runs, or finished its one-off task. */
 function serviceRunning(s: Service, nodes: Map<string, Node>): boolean {
-  return (Array.isArray(s.instances) ? s.instances : []).some((i) => i.role !== "standby" && liveState(i, nodes.get(i.server_id)).kind === "running");
+  return (Array.isArray(s.instances) ? s.instances : []).some((i) => i.role !== "standby" && isUp(liveState(i, nodes.get(i.server_id))));
 }
 
 /** Points of a metrics series; null where no node reported. */

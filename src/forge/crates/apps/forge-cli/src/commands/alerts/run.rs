@@ -4,7 +4,7 @@ use clap::Subcommand;
 use forge_api_types::alert::NoteInput;
 use serde_json::{Value, json};
 
-use super::{notify, silences, templates};
+use super::{coverage, notify, silences, templates};
 use crate::encode::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
@@ -393,7 +393,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
         }
         AlertsCmd::Rule { id } => {
             let v = api.get(&format!("/api/v1/alert-rules/{}", enc(&id))).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::Subjects { workspace } => {
             let path = match workspace {
@@ -446,12 +446,12 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             };
 
             let v = api.post("/api/v1/alert-rules", &body).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::UpdateRule { id, file } => {
             let body = read_json(&file)?;
             let v = api.call(reqwest::Method::PUT, &format!("/api/v1/alert-rules/{}", enc(&id)), Some(&body)).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::DeleteRule { id, yes } => {
             confirm_delete(
