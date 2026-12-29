@@ -11,6 +11,7 @@
 //! size; a row that does not parse is skipped and counted, so one bad row
 //! never blocks a node's spool.
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 
 use forge_core::analytics::{ContainerMinute, NodeMinute, NodeProcessMinute};
@@ -45,6 +46,9 @@ pub struct Imported {
     pub containers: Vec<ContainerMinute>,
     /// Rows skipped: unreadable, or an application key not valid here.
     pub skipped: u64,
+    /// The ingest keys (token hashes) the rows came with, and when each was
+    /// last used by the node's clock, never later than now.
+    pub key_uses: HashMap<String, Timestamp>,
 }
 
 impl Imported {
@@ -133,6 +137,9 @@ pub fn read(bytes: &[u8], node: ServerId, now: Timestamp, maps: &Indexed) -> Res
                     out.skipped += 1;
                     continue;
                 };
+
+                let used = Timestamp(l.ts.clamp(0, now.0));
+                out.key_uses.entry(l.key).and_modify(|at| *at = used.max(*at)).or_insert(used);
 
                 let cx =
                     IngestContext { service_id: service, server_id: Some(node), node_ts: Some(Timestamp(l.ts)), now };
@@ -255,7 +262,14 @@ pub(crate) mod tests {
     /// Maps where `svc` is placed on `node` and `key` writes for it.
     pub(crate) fn maps(node: ServerId, svc: ServiceId, key: &str) -> std::sync::Arc<Indexed> {
         let m = crate::maps::Maps::default();
-        m.replace(AnalyticsMaps {
+        m.replace(pushed(node, svc, key)).unwrap();
+
+        m.get()
+    }
+
+    /// The same maps, as forge-server pushes them.
+    pub(crate) fn pushed(node: ServerId, svc: ServiceId, key: &str) -> AnalyticsMaps {
+        AnalyticsMaps {
             active_nodes: vec![node],
             key_services: vec![KeyService {
                 token_hash: forge_secrets::crypto::sha256_hex(key.as_bytes()),
@@ -264,10 +278,7 @@ pub(crate) mod tests {
             app_keys: vec![AppKey { server_id: node, app: "prod/api".into(), service_id: svc }],
             placements: vec![Placement { service_id: svc, server_id: node, names: vec!["n1".into()] }],
             node_certs: vec![],
-        })
-        .unwrap();
-
-        m.get()
+        }
     }
 
     #[test]
@@ -285,6 +296,8 @@ pub(crate) mod tests {
         let got = read(&file(&other.to_string(), &rows), node, Timestamp(9), &m).unwrap();
         assert_eq!(got.logs.len(), 4);
         assert_eq!(got.skipped, 1, "the unknown key is not stored");
+        let key = forge_secrets::crypto::sha256_hex(b"k1");
+        assert_eq!(got.key_uses, HashMap::from([(key, Timestamp(5))]), "only the valid key counts as used");
         assert!(got.logs.iter().all(|e| e.server_id == Some(node)));
         assert_eq!(got.logs[0].service_id, Some(svc));
         let expected = forge_core::logs::container_event(

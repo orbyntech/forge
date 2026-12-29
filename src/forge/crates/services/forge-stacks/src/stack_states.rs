@@ -1,12 +1,15 @@
-//! Compose container states pushed by agents between deploys
-//! (D-172): each stack node's stored rows follow the
-//! node's containers, and names follow the rows.
+//! Compose container states pushed by agents between deploys (D-172): each
+//! stack node's stored rows follow the node's containers, and names follow
+//! the rows. So do the services registered from the stack (D-352): alerts,
+//! the service list and the service page read their state.
 
 use std::collections::{BTreeMap, HashMap};
 
-use forge_core::ports::TenancyRepository;
-use forge_core::stacks::StackRepository;
-use forge_core::{Clock, ServerId};
+use forge_core::model::{Service, ServiceRuntime};
+use forge_core::ports::{InstanceObservation, ServiceRepository, TenancyRepository};
+use forge_core::service_copies::{ServiceCopies, ServiceCopy};
+use forge_core::stacks::{Stack, StackRepository};
+use forge_core::{Clock, DomainResult, ServerId};
 use serde_json::{Value, json};
 
 /// What recording a push reads and writes.
@@ -14,6 +17,7 @@ use serde_json::{Value, json};
 pub struct StatePorts<'a> {
     pub stacks: &'a dyn StackRepository,
     pub tenancy: &'a dyn TenancyRepository,
+    pub services: &'a dyn ServiceRepository,
     pub clock: &'a dyn Clock,
 }
 
@@ -57,42 +61,51 @@ pub fn merge_rows(stored: &Value, pushed: &[Value]) -> Value {
     Value::Array(out)
 }
 
+/// What one push said.
+#[derive(Debug, Default)]
+pub struct Pushed {
+    /// A stored row changed: the caller pokes the names.
+    pub changed: bool,
+    /// The containers of every compose service on the node.
+    pub services: Vec<ServiceCopies>,
+}
+
 /// Applies one node's push. Stacks are matched by their label
-/// (`<environment slug>/<stack>`); unknown labels are ignored. Returns
-/// whether any row changed (the caller then pokes the names). Errors are
+/// (`<environment slug>/<stack>`); unknown labels are ignored. Errors are
 /// logged: a heartbeat never fails on it.
-pub async fn ingest(ports: StatePorts<'_>, server: ServerId, states_json: &str) -> bool {
+pub async fn ingest(ports: StatePorts<'_>, server: ServerId, states_json: &str) -> Pushed {
     let pushed: BTreeMap<String, Vec<Value>> = match serde_json::from_str(states_json) {
         Ok(p) => p,
         Err(e) => {
             tracing::debug!(%server, error = %e, "malformed stack states");
 
-            return false;
+            return Pushed::default();
         }
     };
 
     match apply(ports, server, &pushed).await {
-        Ok(changed) => changed,
+        Ok(seen) => seen,
         Err(e) => {
             tracing::warn!(%server, error = %e, "recording stack states failed");
 
-            false
+            Pushed::default()
         }
     }
 }
 
-async fn apply(
-    ports: StatePorts<'_>,
-    server: ServerId,
-    pushed: &BTreeMap<String, Vec<Value>>,
-) -> forge_core::DomainResult<bool> {
-    let mut changed = false;
+async fn apply(ports: StatePorts<'_>, server: ServerId, pushed: &BTreeMap<String, Vec<Value>>) -> DomainResult<Pushed> {
+    let mut seen = Pushed::default();
+    let mut services = ports.services.list_server_services(server).await?;
+    services.retain(|s| s.runtime == ServiceRuntime::ComposeService);
 
     for mut node in ports.stacks.nodes_on_server(server).await? {
         let Some(stack) = ports.stacks.get_stack(node.stack_id).await? else { continue };
         let env = ports.tenancy.get_environment(stack.environment_id).await?;
         let label = format!("{}/{}", crate::stacks::ns_slug(&env.name), stack.name);
         let rows = pushed.get(&label).map_or(&[][..], Vec::as_slice);
+        let id = stack.id.to_string();
+        let mine: Vec<&Service> = services.iter().filter(|s| s.spec["stack_id"].as_str() == Some(&id)).collect();
+        seen.services.extend(copies(ports.stacks, &stack, &mine, rows).await?);
         let merged = merge_rows(&node.state, rows);
 
         if merged == node.state {
@@ -102,10 +115,95 @@ async fn apply(
         node.state = merged;
         node.updated_at = ports.clock.now();
         ports.stacks.put_node(&node).await?;
-        changed = true;
+        seen.changed = true;
     }
 
-    Ok(changed)
+    record(ports.services, ports.clock, server, &seen.services).await?;
+
+    Ok(seen)
+}
+
+/// Records what the containers say as the state of each service's instance.
+pub async fn record(
+    services: &dyn ServiceRepository,
+    clock: &dyn Clock,
+    server: ServerId,
+    seen: &[ServiceCopies],
+) -> DomainResult<()> {
+    let at = clock.now();
+    let states: Vec<_> = seen
+        .iter()
+        .map(|s| {
+            let (state, exit_code) = s.state();
+            (s.service, InstanceObservation { state: Some(state), exit_code, at })
+        })
+        .collect();
+
+    services.observe_instances(server, &states).await
+}
+
+/// The containers of each of `services` in `rows`, the stack's containers on
+/// one node. A service without any is gone, and says so.
+pub async fn copies(
+    stacks: &dyn StackRepository,
+    stack: &Stack,
+    services: &[&Service],
+    rows: &[Value],
+) -> DomainResult<Vec<ServiceCopies>> {
+    let mut out: Vec<(String, ServiceCopies)> = services
+        .iter()
+        .filter_map(|s| {
+            let name = s.spec["service"].as_str()?.to_owned();
+            let copies = rows.iter().filter(|r| r["service"] == name.as_str()).filter_map(copy).collect();
+
+            Some((name, ServiceCopies { service: s.id, copies, one_off: false }))
+        })
+        .collect();
+
+    // Only a service that ended without an error can be a finished task, so
+    // the compose file is read only then.
+    if out.iter().any(|(_, s)| s.state().0 == "exited" && s.state().1.unwrap_or(0) == 0)
+        && let Some(revision) = stacks.get_revision(stack.id, stack.deployed_revision).await?
+        && let Ok(tree) = crate::stacks::parse_compose(&revision.content)
+    {
+        for (name, seen) in &mut out {
+            seen.one_off = is_one_off(&tree, name);
+        }
+    }
+
+    Ok(out.into_iter().map(|(_, s)| s).collect())
+}
+
+fn copy(row: &Value) -> Option<ServiceCopy> {
+    // An older agent's rows, and those of a deploy, lack some fields or
+    // carry `null`; such a row still has a name and a state.
+    let text = |k: &str| row[k].as_str().map_or_else(String::new, str::to_owned);
+
+    row["state"].as_str().map(|state| ServiceCopy {
+        name: text("name"),
+        container_id: text("container_id"),
+        state: state.to_owned(),
+        // `docker compose ps` gives a running container exit code 0.
+        exit_code: row["exit_code"].as_i64().filter(|_| state != "running"),
+        health: text("health"),
+    })
+}
+
+/// Whether the compose service `name` is a task that ends: Compose is told
+/// not to start it again after a clean end, or another service waits for it
+/// to complete.
+fn is_one_off(tree: &Value, name: &str) -> bool {
+    let restart = tree["services"][name]["restart"].as_str();
+
+    if restart.is_some_and(|r| r == "no" || r.starts_with("on-failure")) {
+        return true;
+    }
+
+    tree["services"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .any(|(_, s)| s["depends_on"][name]["condition"].as_str() == Some("service_completed_successfully"))
 }
 
 #[cfg(test)]
@@ -147,5 +245,15 @@ mod tests {
         assert_eq!(m[0]["state"], "exited");
         assert!(m[0].get("status").is_none() && m[0].get("started_at").is_none(), "{m}");
         assert_eq!(m[1]["started_at"], 2_000);
+    }
+
+    #[test]
+    fn a_task_is_told_from_a_service_that_ended() {
+        let tree = crate::stacks::parse_compose(
+            "services:\n  web:\n    image: a\n    depends_on:\n      migrate: { condition: service_completed_successfully }\n      db: { condition: service_started }\n  migrate: { image: a }\n  db: { image: b }\n  seed: { image: c, restart: \"no\" }\n",
+        )
+        .unwrap();
+        let tasks: Vec<&str> = ["web", "migrate", "db", "seed"].into_iter().filter(|s| is_one_off(&tree, s)).collect();
+        assert_eq!(tasks, ["migrate", "seed"]);
     }
 }

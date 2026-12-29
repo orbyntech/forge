@@ -340,20 +340,19 @@ impl ServiceRepository for Store {
         server: ServerId,
         observed: &InstanceObservation,
     ) -> DomainResult<bool> {
-        let done = sqlx::query(
-            "UPDATE service_instances SET state = $3, exit_code = $4, updated_at = $5
-             WHERE service_id = $1 AND server_id = $2",
-        )
-        .bind(app.to_string())
-        .bind(server.to_string())
-        .bind(observed.state.clone())
-        .bind(observed.exit_code)
-        .bind(observed.at.0)
-        .execute(self.pool())
-        .await
-        .map_err(db_err)?;
+        let one = std::iter::once((app, observed));
 
-        Ok(done.rows_affected() > 0)
+        Ok(crate::instance_states::record(self, server, one).await? > 0)
+    }
+
+    async fn observe_instances(
+        &self,
+        server: ServerId,
+        observed: &[(ServiceId, InstanceObservation)],
+    ) -> DomainResult<()> {
+        let all = observed.iter().map(|(app, seen)| (*app, seen));
+
+        crate::instance_states::record(self, server, all).await.map(drop)
     }
 
     async fn swap_instance_status(&self, app: ServiceId, server: ServerId, change: &StatusSwap) -> DomainResult<bool> {

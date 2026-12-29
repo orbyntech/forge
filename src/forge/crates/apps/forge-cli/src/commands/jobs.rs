@@ -34,8 +34,8 @@ pub enum JobsCmd {
         /// Only jobs started by this principal, such as `user:<id>`.
         #[arg(long)]
         principal: Option<String>,
-        /// Only newer jobs: a duration back from now (`30m`, `12h`, `7d`) or
-        /// epoch milliseconds.
+        /// Only newer jobs: a duration back from now (`30m`, `12h`, `7d`), a
+        /// time such as `2026-11-20T02:00Z`, or epoch milliseconds.
         #[arg(long)]
         since: Option<String>,
         /// Only jobs created before this time (epoch milliseconds): a cursor,

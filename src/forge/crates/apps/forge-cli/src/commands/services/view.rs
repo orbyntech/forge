@@ -68,11 +68,11 @@ pub(crate) fn service_id(a: &Value) -> String {
     a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned()
 }
 
-/// Instances that run now. `state` is what the node last reported (`active`
+/// Instances that run now, or that are a one-off task that is done. `state` is what the node last reported (`active`
 /// for a systemd unit or a running container); `status` is Forge's
 /// lifecycle (`pending`, `deployed`, `failed`, …) and says nothing about it.
 pub(crate) fn running_count(instances: &[Value]) -> usize {
-    instances.iter().filter(|i| matches!(i["state"].as_str(), Some("running" | "active"))).count()
+    instances.iter().filter(|i| matches!(i["state"].as_str(), Some("running" | "active" | "completed"))).count()
 }
 
 /// What a deploy installs first, from the jobs it started: one line naming

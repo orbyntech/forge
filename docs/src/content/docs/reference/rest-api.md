@@ -2721,11 +2721,12 @@ policy's fields are listed in [Health policy](/docs/reference/health-policy/).
 | PUT | `/services/{id}/health` | `health.configure`, plus `health.command` (MFA) when a check is `exec` or `shell`, with or without `show_output` — `{policy, expected_updated_at?}` → the same body as `GET`. Audited as `service.health.update`, a failed save included |
 
 - `summaries` holds one `{purpose, name, enabled, summary}` per configured check, then the effective default checks with `default: true` and `name: "default"` (for example `systemd unit active and TCP connect to port 8080, every 10 s; unhealthy after 3 failures.`). `summary` is the plain-language description the console shows.
-- `instances` has one entry per node the service is placed on: `{server_id, status, checks}`. `status` is `healthy`, `degraded`, `unhealthy` or `unknown` (see [Status per node](/docs/concepts/health-checks/#status-per-node)). Each check is `{purpose, name, state, reason, detail, stale, default, received_at}`; `state` reads `unknown` once stale, and `reason` is `node_offline` after the node went offline. Configured checks are listed even before the node reports them: `state` is `unknown` (or `disabled`) and `received_at` is `null`. Results of checks the policy no longer has are left out.
+- `instances` has one entry per node the service is placed on: `{server_id, status, checks}`. `status` is `healthy`, `degraded`, `unhealthy` or `unknown` (see [Status per node](/docs/concepts/health-checks/#status-per-node)). Each check is `{purpose, name, state, reason, detail, stale, default, received_at}`; `state` reads `unknown` once stale, and `reason` is `node_offline` after the node went offline. Configured checks and the default liveness check are listed even before the node reports them: `state` is `unknown` (or `disabled`) and `received_at` is `null`. Results of checks the policy no longer has are left out.
 - `PUT` sends the saved policy to every node the service is placed on, with the signed app command `health`. A node that reports results under another policy revision gets the policy again, at most once every 10 minutes per node and service. A node that reports results for a policy with an `exec` or `shell` check, or with a probe of a remote host, gets it again every 10 minutes. See [Policy delivery](/docs/reference/health-policy/#policy-delivery).
 - Each check's `detail` holds the output of a failed `exec` or `shell` run only when that check has `show_output: true`; otherwise it reads `exit code <n>`.
 - `warnings` lists `{code, server_id?, message}`; without `server_id` it is about every node of the service. `ambiguous_listen_port`: another service on that node declares the same listening port, so the default TCP check is off there. `unpublished_port`: a check asks a port of the node that the service's container does not publish.
 - `legacy_healthcheck` is the container's Docker `HEALTHCHECK`, if any. Docker runs it; Forge doesn't convert it.
+- The service of a compose stack can be read too. Its checks belong to the stack: both `can_…` fields are `false`, and `PUT` answers `409`.
 - `can_configure` and `can_command` say whether you may save HTTP/TCP checks (`health.configure`) and exec/shell checks (`health.command`). With MFA required, `can_command` is `true` only in an MFA-verified session.
 - `validate` reports unknown fields and wrong types as an error with an empty `field`, instead of a `400`.
 - `errors[].field` is a path into the policy, for example `readiness[0].probe.port`.
@@ -3563,9 +3564,9 @@ Alert rules and alarms ([concept](/docs/concepts/alerts/)). Paths are under
 | Method | Path | Authorization and behaviour |
 | --- | --- | --- |
 | GET | `/alert-rules?workspace=<id>` | `alert.view` on the workspace — the rules, by name |
-| POST | `/alert-rules` | `alert.manage` — body below → `201` with the rule (`revision` `1`). `409` when the workspace already has `[alerts] max_rules_per_workspace` rules. Audited as `alert.rule.create` |
-| GET | `/alert-rules/{id}` | `alert.view` — the rule plus `condition`, a plain description such as `is offline` or `> 85 for 30 min` |
-| PUT | `/alert-rules/{id}` | `alert.manage` — same body. A changed `subject`, `scope`, `spec` or `enabled` starts a new `revision`; firing alarms of the old one end on the next pass. Name, description and severity keep the revision. Audited as `alert.rule.update` |
+| POST | `/alert-rules` | `alert.manage` — body below → `201` with the rule (`revision` `1`) and its `coverage`. `409` when the workspace already has `[alerts] max_rules_per_workspace` rules. Audited as `alert.rule.create` |
+| GET | `/alert-rules/{id}` | `alert.view` — the rule plus `condition`, a plain description such as `is offline` or `> 85 for 30 min`, and `coverage` |
+| PUT | `/alert-rules/{id}` | `alert.manage` — same body and answer. A changed `subject`, `scope`, `spec` or `enabled` starts a new `revision`; firing alarms of the old one end on the next pass. Name, description and severity keep the revision. Audited as `alert.rule.update` |
 | DELETE | `/alert-rules/{id}` | `alert.manage` → `204`. Its alarms stay; firing ones end ("the rule was deleted"). Audited as `alert.rule.delete` |
 | GET | `/alert-subjects?workspace=<id>` | `alert.view` on the workspace — `{subjects, seen_health}`: every subject a rule can watch (`{subject, pattern, kind, states?, unit?, scopes, source, description}`; `kind` is `number`, `state` or `event`, `source` `agent`, `probe` or `control_plane`, `pattern` `true` for `health.<purpose>.{check}`) and the concrete `health.*` subjects observed on the workspace's services (sorted, at most 200). See the [subjects table](/docs/concepts/alerts/#subjects) |
 | GET | `/alert-rule-templates?place=<place>` | `alert.view` on the workspace — the [rule templates](/docs/reference/alert-rule-templates/): `{id, place, name, description, severity, subject, scope, spec}`. `place` is `node`, `service`, `database`, `certificate` or `any` (default: all); another value answers `400` |
@@ -3598,6 +3599,17 @@ the whole workspace, whatever resources the caller can see.
   "deliveries": { "sent": 20, "failed": 1, "pending": 0 }
 }
 ```
+
+**Coverage** of a rule: how many of the resources in its scope have current
+data, in the answers of `GET`, `POST` and `PUT`. `null` for the `terminal.*`
+subjects. See [What a rule sees](/docs/concepts/alerts/#what-a-rule-sees).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `total` | integer | Resources in the scope |
+| `reporting` | integer | Those with current data on every node they are on |
+| `missing` | array | The others: `{resource: {kind, id}, name, server_id?, reason, last_at?}`, one entry per node, at most 100, without resources you cannot `view`. `reason` is `no_data`, `stale` (last reported at `last_at`, epoch ms) or `deleted` |
+| `warning` | string | One sentence, only when `reporting` is less than `total` or the scope is empty |
 
 **Rule body:**
 
@@ -4073,7 +4085,7 @@ placement change is picked up within 30 seconds. Serilog sends
 | `id`, `service_id` | id | The key and its service |
 | `name` | string | Where the key is used |
 | `prefix` | string | First 10 characters of the token, to tell keys apart |
-| `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute; `null` until first use |
+| `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute for events sent to the server, and after the upload for events sent to a node; `null` until first use |
 | `created_by` | id or `null` | The user who created it; `null` for a managed key |
 | `managed` | boolean | `true` for the key Forge made for a service with `inject_log_key` (name `managed by Forge`). Revoking it rotates it: the next deploy makes a new one and puts it into the service's environment |
 

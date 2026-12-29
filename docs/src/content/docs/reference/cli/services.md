@@ -62,7 +62,7 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | --- | --- |
 | [`forge services list`](#forge-services-list) | Lists the services and services you can see |
 | [`forge services show`](#forge-services-show) | Shows one service with its instances |
-| [`forge services health`](#forge-services-health) | Shows the service's health checks, one line each |
+| [`forge services health`](#forge-services-health) | Shows the service's health checks with their latest result |
 | [`forge services set-health`](#forge-services-set-health) | Sets the service's health checks |
 | [`forge services action`](#forge-services-action) | Runs `start`, `stop`, `restart` or `status` on one instance |
 | [`forge services deploy`](#forge-services-deploy) | Deploys the service on its nodes, installing missing runtimes and Docker Engine first |
@@ -298,8 +298,11 @@ Exit codes: `0` success; `2` ambiguous name; `3` not signed in; `4` no
 ### forge services health
 
 Shows the service's startup, readiness and liveness checks, one line per
-check, with a plain-language summary of what each check does and when it
-changes state. Needs `health.view` on the service. Change them with
+check and node, with the latest result and its age, and a plain-language
+summary of what each check does and when it changes state. `no data yet` means
+the node has not reported a result. Works for the services of compose stacks
+too, whose checks belong to the stack. Needs `health.view` on the service.
+Change them with
 [`forge services set-health`](#forge-services-set-health) or in the console;
 see [Health checks](/docs/concepts/health-checks/).
 
@@ -329,14 +332,14 @@ forge -o json services health api | jq '.result.policy' > policy.json
 **Output**
 
 ```text
-PURPOSE    NAME     ENABLED  SUMMARY
-startup    init     yes      Check GET /health/startup on the node's port 8080 (http) every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
-readiness  api      yes      Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
-liveness   tcp      yes      Open a TCP connection to the node's port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
+PURPOSE    NAME     ENABLED  NODE   LAST RESULT          SUMMARY
+startup    init     yes      lab-a  succeeded (3 h ago)  Check GET /health/startup on the node's port 8080 (http) every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
+readiness  api      yes      lab-a  passing (12 s ago)   Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
+liveness   tcp      yes      lab-a  no data yet          Open a TCP connection to the node's port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
 ```
 
-With `-o json`, the API response: `policy`, `summaries`, `legacy_healthcheck`
-and `updated_at`. See
+With `-o json`, the API response: `policy`, `summaries`, `instances` with the
+results per node, `legacy_healthcheck` and `updated_at`. See
 [REST API: Service health checks](/docs/reference/rest-api/#service-health-checks).
 
 **Errors**
@@ -1428,6 +1431,9 @@ forge services log-keys list api --environment shop-prod
 ID                                    NAME        PREFIX      CREATED                  LAST USED
 01900000-0000-7000-8000-000000000021  production  flk_3kq9Zx  2026-11-29 09:14:02 UTC  2026-11-29 10:02:11 UTC
 ```
+
+`LAST USED` counts events sent to the server and to a node. A use on a node
+shows after the node has uploaded the events, usually within a minute.
 
 `-o json` prints the [key objects](/docs/reference/rest-api/#key-object).
 A service without keys prints `no rows`. The key Forge makes for a service

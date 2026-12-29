@@ -605,22 +605,14 @@ impl StackJob {
         Ok(())
     }
 
+    /// Records the state `ps` reported, as an agent's push does (D-352).
     async fn sync_states(&self, stack: &Stack, p: &Payload, state: &Value) -> Result<(), StepError> {
-        for a in self.registered(stack).await? {
-            let svc = a.spec["service"].as_str().unwrap_or_default();
+        let services = self.registered(stack).await?;
+        let mine: Vec<&Service> = services.iter().collect();
+        let rows = state.as_array().map_or(&[][..], Vec::as_slice);
+        let seen = crate::stack_states::copies(self.stacks.as_ref(), stack, &mine, rows).await.map_err(retry)?;
 
-            let Some(mut i) =
-                self.apps.list_instances(a.id).await.map_err(retry)?.into_iter().find(|i| i.server_id == p.server_id)
-            else {
-                continue;
-            };
-
-            i.state = service_state(state, svc).and_then(|r| r["state"].as_str().map(str::to_owned));
-            i.updated_at = self.clock.now();
-            self.apps.put_instance(&i).await.map_err(retry)?;
-        }
-
-        Ok(())
+        crate::stack_states::record(self.apps.as_ref(), self.clock.as_ref(), p.server_id, &seen).await.map_err(retry)
     }
 
     async fn remove_instance(&self, a: &Service, server: ServerId) -> Result<(), StepError> {

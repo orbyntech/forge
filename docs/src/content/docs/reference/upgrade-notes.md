@@ -11,6 +11,25 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Alert rules see more services
+
+Rules about a service's state or its default health check used to have data only
+for containers Forge had deployed itself. They now also see adopted containers,
+the services of compose stacks, and packages that stop outside Forge.
+
+- **Existing rules may start firing after the update.** An alarm then is about
+  something that is down now and that no rule could see before. Open
+  **Observe → Alerts** after the update, and
+  [silence](/docs/guides/silence-alarms/) what you keep stopped on purpose.
+- **Update the agents too.** An older agent reports only changes, so a service
+  whose state did not change stays unknown to these rules until its node runs
+  the new agent. Nothing is redeployed or restarted for it.
+- **A state nobody confirms for 5 minutes is unknown.** Before, the state of the
+  last deploy counted for ever.
+- **"Instance failed" from the template now includes stopped containers.** Rules
+  you created from it earlier keep their condition, `failed`, which only systemd
+  services report. Create the rule again, or add `exited` to its states.
+
 ## An in-place deploy waits until the new copy runs
 
 A service that does not use its release strategy is replaced in place. That

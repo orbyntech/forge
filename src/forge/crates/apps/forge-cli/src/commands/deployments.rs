@@ -58,7 +58,7 @@ pub enum DeploymentsCmd {
         #[arg(long)]
         service: Option<String>,
         /// Only newer deployments: a duration back from now (`30m`, `12h`,
-        /// `7d`) or epoch milliseconds.
+        /// `7d`), a time such as `2026-11-20T02:00Z`, or epoch milliseconds.
         #[arg(long)]
         since: Option<String>,
         /// Only deployments created before this time (epoch milliseconds): a
@@ -74,8 +74,8 @@ pub enum DeploymentsCmd {
     /// Deployments, failures and rollbacks per hour or day (at most 200
     /// buckets).
     Stats {
-        /// Start of the window: a duration back from now (`48h`, `30d`) or
-        /// epoch milliseconds (default: 48 hours for `hour`, 30 days for `day`).
+        /// Start of the window: a duration back from now (`48h`, `30d`), a time
+        /// such as `2026-11-20T02:00Z`, or epoch milliseconds (default: 48 hours for `hour`, 30 days for `day`).
         #[arg(long)]
         since: Option<String>,
         /// The bucket width.

@@ -2447,3 +2447,17 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Deleting a service deletes its log ingest keys, first of all its rows, and tells the nodes and the analytics worker at once. A key is accepted only while its service exists. Migration 0034 removes the keys of services deleted earlier.
 **Why.** A key names a service, and the right to revoke it is checked on that service. Without the service nobody could list or revoke the key.
 **Notes.** Stored log events stay until their retention ends or somebody purges them.
+
+## D-351 The analytics worker reports which ingest keys nodes used
+
+**Status.** In force. Extends D-128 and D-142.
+**Decision.** The worker remembers when each valid ingest key was last used in the files that nodes upload. `forge-server` asks for these times every 15 seconds (`TakeKeyUses`, control protocol 4) and writes them in one transaction. The time is the node's, never later than the server's, and never moves a key's last use back.
+**Why.** Nodes upload to the worker directly, so `forge-server` never saw these uses. A key in use looked unused, and somebody could have revoked it.
+**Notes.** A reply lost between the two is not repeated; the key's next use reports it.
+
+## D-352 A state counts while its node repeats it
+
+**Status.** In force. Extends D-172, D-177, D-180 and D-298.
+**Decision.** Agents repeat their lists of containers, systemd units and package services every minute. `app.instance.state` and `package.state` count for 5 minutes after a report, then they are unknown. Compose services follow the same lists, and the default health check of adopted containers and compose services is derived from them on the server. A rule shows how many of its resources have current data; saving one with gaps warns and does not refuse.
+**Why.** Rules read the state of the last deploy as if it were current, so they stayed silent about services that were down. Deriving the check needs no redeploy and no new right for the helper.
+**Notes.** A finished one-off compose task is `completed`, not `exited`. Swarm services are not covered. Forge cannot report the failure of its own host.

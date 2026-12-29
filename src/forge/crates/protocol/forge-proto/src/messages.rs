@@ -1,5 +1,7 @@
 //! Wire messages. Kept in sync with `proto/forge_agent_v1.proto`.
 
+use crate::package_states::{PackageStates, WatchedPackages};
+
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct EnrollRequest {
     #[prost(string, tag = "1")]
@@ -132,19 +134,19 @@ pub struct Heartbeat {
     #[prost(string, repeated, tag = "11")]
     pub pinned_server_keys: Vec<String>,
     /// The node's compose containers, when they changed since the last
-    /// push (D-172): names follow replicas without
+    /// push and every minute (D-172, D-352): names follow replicas without
     /// waiting for a deploy. Absent from older agents and when unchanged.
     #[prost(message, optional, tag = "12")]
     pub stack_states: Option<StackStates>,
     /// The node's native service containers (label `forge.app`), when they
-    /// changed since the last push (D-177): the service reconciler restarts
-    /// exited ones and marks drift. Absent from older agents and when
-    /// unchanged.
+    /// changed since the last push and every minute (D-177, D-352): the
+    /// service reconciler restarts exited ones and marks drift. Absent from
+    /// older agents and between two pushes.
     #[prost(message, optional, tag = "13")]
     pub app_states: Option<AppStates>,
-    /// The adopted systemd units (D-186) this agent checks, with their
-    /// state (D-298): on start, when one changed, and every few minutes. A
-    /// unit Forge placed here that is missing from the list has no checks
+    /// The systemd units of services this agent checks, adopted (D-186) and
+    /// Forge's own, with their state (D-298, D-352): on start, when one
+    /// changed, and every minute. An adopted unit that is missing from the list has no checks
     /// yet, so Forge sends its policy. Absent from older agents and between
     /// two pushes.
     #[prost(message, optional, tag = "14")]
@@ -158,6 +160,11 @@ pub struct Heartbeat {
     /// [`MAX_SESSION_COMMANDS`]. Empty from older agents.
     #[prost(message, repeated, tag = "16")]
     pub session_commands: Vec<SessionCommand>,
+    /// Whether the services of the packages Forge installed run (D-352): when
+    /// one changed, and every minute. Absent from older agents and between
+    /// two pushes.
+    #[prost(message, optional, tag = "17")]
+    pub package_states: Option<PackageStates>,
 }
 
 /// Most commands in one heartbeat; the rest waits for the next.
@@ -225,14 +232,14 @@ pub struct ContainerExit {
     pub at_ms: i64,
 }
 
-/// Every adopted systemd unit an agent checks.
+/// Every systemd unit of a service an agent checks.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct UnitStates {
     #[prost(message, repeated, tag = "1")]
     pub units: Vec<UnitState>,
 }
 
-/// One adopted systemd unit and its state.
+/// One systemd unit and its state.
 #[derive(Clone, PartialEq, Eq, Hash, prost::Message)]
 pub struct UnitState {
     #[prost(string, tag = "1")]
@@ -251,7 +258,7 @@ pub struct UnitState {
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct AppStates {
     /// JSON array of rows `{app, slot, release, state, exit_code,
-    /// container_id}`; `app` is the `forge.app` label
+    /// container_id, health}`; `app` is the `forge.app` label
     /// (`<environment>/<service>`).
     #[prost(string, tag = "1")]
     pub states_json: String,
@@ -266,7 +273,8 @@ pub struct AppStates {
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct StackStates {
     /// JSON object: stack label (`<environment>/<stack>`) → rows
-    /// `{service, name, number, state, health, mesh_ip}`.
+    /// `{service, name, number, state, health, exit_code, container_id,
+    /// mesh_ip}`.
     #[prost(string, tag = "1")]
     pub states_json: String,
 }
@@ -611,6 +619,9 @@ pub struct HeartbeatResponse {
     /// The control-plane keys to pin (D-167); absent from older servers.
     #[prost(message, optional, tag = "7")]
     pub server_keys: Option<SignedServerKeys>,
+    /// The packages to report the state of (D-352); absent from older servers.
+    #[prost(message, optional, tag = "8")]
+    pub watched_packages: Option<WatchedPackages>,
 }
 
 /// What a node needs to collect analytics data (D-142).

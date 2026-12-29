@@ -201,6 +201,8 @@ async fn end_to_end_rows_sent_equal_rows_stored_and_the_spool_empties() {
     let dir = tempfile::tempdir().unwrap();
     let s = Arc::new(spool(dir.path(), node));
 
+    let started = now();
+
     // 3 files: CLEF bodies, container lines, and minute rows.
     let clef = "{\"@t\":\"2024-01-01T00:00:00Z\",\"@mt\":\"order {Id}\",\"Id\":1}\n".repeat(50);
 
@@ -233,6 +235,16 @@ async fn end_to_end_rows_sent_equal_rows_stored_and_the_spool_empties() {
     let logs = fx.store.logs();
     assert!(logs.iter().all(|e| e.server_id == Some(node)));
     assert!(logs.iter().all(|e| e.service_id == Some(svc)));
+
+    // forge-server learns that the key is in use (D-351).
+    match fx.worker.handle(Request::TakeKeyUses, Vec::new()).await {
+        Ok(Reply::KeyUses(uses)) => {
+            assert_eq!(uses.iter().map(|u| u.token_hash.clone()).collect::<Vec<_>>(), [key_hash()]);
+            assert!(uses[0].at >= started && uses[0].at <= now(), "the time of the node's request");
+        }
+        other => panic!("{other:?}"),
+    }
+
     let st = s.status(now().0);
     assert_eq!((st.files, st.bytes, st.uploaded_files, st.dropped_files), (0, 0, files, 0));
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no files left");

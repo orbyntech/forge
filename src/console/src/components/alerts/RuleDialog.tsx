@@ -31,6 +31,7 @@ import { Button, Field, Input, Modal, Select, Skeleton, Switch, short } from "..
 import { useCertificates } from "../../api/ingress";
 import { TerminalConditions } from "./TerminalConditions";
 import { FormError } from "./parts";
+import { RuleCoverage } from "./RuleCoverage";
 import { type TerminalForm, conditionsFor, terminalFields, terminalSummary, toTerminalSpec } from "./terminalRule";
 
 type ModeKind = "at_once" | "sustained" | "window_average" | "repeated" | "any_in_window";
@@ -567,8 +568,10 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
         save.mutate(
           { id: ruleId, rule: input },
           {
-            onSuccess: () => {
-              toast(ruleId ? "Rule saved" : "Rule created");
+            onSuccess: (saved) => {
+              const done = ruleId ? "Rule saved" : "Rule created";
+              const gap = saved.coverage?.warning;
+              toast(gap ? `${done}. ${gap}` : done);
               onClose();
             },
           },
@@ -576,6 +579,7 @@ function RuleForm({ ruleId, initial, picker, onClose }: { ruleId?: string; initi
       }}
     >
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-4">
+        {ruleId && <RuleCoverage ruleId={ruleId} />}
         <Step n={1} title="What" hint="Name it and say how loud it is" icon={Tag} tone="violet" done={done.what}>
           {picker}
           <div className="grid gap-3 sm:grid-cols-[1fr_auto]">

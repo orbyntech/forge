@@ -11,7 +11,7 @@ import { feedDeployActive, type FeedDeployment } from "../../api/workloads";
 import { servingInstance } from "../../lib/pods";
 import { IngressLink } from "../ingress/ServiceRoutes";
 import { sitesForApp, useSites } from "../ingress/sites";
-import { liveState } from "../InstanceState";
+import { isUp, liveState } from "../InstanceState";
 import { ago, time } from "../ui";
 
 type Tone = "ok" | "warn" | "bad" | "muted";
@@ -40,7 +40,7 @@ export function ServiceStatusStrip({ a, nodes, health, latest, onLogKeys }: { a:
 
   // Replicas: placements that serve traffic, how many run, how many are healthy.
   const active = instances.filter((i) => i.role !== "standby");
-  const running = active.filter((i) => liveState(servingInstance(i, a.slots), byId.get(i.server_id)).kind === "running").length;
+  const running = active.filter((i) => isUp(liveState(servingInstance(i, a.slots), byId.get(i.server_id)))).length;
   const healthy = health ? active.filter((i) => health.find((h) => h.server_id === i.server_id)?.status === "healthy").length : undefined;
   const standbys = instances.length - active.length;
   const runTone: Tone = active.length === 0 ? "muted" : running === active.length && (healthy === undefined || healthy === active.length) ? "ok" : running === 0 ? "bad" : "warn";

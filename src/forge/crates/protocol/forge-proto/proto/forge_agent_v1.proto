@@ -77,6 +77,29 @@ message Heartbeat {
   repeated ContainerExit container_exits = 15;
   // Commands run in terminals Forge opened (D-325); secrets are masked on the node.
   repeated SessionCommand session_commands = 16;
+  // D-352: whether the services of installed packages run; on a change and
+  // every minute. Absent from agents before it and between two pushes.
+  PackageStates package_states = 17;
+}
+
+message PackageStates {
+  repeated PackageState packages = 1;
+}
+
+message PackageState {
+  string installation = 1;
+  string state = 2;  // running, stopped or not-installed
+}
+
+// The packages Forge installed on the node, whose services it reports.
+message WatchedPackages {
+  repeated WatchedPackage packages = 1;
+}
+
+message WatchedPackage {
+  string installation = 1;
+  string package = 2;
+  string version = 3;
 }
 
 message SessionCommand {
@@ -165,6 +188,8 @@ message HeartbeatResponse {
   AnalyticsAgentConfig analytics = 6;
   // D-167: the control-plane keys to pin; absent from servers before it.
   SignedServerKeys server_keys = 7;
+  // D-352: absent from servers before it.
+  WatchedPackages watched_packages = 8;
 }
 
 // D-142: spool, local log listener and upload target. 0 keeps a default.

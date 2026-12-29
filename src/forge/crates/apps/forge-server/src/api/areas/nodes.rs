@@ -80,6 +80,8 @@ pub struct NodesArea {
     pub onboarding: Arc<forge_nodes::onboarding::Onboarding>,
     /// App Store installs and package actions.
     pub packages: Arc<forge_nodes::packages::Packages>,
+    /// Whether their services run, as the nodes report it (D-352).
+    pub package_states: forge_nodes::package_states::PackageStateReports,
     /// Which versions of a package can be installed (D-323).
     pub package_versions: Arc<forge_nodes::package_versions::VersionCatalog>,
     /// The versions of a container service's image.

@@ -115,6 +115,25 @@ impl LogKeyRepository for Store {
         Ok(())
     }
 
+    async fn touch_log_keys(&self, uses: &[forge_core::analytics::KeyUse]) -> DomainResult<()> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        for u in uses {
+            sqlx::query(
+                "UPDATE log_ingest_keys SET last_used_at = $1
+                 WHERE token_hash = $2 AND (last_used_at IS NULL OR last_used_at < $3)",
+            )
+            .bind(u.at.0)
+            .bind(&u.token_hash)
+            .bind(u.at.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        }
+
+        tx.commit().await.map_err(db_err)
+    }
+
     async fn list_log_key_hashes(&self, limit: u32) -> DomainResult<Vec<forge_core::analytics::KeyService>> {
         let rows = sqlx::query(&format!(
             "SELECT token_hash, service_id FROM log_ingest_keys WHERE {OF_A_SERVICE} ORDER BY id LIMIT $1"

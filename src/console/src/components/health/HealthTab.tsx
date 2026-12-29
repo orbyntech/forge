@@ -253,9 +253,10 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
 
   // ---------------------------------------------------------------- edits
 
-  const container = app.runtime === "container";
+  const ofStack = app.runtime === "compose-service";
+  const container = app.runtime === "container" || ofStack;
   const readOnly = !!q.data && !q.data.can_configure;
-  const readOnlyWhy = readOnly ? "You can view these checks but not change them (needs health.configure)" : undefined;
+  const readOnlyWhy = !readOnly ? undefined : ofStack ? "This service belongs to a compose stack: its checks are Forge's own, and a HEALTHCHECK in the compose file" : "You can view these checks but not change them (needs health.configure)";
   const total = PURPOSES.reduce((n, k) => n + draft[k].length, 0);
   const counts = { startup: draft.startup.length, readiness: draft.readiness.length, liveness: draft.liveness.length };
   const update = (purpose: HealthPurpose, fn: (list: DraftCheck[]) => DraftCheck[]) => setDraft((d) => (d ? { ...d, [purpose]: fn(d[purpose]) } : d));
@@ -389,7 +390,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
 
   const changes = base ? diff(JSON.parse(base.json), policy) : [];
   const saveBlocked = readOnly
-    ? "You can view these checks but not change them"
+    ? (readOnlyWhy ?? "")
     : policy && runsCode(policy) && q.data && !q.data.can_command
       ? "Command and shell checks need the health.command permission"
       : !dirty ? "No unsaved changes" : yamlErrors.length ? "Fix the YAML first" : invalid ? "Fix the problems first" : checking ? "Checking the draft…" : undefined;
@@ -399,7 +400,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const defaultWhat = container
     ? "Container running, plus its image HEALTHCHECK if it has one, else TCP on the published port"
     : app.spec.listen_port ? `systemd unit active, and TCP connect to port ${app.spec.listen_port}` : "systemd unit active (set a listening port on the service to add a TCP check)";
-  const defaultsTip = `Forge's built-in checks, run by every node without any setup: ${defaultWhat}; every 10 s; unhealthy after 3 failures. Your readiness checks replace the default readiness check.`;
+  const defaultsTip = `Forge's built-in checks, run by every node without any setup: ${defaultSummary("liveness") ?? `${defaultWhat}; every 10 s; unhealthy after 3 failures.`} Your readiness checks replace the default readiness check.`;
 
   // ---------------------------------------------------------------- render
 

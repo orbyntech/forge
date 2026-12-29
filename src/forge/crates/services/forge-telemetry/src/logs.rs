@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use forge_core::analytics::{AnalyticsError, TelemetrySink};
 use forge_core::logs::LogKey;
@@ -16,6 +17,7 @@ use forge_core::model::Service;
 use forge_core::ports::{LogKeyRepository, ServerRepository, ServiceRepository};
 use forge_core::{Clock, DomainError, LogKeyId, ServerId, ServiceId, UserId};
 use serde::Serialize;
+use tokio::sync::watch;
 
 /// Tokens start with this, so a leaked one is easy to recognise.
 pub const TOKEN_PREFIX: &str = "flk_";
@@ -235,7 +237,6 @@ impl Logs {
         Ok(())
     }
 
-    /// The key a token belongs to.
     /// The key a token belongs to; checked before an ingest body is read.
     pub async fn key_for(&self, token: &str) -> Result<LogKey, LogsError> {
         if !token.starts_with(TOKEN_PREFIX) || token.len() > 200 {
@@ -290,5 +291,37 @@ impl Logs {
         }
 
         Ok(count)
+    }
+
+    /// Records the keys used on nodes since the last call: their events go
+    /// to the analytics worker, which hands the times over here (D-351).
+    pub async fn record_node_uses(&self) -> Result<(), LogsError> {
+        let uses = self.sink.take_key_uses().await?;
+
+        if !uses.is_empty() {
+            self.keys.touch_log_keys(&uses).await?;
+        }
+
+        Ok(())
+    }
+}
+
+/// How often the keys used on nodes are recorded.
+const NODE_USES_EVERY: Duration = Duration::from_secs(15);
+
+/// Background loop: keeps "last used" current for keys used on nodes.
+pub async fn run_node_uses(logs: Arc<Logs>, mut shutdown: watch::Receiver<bool>) {
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(NODE_USES_EVERY) => {}
+            _ = shutdown.changed() => return,
+        }
+
+        match logs.record_node_uses().await {
+            Ok(()) => {}
+            // Off, or the worker is not there: the status page says so.
+            Err(LogsError::Analytics(e)) => tracing::debug!(error = %e, "no log key use from the analytics worker"),
+            Err(e) => tracing::warn!(error = %e, "could not record log key use on nodes"),
+        }
     }
 }

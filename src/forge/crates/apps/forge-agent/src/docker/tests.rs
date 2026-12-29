@@ -179,3 +179,13 @@ fn docker_error_messages_are_pinned() {
     );
     assert_eq!(api_answer(404, b"").unwrap(), None);
 }
+
+#[test]
+fn the_health_word_comes_from_the_status_line() {
+    let of = |status| super::health_in(Some(status));
+
+    assert_eq!(of("Up 2 minutes (healthy)"), "healthy");
+    assert_eq!(of("Up 2 minutes (unhealthy)"), "unhealthy");
+    assert_eq!(of("Up 2 seconds (health: starting)"), "starting");
+    assert_eq!((of("Up 2 minutes"), super::health_in(None)), ("", ""));
+}

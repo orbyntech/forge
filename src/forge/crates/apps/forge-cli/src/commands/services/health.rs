@@ -7,9 +7,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Global;
-use crate::api::Api;
+use crate::api::{Api, now_ms};
 use crate::error::{CliError, Result};
+use crate::support::age::ago;
 use crate::support::confirm;
+use crate::support::lookup::add_node_names;
 use crate::support::resolve::{read_text, resolve_app, show};
 
 /// What `forge services set-health` changes.
@@ -180,15 +182,15 @@ pub(crate) async fn set_health(g: &Global, api: &mut Api, a: &SetHealthArgs) -> 
     let body = serde_json::to_value(body).map_err(|e| CliError::usage(e.to_string()))?;
     let saved = api.call(reqwest::Method::PUT, &path, Some(&body)).await?;
 
-    print_checks(g, &saved)
+    print_checks(g, api, &saved).await
 }
 
-/// The service's checks, one line each.
+/// The service's checks with their latest result, one line per check and node.
 pub(crate) async fn health(g: &Global, api: &mut Api, app: &str, environment: Option<&str>) -> Result<()> {
     let app = resolve_app(api, app, environment).await?;
     let v = api.get(&health_path(&app)).await?;
 
-    print_checks(g, &v)
+    print_checks(g, api, &v).await
 }
 
 fn health_path(app: &Value) -> String {
@@ -202,7 +204,47 @@ fn warnings(v: &Value) -> Vec<String> {
     list.filter_map(|w| w["message"].as_str()).map(|m| format!("warning: {m}")).collect()
 }
 
-fn print_checks(g: &Global, v: &Value) -> Result<()> {
+/// `passing (40 s ago)`, or that nothing was heard.
+fn last_result(check: Option<&Value>, now: i64) -> String {
+    let Some(at) = check.and_then(|c| c["received_at"].as_i64()) else { return "no data yet".to_owned() };
+    let state = check.and_then(|c| c["state"].as_str()).unwrap_or("unknown");
+
+    format!("{state} ({})", ago(at, now))
+}
+
+/// One row per check and node; a service without nodes has one row per check.
+fn check_rows(v: &Value, now: i64) -> Vec<Value> {
+    let nodes: Vec<&Value> = v["instances"].as_array().into_iter().flatten().collect();
+    let mut rows = Vec::new();
+
+    for s in v["summaries"].as_array().into_iter().flatten() {
+        let on = s["enabled"] == true;
+        let row = |server: &Value, result: String| {
+            json!({
+                "purpose": s["purpose"],
+                "name": s["name"],
+                "enabled": if on { "yes" } else { "no" },
+                "server_id": server,
+                "result": if on { result } else { "-".to_owned() },
+                "summary": s["summary"],
+            })
+        };
+
+        if nodes.is_empty() {
+            rows.push(row(&Value::Null, "not on a node".to_owned()));
+        }
+
+        for n in &nodes {
+            let same = |c: &&Value| c["purpose"] == s["purpose"] && c["name"] == s["name"];
+            let check = n["checks"].as_array().into_iter().flatten().find(same);
+            rows.push(row(&n["server_id"], last_result(check, now)));
+        }
+    }
+
+    rows
+}
+
+async fn print_checks(g: &Global, api: &mut Api, v: &Value) -> Result<()> {
     if g.output.is_machine() {
         return show(g, v, None);
     }
@@ -211,24 +253,20 @@ fn print_checks(g: &Global, v: &Value) -> Result<()> {
         crate::errln!("{warning}");
     }
 
-    let rows: Vec<Value> = v["summaries"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|s| {
-            json!({
-                "purpose": s["purpose"],
-                "name": s["name"],
-                "enabled": if s["enabled"] == true { "yes" } else { "no" },
-                "summary": s["summary"],
-            })
-        })
-        .collect();
+    let mut rows = check_rows(v, now_ms());
+    add_node_names(api, &mut rows, "server_id").await;
 
     show(
         g,
         &Value::Array(rows),
-        Some(&[("PURPOSE", "/purpose"), ("NAME", "/name"), ("ENABLED", "/enabled"), ("SUMMARY", "/summary")]),
+        Some(&[
+            ("PURPOSE", "/purpose"),
+            ("NAME", "/name"),
+            ("ENABLED", "/enabled"),
+            ("NODE", "/node"),
+            ("LAST RESULT", "/result"),
+            ("SUMMARY", "/summary"),
+        ]),
     )
 }
 
@@ -270,6 +308,27 @@ mod tests {
         let p = changed(p, &args(&["--clear", "--default-checks", "off"])).unwrap();
         assert!(p.checks().next().is_none() && !p.default_checks);
         assert!(changed(p, &args(&[])).is_err(), "nothing to change");
+    }
+
+    #[test]
+    fn every_check_shows_its_last_result_and_age_per_node() {
+        let check = |at: Value, state: &str| json!({ "purpose": "liveness", "name": "default", "state": state, "received_at": at });
+        let v = json!({
+            "summaries": [
+                { "purpose": "liveness", "name": "default", "enabled": true },
+                { "purpose": "readiness", "name": "http", "enabled": false },
+            ],
+            "instances": [
+                { "server_id": "a", "checks": [check(json!(0), "passing")] },
+                { "server_id": "b", "checks": [check(Value::Null, "unknown")] },
+            ],
+        });
+        let rows = check_rows(&v, 40_000);
+        let results: Vec<_> = rows.iter().map(|r| r["result"].as_str().unwrap()).collect();
+        assert_eq!(results, ["passing (40 s ago)", "no data yet", "-", "-"]);
+
+        let unplaced = json!({ "summaries": v["summaries"], "instances": [] });
+        assert_eq!(check_rows(&unplaced, 0)[0]["result"], "not on a node");
     }
 
     #[test]

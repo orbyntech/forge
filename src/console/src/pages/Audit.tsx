@@ -25,6 +25,7 @@ import { useClusters, useProjects, useServers, useServices, useUsers } from "../
 import { nodeName } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
+import { useUnzoomed } from "../components/charts/useUnzoomed";
 import { Meta, MetaGrid } from "../components/feed/Feed";
 import { CheckDropdown, type CheckOption } from "../components/filters/CheckDropdown";
 import { QueryInput } from "../components/filters/QueryInput";
@@ -258,6 +259,7 @@ function AuditLog({ tabs }: { tabs: ReactNode }) {
       replace: true,
     });
 
+  const zoom = useUnzoomed<Pick<AuditFilter, "range" | "since" | "until">>(!!filter.since && !!filter.until);
   const [live, setLive] = useState(false);
   const scope = useAuditScope();
   const entries = useAuditEntries(filter, scope, live);
@@ -363,7 +365,14 @@ function AuditLog({ tabs }: { tabs: ReactNode }) {
         />
         <div className="flex flex-wrap items-center gap-2">
           <OutcomeChips filter={filter} onChange={setFilter} histogram={histogram.data} />
-          <TimeRange presets={AUDIT_RANGES} value={filter} onChange={(r) => setFilter({ ...filter, range: r.range, since: r.since, until: r.until })} />
+          <TimeRange
+            presets={AUDIT_RANGES}
+            value={filter}
+            onChange={(r) => {
+              zoom.forget();
+              setFilter({ ...filter, range: r.range, since: r.since, until: r.until });
+            }}
+          />
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             <CheckDropdown
               label="Action types"
@@ -414,6 +423,18 @@ function AuditLog({ tabs }: { tabs: ReactNode }) {
             noun="entries"
             total={total}
             empty={histogram.data === null ? "The chart needs a newer Forge server." : undefined}
+            onPick={(since, until) => {
+              zoom.keep({ range: filter.range, since: filter.since, until: filter.until });
+              setFilter({ ...filter, range: undefined, since, until });
+            }}
+            onReset={
+              zoom.unzoomed
+                ? () => {
+                    zoom.forget();
+                    setFilter({ ...filter, ...zoom.unzoomed });
+                  }
+                : undefined
+            }
           />
           </div>
           <DataTable

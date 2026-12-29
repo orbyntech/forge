@@ -17,7 +17,7 @@ use crate::views::{SettingResult, WorkerReport};
 
 /// Version of this protocol; a worker built for another answers
 /// [`WorkerError::ProtocolMismatch`].
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "args", rename_all = "snake_case")]
@@ -109,6 +109,8 @@ pub enum Request {
     /// [`Reply::ExportChunk`] frames, whose blobs make up the file, and a
     /// final [`Reply::ExportEnd`]. An error frame at any point ends it.
     ExportLogs(forge_core::analytics_sql::LogExport),
+    /// The ingest keys used on nodes since the last such request (D-351).
+    TakeKeyUses,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -144,6 +146,7 @@ pub enum Reply {
     ExportChunk,
     /// The export is complete.
     ExportEnd,
+    KeyUses(Vec<forge_core::analytics::KeyUse>),
 }
 
 /// Why the worker refused a request. A closed set of codes; free text only

@@ -48,10 +48,11 @@ pub struct LogsArgs {
     /// (the node's receivers).
     #[arg(long)]
     source: Option<String>,
-    /// Window start: epoch ms, or back from now (`15m`, `2h`, `7d`).
+    /// Window start: back from now (`15m`, `2h`, `7d`), a date and time such
+    /// as `2026-11-20T02:00Z`, or epoch ms.
     #[arg(long)]
     from: Option<String>,
-    /// Window end: epoch ms, or back from now.
+    /// Window end: like `--from`.
     #[arg(long)]
     to: Option<String>,
     /// Events per page, 1 to 500 (default 100); with `--top` values, 1 to
@@ -104,12 +105,6 @@ pub struct PurgeArgs {
     yes: bool,
 }
 
-/// `--before`: back from now (`7d`), epoch ms or RFC 3339.
-fn before_ms(s: &str) -> Result<i64> {
-    crate::commands::audit::parse_time_back("--before", s)
-        .or_else(|_| crate::commands::alerts::silences::parse_time("before", s))
-}
-
 /// The body of `POST /api/v1/logs/purge`.
 fn purge_body(service_id: Option<String>, before: Option<i64>, all: bool) -> Result<Value> {
     let service_id = service_id.as_deref().map(crate::support::resolve::response_id).transpose()?;
@@ -126,7 +121,7 @@ async fn purge(g: &Global, a: PurgeArgs) -> Result<()> {
     let PurgeArgs { service, all, environment, before, yes } = a;
     let t = target(g)?;
     let mut api = connect(g, &t).await?;
-    let before = before.as_deref().map(before_ms).transpose()?;
+    let before = before.as_deref().map(|s| crate::commands::audit::parse_time_back("--before", s)).transpose()?;
 
     let id = match &service {
         Some(s) => Some(
