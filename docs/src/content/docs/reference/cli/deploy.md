@@ -85,8 +85,10 @@ of the [deployment object](/docs/reference/rest-api/#releases-and-deployments).
 ### forge deploy validate
 
 Checks a document without contacting nodes or changing anything: the
-schema, the artifact and the rollout policy, with the `overrides` entry of
-the target environment merged in. It does not check that the environment,
+schema, the artifact, the rollout policy and the health checks, with the
+`overrides` entry of the target environment merged in. A health check on a port
+that the container does not publish gets a `warning:` line on standard error
+(`notes` with `-o json`); the exit code stays `0`. It does not check that the environment,
 nodes or secrets exist; `plan` does.
 
 ```sh

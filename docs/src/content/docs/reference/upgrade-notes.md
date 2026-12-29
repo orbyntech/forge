@@ -11,6 +11,15 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## An in-place deploy waits until the new copy runs
+
+A service that does not use its release strategy is replaced in place. That
+deploy used to succeed as soon as the node had started the container, also when
+its program ended at once. With an updated agent it now takes about five seconds
+longer, and fails when the program keeps ending. Pipelines that run
+`forge services deploy --wait` then get exit code `10`. The service is not rolled
+back: the message says how to go back.
+
 ## A failed release goes back to the one before by itself
 
 A service that follows its release strategy without a deployment document used

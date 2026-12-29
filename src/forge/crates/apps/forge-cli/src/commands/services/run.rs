@@ -1,8 +1,11 @@
 //! Running `forge services`.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::appspec::{self, Changes, Role};
+use crate::commands::deploy::rollback::with_rollback;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
 use crate::support::{DeletePrompt, confirm, confirm_delete, resolve_node};
@@ -429,7 +432,12 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 crate::errln!("{note}");
             }
 
-            jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
+            let ids = job_ids(&started);
+
+            match jobs_result(g, &mut api, started, wait, wait_timeout_secs).await {
+                Err(e) => Err(with_rollback(&mut api, &id, &ids, e, Duration::from_secs(wait_timeout_secs)).await),
+                done => done,
+            }
         }
         ServicesCmd::Delete { app, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;

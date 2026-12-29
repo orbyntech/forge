@@ -7,7 +7,8 @@ use serde_json::Value;
 /// One line per enabled check that asks a port of the node the container of
 /// `spec` does not publish: nothing answers, or another program does and
 /// the check says nothing about this service.
-pub(crate) fn unpublished_ports(spec: &Value, policy: &HealthPolicy) -> Vec<String> {
+#[must_use]
+pub fn unpublished_ports(spec: &Value, policy: &HealthPolicy) -> Vec<String> {
     let published: Vec<PublishedPort> = spec["ports"]
         .as_array()
         .into_iter()

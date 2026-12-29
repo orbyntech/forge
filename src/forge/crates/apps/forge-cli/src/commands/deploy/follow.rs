@@ -60,7 +60,9 @@ pub(super) async fn follow(g: &Global, api: &mut crate::api::Api, id: &str, time
 
             let why = d["error"].as_str().unwrap_or(&state).to_owned();
 
-            return Err(CliError::new(Exit::JobFailed, format!("the deployment ended {state}: {why}")));
+            let failed = CliError::new(Exit::JobFailed, format!("the deployment ended {state}: {why}"));
+
+            return Err(super::rollback::after(api, &d, failed, timeout).await);
         }
 
         if Instant::now() >= deadline {
@@ -80,6 +82,8 @@ pub(super) async fn started(g: &Global, api: &mut crate::api::Api, v: &Value, wa
 
     if !wait.wait {
         out::result(g.output, &v["deployment"], Some(DEPLOYMENT_COLS));
+        super::notes::warn(g, &v["plan"]);
+
         return Ok(());
     }
 

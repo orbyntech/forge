@@ -41,6 +41,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 mod result;
+mod watch;
 
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 

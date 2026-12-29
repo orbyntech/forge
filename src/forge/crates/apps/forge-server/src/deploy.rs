@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 pub mod approvals;
 pub(crate) mod copies;
 pub mod names_used;
+pub mod port_notes;
 pub mod strategy;
 
 /// The rollout job's kind.
@@ -172,7 +173,7 @@ impl Prepared {
                 Some(sw) => sw.plan.steps.iter().map(forge_catalog::swarm_rollout::SwarmStep::describe).collect(),
                 None => self.plan.steps.iter().map(|s| s.describe(&self.names)).collect(),
             },
-            notes: self.plan.notes.clone(),
+            notes: self.notes(),
             plan: self.plan.clone(),
         }
     }

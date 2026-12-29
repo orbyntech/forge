@@ -16,7 +16,7 @@ pub mod health_checks;
 pub mod health_ingest;
 pub mod health_secrets;
 pub mod measures;
-mod unpublished_ports;
+pub mod unpublished_ports;
 
 use std::collections::HashMap;
 use std::sync::Arc;

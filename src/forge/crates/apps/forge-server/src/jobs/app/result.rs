@@ -105,9 +105,12 @@ impl AppJob {
             }
         }
 
+        let crash = if p.action == "deploy" { self.crash(ctx, &p, &out).await? } else { None };
         let state = self.reported_state(p.service_id, &out).await?;
         let release = ctx.state_value("release").and_then(Value::as_str).map(str::to_owned);
 
+        // Also after a crash: this copy is the one the node has now, and the
+        // node goes on starting it.
         self.update(&p, ctx, |i| {
             settle(i, &p.action, state);
 
@@ -115,7 +118,9 @@ impl AppJob {
                 i.deployed_release = release;
             }
         })
-        .await
+        .await?;
+
+        crash.map_or(Ok(()), |why| Err(StepError::Fatal(why)))
     }
 }
 

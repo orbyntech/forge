@@ -20,6 +20,7 @@ mod durations;
 mod parse;
 mod planner;
 mod policy;
+mod program;
 mod slots;
 mod spec;
 
@@ -28,6 +29,7 @@ pub use durations::*;
 pub use parse::*;
 pub use planner::*;
 pub use policy::*;
+pub use program::*;
 pub use slots::*;
 pub use spec::*;
 

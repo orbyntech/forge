@@ -77,6 +77,13 @@ endpoint routes to the service, is refused with the reason. Forge never
 replaces the copy in place instead. Docker Swarm services have their own
 update settings and do not use this one.
 
+An in-place deploy is done when the new copy has run for five seconds without a
+restart. If its program keeps ending for half a minute, or ends with an error and
+is not started again, the deploy fails and says so. A program that ends with exit
+code 0 and is not started again has done its work. The old copy is gone by then:
+an in-place deploy never rolls back by itself. Fix the service and deploy again,
+or go back to a release. This needs agent 0.1.10 or later on the node.
+
 An in-place deploy of a service that has releases updates the record of the
 copy that serves. If the definition is no longer the one of a release, the
 copy is listed with release `0`, and **Roll back** goes to the last release.

@@ -14,6 +14,8 @@
 //! rolled back.
 
 mod follow;
+mod notes;
+pub(crate) mod rollback;
 mod step_time;
 mod strategy;
 #[cfg(test)]
@@ -303,7 +305,7 @@ pub async fn run(g: &Global, cmd: DeployCmd) -> Result<()> {
     match cmd {
         DeployCmd::Validate(doc) => {
             let v = api.post("/api/v1/deployments/validate", &body(&doc, false)?).await?;
-            out::result(g.output, &v, None);
+            notes::validated(g, v);
             Ok(())
         }
         DeployCmd::Plan(doc) => {

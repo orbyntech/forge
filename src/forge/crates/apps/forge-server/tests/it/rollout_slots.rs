@@ -22,6 +22,8 @@ pub(crate) struct Node {
     pub(crate) broken: Arc<AtomicBool>,
     /// What `status` answers; `running` at first.
     pub(crate) state: Arc<Mutex<&'static str>>,
+    /// What its program does, as an agent from 0.1.10 says; null at first.
+    pub(crate) program: Arc<Mutex<Value>>,
     pub(crate) seen: Arc<Mutex<Vec<(String, String)>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -38,7 +40,9 @@ impl Node {
         let (ready, broken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let state = Arc::new(Mutex::new("running"));
+        let program = Arc::new(Mutex::new(Value::Null));
         let (is_ready, is_broken, log, now) = (ready.clone(), broken.clone(), seen.clone(), state.clone());
+        let does = program.clone();
 
         assert!(hub.take(server, 1).is_empty());
         let task = tokio::spawn(async move {
@@ -55,10 +59,14 @@ impl Node {
                             let slot = spec["slot"].as_str().unwrap_or_default().to_owned();
                             log.lock().unwrap().push((a.action.clone(), slot));
 
+                            let program = does.lock().unwrap().clone();
+
                             match a.action.as_str() {
-                                "probe" => Ok(json!({ "ready": is_ready.load(Ordering::SeqCst), "checks": [] })),
+                                "probe" => Ok(
+                                    json!({ "ready": is_ready.load(Ordering::SeqCst), "checks": [], "program": program }),
+                                ),
                                 "deploy" if is_broken.load(Ordering::SeqCst) => Err("cannot pull the image".into()),
-                                _ => Ok(json!({ "state": *now.lock().unwrap(), "logs": null })),
+                                _ => Ok(json!({ "state": *now.lock().unwrap(), "logs": null, "program": program })),
                             }
                         }
                         _ => Err("unexpected command".into()),
@@ -78,7 +86,7 @@ impl Node {
             }
         });
 
-        Self { ready, broken, state, seen, task }
+        Self { ready, broken, state, program, seen, task }
     }
 }
 
