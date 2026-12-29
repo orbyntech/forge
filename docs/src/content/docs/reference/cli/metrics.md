@@ -37,8 +37,8 @@ forge metrics history [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--cluster <CLUSTER>` | cluster id, name or abbreviation | every cluster | no | Only the nodes of this cluster | `--cluster lab` |
-| `--from <TIME>` | epoch ms, or a duration back from now (`90s`, `30m`, `12h`, `7d`) | 24 hours before `--to` | no | Start of the window | `--from 7d` |
-| `--to <TIME>` | epoch ms, or a duration back from now | now | no | End of the window. Must be after `--from` | `--to 1h` |
+| `--from <TIME>` | duration back from now (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch ms | 24 hours before `--to` | no | Start of the window | `--from 7d` |
+| `--to <TIME>` | the same as `--from` | now | no | End of the window. Must be after `--from` | `--to 1h` |
 | `--bucket <BUCKET>` | `minute`, `hour`, `day`, or a whole number of seconds above 0 | picked by the server | no | Width of each point | `--bucket hour` |
 
 **Examples**

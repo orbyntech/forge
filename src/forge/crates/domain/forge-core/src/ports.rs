@@ -536,6 +536,9 @@ pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
     async fn delete_log_key(&self, id: LogKeyId) -> DomainResult<()>;
     /// Records use; called at most once a minute per key.
     async fn touch_log_key(&self, id: LogKeyId, at: Timestamp) -> DomainResult<()>;
+    /// Records the use of keys on nodes. A key used later than that, or
+    /// revoked since, is left as it is.
+    async fn touch_log_keys(&self, uses: &[crate::analytics::KeyUse]) -> DomainResult<()>;
     /// Every key's token hash and service, at most `limit`, for the
     /// analytics worker's maps.
     async fn list_log_key_hashes(&self, limit: u32) -> DomainResult<Vec<crate::analytics::KeyService>>;

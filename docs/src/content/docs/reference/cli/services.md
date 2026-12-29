@@ -1429,6 +1429,9 @@ ID                                    NAME        PREFIX      CREATED           
 01900000-0000-7000-8000-000000000021  production  flk_3kq9Zx  2026-11-29 09:14:02 UTC  2026-11-29 10:02:11 UTC
 ```
 
+`LAST USED` counts events sent to the server and to a node. A use on a node
+shows after the node has uploaded the events, usually within a minute.
+
 `-o json` prints the [key objects](/docs/reference/rest-api/#key-object).
 A service without keys prints `no rows`. The key Forge makes for a service
 with `--inject-log-key true` is named `managed by Forge`, and has

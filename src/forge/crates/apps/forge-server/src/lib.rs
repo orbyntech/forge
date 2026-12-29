@@ -207,6 +207,7 @@ impl App {
             state.analytics_client.clone(),
             rx.clone(),
         )));
+        tasks.push(tokio::spawn(forge_telemetry::logs::run_node_uses(state.telemetry_area.logs.clone(), rx.clone())));
         tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
         tasks.push(tokio::spawn(state.workloads.unhealthy.clone().run(rx.clone())));

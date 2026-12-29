@@ -59,7 +59,7 @@ forge jobs list [OPTIONS]
 | `--kind <KIND>` | string, exact | none | no | Only jobs of this kind | `--kind agent.command` |
 | `--resource <RESOURCE>` | entity reference, `<kind>:<id>` | none | no | Only jobs on this resource | `--resource server:<node-id>` |
 | `--principal <PRINCIPAL>` | `user:<id>` | none | no | Only jobs started by this user | `--principal user:<user-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only jobs created at or after this time. A duration counts back from now | `--since 1d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only jobs created at or after this time. A duration counts back from now | `--since 1d` |
 | `--before <MS>` | integer, epoch milliseconds | none | no | Only jobs created before this time: a cursor, the `created_at` of the last row you have | `--before 1794590525506` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |

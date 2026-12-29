@@ -22,10 +22,12 @@ pub enum MetricsCmd {
         /// Only the nodes of this cluster (id, name or abbreviation).
         #[arg(long)]
         cluster: Option<String>,
-        /// Window start: epoch ms, or a duration back from now (`30m`, `12h`, `7d`). Default: 24 hours before `--to`.
+        /// Window start: a duration back from now (`30m`, `12h`, `7d`), a time
+        /// such as `2026-11-20T02:00Z`, or epoch ms. Default: 24 hours before
+        /// `--to`.
         #[arg(long)]
         from: Option<String>,
-        /// Window end: epoch ms, or a duration back from now. Default: now.
+        /// Window end: like `--from`. Default: now.
         #[arg(long)]
         to: Option<String>,
         /// Point width: `minute`, `hour`, `day` or a number of seconds. Default: picked so the window fits 500 points.

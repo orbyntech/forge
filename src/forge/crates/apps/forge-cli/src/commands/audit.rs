@@ -23,8 +23,8 @@ pub enum AuditCmd {
         /// `SEQ` of the last row you have).
         #[arg(long)]
         before: Option<i64>,
-        /// Only older entries: a duration back from now (`30m`, `12h`, `7d`)
-        /// or epoch milliseconds.
+        /// Only older entries: a duration back from now (`30m`, `12h`, `7d`),
+        /// a time such as `2026-11-20T02:00Z`, or epoch milliseconds.
         #[arg(long)]
         until: Option<String>,
         /// Actions starting with this, such as `stack.` or `auth.login`.
@@ -39,7 +39,7 @@ pub enum AuditCmd {
         /// Resource containing this, such as `server:<id>`.
         #[arg(long)]
         resource: Option<String>,
-        /// Only newer entries: a duration (`30m`, `12h`, `7d`) or epoch milliseconds.
+        /// Only newer entries: like `--until`.
         #[arg(long)]
         since: Option<String>,
         /// Only this workspace's entries (id). Needs `audit.read` on that
@@ -63,32 +63,35 @@ pub enum AuditCmd {
     },
 }
 
-/// `--since`: epoch milliseconds, or a duration back from now (`90s`, `30m`, `12h`, `7d`).
+/// `--since`: see [`parse_time_back`].
 pub(crate) fn parse_since(s: &str) -> Result<i64> {
     parse_time_back("--since", s)
 }
 
-/// Epoch milliseconds, or a duration back from now, for the flag `flag`.
+/// A time for the flag `flag`: a duration back from now (`90s`, `30m`, `12h`,
+/// `7d`), a date and time with its offset (`2026-11-20T02:00Z`), or epoch
+/// milliseconds.
 pub(crate) fn parse_time_back(flag: &str, s: &str) -> Result<i64> {
     let s = s.trim();
-    if let Ok(ms) = s.parse::<i64>() {
-        return Ok(ms);
+
+    if let Some(secs) = duration_secs(s) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+
+        return Ok(i64::try_from(now).unwrap_or(i64::MAX).saturating_sub(secs.saturating_mul(1000)));
     }
 
-    let (num, unit) = s.split_at(s.len().saturating_sub(1));
-    let n: i64 = num.parse().map_err(|_| CliError::usage(format!("{flag}: `{s}` is not 30m, 12h, 7d or epoch ms")))?;
+    super::alerts::silences::parse_time(flag.trim_start_matches('-'), s).map_err(|_| {
+        CliError::usage(format!("{flag}: `{s}` is not 30m, 12h, 7d, a time such as 2026-11-20T02:00Z, or epoch ms"))
+    })
+}
 
-    let secs = match unit {
-        "s" => n,
-        "m" => n * 60,
-        "h" => n * 3600,
-        "d" => n * 86_400,
-        _ => return Err(CliError::usage(format!("{flag}: `{s}` is not 30m, 12h, 7d or epoch ms"))),
-    };
+/// The seconds of `90s`, `30m`, `12h` or `7d`.
+fn duration_secs(s: &str) -> Option<i64> {
+    let (num, unit) = [('s', 1), ('m', 60), ('h', 3600), ('d', 86_400)]
+        .into_iter()
+        .find_map(|(c, u)| Some((s.strip_suffix(c)?, u)))?;
 
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-
-    Ok(i64::try_from(now).unwrap_or(i64::MAX) - secs * 1000)
+    num.parse::<u32>().ok().map(|n| i64::from(n) * unit)
 }
 
 pub async fn audit(g: &Global, cmd: AuditCmd) -> Result<()> {
@@ -188,3 +191,6 @@ pub async fn audit(g: &Global, cmd: AuditCmd) -> Result<()> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

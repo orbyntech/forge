@@ -132,6 +132,9 @@ async fn the_worker_serves_logs_is_restarted_when_killed_and_the_api_recovers() 
     let first = running(&admin, None).await;
     let pid = first["worker"]["pid"].as_u64().unwrap();
 
+    // The worker answers which keys nodes used: none here.
+    h.app.state.telemetry_area.logs.record_node_uses().await.unwrap();
+
     // Stored through the worker and found by a search.
     let (s, body) = ingest(&h, &token, "before the crash").await;
     assert_eq!(s, StatusCode::CREATED, "{body}");

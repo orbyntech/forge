@@ -73,7 +73,8 @@ pub struct HistoryArgs {
     /// Only one terminal session (id).
     #[arg(long)]
     session: Option<String>,
-    /// Only newer entries: a duration (`30m`, `12h`, `7d`) or epoch milliseconds.
+    /// Only newer entries: a duration (`30m`, `12h`, `7d`), a time such as
+    /// `2026-11-20T02:00Z`, or epoch milliseconds.
     #[arg(long, visible_alias = "from")]
     since: Option<String>,
     /// Only older entries, written the same way.

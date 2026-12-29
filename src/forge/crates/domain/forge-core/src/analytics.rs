@@ -331,6 +331,13 @@ pub struct KeyService {
     pub service_id: crate::ServiceId,
 }
 
+/// When an ingest key was last used on a node, by its token's hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyUse {
+    pub token_hash: String,
+    pub at: Timestamp,
+}
+
 /// A service placed on a node, by its `forge.app` label value
 /// (`<environment>/<name>`): container attribution.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -480,6 +487,8 @@ pub trait TelemetrySink: Send + Sync + std::fmt::Debug {
     /// Stores a heartbeat's metrics and container lines; returns the
     /// container batch `seq` to acknowledge (0: none stored).
     async fn forward_telemetry(&self, t: NodeTelemetry<'_>) -> Result<u64, AnalyticsError>;
+    /// The ingest keys used on nodes since the last call, each once.
+    async fn take_key_uses(&self) -> Result<Vec<KeyUse>, AnalyticsError>;
 }
 
 /// One resource sample of a node, folded into a [`MinuteBucket`].

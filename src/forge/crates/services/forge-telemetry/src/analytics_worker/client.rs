@@ -16,7 +16,7 @@ use forge_analytics_proto::tuning::{Setting, Tuning};
 use forge_analytics_proto::views::{SettingResult, WorkerReport};
 use forge_analytics_proto::{PROTOCOL, RESPONSE_LIMITS, Reply, Request, Response, WorkerError};
 use forge_core::analytics::{
-    AnalyticsError, AnalyticsMaps, AnalyticsReader, ContainerHistory, Histogram, NodeHistory, NodeReport,
+    AnalyticsError, AnalyticsMaps, AnalyticsReader, ContainerHistory, Histogram, KeyUse, NodeHistory, NodeReport,
     NodeTelemetry, TelemetrySink,
 };
 use forge_core::log_filter::{ValueCounts, ValueSource};
@@ -388,6 +388,13 @@ impl TelemetrySink for WorkerClient {
         let req = Request::Telemetry { server: t.server, now: t.now, metrics_len };
         match self.call(&req, &blob, TELEMETRY_WAIT).await? {
             Reply::TelemetryAck { ack } => Ok(ack),
+            _ => Err(CallError::Unexpected.into()),
+        }
+    }
+
+    async fn take_key_uses(&self) -> Result<Vec<KeyUse>, AnalyticsError> {
+        match self.call(&Request::TakeKeyUses, &[], CONTROL_WAIT).await? {
+            Reply::KeyUses(uses) => Ok(uses),
             _ => Err(CallError::Unexpected.into()),
         }
     }

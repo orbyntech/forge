@@ -85,8 +85,10 @@ of the id. The expanded row always shows the raw id.
 
 The **Chart** above the list counts the matching entries over the chosen
 window, stacked by outcome: green for success, red for denied, amber for
-failed. Hover a bar for its time and counts. Click the number of entries to hide or show
-it; the browser remembers the choice.
+failed. Hover a bar for its time and counts. Select a bar to zoom into it, or
+drag over several to zoom into all of them; the list follows. **Reset zoom**
+goes back to the range you had before. Click the number of entries to hide or
+show the chart; the browser remembers the choice.
 
 ### Export the results
 

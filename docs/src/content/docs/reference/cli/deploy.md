@@ -500,7 +500,7 @@ forge deployments list [OPTIONS]
 | `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
 | `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |
 | `--service <SERVICE>` | service id | none | no | Only this service | `--service <service-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only deployments created at or after this time | `--since 7d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only deployments created at or after this time | `--since 7d` |
 | `--before <MS>` | integer, epoch milliseconds | none | no | Only deployments created before this time: a cursor, the `created_at` of the last row you have | `--before 1794590525506` |
 | `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
@@ -590,7 +590,7 @@ forge deployments stats [OPTIONS]
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--since <SINCE>` | duration (`48h`, `30d`) or epoch milliseconds | 48 hours back for `hour`, 30 days for `day` | no | Start of the window | `--since 14d` |
+| `--since <SINCE>` | duration (`48h`, `30d`), RFC 3339, or epoch milliseconds | 48 hours back for `hour`, 30 days for `day` | no | Start of the window | `--since 14d` |
 | `--bucket <BUCKET>` | enum: `hour`, `day` | `day` | no | The bucket width | `--bucket hour` |
 | `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
 | `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |

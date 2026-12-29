@@ -2548,8 +2548,8 @@ forge nodes exec-history [--search <text>] [--failed] [--with-recording] [--mine
 | `--node <node>` | name or id | all | no | Only this node | `--node lab-a` |
 | `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
 | `--session <id>` | id | all | no | Only one session: the `session` that `forge nodes exec -o json` prints | `--session <session-id>` |
-| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
-| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--since <when>`, `--from <when>` | duration, RFC 3339, or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration, RFC 3339, or epoch ms | — | no | Only older entries | `--until 1d` |
 | `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |

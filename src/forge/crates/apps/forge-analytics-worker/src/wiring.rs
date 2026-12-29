@@ -332,6 +332,7 @@ impl Worker {
             Request::Storage => Ok(Reply::Storage(self.sql.storage().await?)),
             Request::RunSql(q) => Ok(Reply::Sql(self.sql.run(q).await?)),
             // The connection task streams it (`server::export`).
+            Request::TakeKeyUses => Ok(Reply::KeyUses(self.ingest.take_key_uses())),
             Request::ExportLogs(_) => Err(WorkerError::Protocol { reason: "an export answers in chunks".into() }),
         }
     }

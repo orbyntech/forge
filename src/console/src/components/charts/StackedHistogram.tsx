@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ZoomOut } from "lucide-react";
-import { type PointerEvent, type ReactNode, useId, useState } from "react";
+import { type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import { readPref, writePref } from "../../app/prefs";
 import { rangeLabel } from "../filters/TimeRange";
@@ -41,41 +41,43 @@ function ticks(from: number, to: number): { at: number; label: string }[] {
   return [0, 25, 50, 75, 100].map((at) => ({ at, label: fmt.format(from + (span * at) / 100) }));
 }
 
-/** The bars dragged over, from the one the pointer went down on. */
-interface Drag {
-  start: number;
-  end: number;
-}
+/** The bars from the one the pointer went down on to the one it is on, in order; none while it stays on one. */
+const dragged = (start: number, end: number) => (start === end ? undefined : { first: Math.min(start, end), last: Math.max(start, end) });
 
 /** Picks a range of `count` bars by dragging. A press that stays on one bar is left to that bar's click. */
 function useBarDrag(count: number, onPick: (first: number, last: number) => void) {
-  const [drag, setDrag] = useState<Drag>();
+  // A ref, not state: press, move and release can all arrive before the next render.
+  const start = useRef<number>(undefined);
+  const [range, setRange] = useState<{ first: number; last: number }>();
   const barAt = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - box.left) / Math.max(1, box.width)) * count)));
   };
-  const range = drag && drag.start !== drag.end ? { first: Math.min(drag.start, drag.end), last: Math.max(drag.start, drag.end) } : undefined;
+  const stop = () => {
+    start.current = undefined;
+    setRange(undefined);
+  };
   return {
     range,
     handlers: {
       onPointerDown: (e: PointerEvent<HTMLElement>) => {
-        if (e.button === 0 && e.isPrimary) setDrag({ start: barAt(e), end: barAt(e) });
+        if (e.button === 0 && e.isPrimary) start.current = barAt(e);
       },
       onPointerMove: (e: PointerEvent<HTMLElement>) => {
-        if (!drag) return;
+        if (start.current === undefined) return;
         // The button was let go outside the window.
-        if (e.buttons === 0) return setDrag(undefined);
-        const end = barAt(e);
-        if (end === drag.end) return;
+        if (e.buttons === 0) return stop();
+        const next = dragged(start.current, barAt(e));
         // Only now: a captured pointer would take the click from the bar.
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ ...drag, end });
+        if (next) e.currentTarget.setPointerCapture(e.pointerId);
+        if (next?.first !== range?.first || next?.last !== range?.last) setRange(next);
       },
-      onPointerUp: () => {
-        setDrag(undefined);
-        if (range) onPick(range.first, range.last);
+      onPointerUp: (e: PointerEvent<HTMLElement>) => {
+        const picked = start.current === undefined ? undefined : dragged(start.current, barAt(e));
+        stop();
+        if (picked) onPick(picked.first, picked.last);
       },
-      onPointerCancel: () => setDrag(undefined),
+      onPointerCancel: stop,
     },
   };
 }
@@ -127,7 +129,7 @@ export function StackedHistogram({
     const s = slice(first, last);
     onPick?.(s.from, s.to);
   });
-  const dragged = range && slice(range.first, range.last);
+  const over = range && slice(range.first, range.last);
   if (error) return <ErrorNote error={error} />;
   const totals = buckets.map((b) => series.reduce((s, x) => s + (b.counts[x.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
@@ -140,7 +142,7 @@ export function StackedHistogram({
           {shown ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           <b>{loading ? "…" : nf.format(total)}</b> {noun}
         </button>
-        <span className={`shist-w ${dragged ? "on" : ""}`}>{dragged ? rangeLabel(dragged.from, dragged.to) : rangeLabel(from, to)}</span>
+        <span className={`shist-w ${over ? "on" : ""}`}>{over ? rangeLabel(over.from, over.to) : rangeLabel(from, to)}</span>
         {onReset && (
           <button type="button" className="shist-r" title="Back to the time range before zooming" onClick={onReset}>
             <ZoomOut aria-hidden /> Reset zoom
