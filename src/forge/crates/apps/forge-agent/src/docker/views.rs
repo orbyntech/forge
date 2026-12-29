@@ -39,6 +39,18 @@ pub fn state_view(v: &Value) -> Value {
     })
 }
 
+/// The image `HEALTHCHECK` result in a Docker status line such as
+/// `Up 2 minutes (unhealthy)`; empty without one.
+#[must_use]
+pub fn health_in(status: Option<&str>) -> &'static str {
+    let Some(status) = status else { return "" };
+
+    [("(healthy)", "healthy"), ("(unhealthy)", "unhealthy"), ("(health: starting)", "starting")]
+        .into_iter()
+        .find(|(text, _)| status.contains(text))
+        .map_or("", |(_, word)| word)
+}
+
 pub(super) fn short(id: &str) -> String {
     id.chars().take(12).collect()
 }

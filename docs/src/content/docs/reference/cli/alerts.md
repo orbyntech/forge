@@ -401,7 +401,19 @@ forge alerts rule <rule-id> -o json > rule.json
 
 The rule as JSON, in the shape of the [REST rule body](/docs/reference/rest-api/#alerts)
 plus `id`, `workspace_id`, `revision`, `created_by`, `created_at`,
-`updated_at` and `condition` (for example `"is offline for 1 min"`).
+`updated_at` and `condition` (for example `"is offline for 1 min"`). In the
+human view, what the rule sees follows on standard error: a line when every
+resource has current data, else a warning and the resources without it.
+
+```text
+warning: 4 of 24 services report this now. The rule cannot raise an alarm for the other 20 until there is data about them.
+  shop-worker on lab-b: no data yet
+  shop-search on lab-c: last reported 3 h ago
+  and 18 more
+```
+
+With `-o json`, the same is in `coverage`: `total`, `reporting`, `missing` and
+`warning`. See [What a rule sees](/docs/concepts/alerts/#what-a-rule-sees).
 
 ### forge alerts subjects
 
@@ -444,7 +456,7 @@ node.agent.status           state   online|offline|pending            servers   
 node.cpu.percent            number  percent                           servers        agent
 node.disk.max_used_percent  number  percent                           servers        agent
 node.load.per_cpu           number  ratio                             servers        agent
-app.instance.state          state   active|inactive|failed|running|exited services   control_plane
+app.instance.state          state   active|inactive|failed|running|exited|completed  services  control_plane
 package.state               state   running|stopped|not-installed     installations  control_plane
 tls.cert.expires_in_days    number  days                              certificates   control_plane
 health.readiness.{check}    state   pending|passing|failing|disabled  services   probe
@@ -560,7 +572,9 @@ See [Create alerts from templates](/docs/guides/alert-templates/) and
 
 **Output**
 
-The new rule as JSON, with `revision` `1` (shortened):
+The new rule as JSON, with `revision` `1` (shortened), then
+[what it sees](#forge-alerts-rule). A rule that does not see all of its
+resources is created too:
 
 ```text
 $ forge alerts create-rule --template database-stopped --package postgresql

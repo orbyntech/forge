@@ -80,6 +80,25 @@ export interface AlertRule {
   updated_at: number;
   /** Plain description of the condition (`GET /alert-rules/{id}` only). */
   condition?: string | null;
+  /** How much of its scope the rule sees now: of one rule and of a saved one; `null` for rules about terminals. */
+  coverage?: RuleCoverage | null;
+}
+
+/** A resource of a rule's scope without current data, one per node it is missing on. */
+export interface MissingResource {
+  resource: { kind: string; id: string };
+  name: string;
+  server_id?: string;
+  reason: "no_data" | "stale" | "deleted";
+  last_at?: number;
+}
+
+export interface RuleCoverage {
+  total: number;
+  reporting: number;
+  missing: MissingResource[];
+  /** In one sentence, when something is missing. */
+  warning?: string;
 }
 
 export interface Alarm {
@@ -114,7 +133,7 @@ export interface AlarmEvent {
   detail: { note?: string; reason?: string; value?: unknown; /** The terminal of a terminal rule's alarm. */ session?: string };
 }
 
-export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "created_at" | "updated_at" | "condition">;
+export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "created_at" | "updated_at" | "condition" | "coverage">;
 
 export const useAlarms = (active: boolean, enabled = true) =>
   useQuery({
@@ -132,6 +151,10 @@ export const useAlarm = (id: string | null) =>
   });
 
 export const useAlertRules = () => useQuery({ queryKey: keys.alertRules, queryFn: () => get<AlertRule[]>(`/api/v1/alert-rules`) });
+
+/** One rule with its coverage, counted again while it is shown. */
+export const useAlertRule = (id: string) =>
+  useQuery({ queryKey: keys.alertRule(id), queryFn: () => get<AlertRule>(`/api/v1/alert-rules/${id}`), refetchInterval: 30_000 });
 
 function useInvalidating<A, R>(fn: (a: A) => Promise<R>) {
   const qc = useQueryClient();

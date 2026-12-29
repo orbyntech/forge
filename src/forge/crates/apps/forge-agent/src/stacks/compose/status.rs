@@ -72,7 +72,7 @@ pub fn started_at_ms(inspect: &Value) -> Option<i64> {
 
 /// Every Forge compose container on the node, grouped by its stack label
 /// (`<environment>/<stack>`): `{service, name, number, state, health,
-/// mesh_ip}` rows, for names that follow replicas between deploys.
+/// exit_code, container_id, mesh_ip}` rows, for names that follow replicas between deploys.
 pub async fn states() -> AgentResult<Value> {
     let filters = json!({ "label": [forge_catalog::stacks::STACK_LABEL] }).to_string();
     let path = format!("/containers/json?all=1&filters={}", crate::apps::docker_ops::enc(&filters));
@@ -89,25 +89,22 @@ pub fn group_states(list: &Value) -> Value {
     for c in list.as_array().into_iter().flatten() {
         let labels = &c["Labels"];
         let Some(stack) = labels[forge_catalog::stacks::STACK_LABEL].as_str() else { continue };
+
+        // A container of `docker compose run` is not a copy of the service.
+        if labels["com.docker.compose.oneoff"].as_str().is_some_and(|v| v.eq_ignore_ascii_case("true")) {
+            continue;
+        }
+
         let status = c["Status"].as_str().unwrap_or_default();
-
-        let health = if status.contains("(healthy)") {
-            "healthy"
-        } else if status.contains("(unhealthy)") {
-            "unhealthy"
-        } else if status.contains("(health: starting)") {
-            "starting"
-        } else {
-            ""
-        };
-
         let number = labels["com.docker.compose.container-number"].as_str().and_then(|n| n.parse::<u32>().ok());
         let row = json!({
             "service": labels["com.docker.compose.service"],
             "name": c["Names"].get(0).and_then(Value::as_str).map(|n| n.trim_start_matches('/')),
             "number": number,
             "state": c["State"],
-            "health": health,
+            "health": crate::docker::health_in(Some(status)),
+            "exit_code": crate::apps::exit_code(status),
+            "container_id": c["Id"],
             "mesh_ip": crate::docker::mesh_ip(c.pointer("/NetworkSettings/Networks")),
         });
         out.entry(stack.to_owned()).or_default().push(row);

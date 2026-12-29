@@ -9,6 +9,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_alerts::coverage::Coverage;
 use forge_alerts::rules::RuleDraft;
 use forge_alerts::silence::SilenceMark;
 use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter, AlertRule, RuleScope, Severity};
@@ -57,8 +58,10 @@ pub async fn get_rule(
     let rule = state.rules.get(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
     caller.authorize(Action::AlertView, EntityRef::workspace(rule.workspace_id)).await?;
     let condition = forge_alerts::describe_spec(&rule.subject, &rule.spec).ok();
+    let coverage = state.coverage.of(&rule).await?;
+    let coverage = shown(&caller, rule.workspace_id, coverage).await;
 
-    Ok(Json(RuleView { rule, condition }))
+    Ok(Json(RuleView { rule, condition, coverage }))
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -168,13 +171,43 @@ pub async fn list_templates(
     Ok(Json(forge_alerts::catalog::templates(q.place)))
 }
 
+/// A rule as it was saved, with how much of its scope it sees.
+#[derive(Debug, Serialize)]
+pub struct SavedRule {
+    #[serde(flatten)]
+    pub rule: AlertRule,
+    pub coverage: Option<Coverage>,
+}
+
+/// The rule is saved already, so a coverage that cannot be counted is left
+/// out rather than reported as a failure.
+async fn saved(state: &HealthArea, caller: &Caller, rule: AlertRule) -> SavedRule {
+    let coverage = state.coverage.of(&rule).await.unwrap_or_else(|e| {
+        tracing::warn!(rule = %rule.id, error = %e, "counting what a rule sees failed");
+        None
+    });
+    let coverage = shown(caller, rule.workspace_id, coverage).await;
+
+    SavedRule { rule, coverage }
+}
+
+/// Without the names of resources the caller may not `view`; the counts stay.
+async fn shown(caller: &Caller, ws: WorkspaceId, coverage: Option<Coverage>) -> Option<Coverage> {
+    let mut coverage = coverage?;
+    let refs = coverage.missing.iter().map(|m| seen_through(&m.resource, m.server_id, ws)).collect();
+    let mut allowed = caller.can_many(Action::View, refs).await.into_iter();
+    coverage.missing.retain(|_| allowed.next().unwrap_or(false));
+
+    Some(coverage)
+}
+
 /// `POST /api/v1/alert-rules`.
 pub async fn create_rule(
     State(state): State<HealthState>,
     caller: Caller,
     Ws(default): Ws,
     Json(input): Json<RuleInput>,
-) -> ApiResult<(StatusCode, Json<AlertRule>)> {
+) -> ApiResult<(StatusCode, Json<SavedRule>)> {
     let ws = input.workspace_id.unwrap_or(default);
     caller.authorize(Action::AlertManage, EntityRef::workspace(ws)).await?;
     let draft = RuleDraft::from(input);
@@ -189,7 +222,7 @@ pub async fn create_rule(
         )
         .await;
 
-    Ok((StatusCode::CREATED, Json(rule)))
+    Ok((StatusCode::CREATED, Json(saved(&state, &caller, rule).await)))
 }
 
 /// `PUT /api/v1/alert-rules/{id}`: a new revision. A changed condition,
@@ -200,7 +233,7 @@ pub async fn update_rule(
     caller: Caller,
     Path(id): Path<AlertRuleId>,
     Json(input): Json<RuleInput>,
-) -> ApiResult<Json<AlertRule>> {
+) -> ApiResult<Json<SavedRule>> {
     let old = state.rules.get(id).await.map_err(|_| ApiError::not_found("alert rule not found"))?;
     caller.authorize(Action::AlertManage, EntityRef::workspace(old.workspace_id)).await?;
 
@@ -220,7 +253,7 @@ pub async fn update_rule(
         )
         .await;
 
-    Ok(Json(rule))
+    Ok(Json(saved(&state, &caller, rule).await))
 }
 
 /// `DELETE /api/v1/alert-rules/{id}`. Its alarms stay as history; firing
@@ -323,12 +356,17 @@ async fn with_silences(state: &HealthArea, alarms: Vec<Alarm>) -> ApiResult<Vec<
 /// alarm is visible to whoever may view its node, a certificate's to whoever
 /// may view its workspace (as the certificate list is).
 fn view_target(a: &Alarm) -> EntityRef {
-    match a.resource.kind {
+    seen_through(&a.resource, a.server, a.workspace_id)
+}
+
+/// See [`view_target`].
+fn seen_through(resource: &EntityRef, server: Option<ServerId>, ws: WorkspaceId) -> EntityRef {
+    match resource.kind {
         EntityKind::Installation => {
-            a.server.map_or_else(|| EntityRef::workspace(a.workspace_id), |s| EntityRef::new(EntityKind::Server, s))
+            server.map_or_else(|| EntityRef::workspace(ws), |s| EntityRef::new(EntityKind::Server, s))
         }
-        EntityKind::Certificate => EntityRef::workspace(a.workspace_id),
-        _ => a.resource.clone(),
+        EntityKind::Certificate => EntityRef::workspace(ws),
+        _ => resource.clone(),
     }
 }
 

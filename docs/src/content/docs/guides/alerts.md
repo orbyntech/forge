@@ -70,6 +70,36 @@ To react to the average instead of every sample, pick **Average over a
 window**: one short spike does not fire it. **Any spike in a window**
 fires on a single high sample.
 
+## Check what the rule sees
+
+A rule is silent about resources that report nothing. Open the rule under
+**Rules**: a line at the top says how many of the resources it watches have
+current data, and lists the others. With the CLI:
+
+```sh
+forge alerts rule <rule-id>
+```
+
+```text
+warning: 4 of 24 services report this now. The rule cannot raise an alarm for the other 20 until there is data about them.
+  shop-worker on lab-b: no data yet
+  shop-search on lab-c: last reported 3 h ago
+```
+
+You see the same after you create or change a rule. See
+[What a rule sees](/docs/concepts/alerts/#what-a-rule-sees) for the usual reasons.
+
+## Watch services that Forge did not install
+
+- **A systemd service** on a node: [adopt the unit](/docs/guides/adopt-container/#adopt-a-systemd-unit).
+  Forge then reports its state and checks it like any other service, and never
+  deploys over it.
+- **A container** started by hand: [adopt the container](/docs/guides/adopt-container/).
+- **A certificate**: Forge watches the ones you upload to its ingress. It
+  cannot watch the expiry of certificate files that another program uses.
+- **The Forge server itself**: use a monitor outside your servers. See
+  [What Forge cannot tell you](/docs/concepts/alerts/#what-forge-cannot-tell-you).
+
 ## Work with an alarm
 
 1. When a node has been offline for a minute, the alarm appears under
@@ -99,6 +129,8 @@ forge alerts ack <alarm-id> --note "Rebooting the node"
 | `400` "the subject is lowercase dotted segments…" | The subject has capitals, spaces or empty parts | Use a subject such as `node.agent.status` |
 | `400` "invalid rule condition" | The `spec` JSON does not match the condition format | Compare it with the example above or the [REST reference](/docs/reference/rest-api/#alerts) |
 | The alarm turned **ended** instead of **resolved** | The rule was changed, disabled or deleted, or the node was removed, while it fired | Expected: Forge ends tracking without claiming recovery |
+| No alarm although a service is down | The rule has no current data about that service | Open the rule and read which resources report nothing; [update the agent](/docs/guides/update-agents/) if the node's is older than Forge |
+| An alarm although you stopped the service yourself | A stopped container counts as `exited`, whoever stopped it | [Silence](/docs/guides/silence-alarms/) the service before planned work |
 | No alarm although the node is offline | The node is not in the rule's **Nodes**, the rule is disabled, or the duration has not passed | Check the rule; evaluation runs every 15 seconds |
 
 ## Next steps

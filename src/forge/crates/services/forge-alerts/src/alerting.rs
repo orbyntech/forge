@@ -10,7 +10,12 @@
 //! certificate's expiry (`tls.cert.expires_in_days`). Every other subject
 //! comes from observations (D-085): health states and node measurements
 //! such as `node.cpu.percent`.
+//!
+//! The states of instances and packages are what a node reported last, so
+//! they count for [`STATE_FRESH_MS`] after that and are unknown later
+//! (D-352): a state nobody confirms any more proves nothing.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,11 +27,12 @@ use crate::{Evaluator, SeriesSample, SeriesSource};
 use async_trait::async_trait;
 use forge_catalog::versions::UpdateKind;
 use forge_core::alerts::TagWatchFailures;
-use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, ServiceInstance, TlsCertificate};
+use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, Service, ServiceInstance, TlsCertificate};
 use forge_core::observation::ObservationQuery;
 use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
 use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
-use forge_core::{Clock, DomainResult, EntityKind, EntityRef, Timestamp};
+use forge_core::service_copies::{STATE_FRESH_MS, STATE_MISSING};
+use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServiceId, Timestamp};
 use forge_rules::{Sample, Value};
 use tokio::sync::watch;
 
@@ -60,6 +66,24 @@ impl Pass {
         SeriesSample { resource, server, sample: Sample { at: self.now, valid_until: self.now + self.valid_ms, value } }
     }
 
+    /// A state a node reported at `at`: current for a while, then only what
+    /// was last known, with the time it ended.
+    fn reported(
+        self,
+        resource: EntityRef,
+        server: forge_core::ServerId,
+        at: Timestamp,
+        value: Option<Value>,
+    ) -> SeriesSample {
+        let until = at.0 + STATE_FRESH_MS;
+
+        if self.now < until {
+            return self.sample(resource, Some(server), value);
+        }
+
+        SeriesSample { resource, server: Some(server), sample: Sample { at: at.0, valid_until: until, value } }
+    }
+
     fn days_until(self, t: Timestamp) -> Value {
         #[allow(clippy::cast_precision_loss, reason = "millisecond spans fit an f64 exactly enough for days")]
         let days = (t.0 - self.now) as f64 / DAY_MS;
@@ -91,26 +115,52 @@ fn server_samples(servers: &[Server], subject: &str, p: Pass) -> Vec<SeriesSampl
         .collect()
 }
 
+/// Whether systemd says the unit is stopped although Forge wants it running.
+fn stopped_behind(i: &ServiceInstance) -> bool {
+    matches!(i.state.as_deref(), Some("inactive" | "not_found")) && i.desired == InstanceDesired::Running
+}
+
 /// The state rules compare. systemd calls a unit that was stopped by hand
 /// `inactive`, as one Forge stopped; when Forge wants the service running it
-/// counts as `failed`, so "Instance failed" fires for it too (D-298).
-fn instance_state(i: &ServiceInstance) -> Option<&str> {
+/// counts as `failed`, so "Instance failed" fires for it too (D-298), unless
+/// it is a task that ends (`tasks`). A container that is gone, or that never
+/// started, counts as `exited` like one that stopped (D-352).
+fn instance_state<'a>(i: &'a ServiceInstance, tasks: &HashSet<ServiceId>) -> Option<&'a str> {
     match i.state.as_deref() {
-        Some("inactive" | "not_found") if i.desired == InstanceDesired::Running => Some("failed"),
+        Some(_) if stopped_behind(i) => Some(if tasks.contains(&i.service_id) { "inactive" } else { "failed" }),
+        Some(STATE_MISSING | "dead" | "created" | "removing") => Some("exited"),
         s => s,
     }
 }
 
-/// `app.instance.state` and `app.deploy.status`: one series per instance
-/// (the service on one node).
-fn instance_samples(instances: &[ServiceInstance], subject: &str, p: Pass) -> Vec<SeriesSample> {
+/// `app.instance.state`: one series per instance (the service on one node).
+fn instance_samples(instances: &[ServiceInstance], tasks: &HashSet<ServiceId>, p: Pass) -> Vec<SeriesSample> {
     instances
         .iter()
         .map(|i| {
-            let v = if subject == SERVICE_INSTANCE_STATE { instance_state(i) } else { Some(i.status.as_str()) };
-            p.sample(EntityRef::new(EntityKind::Service, i.service_id), Some(i.server_id), state_value(v))
+            let resource = EntityRef::new(EntityKind::Service, i.service_id);
+            p.reported(resource, i.server_id, i.updated_at, state_value(instance_state(i, tasks)))
         })
         .collect()
+}
+
+/// `app.deploy.status`: Forge's own record of each instance.
+fn deploy_samples(instances: &[ServiceInstance], p: Pass) -> Vec<SeriesSample> {
+    instances
+        .iter()
+        .map(|i| {
+            let resource = EntityRef::new(EntityKind::Service, i.service_id);
+            p.sample(resource, Some(i.server_id), state_value(Some(i.status.as_str())))
+        })
+        .collect()
+}
+
+/// Whether the service's restart policy leaves it stopped after a clean end.
+fn is_task(app: &Service) -> bool {
+    match app.spec["restart_policy"].as_str() {
+        Some(policy) => matches!(policy, "no" | "on-failure"),
+        None => app.spec["restart"].as_bool() == Some(false),
+    }
 }
 
 /// `package.state` and `package.status`: one series per installation.
@@ -118,8 +168,13 @@ fn installation_samples(installs: &[Installation], subject: &str, p: Pass) -> Ve
     installs
         .iter()
         .map(|i| {
-            let v = if subject == PACKAGE_STATE { i.state.as_deref() } else { Some(i.status.as_str()) };
-            p.sample(EntityRef::new(EntityKind::Installation, i.id), Some(i.server_id), state_value(v))
+            let resource = EntityRef::new(EntityKind::Installation, i.id);
+
+            if subject == PACKAGE_STATE {
+                p.reported(resource, i.server_id, i.updated_at, state_value(i.state.as_deref()))
+            } else {
+                p.sample(resource, Some(i.server_id), state_value(Some(i.status.as_str())))
+            }
         })
         .collect()
 }
@@ -147,6 +202,22 @@ fn certificate_samples(certs: &[TlsCertificate], p: Pass) -> Vec<SeriesSample> {
         .collect()
 }
 
+impl ControlPlaneSource {
+    /// The state of every instance as its node reported it.
+    async fn instance_states(&self, p: Pass) -> DomainResult<Vec<SeriesSample>> {
+        let instances = self.services.list_all_instances(None).await?;
+        let stopped: Vec<ServiceId> = instances.iter().filter(|i| stopped_behind(i)).map(|i| i.service_id).collect();
+
+        let tasks: HashSet<ServiceId> = if stopped.is_empty() {
+            HashSet::new()
+        } else {
+            self.services.get_services(&stopped).await?.iter().filter(|a| is_task(a)).map(|a| a.id).collect()
+        };
+
+        Ok(instance_samples(&instances, &tasks, p))
+    }
+}
+
 #[async_trait]
 impl SeriesSource for ControlPlaneSource {
     async fn latest(&self, subject: &str) -> DomainResult<Vec<SeriesSample>> {
@@ -159,9 +230,8 @@ impl SeriesSource for ControlPlaneSource {
             NODE_AGENT_STATUS | NODE_CERT_EXPIRES => {
                 Ok(server_samples(&self.servers.list_servers(None).await?, subject, p))
             }
-            SERVICE_INSTANCE_STATE | APP_DEPLOY_STATUS => {
-                Ok(instance_samples(&self.services.list_all_instances(None).await?, subject, p))
-            }
+            SERVICE_INSTANCE_STATE => self.instance_states(p).await,
+            APP_DEPLOY_STATUS => Ok(deploy_samples(&self.services.list_all_instances(None).await?, p)),
             PACKAGE_STATE | PACKAGE_STATUS => {
                 Ok(installation_samples(&self.installations.list_installations(None).await?, subject, p))
             }
@@ -317,11 +387,11 @@ mod tests {
             deployed_release: None,
             exit_code: None,
         };
-        let st = instance_samples(std::slice::from_ref(&i), SERVICE_INSTANCE_STATE, P);
+        let st = instance_samples(std::slice::from_ref(&i), &HashSet::new(), P);
         assert_eq!(values(&st), vec![None], "no reported state is unknown");
         assert_eq!(st[0].resource, EntityRef::new(EntityKind::Service, i.service_id));
         assert_eq!(st[0].server, Some(i.server_id));
-        let dep = instance_samples(&[i], APP_DEPLOY_STATUS, P);
+        let dep = deploy_samples(&[i], P);
         assert_eq!(values(&dep), vec![Some(Value::State("failed".into()))]);
     }
 
@@ -348,7 +418,33 @@ mod tests {
             i("active", InstanceDesired::Running),
         ];
         let want = ["failed", "failed", "inactive", "active"].map(|s| Some(Value::State(s.into())));
-        assert_eq!(values(&instance_samples(&all, SERVICE_INSTANCE_STATE, P)), want);
+        assert_eq!(values(&instance_samples(&all, &HashSet::new(), P)), want);
+
+        // A task that ended did what it should.
+        let tasks = HashSet::from([all[0].service_id]);
+        assert_eq!(values(&instance_samples(&all[..1], &tasks, P)), [Some(Value::State("inactive".into()))]);
+
+        // D-352: a container that is gone is not running either.
+        let gone = [i("missing", InstanceDesired::Running), i("dead", InstanceDesired::Running)];
+        let want = ["exited", "exited"].map(|s| Some(Value::State(s.into())));
+        assert_eq!(values(&instance_samples(&gone, &HashSet::new(), P)), want);
+    }
+
+    /// D-352: a state nobody confirmed for a while is unknown.
+    #[test]
+    fn a_reported_state_counts_for_a_while_only() {
+        let now = Pass { now: 10 * STATE_FRESH_MS, ..P };
+        let mut i = installation();
+        let at = |i: &Installation| installation_samples(std::slice::from_ref(i), PACKAGE_STATE, now).remove(0).sample;
+        i.updated_at = Timestamp(now.now - STATE_FRESH_MS + 1);
+        assert_eq!(at(&i).valid_until, now.now + now.valid_ms);
+        i.updated_at = Timestamp(now.now - STATE_FRESH_MS);
+        assert_eq!((at(&i).at, at(&i).valid_until), (i.updated_at.0, now.now));
+        assert_eq!(
+            installation_samples(&[i], PACKAGE_STATUS, now)[0].sample.at,
+            now.now,
+            "the status is Forge's own record"
+        );
     }
 
     fn installation() -> Installation {

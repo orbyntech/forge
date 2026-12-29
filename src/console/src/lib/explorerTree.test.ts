@@ -35,3 +35,10 @@ describe("replicaProblems", () => {
     expect(p).toEqual({ down: [], failing: [] });
   });
 });
+
+describe("containers that are gone or done", () => {
+  it("a missing container is a problem, a completed task is not", () => {
+    const p = replicaProblems([placement("lab-a", { state: "missing" }), placement("lab-b", { state: "completed" })]);
+    expect(p.down).toEqual([{ node: "lab-a", label: "missing" }]);
+  });
+});

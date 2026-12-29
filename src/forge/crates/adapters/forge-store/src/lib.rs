@@ -27,6 +27,7 @@ mod files;
 mod idempotency;
 mod identity;
 mod installations;
+mod instance_states;
 mod jobs;
 mod log_keys;
 mod log_signals;

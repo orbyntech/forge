@@ -177,7 +177,7 @@
     "result_string": 8,
     "system_clock": 5,
     "too_many_arguments": 2,
-    "unwrap_or_default": 9
+    "unwrap_or_default": 8
   },
   "forge-store": {
     "files_over_limit": 1,

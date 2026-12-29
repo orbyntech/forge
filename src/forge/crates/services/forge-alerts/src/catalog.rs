@@ -179,9 +179,9 @@ const DEFS: &[Def] = &[
     },
     state(
         SERVICE_INSTANCE_STATE,
-        &["active", "inactive", "failed", "running", "exited"],
+        &["active", "inactive", "failed", "running", "exited", "completed"],
         ScopeKind::Services,
-        "A service instance's state as its node last reported it, per node: systemd's words for a native service, Docker's for a container.",
+        "A service instance's state as its node reports it every minute and on a change, per node: systemd's words for a native service, Docker's for a container. `exited` includes a container that is gone; one stopped copy of several counts. `completed` is a one-off compose task that ended without an error. Unknown after 5 minutes without a report.",
     ),
     state(
         APP_DEPLOY_STATUS,
@@ -193,7 +193,7 @@ const DEFS: &[Def] = &[
         PACKAGE_STATE,
         &["running", "stopped", "not-installed"],
         ScopeKind::Installations,
-        "A package installation's service state as its recipe last reported it (databases are packages).",
+        "Whether a package's service runs, as its node reports it every minute and on a change (databases are packages). Unknown after 5 minutes without a report, and for a package without a service.",
     ),
     state(
         PACKAGE_STATUS,
@@ -704,11 +704,11 @@ fn build() -> Vec<AlertTemplate> {
             "service-instance-failed",
             Service,
             "Instance failed",
-            "An instance reports `failed`, or is a stopped systemd service that should run, for 1 minute.",
+            "For 1 minute, an instance reports `failed`, is a stopped systemd service that should run, or has a container that is stopped or gone.",
             Critical,
             SERVICE_INSTANCE_STATE,
             Services,
-            spec(is(&["failed"]), sustained(1), plain()),
+            spec(is(&["failed", "exited"]), sustained(1), plain()),
         ),
         t(
             "service-deploy-failed",
@@ -735,7 +735,7 @@ fn build() -> Vec<AlertTemplate> {
             "database-stopped",
             Database,
             "Database stopped",
-            "The database service reports `stopped` for 2 minutes.",
+            "The database's service does not run for 2 minutes. It sees whether the service runs, not whether the database answers.",
             Critical,
             PACKAGE_STATE,
             Installations,

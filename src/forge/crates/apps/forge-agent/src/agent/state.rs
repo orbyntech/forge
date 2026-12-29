@@ -71,8 +71,12 @@ pub struct Agent {
     pub(super) exits_after: i64,
     /// The recorder run and the last terminal command Forge received.
     pub(super) commands_after: (String, u64),
-    /// Adopted systemd units last pushed (D-298).
+    /// Systemd units last pushed (D-298).
     pub(super) unit_push: crate::health::units::LastPush,
+    /// The packages Forge installed here, as it last named them (D-352).
+    pub(super) watched_packages: Vec<forge_proto::package_states::WatchedPackage>,
+    /// Their states last pushed.
+    pub(super) package_push: crate::health::units::LastPush,
     /// Spool, local log listener and uploader (D-142); `None` when the
     /// spool folder cannot be opened (the agent then runs without it).
     pub(super) analytics: Option<crate::telemetry::node_analytics::NodeAnalytics>,
@@ -185,6 +189,8 @@ impl Agent {
             exits_after: crate::telemetry::node_analytics::now_ms(),
             commands_after: (String::new(), 0),
             unit_push: None,
+            watched_packages: Vec::new(),
+            package_push: None,
             analytics,
             pins,
             pins_broken: false,

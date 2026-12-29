@@ -11,6 +11,7 @@
 
 pub mod adopted_units;
 pub mod app_health_status;
+pub mod container_checks;
 pub mod copy_health;
 pub mod health_checks;
 pub mod health_ingest;
@@ -109,6 +110,12 @@ impl ObservationRecorder {
             }
             _ => Ok(false),
         }
+    }
+
+    /// Most observations one report may carry.
+    #[must_use]
+    pub const fn max_batch(&self) -> usize {
+        self.config.max_batch
     }
 
     /// Records observations an agent reported. `reporter` is the

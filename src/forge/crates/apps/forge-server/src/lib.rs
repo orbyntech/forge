@@ -14,6 +14,7 @@
 )]
 
 pub mod agent_hub;
+mod alert_evidence;
 pub mod allowed_hosts;
 pub mod api;
 pub mod app_roots;
@@ -159,17 +160,7 @@ impl App {
             evaluator: forge_alerts::Evaluator {
                 alerts: store.clone(),
                 state: store.clone(),
-                source: std::sync::Arc::new(forge_alerts::alerting::ControlPlaneSource {
-                    servers: store.clone(),
-                    services: store.clone(),
-                    installations: store.clone(),
-                    update_notices: store.clone(),
-                    certificates: store.clone(),
-                    observations: store.clone(),
-                    tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
-                    clock: state.clock.clone(),
-                    interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
-                }),
+                source: std::sync::Arc::new(alert_evidence::source(&state.platform)),
                 resolver: store,
             },
             terminal: command_log::rules(&state.platform),

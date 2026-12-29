@@ -89,7 +89,7 @@ In the console: the service's **Health Checks** tab, **Add alert**, or
 | `service-readiness-failing` | Readiness failing | major | `health.readiness.{check}` | state in `failing` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
 | `service-startup-exhausted` | Startup failed | critical | `health.startup.{check}` | state in `exhausted` | immediate | trigger no longer holds, hold `0` |
 | `service-health-flapping` | Health flapping | warning | `health.readiness.{check}` | state in `failing` | repeated, `count` `3`, `window_ms` `900000`, `min_spacing_ms` `0` | trigger no longer met, hold `0` |
-| `service-instance-failed` | Instance failed | critical | `app.instance.state` | state in `failed` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
+| `service-instance-failed` | Instance failed | critical | `app.instance.state` | state in `failed`, `exited` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
 | `service-deploy-failed` | Deployment failed | major | `app.deploy.status` | state in `failed` | immediate | trigger no longer holds, hold `0` |
 | `service-stranded` | Service stranded | critical | `app.deploy.status` | state in `stranded` | immediate | trigger no longer holds, hold `0` |
 | `service-tag-watch-failing` | Watched tag cannot be checked | major | `app.tag_watch.failures` | `ge` `3` | immediate | trigger no longer holds, hold `0` |
@@ -115,6 +115,11 @@ so these templates work for any package.
 | `package-update-available` | Package update available | info | `installations` | `package.update` | state in `revision`, `patch`, `minor`, `major` | immediate | trigger no longer holds, hold `0` |
 | `database-host-disk-filling` | Database host disk filling up | warning | `servers` | `node.disk.max_used_percent` | `gt` `85` | sustained, `for_ms` `300000` | trigger no longer holds, hold `0` |
 | `database-host-memory-pressure` | Database host memory pressure | major | `servers` | `node.mem.used_percent` | `gt` `90` | sustained, `for_ms` `600000` | `lt` `85`, hold `0` |
+
+`database-stopped` sees whether the package's service runs, also when someone
+stops it on the node. It does not see a database that runs but refuses
+connections, a package that has no service of its own, or one on a node that is
+offline.
 
 The two host templates watch the node the database runs on: started from a
 package, they are scoped to that installation's node.

@@ -905,6 +905,14 @@ impl Services {
                 clock: platform.clock.clone(),
                 max_per_workspace: platform.config.alerts.max_rules_per_workspace as usize,
             }),
+            coverage: forge_alerts::coverage::RuleCoverage {
+                source: Arc::new(crate::alert_evidence::source(&platform)),
+                servers: Arc::new(platform.store.clone()),
+                services: Arc::new(platform.store.clone()),
+                installations: Arc::new(platform.store.clone()),
+                certificates: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            },
             alarms: Arc::new(forge_alerts::alarms::Alarms {
                 alerts: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
@@ -1073,6 +1081,10 @@ impl Services {
                 clock: platform.clock.clone(),
             }),
             packages: packages.clone(),
+            package_states: forge_nodes::package_states::PackageStateReports {
+                installations: Arc::new(platform.store.clone()),
+                clock: platform.clock.clone(),
+            },
             package_versions: package_versions.clone(),
             image_versions: Arc::new(forge_nodes::package_versions::images::ImageVersions {
                 versions: Arc::new(platform.store.clone()),

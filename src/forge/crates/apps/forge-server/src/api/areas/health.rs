@@ -39,6 +39,8 @@ pub struct HealthArea {
     pub notifier: Notifier,
     /// Alert rules: checks, revisions (D-087).
     pub rules: Arc<AlertRules>,
+    /// How much of its scope a rule sees now (D-352).
+    pub coverage: forge_alerts::coverage::RuleCoverage,
     /// Alarms as operators handle them.
     pub alarms: Arc<Alarms>,
     /// Alarm and delivery counts for the alerts overview.

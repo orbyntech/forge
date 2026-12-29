@@ -41,6 +41,7 @@ mod package;
 pub mod placement;
 mod recipe;
 pub mod secret_files;
+pub mod service_units;
 pub mod sites;
 pub mod stack_doc;
 pub mod stack_templates;

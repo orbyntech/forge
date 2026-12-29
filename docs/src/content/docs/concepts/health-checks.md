@@ -94,10 +94,17 @@ knows whether it is up on each node:
 | Service (native) | The systemd unit is active (on a node without systemd, such as a container: Forge's supervised process is running), plus a TCP connect to the service's **Listening port** when one is set |
 | Job (native) | The systemd unit is active |
 | Container | The container is running, plus its image's Docker `HEALTHCHECK` if it has one, else a TCP connect to the published port |
+| Container Forge [adopted](/docs/guides/adopt-container/) and did not deploy yet | The container is running, plus its image's `HEALTHCHECK` |
+| Service of a compose stack | Every container of the service on the node is running, plus its image's or the compose file's `healthcheck` |
 
 Default readiness is the same as liveness until you configure a readiness
 check, which then replaces it. Default checks run every 10 seconds and
-report unhealthy after 3 failures. You can turn them off on the
+report unhealthy after 3 failures. The checks of adopted containers and compose
+services come from the node's list of containers instead, which its agent sends
+when a container changes and every minute. They need no deploy and no restart,
+also for services that were there before you updated Forge. A compose service's
+checks belong to its stack, so you can read them on the service but not change
+them there. You can turn them off on the
 **Health Checks** tab (the **Default checks** switch at the top of the **Checks**
 panel, where they show in dashed outline in their stage); with no other checks, Forge
 then can't tell whether the service is healthy.
