@@ -16,7 +16,7 @@ use crate::views::{SettingResult, WorkerReport};
 
 /// Version of this protocol; a worker built for another answers
 /// [`WorkerError::ProtocolMismatch`].
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "args", rename_all = "snake_case")]

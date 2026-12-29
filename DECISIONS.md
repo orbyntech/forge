@@ -2405,3 +2405,24 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Agents say what the program of a copy does: it runs, restarts or has ended. After an in-place deploy the server asks once a second. The deploy succeeds when the same start was seen for five seconds, or when the program ended with exit code 0 for good. It fails when the program ended with an error, or still restarts after 30 looks. The failed copy stays on record as deployed. Nothing is rolled back.
 **Why.** The node only reported that the container started, so a crashing service counted as deployed.
 **Notes.** Marking the copy `failed` would stop the reconciler from looking after a service that only waited for its database. Health checks are not asked: an in-place deploy never waited for them.
+
+## D-345 Log searches are words and SQL-like conditions
+
+**Status.** In force. Extends D-128.
+**Decision.** The search of `GET /logs` is parsed once, in `forge_core::log_filter`, into an expression that every analytics engine compiles or evaluates. `LogExpr::matches` defines what an expression means; the engines are tested against it. Plain words must all occur, in any order. `=` is exact, `NOT (…)` also finds events without the property, and dates without an offset are the reader's. The names of services, environments and projects resolve only among services the caller may read.
+**Why.** The old filter knew eight exact property matches and one phrase, so a second word often found nothing and there was no way to say or, not or greater than.
+**Notes.** It is not SQL: nothing of the text reaches an engine except as a bound value. The language needs no new dependency.
+
+## D-346 A service names its environment and project
+
+**Status.** In force.
+**Decision.** `GET /services` and `GET /services/{id}` carry `environment_name` and `project_name`, also for a caller who may view neither. Nothing else about them opens.
+**Why.** With grants on single services, two services of the same name could not be told apart. Granting `view` on the environment to get a label would open much more than the label.
+**Notes.** Where names are missing, the console shows enough of the id to be unique.
+
+## D-347 An application's own level name is kept beside the six levels
+
+**Status.** In force. Extends D-128.
+**Decision.** Events keep one of six levels. A name Forge does not know (`Audit`, `SEVERE`, pino's `35`) is stored as the property `@l`, returned as `level_name`, and counts as the nearest level. `@Level = 'Audit'` finds the name; order comparisons use the six.
+**Why.** Unknown names became Information and the name was lost. A free-form level column would break colours, counts, alerts and ordering in every engine.
+**Notes.** The property needs no migration: services cannot send a name that starts with `@` by accident. Names such as `audit` stay out of the plain-text reader, where a sentence may start with them.

@@ -6,6 +6,7 @@
 //!   `after` cursors. `log.read` on each service; container lines that
 //!   belong to no service need `view` on their node.
 //! - `GET  /api/v1/logs/histogram`: counts per level over a window.
+//! - `GET  /api/v1/logs/properties`: property names and values to search for.
 //! - `GET|POST /api/v1/services/{id}/log-keys`, `DELETE
 //!   /api/v1/log-keys/{id}`: ingest keys. `log.manage`, audited.
 //! - `POST /api/v1/logs/purge`: deletes stored events (issue #93), never
@@ -22,25 +23,30 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use forge_core::analytics::Histogram;
+use forge_core::log_filter::{PropertyFacet, ValueCount, facets};
+use forge_core::log_level::SENT_LEVEL;
 use forge_core::logs::{LogLevel, LogPage, LogSource, LogStream};
 use forge_core::{Action, EntityKind, EntityRef, ServiceId, Timestamp};
 use forge_telemetry::logs::LogsError;
 use serde::Serialize;
 use serde_json::json;
 
-use self::keys::{create_key, list_keys, reveal_key, revoke_key};
-use self::query::{LogsQuery, build_query};
+use self::keys::{create_key, list_keys, revoke_key};
+use self::query::build_query;
 use crate::api::areas::TelemetryState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 pub use self::ingest::{ingest, ingest_bulk, ingest_index_bulk, ingest_loki, ingest_ndjson, ingest_otlp};
+pub use self::keys::{RevealedKey, reveal_key};
+pub use self::query::LogsQuery;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/logs", get(events))
         .route("/logs/histogram", get(histogram))
+        .route("/logs/properties", get(properties))
         .route("/logs/purge", post(purge))
         .route("/services/{id}/log-keys", get(list_keys).post(create_key))
         .route("/log-keys/{id}", delete(revoke_key))
@@ -79,6 +85,9 @@ pub struct LogEventView {
     pub node_ts: Option<i64>,
     pub ingest_ts: i64,
     pub level: LogLevel,
+    /// What the application calls the level, when that is not one of the six
+    /// (`Audit`); `level` is then the nearest one.
+    pub level_name: Option<String>,
     pub message: String,
     pub message_template: String,
     pub exception: Option<String>,
@@ -136,7 +145,8 @@ pub async fn events(
     let node_names = state.logs.node_names(&nodes).await;
     let events = events
         .into_iter()
-        .map(|e| LogEventView {
+        .map(|mut e| LogEventView {
+            level_name: e.properties.remove(SENT_LEVEL).and_then(|v| v.as_str().map(str::to_owned)),
             node: e.server_id.and_then(|id| node_names.get(&id).cloned()),
             server_id: e.server_id,
             service: e.service_id.and_then(|id| names.get(&id).map(|l| l.name.clone())),
@@ -173,6 +183,38 @@ pub async fn histogram(
 ) -> ApiResult<Json<Histogram>> {
     let (query, _) = build_query(&state, &caller, &q).await?;
     Ok(Json(state.analytics.log_histogram(&query).await?))
+}
+
+/// Events read for [`properties`].
+const PROPERTIES_SAMPLE: u32 = 500;
+
+/// The properties of recent events.
+#[derive(Debug, Serialize)]
+pub struct LogPropertiesView {
+    /// The newest events that were read for this.
+    pub events: usize,
+    /// Level names of the applications' own, most frequent first.
+    pub levels: Vec<ValueCount>,
+    /// Most frequent first, each with its most frequent values.
+    pub properties: Vec<PropertyFacet>,
+}
+
+/// `GET /api/v1/logs/properties`: which properties the newest matching
+/// events have, for suggestions while typing. It takes the filters of
+/// `GET /logs`, ignores the search text, and reads what that would show.
+pub async fn properties(
+    State(state): State<TelemetryState>,
+    caller: Caller,
+    Query(mut q): Query<LogsQuery>,
+) -> ApiResult<Json<LogPropertiesView>> {
+    (q.q, q.limit) = (None, Some(PROPERTIES_SAMPLE));
+    let (query, _) = build_query(&state, &caller, &q).await?;
+    let events = state.analytics.query_logs(&query).await?;
+
+    let (levels, properties): (Vec<_>, Vec<_>) = facets(&events).into_iter().partition(|f| f.name == SENT_LEVEL);
+    let levels = levels.into_iter().flat_map(|f| f.values).collect();
+
+    Ok(Json(LogPropertiesView { events: events.len(), levels, properties }))
 }
 
 /// Audit action of [`purge`].
@@ -228,4 +270,3 @@ pub async fn purge(
 
     Ok(Json(Purged { deleted }))
 }
-

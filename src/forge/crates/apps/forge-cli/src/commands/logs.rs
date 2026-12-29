@@ -32,7 +32,8 @@ pub struct LogsArgs {
     /// Only these levels, comma separated (`error,fatal`).
     #[arg(long = "level")]
     levels: Option<String>,
-    /// Free text plus `Name="value"` property filters.
+    /// Words to find, and conditions such as `Customer = 'acme' AND
+    /// StatusCode >= 500`; brackets, AND, OR and NOT combine them.
     #[arg(long = "query", short = 'q')]
     query: Option<String>,
     /// Container name, or a prefix of its id.
@@ -185,6 +186,8 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
         ("node", (!nodes.is_empty()).then(|| nodes.join(","))),
         ("levels", a.levels.clone()),
         ("q", a.query.clone()),
+        // Dates in the search are read as this machine's local time.
+        ("utc_offset", a.query.as_ref().map(|_| out::local_offset_minutes().to_string())),
         ("container", a.container.clone()),
         ("stack", a.stack.clone()),
         ("source", a.source.clone()),
@@ -203,7 +206,7 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
     // The API answers newest first; people read oldest first.
     let mut events: Vec<Value> = page["events"].as_array().cloned().unwrap_or_default();
     events.reverse();
-    out::result(g.output, &Value::Array(events), Some(COLS));
+    out::result(g.output, &Value::Array(for_people(g, events)), Some(COLS));
 
     if !a.follow {
         return Ok(());
@@ -232,9 +235,23 @@ pub async fn run(g: &Global, a: LogsArgs) -> Result<()> {
             continue;
         }
 
-        let text: String = events.iter().map(line).collect();
+        let text: String = for_people(g, events).iter().map(line).collect();
         out::emit(&text);
     }
+}
+
+/// People see the level as the application calls it (`Audit`); machine
+/// formats keep both `level` and `level_name`.
+fn for_people(g: &Global, mut events: Vec<Value>) -> Vec<Value> {
+    if !g.output.is_machine() {
+        for e in &mut events {
+            if e["level_name"].is_string() {
+                e["level"] = e["level_name"].take();
+            }
+        }
+    }
+
+    events
 }
 
 /// One event as a line: time, level, `service @ node`, message.

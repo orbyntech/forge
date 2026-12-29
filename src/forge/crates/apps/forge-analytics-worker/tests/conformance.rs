@@ -11,6 +11,8 @@
     reason = "integration tests: unwrap, expect and the wall clock are fine in test code (CLAUDE.md)"
 )]
 
+mod filters;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,9 +21,10 @@ use forge_analytics_worker::memory::MemoryStore;
 use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, NodeMinute, NodeProcessMinute, Resolution, Retention, TopBy,
 };
+use forge_core::log_filter::parse;
 use forge_core::logs::{
-    ContainerContext, IngestContext, LogEvent, LogFilter, LogLevel, LogPage, LogQuery, LogSource, LogStream,
-    SearchLimits, container_event, parse_batch,
+    ContainerContext, IngestContext, LogEvent, LogLevel, LogPage, LogQuery, LogSource, LogStream, SearchLimits,
+    container_event, parse_batch,
 };
 use forge_core::{ManualClock, ServerId, ServiceId, Timestamp};
 
@@ -50,7 +53,7 @@ fn base(f: &Fixture) -> LogQuery {
         stack: None,
         source: None,
         levels: vec![],
-        filter: LogFilter::default(),
+        filter: None,
         from: None,
         to: None,
         page: LogPage::Older(None),
@@ -185,11 +188,11 @@ async fn suite(store: Arc<dyn AnalyticsStore>) {
     // Filters.
     let q = LogQuery { levels: vec![LogLevel::Error, LogLevel::Warning], ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["three", "Two BOOM"]);
-    let q = LogQuery { filter: LogFilter::parse("boom"), ..base(&f) };
+    let q = LogQuery { filter: parse("boom", 0).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["four", "Two BOOM"], "message or exception, any case");
-    let q = LogQuery { filter: LogFilter::parse("user=bob"), ..base(&f) };
+    let q = LogQuery { filter: parse("user=bob", 0).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["Two BOOM"]);
-    let q = LogQuery { filter: LogFilter::parse("n=5"), ..base(&f) };
+    let q = LogQuery { filter: parse("n=5", 0).unwrap(), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["three", "one"], "a number and its string");
     let q = LogQuery { nodes: vec![f.node2], ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["node two"]);
@@ -206,6 +209,8 @@ async fn suite(store: Arc<dyn AnalyticsStore>) {
 
     let q = LogQuery { from: Some(Timestamp(T0 + 2_000)), to: Some(Timestamp(T0 + 4_000)), ..base(&f) };
     assert_eq!(messages(&store.query_logs(&q).await.unwrap()), ["three", "Two BOOM"], "from inclusive, to exclusive");
+
+    filters::suite(store.as_ref()).await;
 
     // Paging both ways.
     let first = store.query_logs(&LogQuery { limit: 2, ..base(&f) }).await.unwrap();

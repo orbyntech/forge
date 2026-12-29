@@ -117,4 +117,3 @@ pub async fn reveal_key(
 
     Ok(Json(RevealedKey { id, token }))
 }
-

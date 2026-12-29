@@ -11,6 +11,7 @@
 
 mod clickhouse;
 mod export;
+mod filter;
 mod schema;
 pub mod spool;
 mod sql;

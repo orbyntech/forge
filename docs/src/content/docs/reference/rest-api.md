@@ -482,7 +482,7 @@ sorted and repeats dropped when saved.
 | `source` | string | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | `"ingest"` |
 | `container` | string | A container name | `"forge-app-test-api"` |
 | `stack` | string | A compose stack | `"test/shop"` |
-| `q` | string | Search text: free words and `Property="value"` filters, up to 500 characters | `"Worker=\"pm-rotation\" timeout"` |
+| `q` | string | Search text, words and conditions, up to 4000 characters | `"Worker = 'pm-rotation' AND timeout"` |
 
 ## Passkeys
 
@@ -3938,8 +3938,9 @@ Field mappings for every format are in
 | POST | `/api/ingest/ndjson` | Ingest key. One JSON object per line → `201` `{"accepted":<n>}`, the number of events stored |
 | POST | `/loki/api/v1/push` | Ingest key. A Loki push request in JSON form (`{"streams":[…]}`) → `204` |
 | POST | `/_bulk`, `/{index}/_bulk` | Ingest key. An Elasticsearch `_bulk` body; `index` and `create` actions are stored, `delete` and `update` skipped → `200` `{"took":0,"errors":false,"items":[…]}` with one item per action (`status` `201` for `index`/`create`, `200` otherwise) |
-| GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
-| GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
+| GET | `/logs?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=&before=&after=&limit=` | `log.read` on each named service (`404` when one is unknown or not readable); without a service selection, the services on which the caller holds it, plus the [container lines](/docs/concepts/container-logs/) that belong to no service on nodes where the caller holds `view` → `{events, next, newest}` |
+| GET | `/logs/histogram?services=&instances=&node=&container=&stack=&source=&levels=&q=&utc_offset=&from=&to=` | `log.read`, as for `/logs` → `{from, to, step_ms, buckets}` |
+| GET | `/logs/properties?services=&instances=&node=&container=&stack=&source=&levels=&from=&to=` | `log.read`, as for `/logs` → `{events, levels, properties}`: the properties of the newest 500 matching events, for suggestions. `events` is how many were read. `levels` lists `{value, count}` of the level names applications made up. Each property is `{name, kind, count, values}`: `kind` is `text`, `number`, `bool` or `other`, `count` the events that have it, and `values` up to 20 `{value, count}`, most frequent first. At most 200 properties. `q` is ignored |
 | POST | `/logs/purge` | With `service_id`: `log.manage` on the service. With `all: true`: `analytics.configure` on the platform. Either way an MFA-verified session (`403 step_up_required` otherwise) — `{service_id?, all?, before?}` → `{deleted}`, the number of events deleted. `service_id` limits the purge to that service's events (`404` when unknown). `all` (default `false`) must be `true` to purge without `service_id`: every stored event goes, node and container lines included; neither answers `400` (`name a service (service_id), or set all to purge every stored log event`). The audit log is never touched: it lives in the control-plane database. `before` (epoch ms) keeps events whose event time is at or after it. Works on DuckDB and ClickHouse (a ClickHouse purge waits for its delete mutation, so a following search no longer finds the events). Cannot be undone. Unknown fields answer `400`. Audited as `logs.purge` with `service`, `before` and `deleted` |
 | GET | `/services/{id}/log-keys` | `log.manage` on the service → array of key objects |
 | POST | `/services/{id}/log-keys` | `log.manage` on the service — `{name}` (1 to 80 characters, no control characters) → `201` `{key, token}`. Audited as `service.log_key.create` |
@@ -3955,7 +3956,7 @@ The body is either newline-delimited CLEF objects, or one JSON object
 | CLEF field | Raw-format field | Meaning |
 | --- | --- | --- |
 | `@t` | `Timestamp` | Event time, RFC 3339. Missing or unreadable: the ingest time |
-| `@l` | `Level` | Level. Missing or unknown: `Information` |
+| `@l` | `Level` | Level. Missing: `Information`. Another name is kept in `level_name` |
 | `@mt` | `MessageTemplate` | Message template, for example `Order {OrderId} placed` |
 | `@m` | `RenderedMessage` | Rendered message. Missing: rendered from `@mt` and the properties |
 | `@x` | `Exception` | Exception text |
@@ -3992,7 +3993,8 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `stack` | string, at most 256 characters | none | Lines of this stack: `<environment>/<stack>`, or a compose project |
 | `source` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists in `log_files`, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers (`400` otherwise) |
 | `levels` | comma-separated level names | every level | For example `Warning,Error`; the names in the table above |
-| `q` | string | none | Search: `Name="value"` or `Name=value` match a property exactly (at most 8; names are letters, digits, `_`, `.`, `-`); the rest is free text matched against message and exception, ignoring case, at most 500 characters |
+| `q` | string | none | Words and conditions, for example `Customer = 'acme' AND (StatusCode >= 500 OR timeout)`; the language is in [Search the logs](/docs/guides/application-logs/#search-the-logs). At most 4000 characters, 100 conditions and 20 levels of brackets. `400` when it cannot be read; `detail` ends in the place, `(character 27)`. `@Service`, `@Environment` and `@Project` name only services the caller may read |
+| `utc_offset` | integer, minutes | `0` | How far the caller's clock is ahead of UTC, for dates in `q` without an offset (`120` for UTC+2) |
 | `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
 | `before` | cursor | none | Older events than this cursor: the `next` of a previous page |
 | `after` | cursor | none | Newer events than this cursor: the `newest` of a previous page (live tail). Not with `before` |
@@ -4018,6 +4020,7 @@ included.
 | `node_ts` | epoch ms or `null` | When a node received it: events sent to a node's listener or receivers, and lines a node collected. `null` for events sent to `forge-server` |
 | `ingest_ts` | epoch ms | When Forge stored it; retention counts from here |
 | `level` | string | `Verbose`, `Debug`, `Information`, `Warning`, `Error` or `Fatal` |
+| `level_name` | string or `null` | What the application calls the level when that is not one of the names Forge knows, such as `Audit`; `level` is then the [nearest one](/docs/guides/application-logs/#levels-of-your-own) |
 | `message`, `message_template` | string | Rendered message and template |
 | `exception`, `trace_id`, `span_id` | string or `null` | As sent |
 | `event_type` | string | Eight hex digits |

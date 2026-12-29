@@ -14,6 +14,7 @@ use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::filter::{FilterParams, condition};
 use crate::schema::{MIGRATIONS, TTLS};
 
 /// Where the ClickHouse HTTP interface is and how to sign in.
@@ -647,31 +648,10 @@ fn log_where(q: &LogQuery) -> (String, Vec<(String, String)>) {
         p.push(("levels".into(), format!("[{}]", l.join(","))));
     }
 
-    if let Some(t) = &q.filter.text {
-        sql.push_str(
-            " AND (positionCaseInsensitiveUTF8(message, {text:String}) > 0
-                OR positionCaseInsensitiveUTF8(exception, {text:String}) > 0)",
-        );
-        p.push(("text".into(), t.clone()));
-    }
-
-    for (i, (k, v)) in q.filter.properties.iter().enumerate() {
-        // A value matches a JSON string or, when it reads as a JSON scalar
-        // (number, true, false, null), that raw value.
-        let quoted = serde_json::Value::String(v.clone()).to_string();
-
-        let raw = match serde_json::from_str::<serde_json::Value>(v) {
-            Ok(j @ (serde_json::Value::Number(_) | serde_json::Value::Bool(_) | serde_json::Value::Null)) => {
-                j.to_string()
-            }
-            _ => quoted.clone(),
-        };
-
-        let _ =
-            write!(sql, " AND JSONExtractRaw(properties, {{pk{i}:String}}) IN ({{pv{i}:String}}, {{pq{i}:String}})");
-        p.push((format!("pk{i}"), k.clone()));
-        p.push((format!("pv{i}"), raw));
-        p.push((format!("pq{i}"), quoted));
+    if let Some(e) = &q.filter {
+        let mut found = FilterParams::default();
+        let _ = write!(sql, " AND {}", condition(e, &mut found));
+        p.extend(found.into_inner());
     }
 
     if let Some(f) = q.from {

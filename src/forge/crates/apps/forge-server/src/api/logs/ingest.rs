@@ -159,4 +159,3 @@ pub async fn ingest_index_bulk(
 
     ingest_as(&state, BodyFormat::EsBulk, &headers, body).await
 }
-

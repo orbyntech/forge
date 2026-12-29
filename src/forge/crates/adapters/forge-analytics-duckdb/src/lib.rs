@@ -10,6 +10,7 @@
 //! - [`sql`]: administrators' own queries and the storage figures (D-297).
 
 pub mod catalog;
+mod filter;
 pub mod jobs;
 pub mod parts;
 pub mod read;

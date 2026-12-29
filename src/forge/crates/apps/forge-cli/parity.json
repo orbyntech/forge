@@ -449,6 +449,7 @@
     "POST /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
     "DELETE /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
     "GET /api/v1/logs/histogram": "chart data for the Logs page; `forge api call`",
+    "GET /api/v1/logs/properties": "suggestions while typing on the Logs page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics": "chart data for the node page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics/{name}": "chart data for the container page; `forge api call`",
     "GET /api/v1/servers/{id}/container-telemetry": "a node setting on the node page; `forge api call` for scripts",
@@ -731,6 +732,7 @@
       "nodes": "the command passes the nodes that run the stack's tasks"
     },
     "GET /api/v1/logs": {
+      "utc_offset": "the command sends the machine's own offset with `--query`",
       "service": "--service",
       "services": "--service",
       "instances": "not exposed: the console's per-node picks; --service with --node covers it",

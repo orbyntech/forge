@@ -99,7 +99,7 @@ async fn writes_and_reads_node_history() {
 #[tokio::test]
 async fn writes_pages_and_filters_logs() {
     use forge_core::ServiceId;
-    use forge_core::logs::{IngestContext, LogFilter, LogLevel, LogPage, LogQuery, parse_batch};
+    use forge_core::logs::{IngestContext, LogLevel, LogPage, LogQuery, parse_batch};
 
     let Ok(url) = std::env::var("FORGE_TEST_CLICKHOUSE_URL") else {
         eprintln!("FORGE_TEST_CLICKHOUSE_URL not set; skipped");
@@ -137,7 +137,7 @@ async fn writes_pages_and_filters_logs() {
         stack: None,
         source: None,
         levels,
-        filter: LogFilter::parse(filter),
+        filter: forge_core::log_filter::parse(filter, 0).unwrap(),
         from: None,
         to: None,
         page,
@@ -157,7 +157,7 @@ async fn writes_pages_and_filters_logs() {
 
     let errors = ch.query_logs(&q(LogPage::Older(None), vec![LogLevel::Error], "", 100)).await.unwrap();
     assert_eq!(errors.len(), 5);
-    let text = ch.query_logs(&q(LogPage::Older(None), vec![], "TOOK 7 MS", 100)).await.unwrap();
+    let text = ch.query_logs(&q(LogPage::Older(None), vec![], "\"TOOK 7 MS\"", 100)).await.unwrap();
     assert_eq!(text.len(), 1);
     let prop = ch.query_logs(&q(LogPage::Older(None), vec![], "Path=\"/p1\"", 100)).await.unwrap();
     assert_eq!(prop.len(), 8);

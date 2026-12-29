@@ -21,7 +21,7 @@ pub use messages::{PROTOCOL, Reply, Request, Response, WorkerError};
 #[cfg(test)]
 mod tests {
     use forge_core::analytics::{AnalyticsMaps, AppKey, Placement};
-    use forge_core::logs::{LogFilter, LogPage, LogQuery, SearchLimits};
+    use forge_core::logs::{LogPage, LogQuery, SearchLimits};
     use forge_core::{ServerId, ServiceId, Timestamp};
 
     use super::*;
@@ -46,7 +46,8 @@ mod tests {
             stack: None,
             source: None,
             levels: vec![forge_core::logs::LogLevel::Error],
-            filter: LogFilter::parse(r#"boom Name="x y""#),
+            filter: forge_core::log_filter::parse(r#"boom AND (Name = "x y" OR NOT @Service = 'api' OR N > 1.5)"#, 0)
+                .unwrap(),
             from: Some(Timestamp(1)),
             to: Some(Timestamp(2)),
             page: LogPage::Older(None),

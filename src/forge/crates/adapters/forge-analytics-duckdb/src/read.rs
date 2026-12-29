@@ -23,7 +23,7 @@ use crate::writer::Rolled;
 
 /// Bound parameters, `$1`, `$2`, ...
 #[derive(Debug, Default)]
-struct Params(Vec<Value>);
+pub(crate) struct Params(Vec<Value>);
 
 impl Params {
     fn push(&mut self, v: Value) -> String {
@@ -31,16 +31,20 @@ impl Params {
         format!("${}", self.0.len())
     }
 
-    fn text(&mut self, s: impl Into<String>) -> String {
+    pub(crate) fn text(&mut self, s: impl Into<String>) -> String {
         self.push(Value::Text(s.into()))
     }
 
-    fn int(&mut self, i: i64) -> String {
+    pub(crate) fn int(&mut self, i: i64) -> String {
         self.push(Value::BigInt(i))
     }
 
+    pub(crate) fn double(&mut self, n: f64) -> String {
+        self.push(Value::Double(n))
+    }
+
     /// `col IN ($a, $b, ..)`, or `FALSE` for an empty list.
-    fn in_list(&mut self, col: &str, items: impl IntoIterator<Item = String>) -> String {
+    pub(crate) fn in_list(&mut self, col: &str, items: impl IntoIterator<Item = String>) -> String {
         let ps: Vec<String> = items.into_iter().map(|s| self.text(s)).collect();
         if ps.is_empty() { "FALSE".into() } else { format!("{col} IN ({})", ps.join(", ")) }
     }
@@ -100,26 +104,8 @@ fn log_where(q: &LogQuery, p: &mut Params) -> String {
         let _ = write!(sql, " AND {l}");
     }
 
-    if let Some(t) = &q.filter.text {
-        let t = p.text(t.to_lowercase());
-        let _ = write!(sql, " AND (contains(lower(message), {t}) OR contains(lower(exception), {t}))");
-    }
-
-    for (k, v) in &q.filter.properties {
-        // As in ClickHouse: a JSON string equal to the value or, when the
-        // value reads as a JSON scalar, that raw value.
-        let quoted = serde_json::Value::String(v.clone()).to_string();
-
-        let raw = match serde_json::from_str::<serde_json::Value>(v) {
-            Ok(j @ (serde_json::Value::Number(_) | serde_json::Value::Bool(_) | serde_json::Value::Null)) => {
-                j.to_string()
-            }
-            _ => quoted.clone(),
-        };
-
-        let path = p.text(json_path(k));
-        let (raw, quoted) = (p.text(raw), p.text(quoted));
-        let _ = write!(sql, " AND CAST(json_extract(properties, {path}) AS VARCHAR) IN ({raw}, {quoted})");
+    if let Some(e) = &q.filter {
+        let _ = write!(sql, " AND {}", crate::filter::condition(e, p));
     }
 
     if let Some(f) = q.from {
@@ -133,11 +119,6 @@ fn log_where(q: &LogQuery, p: &mut Params) -> String {
     }
 
     sql
-}
-
-/// A JSON path naming one top-level key exactly.
-fn json_path(key: &str) -> String {
-    format!("$.{}", serde_json::Value::String(key.to_owned()))
 }
 
 fn opt(s: Option<String>) -> Option<String> {
@@ -235,13 +216,7 @@ pub fn log_histogram(
     let (from, to) = log_window(q);
     let lease = cat.lease(&cat.overlapping(Family::Logs, from, to), false)?;
 
-    let Some(src) = union(
-        &lease,
-        "app_logs",
-        "ts, level, service_id, server_id, container_name, container_id, stack, source, message, exception, properties",
-    ) else {
-        return Ok(Vec::new());
-    };
+    let Some(src) = union(&lease, "app_logs", LOG_COLUMNS) else { return Ok(Vec::new()) };
 
     let mut p = Params::default();
     let wh = log_where(q, &mut p);

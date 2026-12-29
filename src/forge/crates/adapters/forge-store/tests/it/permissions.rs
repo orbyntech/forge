@@ -223,7 +223,7 @@ async fn a_group_is_deleted_while_others_write() {
 
     let busy = s.clone();
     let writer = tokio::spawn(async move {
-        for n in 0.. {
+        for n in 0..u32::MAX {
             user(&busy, &format!("user-{n}")).await;
         }
     });

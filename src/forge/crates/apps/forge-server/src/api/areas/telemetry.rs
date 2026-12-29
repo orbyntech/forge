@@ -51,6 +51,8 @@ pub struct TelemetryArea {
     pub fleet_containers: forge_nodes::fleet_containers::FleetContainers,
     /// CPU and memory averaged across nodes (`GET /metrics/history`).
     pub fleet_metrics: forge_telemetry::fleet::FleetMetrics,
+    /// Names of environments and projects, for log searches that use them.
+    pub environments: forge_nodes::environments::Environments,
 }
 
 impl TelemetryState {

@@ -2,8 +2,11 @@
 
 use std::collections::HashMap;
 
-use forge_core::logs::{LogCursor, LogFilter, LogLevel, LogPage, LogQuery, LogSource};
+use forge_core::log_filter::{self, LogExpr, PlaceKind};
+use forge_core::logs::{LogCursor, LogLevel, LogPage, LogQuery, LogSource};
+use forge_core::model::Service;
 use forge_core::{Action, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_telemetry::log_places::{Places, ServicePlace};
 use serde::Deserialize;
 
 use super::{app_ref, logs_error};
@@ -14,6 +17,8 @@ use crate::error::{ApiError, ApiResult};
 /// Default and largest page.
 const DEFAULT_LIMIT: u32 = 100;
 const MAX_LIMIT: u32 = 500;
+/// The furthest a clock is from UTC, minutes.
+const MAX_UTC_OFFSET: i32 = 14 * 60;
 
 /// Query string of the event list and the histogram.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -39,8 +44,12 @@ pub struct LogsQuery {
     pub source: Option<String>,
     /// Comma-separated level names; omitted: every level.
     pub levels: Option<String>,
-    /// Search: free text plus `Name="value"` property filters.
+    /// Search: words to find, and conditions such as
+    /// `Customer = 'acme' AND StatusCode >= 500`, up to 4000 characters.
     pub q: Option<String>,
+    /// Minutes the caller's clock is ahead of UTC, for dates in `q` without
+    /// an offset (default 0).
+    pub utc_offset: Option<i32>,
     /// Window start and end, epoch ms.
     pub from: Option<i64>,
     pub to: Option<i64>,
@@ -101,19 +110,12 @@ fn levels(s: Option<&str>) -> ApiResult<Vec<LogLevel>> {
     Ok(out)
 }
 
-/// A service's name and environment, as events show them.
-#[derive(Debug, Clone)]
-pub(super) struct ServiceLabel {
-    pub(super) name: String,
-    pub(super) environment_id: forge_core::EnvironmentId,
-}
-
-/// The services the caller may read logs of, with their names.
+/// The services the caller may read logs of.
 async fn readable(
     state: &TelemetryArea,
     caller: &Caller,
     one: Option<ServiceId>,
-) -> ApiResult<HashMap<ServiceId, ServiceLabel>> {
+) -> ApiResult<HashMap<ServiceId, Service>> {
     if let Some(id) = one {
         caller.authorize(Action::LogRead, app_ref(id)).await?;
     }
@@ -125,12 +127,45 @@ async fn readable(
 
     let allowed = caller.can_many(Action::LogRead, apps.iter().map(|a| app_ref(a.id)).collect()).await;
 
-    Ok(apps
-        .into_iter()
-        .zip(allowed)
-        .filter(|(_, ok)| *ok)
-        .map(|(a, _)| (a.id, ServiceLabel { name: a.name, environment_id: a.environment_id }))
-        .collect())
+    Ok(apps.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(a, _)| (a.id, a)).collect())
+}
+
+/// The parsed search text, with the names of services, environments,
+/// projects and nodes replaced by ids. Only `services`, which the caller may
+/// read, can be named.
+async fn search(
+    state: &TelemetryArea,
+    q: &LogsQuery,
+    services: &HashMap<ServiceId, Service>,
+) -> ApiResult<Option<LogExpr>> {
+    let offset = q.utc_offset.unwrap_or(0).clamp(-MAX_UTC_OFFSET, MAX_UTC_OFFSET);
+    let parsed = log_filter::parse(q.q.as_deref().unwrap_or_default(), offset);
+    let Some(expr) = parsed.map_err(|e| ApiError::bad_request(e.to_string()))? else { return Ok(None) };
+    let mut places = Places::default();
+
+    if [PlaceKind::Service, PlaceKind::Environment, PlaceKind::Project].iter().any(|k| expr.names(*k)) {
+        let names = state.environments.place_names(services.values()).await?;
+        places.services = services
+            .values()
+            .map(|s| {
+                let place = names.of(s.environment_id);
+
+                ServicePlace {
+                    id: s.id,
+                    name: s.name.clone(),
+                    environment: place.environment_name,
+                    project: place.project_name,
+                }
+            })
+            .collect();
+    }
+
+    if expr.names(PlaceKind::Node) {
+        let ids = state.logs.node_ids().await.map_err(logs_error)?;
+        places.nodes = state.logs.node_names(&ids).await.into_iter().collect();
+    }
+
+    Ok(Some(places.resolve(expr)))
 }
 
 /// Longest `container` or `stack` filter.
@@ -187,7 +222,7 @@ pub(super) async fn build_query(
     state: &TelemetryArea,
     caller: &Caller,
     q: &LogsQuery,
-) -> ApiResult<(LogQuery, HashMap<ServiceId, ServiceLabel>)> {
+) -> ApiResult<(LogQuery, HashMap<ServiceId, Service>)> {
     let mut whole: Vec<ServiceId> = id_list(q.services.as_deref(), "services")?;
     whole.extend(q.service);
     let instances = instance_list(q.instances.as_deref())?;
@@ -206,6 +241,7 @@ pub(super) async fn build_query(
         return Err(ApiError::not_found("service not found"));
     }
 
+    let filter = search(state, q, &names).await?;
     let before = cursor(q.before.as_deref())?;
     let after = cursor(q.after.as_deref())?;
     let page = match (before, after) {
@@ -236,7 +272,7 @@ pub(super) async fn build_query(
             stack: text_filter(q.stack.as_deref(), "stack")?,
             source: source(q.source.as_deref())?,
             levels: levels(q.levels.as_deref())?,
-            filter: LogFilter::parse(q.q.as_deref().unwrap_or_default()),
+            filter,
             from: q.from.map(Timestamp),
             to: q.to.map(Timestamp),
             page,

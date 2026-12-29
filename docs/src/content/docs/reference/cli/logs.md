@@ -62,7 +62,7 @@ forge logs [OPTIONS]
 | `--environment <ENVIRONMENT>` | environment id or name | none | no | The environment the `--service` names are looked up in | `--environment shop-prod` |
 | `--node <NODE>` | node id, host name or display name, repeatable | every node | no | Only events from these nodes | `--node lab-b` |
 | `--level <LEVELS>` | comma-separated level names | every level | no | Only these levels: `Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`, or a short form such as `warn`, `err`, `ftl` | `--level error,fatal` |
-| `--query`, `-q <QUERY>` | string | none | no | Free text matched against message and exception, ignoring case (at most 500 characters), plus up to 8 `Name="value"` property filters that match exactly | `-q 'Customer="acme" timeout'` |
+| `--query`, `-q <QUERY>` | string | none | no | Words to find in message and exception, and conditions on properties, combined with `AND`, `OR`, `NOT` and brackets (at most 4000 characters). The language is in [Search the logs](/docs/guides/application-logs/#search-the-logs). A date without an offset is in your machine's time zone | `-q "Customer = 'acme' AND timeout"` |
 | `--container <CONTAINER>` | string, at most 256 characters | none | no | Container lines of this container: its name, or a prefix of its id | `--container web-1` |
 | `--stack <STACK>` | string, at most 256 characters | none | no | Lines of this stack: `<environment>/<stack>`, or a Compose project name | `--stack shop-prod/orders` |
 | `--source <SOURCE>` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers | `--source journal` |
@@ -85,7 +85,10 @@ forge logs -s api --environment shop-prod
 forge logs -s api --node lab-b --level error,fatal --from 2h
 
 # Events with a property value and a word in the message
-forge logs -s api -q 'Customer="acme" timeout'
+forge logs -s api -q "Customer = 'acme' AND timeout"
+
+# Slow or failed requests since a date, without the health checks
+forge logs -s api -q "(StatusCode >= 500 OR ElapsedMs > 1000) AND NOT Path LIKE '/health%' AND @Timestamp >= '2026-10-16'"
 
 # Output of one container, followed live
 forge logs --source container --container web-1 -f
