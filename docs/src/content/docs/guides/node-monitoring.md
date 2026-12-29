@@ -41,8 +41,9 @@ off). The charts sit on the left; on the right, the **System** card shows the
 node's OS, kernel, CPUs, RAM, disk, agent version, Docker (the engine version
 when the Docker API endpoint is enabled), node group, labels
 ([tags](/docs/guides/tags/)), interfaces and last heartbeat, and **Replicas
-here** lists the services placed on the node with their state there. These
-are the node's *facts*:
+here** lists the services placed on the node with their state there, those
+that do not run first. A long list scrolls inside its card. These are the
+node's *facts*:
 
 - Forge asks the agent for them (`collect_facts`) when the node connects and
   then once a day. A failed attempt is retried after 10 minutes.

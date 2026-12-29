@@ -112,6 +112,11 @@ svg.i { width: 16px; height: 16px; stroke-width: 1.8; flex: none; }
 .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
 .gauto { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
 .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+/* Both columns as tall as the first one: a long list in a .fillcol takes the room that is left and scrolls inside its card. */
+.split.even { align-items: stretch; }
+.fillcol { flex: 1 1 0px; min-height: 240px; display: flex; flex-direction: column; }
+.fillcol > .card { min-height: 0; display: flex; flex-direction: column; }
+.fillcol > .card > .bd { min-height: 0; overflow-y: auto; }
 .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wrap { flex-wrap: wrap; }
 .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -414,7 +419,7 @@ a.task { border: 1px solid transparent; flex-wrap: wrap; } a.task > .mono { min-
 .login .card { width: min(400px, 100%); padding: 30px; }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1180px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .split { grid-template-columns: minmax(0,1fr); } .g3 { grid-template-columns: repeat(2, minmax(0,1fr)); } .search { width: 220px; } }
+@media (max-width: 1180px) { .g4 { grid-template-columns: repeat(2, minmax(0,1fr)); } .split { grid-template-columns: minmax(0,1fr); } .fillcol { flex: none; max-height: 340px; } .g3 { grid-template-columns: repeat(2, minmax(0,1fr)); } .search { width: 220px; } }
 @media (max-width: 760px) {
   body { font-size: 14px; }
   .app { grid-template-columns: minmax(0,1fr); }
