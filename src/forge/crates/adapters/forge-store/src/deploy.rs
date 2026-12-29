@@ -120,13 +120,12 @@ impl DeploymentRepository for Store {
         // State and lock in one transaction: a finished deployment frees the service.
         let mut tx = self.pool().begin().await.map_err(db_err)?;
         sqlx::query(
-            "UPDATE deployments SET state = $2, job_id = $3, plan = $4, step = $5, error = $6, updated_at = $7,
-                                    finished_at = $8, step_times = $9
+            "UPDATE deployments SET state = $2, plan = $3, step = $4, error = $5, updated_at = $6,
+                                    finished_at = $7, step_times = $8
              WHERE id = $1",
         )
         .bind(d.id.to_string())
         .bind(d.state.as_str())
-        .bind(d.job_id.map(|j| j.to_string()))
         .bind(d.plan.to_string())
         .bind(d.step)
         .bind(d.error.clone())
@@ -147,6 +146,16 @@ impl DeploymentRepository for Store {
         }
 
         tx.commit().await.map_err(db_err)
+    }
+
+    async fn set_deployment_job(&self, id: DeploymentId, job: JobId) -> DomainResult<()> {
+        sqlx::query("UPDATE deployments SET job_id = $2 WHERE id = $1")
+            .bind(id.to_string())
+            .bind(job.to_string())
+            .execute(self.pool())
+            .await
+            .map(|_| ())
+            .map_err(db_err)
     }
 
     async fn get_deployment(&self, id: DeploymentId) -> DomainResult<Option<Deployment>> {

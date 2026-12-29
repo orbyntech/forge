@@ -659,9 +659,9 @@ impl DeployService {
 
         match job {
             Ok(j) => {
+                // The job runs already and saves its progress itself.
+                self.deploys.set_deployment_job(d.id, j.id).await?;
                 d.job_id = Some(j.id);
-                d.updated_at = self.clock.now();
-                self.deploys.put_deployment(&d).await?;
                 Ok(d)
             }
             Err(e) => {
