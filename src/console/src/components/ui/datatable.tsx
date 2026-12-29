@@ -8,8 +8,8 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Filter, Info, Layers, Se
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { errorText } from "../../lib/errors";
-import { SEP, arrange, pageBounds } from "./datatable-rows";
-import { ViewMenu, plainHeader, useViewPrefs } from "./datatable-view";
+import { SEP, arrange, pageBounds, type SortValue } from "./datatable-rows";
+import { ViewMenu, hideKey, plainHeader, useViewPrefs } from "./datatable-view";
 import { Pop, toneOf, type FTone } from "./forge";
 
 /** One column. `sort` gives the value to sort by; no `sort`, not sortable. */
@@ -19,10 +19,12 @@ export interface Column<T> {
   /** Card label on phones and the View menu name, when `header` is not text. */
   label?: string;
   cell: (row: T) => ReactNode;
-  sort?: (row: T) => string | number;
+  sort?: (row: T) => SortValue;
   width?: string;
   /** Hidden until the user turns it on in View. */
   hidden?: boolean;
+  /** Only in the Flat layout: it says what the group headers say in Nested. */
+  flat?: boolean;
   /** Right-aligned (numbers, row actions). */
   right?: boolean;
   /** The first click on the header sorts the highest values first. */
@@ -44,7 +46,7 @@ export interface GroupLevel<T> {
   /** Values of the group under the columns with these ids, such as totals. */
   cells?: (key: string, rows: T[]) => Partial<Record<string, ReactNode>>;
   /** Sorts the groups themselves by the sorted column; without it they are in the order of their keys. Single-level nesting only. */
-  order?: (rows: T[], column: string | null) => string | number;
+  order?: (rows: T[], column: string | null) => SortValue;
 }
 
 /** The status pills above the table. */
@@ -114,7 +116,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [page, setPage] = useState(0);
   // The groups that are not in their first state (open, or closed with `startCollapsed`).
   const [toggled, setToggled] = useState<Set<string>>(() => new Set());
-  const [view, setView] = useViewPrefs(storageKey, { dense: !!props.dense, grouped: !!groupBy, size: props.pageSize ?? (groupBy ? 25 : 10), hidden: columns.filter((c) => c.hidden).map((c) => c.id), order: columns.map((c) => c.id) });
+  const [view, setView] = useViewPrefs(storageKey, { dense: !!props.dense, grouped: !!groupBy, size: props.pageSize ?? (groupBy ? 25 : 10), hidden: columns.filter((c) => c.hidden).map(hideKey), order: columns.map((c) => c.id) });
   const searchRef = useRef<HTMLInputElement>(null);
   const nested = !!groupBy && view.grouped;
 
@@ -157,7 +159,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const slice = filtered.slice(from, to);
 
   const ordered = nested ? columns : view.order.map((id) => columns.find((c) => c.id === id)).filter((c): c is Column<T> => !!c).concat(columns.filter((c) => !view.order.includes(c.id)));
-  const visible = ordered.filter((c) => !view.hidden.includes(c.id));
+  const visible = ordered.filter((c) => !(nested && c.flat) && !view.hidden.includes(hideKey(c)));
 
   // The selected pill stays even when no row has that value any more, so the
   // filter never gets stuck out of reach (it shows a count of 0).
