@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { optText } from "../lib/search";
-import { tailDelay, narrowed } from "./logs";
+import { tailDelay, logExportHref, narrowed } from "./logs";
 
 describe("tailDelay", () => {
   it("polls every 2 s at first, and again after a new event", () => {
@@ -30,5 +30,13 @@ describe("narrowed", () => {
 describe("optText", () => {
   it("keeps a search the router read as a number or a boolean", () => {
     expect([503, true, "a b", "  ", undefined, {}].map(optText)).toEqual(["503", "true", "a b", undefined, undefined, undefined]);
+  });
+});
+
+describe("logExportHref", () => {
+  it("carries the filter, the search and the format", () => {
+    const p = new URL(logExportHref({ services: ["a", "b"], q: " x = 1 ", from: 5, to: 9 }, "csv"), "http://forge").searchParams;
+    expect([p.get("services"), p.get("q"), p.get("from"), p.get("to"), p.get("format")]).toEqual(["a,b", "x = 1", "5", "9", "csv"]);
+    expect(p.has("utc_offset")).toBe(true);
   });
 });

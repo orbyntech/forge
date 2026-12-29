@@ -11,14 +11,16 @@ import { Fragment, useMemo, useState } from "react";
 import { analyticsUnavailable, analyticsWorkerMissing } from "../api/analytics";
 import { useEnvPaths } from "../api/envPaths";
 import { useServices, useServers } from "../api/hooks";
-import { LOG_LEVELS, LOG_RANGES, LOG_SOURCES, type LogFilter, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
+import { LOG_LEVELS, LOG_RANGES, LOG_SOURCES, type LogEvent, type LogFilter, parseLevels, parseList, useLogEvents, useLogHistogram, useLogTail } from "../api/logs";
 import { nodeName } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import { errorText } from "../app/toast";
 import { type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
 import { TimeRange } from "../components/filters/TimeRange";
-import { EventRow, type RowContext } from "../components/logs/EventRow";
+import { EventRow, type RowContext, type RowTools } from "../components/logs/EventRow";
+import { EventsAround } from "../components/logs/EventsAround";
+import { ExportMenu } from "../components/logs/ExportMenu";
 import { LevelFilter } from "../components/logs/LevelFilter";
 import { LEVEL } from "../components/logs/levels";
 import { LogSignals } from "../components/logs/LogSignals";
@@ -79,6 +81,7 @@ export function Logs() {
   // The time range before the first zoom; none when the window was picked or came with a link.
   const [unzoomed, setUnzoomed] = useState<Pick<LogFilter, "range" | "from" | "to">>();
   const zoomed = !!filter.from && !!filter.to ? unzoomed : undefined;
+  const [around, setAround] = useState<LogEvent>();
   const [wantLive, setLive] = useState(false);
   // A window that ended has no new events.
   const live = wantLive && !filter.to;
@@ -122,6 +125,14 @@ export function Logs() {
   const keepTime = { range: filter.range, from: filter.from, to: filter.to };
 
   const add = (condition: string) => setFilter({ ...filter, q: addCondition(filter.q, condition) });
+  const tools: RowTools = {
+    filter,
+    onAdd: (condition) => {
+      setAround(undefined);
+      add(condition);
+    },
+    onAround: setAround,
+  };
   const run = (q: string) => {
     // Run is a one-off load, so it ends live mode. A changed query applies
     // through the URL; the same query reloads.
@@ -193,6 +204,7 @@ export function Logs() {
                 <span className="ldot" />
                 <span>Live</span>
               </button>
+              <ExportMenu filter={filter} disabled={mistake ? "The search could not be read" : !rows.length ? "No events to export" : undefined} />
             </div>
             <SearchEditor key={filter.q ?? ""} value={filter.q ?? ""} filter={filter} builtinValues={builtinValues} loading={events.isFetching} error={mistake} onRun={run} />
             <LogSignals filter={filter} onApply={(f) => setFilter({ ...f, ...keepTime })} />
@@ -276,7 +288,7 @@ export function Logs() {
                           {dayLabel(e.ts)}
                         </li>
                       )}
-                      <EventRow e={e} env={envOf(e.environment_id)} fresh={fresh} ctx={ctx} onAdd={add} />
+                      <EventRow e={e} env={envOf(e.environment_id)} fresh={fresh} ctx={ctx} tools={tools} />
                     </Fragment>
                   );
                 })}
@@ -300,6 +312,7 @@ export function Logs() {
           )}
         </section>
       )}
+      {around && <EventsAround key={around.id} e={around} envOf={envOf} tools={tools} onClose={() => setAround(undefined)} />}
     </>
   );
 }

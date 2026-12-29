@@ -40,6 +40,15 @@ const REST = [op("IN", "one of a list", "IN ("), op("IS NULL", "is missing"), op
 
 const word = (label: string, detail: string): Suggestion => ({ kind: "keyword", label, detail, insert: `${label} ` });
 
+/** Times back from now, which keep their meaning in a saved search. */
+const TIMES = [
+  ["now() - 15m", "15 minutes ago"],
+  ["now() - 1h", "an hour ago"],
+  ["now() - 24h", "a day ago"],
+  ["now() - 7d", "a week ago"],
+  ["now()", "when the search runs"],
+] as const;
+
 /** Values of the built-in names: fixed ones, and names the caller sees. */
 export type BuiltinValues = Partial<Record<string, readonly string[]>>;
 
@@ -101,10 +110,12 @@ export function suggest(text: string, caret: number, facets: PropertyFacet[], bu
     const fixed = isBuiltin(key.startsWith("@") ? key : `@${key}`) ? builtinValues[key.replace(/^@/, "")] : undefined;
     const list = inside(tokens, before) === "list";
     const end = list ? "" : " ";
+    const time = ([label, detail]: (typeof TIMES)[number]): Suggestion => ({ kind: "value", label, detail, insert: `${label}${end}` });
+    if (/^@?(timestamp|ingested)$/.test(key) && !own) return pick("Times", TIMES.map(time));
     if (own?.values.length) {
       return pick(
         `Values of ${name} in recent events`,
-        own.values.map((v) => ({ kind: "value", label: v.value || "(empty)", detail: events(v.count), insert: `${writeValue(own.kind === "number" || own.kind === "bool" ? (own.kind === "bool" ? v.value === "true" : Number.isSafeInteger(Number(v.value)) || v.value.includes(".") ? Number(v.value) : v.value) : v.value)}${end}` })),
+        [...own.values.map((v): Suggestion => ({ kind: "value", label: v.value || "(empty)", detail: events(v.count), insert: `${writeValue(own.kind === "number" || own.kind === "bool" ? (own.kind === "bool" ? v.value === "true" : Number.isSafeInteger(Number(v.value)) || v.value.includes(".") ? Number(v.value) : v.value) : v.value)}${end}` })), ...(own.values.some((v) => /^\d{4}-\d\d-\d\d/.test(v.value)) ? TIMES.map(time) : [])],
       );
     }
     return fixed?.length ? pick(`Values of ${name}`, fixed.map((v) => ({ kind: "value", label: v, insert: `${writeValue(v)}${end}` }))) : undefined;

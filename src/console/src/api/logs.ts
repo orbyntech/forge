@@ -1,7 +1,7 @@
 // Log events from the analytics database: service events (Seq/CLEF ingest)
 // and container stdout/stderr collected by the nodes.
 
-import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { analyticsUnavailable } from "./analytics";
 import { ApiError, api, get, post } from "./client";
@@ -129,6 +129,8 @@ export const logKeys = {
   events: (f: LogFilter) => ["logs", "events", ...filterKey(f)] as const,
   tail: (f: LogFilter) => ["logs", "tail", ...filterKey(f)] as const,
   properties: (f: LogFilter) => ["logs", "properties", ...filterKey({ ...f, q: undefined })] as const,
+  around: (e: LogEvent, f: LogFilter, newer: number, older: number) => ["logs", "around", e.id, newer, older, ...filterKey(f)] as const,
+  values: (f: LogFilter, name: string) => ["logs", "values", name, ...filterKey(f)] as const,
   histogram: (f: LogFilter) => ["logs", "histogram", ...filterKey(f)] as const,
   ingestKeys: (app: string) => ["logs", "keys", app] as const,
   store: (app: string) => ["logs", "store", app] as const,
@@ -288,6 +290,70 @@ export function useLogProperties(f: LogFilter, on: boolean) {
         properties: (Array.isArray(r?.properties) ? r.properties : []).map((p) => ({ name: String(p.name ?? ""), kind: p.kind ?? "text", count: p.count ?? 0, values: Array.isArray(p.values) ? p.values : [] })),
         levels: (Array.isArray(r?.levels) ? r.levels : []).flatMap((l) => (typeof l.value === "string" ? [l.value] : [])),
       };
+    },
+  });
+}
+
+/** One value of a name and the events that have it. */
+interface TopValue {
+  value: string;
+  count: number;
+  /** Longer than what is shown, so it cannot be searched for. */
+  cut: boolean;
+}
+
+interface TopValues {
+  /** Events that have a value, and events without one. */
+  events: number;
+  missing: number;
+  /** How many different values there are. */
+  distinct: number;
+  values: TopValue[];
+}
+
+/** The most frequent values of a property or built-in name in the events the filter selects. */
+export function useTopValues(f: LogFilter, name: string) {
+  return useQuery({
+    queryKey: logKeys.values(f, name),
+    staleTime: 30_000,
+    retry,
+    queryFn: async (): Promise<TopValues> => {
+      const r = await get<Partial<TopValues>>(`/api/v1/logs/values${params(f, { name, limit: 10 })}`);
+      return {
+        events: r?.events ?? 0,
+        missing: r?.missing ?? 0,
+        distinct: r?.distinct ?? 0,
+        values: (Array.isArray(r?.values) ? r.values : []).map((v) => ({ value: String(v?.value ?? ""), count: v?.count ?? 0, cut: v?.cut === true })),
+      };
+    },
+  });
+}
+
+/** The most events one export file holds; the server's limit. */
+export const MAX_EXPORT_EVENTS = 100_000;
+
+/** The download link for every event the filter selects now, newest first. */
+export const logExportHref = (f: LogFilter, format: "csv" | "ndjson") => `/api/v1/logs/export${params(f, { format })}`;
+
+/** The cursor of an event, as the server writes it. */
+const cursorOf = (e: LogEvent) => `${e.ts}_${e.id.replace(/-/g, "")}`;
+/** How far from an event its neighbours are looked for. */
+export const AROUND_MS = 24 * 60 * MINUTE;
+
+/** The events just after and just before `e` among those `scope` selects, newest first. */
+export function useEventsAround(e: LogEvent, scope: LogFilter, newer: number, older: number) {
+  return useQuery({
+    queryKey: logKeys.around(e, scope, newer, older),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry,
+    queryFn: async () => {
+      const at = cursorOf(e);
+      const [after, before] = await Promise.all([
+        fetchPage({ ...scope, from: e.ts, to: e.ts + AROUND_MS }, { after: at }, newer),
+        fetchPage({ ...scope, from: e.ts - AROUND_MS, to: e.ts + 1 }, { before: at }, older),
+      ]);
+      return { newer: after.events, older: before.events };
     },
   });
 }

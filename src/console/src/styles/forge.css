@@ -321,8 +321,27 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .qf { border-top: 1px solid var(--color-line); padding: 5px 10px; font-size: 11px; color: var(--color-faint); }
 .qerr { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin: 6px 2px 0; font-size: 12px; color: var(--color-bad); }
 .ev-cond { display: inline-flex; gap: 10px; margin-left: 10px; opacity: 0; transition: opacity .1s; white-space: nowrap; }
-.pv:hover .ev-cond, .ev-cond:focus-within { opacity: 1; }
+.pv:hover .ev-cond, .ev-cond:focus-within, .ev-cond:has([data-state=open]) { opacity: 1; }
 @media (hover: none) { .ev-cond { opacity: .8; } }
+.ev-around { margin-left: 10px; }
+.ev.here { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.topv { display: flex; flex-direction: column; gap: 6px; font-size: 12px; padding: 10px; }
+.topv-h { padding: 0 7px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--color-muted); } .topv-h b { color: var(--color-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topv ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.topv li { position: relative; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 7px; border-radius: 6px; overflow: hidden; }
+.topv li:hover { background: var(--color-panel-2); }
+.topv-bar { position: absolute; inset: 0 auto 0 0; background: var(--color-accent-soft); border-radius: 6px; pointer-events: none; }
+.topv-v { position: relative; flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0; color: var(--color-fg); font: 11.5px/24px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } button.topv-v { cursor: pointer; }
+.topv-n { position: relative; opacity: 0; } .topv li:hover .topv-n, .topv-n:focus-visible { opacity: 1; } @media (hover: none) { .topv-n { opacity: .8; } }
+.topv-c { position: relative; font-variant-numeric: tabular-nums; color: var(--color-muted); }
+.topv-f { padding: 0 7px; color: var(--color-faint); font-size: 11px; } .topv-f:empty { display: none; }
+.xpick { display: flex; flex-direction: column; gap: 2px; font-size: 12px; padding: 6px; }
+.xpick a { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 8px; color: var(--color-muted); } .xpick a:hover, .xpick a:focus-visible { background: var(--color-panel-2); text-decoration: none; } .xpick b { color: var(--color-fg); font-weight: 600; }
+.xpick p { margin: 4px 8px 2px; color: var(--color-faint); font-size: 11px; }
+.around-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.around .seq-list { border: 1px solid var(--color-line); border-radius: 10px; overflow: hidden; }
+.around-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 30px; border: 0; background: none; color: var(--color-accent); font: inherit; font-size: 12px; cursor: pointer; } .around-more:hover { text-decoration: underline; }
+.around-end { margin: 0; padding: 7px; text-align: center; font-size: 12px; color: var(--color-faint); }
 .seq-ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .seq-ctl .fbtn { height: 30px; border-radius: 9px; font-size: 12px; font-weight: 520; }
 /* The picker sizes itself with utilities, which win over this layer. */

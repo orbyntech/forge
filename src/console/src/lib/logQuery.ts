@@ -94,6 +94,9 @@ function lex(s: string): Raw[] {
       if (value) {
         if (d === "(") depth++;
         else if (d === ")" && depth-- === 0) break;
+      } else if (/^now$/i.test(s.slice(from, i)) && s.startsWith("()", i)) {
+        // `now()` is one word anywhere, as in `BETWEEN now() - 2h AND now()`.
+        i++;
       } else if ("(),=<>".includes(d) || (d === "!" && s[i + 1] === "=")) break;
       i++;
     }
@@ -120,6 +123,15 @@ export function tokenize(s: string): LogToken[] {
     const k = up(r);
     return k === "IS" || k === "IN" || k === "LIKE" || k === "ILIKE" || k === "CONTAINS" || k === "BETWEEN" || k === "STARTS" || k === "ENDS";
   };
+  const conditions = comparison || raw.some((_, i) => predicate(i));
+  const isNow = (r: Raw | undefined) => r?.t === "word" && /^now\(\)$/i.test(r.text);
+  const isSign = (r: Raw | undefined) => r?.t === "word" && /^[-+]$/.test(r.text);
+  /** Part of a relative time: `now()`, `now()-1h`, or the span after it. */
+  const relative = (i: number) => {
+    const r = raw[i]!;
+    if (r.t !== "word" || !conditions) return false;
+    return /^now\(\)/i.test(r.text) || (/^[-+]/.test(r.text) && isNow(raw[i - 1])) || (isSign(raw[i - 1]) && isNow(raw[i - 2]));
+  };
   return raw.map((r, i): LogToken => {
     const base = { from: r.from, to: r.to, text: r.text, quote: r.quote, open: r.open };
     if (r.t === "op") return { ...base, kind: "op" };
@@ -129,6 +141,7 @@ export function tokenize(s: string): LogToken[] {
     if (canBeName(r) && !(prev?.t === "op") && !keyword(r) && (raw[i + 1]?.t === "op" || predicate(i + 1))) return { ...base, kind: r.t === "word" && isBuiltin(r.text) ? "builtin" : "name" };
     if (r.t === "quoted") return { ...base, kind: "string" };
     if (keyword(r) && prev?.t !== "op") return { ...base, kind: "keyword" };
+    if (relative(i)) return { ...base, kind: "constant" };
     if (/^-?\d+(\.\d+)?$/.test(r.text)) return { ...base, kind: "number" };
     if (prev?.t === "op" && /^(true|false|null)$/i.test(r.text)) return { ...base, kind: "constant" };
     return { ...base, kind: "text" };

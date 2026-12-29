@@ -4,11 +4,12 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 
 import { type EnvPath, serviceFullPath } from "../../api/envPaths";
-import type { LogEvent, LogSource } from "../../api/logs";
+import type { LogEvent, LogFilter, LogSource } from "../../api/logs";
 import { equals } from "../../lib/logQuery";
 import { shortId } from "../../lib/shortId";
 import { CopyIcon, time } from "../ui";
 import { LEVEL } from "./levels";
+import { TopValues } from "./TopValues";
 
 const show = (v: unknown): string => (v === null || v === undefined ? "null" : typeof v === "string" ? v : JSON.stringify(v));
 
@@ -23,11 +24,19 @@ const SOURCE_TITLE: Record<LogSource, string> = {
   gelf: "Received by the node's GELF receiver",
 };
 
-/** Adds a condition to the search. */
-type OnCondition = (condition: string) => void;
+/** What an opened event can do to the page. */
+export interface RowTools {
+  /** The filter the event was found with, for counting values. */
+  filter: LogFilter;
+  /** Adds a condition to the search. */
+  onAdd: (condition: string) => void;
+  /** Shows what happened before and after an event. */
+  onAround: (e: LogEvent) => void;
+}
 
-/** "= filter" and "≠ hide" for one value of the event. */
-function Conditions({ name, value, onAdd }: { name: string; value: unknown; onAdd: OnCondition }) {
+/** "= filter", "≠ hide" and, where counting makes sense, "top values" for one value of the event. */
+function Conditions({ name, value, tools, count = true }: { name: string; value: unknown; tools: RowTools; count?: boolean }) {
+  const { onAdd, filter } = tools;
   const same = equals(name, value);
   // `NOT` rather than `!=`: hiding a value keeps the events that have none.
   const other = `NOT ${same}`;
@@ -39,6 +48,7 @@ function Conditions({ name, value, onAdd }: { name: string; value: unknown; onAd
       <button type="button" className="linkbtn xs" title={`Without events like this: ${other}`} onClick={() => onAdd(other)}>
         ≠ hide
       </button>
+      {count && <TopValues name={name} sample={value} filter={filter} onAdd={onAdd} />}
     </span>
   );
 }
@@ -101,13 +111,13 @@ export interface RowContext {
 }
 
 /** One event: time, level chip, message, then where it came from (without what the filter fixes). */
-export function EventRow({ e, env, fresh, ctx, onAdd }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; ctx: RowContext; onAdd: OnCondition }) {
+export function EventRow({ e, env, fresh, here, ctx, tools }: { e: LogEvent; env: EnvPath | undefined; fresh: boolean; here?: boolean; ctx: RowContext; tools: RowTools }) {
   const [open, setOpen] = useState(false);
   const lv = LEVEL[e.level] ?? LEVEL.Information;
   const showService = !(ctx.service && e.service_id === ctx.service);
   const showNode = !!e.node && !(ctx.node && e.server_id === ctx.node);
   return (
-    <li className={`ev ${lv.cls} ${e.level === "Fatal" ? "fatal" : ""} ${fresh ? "fresh" : ""}`}>
+    <li className={`ev ${lv.cls} ${e.level === "Fatal" ? "fatal" : ""} ${fresh ? "fresh" : ""} ${here ? "here" : ""}`} aria-current={here || undefined}>
       <button type="button" className="ev-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? <ChevronDown className="faint" /> : <ChevronRight className="faint" />}
         <time className="mono" title={time(e.ts)} dateTime={new Date(e.ts || 0).toISOString()}>
@@ -132,12 +142,12 @@ export function EventRow({ e, env, fresh, ctx, onAdd }: { e: LogEvent; env: EnvP
           )}
         </span>
       </button>
-      {open && <Detail e={e} env={env} onAdd={onAdd} />}
+      {open && <Detail e={e} env={env} here={here} tools={tools} />}
     </li>
   );
 }
 
-function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAdd: OnCondition }) {
+function Detail({ e, env, here, tools }: { e: LogEvent; env: EnvPath | undefined; here?: boolean; tools: RowTools }) {
   const props = Object.entries(e.properties ?? {});
   return (
     <div className="ev-d">
@@ -152,12 +162,19 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
       )}
       <div className="pgrid">
         <div className="pk">Time</div>
-        <div className="pv">{time(e.ts)}</div>
+        <div className="pv">
+          {time(e.ts)}
+          {!here && (
+            <button type="button" className="linkbtn xs ev-around" title="What happened just before and after, without the filter" onClick={() => tools.onAround(e)}>
+              events around this one
+            </button>
+          )}
+        </div>
         <div className="pk">Level</div>
         <div className="pv">
           {e.level_name || e.level}
           {e.level_name && <span className="faint"> (counts as {e.level})</span>}
-          <Conditions name="@Level" value={e.level_name || e.level} onAdd={onAdd} />
+          <Conditions name="@Level" value={e.level_name || e.level} tools={tools} />
         </div>
         <div className="pk">Service</div>
         <div className="pv">
@@ -168,7 +185,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
           ) : (
             "—"
           )}
-          {e.service && <Conditions name="@Service" value={e.service} onAdd={onAdd} />}
+          {e.service && <Conditions name="@Service" value={e.service} tools={tools} />}
         </div>
         {e.service_id && env && (
           <>
@@ -181,7 +198,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
               ) : (
                 env.path
               )}
-              {env.environment && <Conditions name="@Environment" value={env.environment} onAdd={onAdd} />}
+              {env.environment && <Conditions name="@Environment" value={env.environment} tools={tools} />}
             </div>
           </>
         )}
@@ -194,12 +211,12 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
           ) : (
             (e.node ?? "—")
           )}
-          {e.node && <Conditions name="@Node" value={e.node} onAdd={onAdd} />}
+          {e.node && <Conditions name="@Node" value={e.node} tools={tools} />}
         </div>
         <div className="pk">Source</div>
         <div className="pv">
           {e.source === "container" ? `container${e.stream ? ` · ${e.stream}` : ""}` : e.source}
-          <Conditions name="@Source" value={e.source} onAdd={onAdd} />
+          <Conditions name="@Source" value={e.source} tools={tools} />
         </div>
         {e.container_name && (
           <>
@@ -212,7 +229,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
               ) : (
                 <span className="mono">{e.container_name}</span>
               )}
-              <Conditions name="@Container" value={e.container_name} onAdd={onAdd} />
+              <Conditions name="@Container" value={e.container_name} tools={tools} />
             </div>
           </>
         )}
@@ -221,7 +238,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
             <div className="pk">Stack</div>
             <div className="pv">
               {e.stack}
-              <Conditions name="@Stack" value={e.stack} onAdd={onAdd} />
+              <Conditions name="@Stack" value={e.stack} tools={tools} />
             </div>
           </>
         )}
@@ -230,7 +247,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
             <div className="pk">Event type</div>
             <div className="pv">
               <span className="mono">{e.event_type}</span>
-              <Conditions name="@EventType" value={e.event_type} onAdd={onAdd} />
+              <Conditions name="@EventType" value={e.event_type} count={false} tools={tools} />
             </div>
           </>
         )}
@@ -238,7 +255,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
         <div className="pv">
           <span className="mono">{e.trace_id ?? "—"}</span>
           {e.trace_id && <CopyIcon text={e.trace_id} label="Copy trace id" />}
-          {e.trace_id && <Conditions name="@TraceId" value={e.trace_id} onAdd={onAdd} />}
+          {e.trace_id && <Conditions name="@TraceId" value={e.trace_id} count={false} tools={tools} />}
         </div>
         {e.span_id && (
           <>
@@ -255,7 +272,7 @@ function Detail({ e, env, onAdd }: { e: LogEvent; env: EnvPath | undefined; onAd
             </div>
             <div className="pv">
               <span className="mono select-text">{show(v)}</span>
-              <Conditions name={k} value={v} onAdd={onAdd} />
+              <Conditions name={k} value={v} tools={tools} />
             </div>
           </Fragment>
         ))}

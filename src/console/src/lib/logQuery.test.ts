@@ -42,12 +42,24 @@ describe("conditions from a button", () => {
   });
 });
 
+it("reads now() and the span after it as one value", () => {
+  const kinds = (s: string) => tokenize(s).filter((t) => t.kind === "constant").map((t) => t.text);
+  expect(kinds("@Timestamp > now() - 1h AND a = 1")).toEqual(["now()", "-", "1h"]);
+  expect(kinds("(@Timestamp BETWEEN now()-2h AND NOW())")).toEqual(["now()-2h", "NOW()"]);
+  expect(kinds("@Timestamp IN (now() -1d, now())")).toEqual(["now()", "-1d", "now()"]);
+  expect(kinds("called now() - 1 time")).toEqual([]);
+});
+
 describe("layout", () => {
   it("puts each condition on its line and keeps lists, BETWEEN and strings whole", () => {
     expect(layout("Status IN (500, 503) AND (Customer = 'a OR b' OR NOT (Ms > 5 AND Ms < 9)) AND Ms BETWEEN 1 AND 2")).toBe(
       ["Status IN (500, 503)", "AND (", "  Customer = 'a OR b'", "  OR NOT (", "    Ms > 5", "    AND Ms < 9", "  )", ")", "AND Ms BETWEEN 1 AND 2"].join("\n"),
     );
     expect(layout("NOT (a = 1) timeout")).toBe("NOT (a = 1) timeout");
+  });
+
+  it("keeps a relative time together", () => {
+    expect(layout("@Timestamp BETWEEN now() - 2h AND now() AND a = 1")).toBe("@Timestamp BETWEEN now() - 2h AND now()\nAND a = 1");
   });
 
   it("does not change what a search says", () => {
@@ -78,6 +90,13 @@ describe("suggest", () => {
     expect(labels("Status = 503 ")).toEqual(["AND", "OR"]);
     expect(labels("Status = 503 AND (")).toContain("Customer");
     expect(labels("Customer = 'Acme GmbH'")).toBeUndefined();
+  });
+
+  it("offers relative times where a time is wanted", () => {
+    expect(labels("@Timestamp > ")?.slice(0, 2)).toEqual(["now() - 15m", "now() - 1h"]);
+    expect(labels("@Timestamp > now() - 1h ")).toEqual(["AND", "OR"]);
+    const dates: PropertyFacet[] = [{ name: "Due", kind: "text", count: 1, values: [{ value: "2026-10-16", count: 1 }] }];
+    expect(suggest("Due < ", 6, dates, {})?.items.map((i) => i.insert).slice(0, 2)).toEqual(["'2026-10-16' ", "now() - 15m "]);
   });
 
   it("inserts what the language can read", () => {
