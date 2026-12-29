@@ -4,20 +4,26 @@
 /** Joins the keys of nested groups into one path. */
 export const SEP = "\u0001";
 
+/** What a row or group is sorted by. `null` comes last, whichever way round the sort is. */
+export type SortValue = string | number | null;
+
 /** How the groups themselves are sorted: `of` gives a group's value for the sorted column. */
 interface GroupOrder<T> {
-  of: (rows: T[], column: string | null) => string | number;
+  of: (rows: T[], column: string | null) => SortValue;
   column: string | null;
 }
 
-const compare = (x: string | number, y: string | number) => (x > y ? 1 : x < y ? -1 : 0);
+const compare = (x: SortValue, y: SortValue, dir: number) => {
+  if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+  return (x > y ? 1 : x < y ? -1 : 0) * dir;
+};
 
 /**
  * The rows sorted by `sort`. With `gkey` each group stays together and the sort
  * applies inside it; the groups follow their keys, or `order` when given.
  */
-export function arrange<T>(rows: T[], sort: ((r: T) => string | number) | undefined, dir: number, gkey: ((r: T) => string) | null, order: GroupOrder<T> | null): T[] {
-  const sorted = sort ? [...rows].sort((a, b) => compare(sort(a), sort(b)) * dir) : rows;
+export function arrange<T>(rows: T[], sort: ((r: T) => SortValue) | undefined, dir: number, gkey: ((r: T) => string) | null, order: GroupOrder<T> | null): T[] {
+  const sorted = sort ? [...rows].sort((a, b) => compare(sort(a), sort(b), dir)) : rows;
   if (!gkey) return sorted;
   const groups = new Map<string, T[]>();
   for (const r of sorted) {
@@ -26,9 +32,9 @@ export function arrange<T>(rows: T[], sort: ((r: T) => string | number) | undefi
     if (g) g.push(r);
     else groups.set(k, [r]);
   }
-  const value = new Map(order ? [...groups].map(([k, g]) => [k, order.of(g, order.column)]) : []);
+  const value = new Map<string, SortValue>(order ? [...groups].map(([k, g]) => [k, order.of(g, order.column)]) : []);
   return [...groups]
-    .sort(([a], [b]) => compare(value.get(a) ?? 0, value.get(b) ?? 0) * dir || a.localeCompare(b))
+    .sort(([a], [b]) => compare(value.get(a) ?? null, value.get(b) ?? null, dir) || a.localeCompare(b))
     .flatMap(([, g]) => g);
 }
 

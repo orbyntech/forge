@@ -265,7 +265,7 @@ spec:
     checks:
       readiness:
         - name: http
-          probe: { type: http, port: 80, path: /healthz }
+          probe: { type: http, port: 8080, path: /healthz }
   traffic:
     drainTimeout: 15s
   rollback:

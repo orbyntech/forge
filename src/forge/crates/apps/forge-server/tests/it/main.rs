@@ -91,6 +91,7 @@ mod remote_commands;
 mod remote_rules;
 mod resume;
 mod rollout_edges;
+mod rollout_in_place;
 mod rollout_rollback;
 mod rollout_slots;
 mod scale;

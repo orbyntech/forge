@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use forge_catalog::AppSpec;
+use forge_catalog::deploy::Program;
 use forge_catalog::swarm::RegistryAuth;
 use rustix::fs as rfs;
 use serde_json::{Value, json};
@@ -117,17 +118,34 @@ fn a_container_between_two_restarts_is_not_ready() {
     };
 
     let ready = state(json!({}));
-    assert_eq!((ready.failing, ready.run.as_deref()), (None, Some("2026-01-01T10:00:00.5Z")));
+    assert_eq!(ready.failing, None);
+    assert_eq!(ready.program.unwrap().run(), Some("2026-01-01T10:00:00.5Z"));
 
     // Docker says `Running: true` here too.
     let looping = state(json!({ "Status": "restarting", "Restarting": true, "ExitCode": 3 }));
     assert!(looping.failing.as_deref().unwrap().contains("exit code 3"), "{looping:?}");
+    assert_eq!(looping.program, Some(Program::Restarting { exit_code: 3 }));
 
     let ended = state(json!({ "Status": "exited", "Running": false }));
     assert_eq!(ended.failing.as_deref(), Some("the container is exited"));
+    assert_eq!(ended.program, Some(Program::Ended { exit_code: 0 }));
     let sick = state(json!({ "Health": { "Status": "unhealthy" } }));
     assert_eq!(sick.failing.as_deref(), Some("the image HEALTHCHECK reports unhealthy"));
     assert!(state(json!({ "Health": { "Status": "healthy" } })).failing.is_none());
+}
+
+#[test]
+fn a_unit_says_what_its_program_does() {
+    let show = |active: &str, sub: &str, code: i64| {
+        unit_program(&format!("ExecMainStatus={code}\nInvocationID=0af1\nActiveState={active}\nSubState={sub}\n"))
+    };
+
+    assert_eq!(show("active", "running", 0), Some(Program::Running { run: Some("0af1".into()) }));
+    assert_eq!(show("activating", "start", 0), Some(Program::Running { run: Some("0af1".into()) }));
+    assert_eq!(show("activating", "auto-restart", 7), Some(Program::Restarting { exit_code: 7 }));
+    assert_eq!(show("failed", "failed", 0), Some(Program::Ended { exit_code: 1 }));
+    assert_eq!(show("inactive", "dead", 0), Some(Program::Ended { exit_code: 0 }));
+    assert_eq!(unit_program("Failed to connect to bus"), None);
 }
 
 #[test]

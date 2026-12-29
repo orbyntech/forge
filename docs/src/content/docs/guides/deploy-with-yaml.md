@@ -61,7 +61,7 @@ spec:
     checks:
       readiness:
         - name: http
-          probe: { type: http, port: 80, path: /healthz }
+          probe: { type: http, port: 8080, path: /healthz }
 ```
 
 - `metadata.name` is the service. If it does not exist yet in the
@@ -69,7 +69,9 @@ spec:
 - `artifact.image` is what the release runs. Forge pins the tag to a digest
   on the first pull, so a redeploy of this release runs the same bytes.
 - `health.checks.readiness` decides when a new copy may take traffic. Without
-  it, a broken release can go live.
+  it, a broken release can go live. Its port is the one on the node: 8080 with
+  `8080:80`. In a [slot](/docs/concepts/deployments/#slots) Forge asks the
+  slot's own port instead.
 
 Every field is listed in [Deployment YAML](/docs/reference/deployment-yaml/).
 Put secret values on the service (its environment variables), never in the file;

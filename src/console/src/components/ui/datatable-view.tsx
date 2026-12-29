@@ -35,16 +35,21 @@ export function useViewPrefs(key: string | undefined, init: ViewPrefs): [ViewPre
 /** A column's name as text. */
 export const plainHeader = <T,>(c: Column<T>) => c.label ?? (typeof c.header === "string" ? c.header : c.id);
 
+/** The name a column is hidden under. Flat-only columns have their own, so that tables remembered from before show them. */
+export const hideKey = (c: { id: string; flat?: boolean }) => (c.flat ? `flat:${c.id}` : c.id);
+
 /** View pop-over: layout, density, and column visibility and order (order only in Flat layout). */
-export function ViewMenu<T>({ columns, view, setView, grouped }: { columns: Column<T>[]; view: ViewPrefs; setView: (p: Partial<ViewPrefs>) => void; grouped: boolean }) {
+export function ViewMenu<T>({ columns: all, view, setView, grouped }: { columns: Column<T>[]; view: ViewPrefs; setView: (p: Partial<ViewPrefs>) => void; grouped: boolean }) {
   const [drag, setDrag] = useState<string | null>(null);
   const canOrder = !(grouped && view.grouped);
+  const columns = canOrder ? all : all.filter((c) => !c.flat);
   const order = canOrder ? view.order.filter((id) => columns.some((c) => c.id === id)).concat(columns.filter((c) => !view.order.includes(c.id)).map((c) => c.id)) : columns.map((c) => c.id);
   const move = (id: string, to: number) => {
     const next = order.filter((x) => x !== id);
     next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
     setView({ order: next });
   };
+  const hidden = (id: string) => hideKey(columns.find((c) => c.id === id) ?? { id });
   const named = (id: string) => {
     const c = columns.find((x) => x.id === id);
     return c ? plainHeader(c) : id;
@@ -134,8 +139,8 @@ export function ViewMenu<T>({ columns, view, setView, grouped }: { columns: Colu
                 <label className="cbx grow">
                   <input
                     type="checkbox"
-                    checked={!view.hidden.includes(id)}
-                    onChange={(e) => setView({ hidden: e.target.checked ? view.hidden.filter((x) => x !== id) : [...view.hidden, id] })}
+                    checked={!view.hidden.includes(hidden(id))}
+                    onChange={(e) => setView({ hidden: e.target.checked ? view.hidden.filter((x) => x !== hidden(id)) : [...view.hidden, hidden(id)] })}
                   />
                   <span className="box">
                     <Check className="i" />

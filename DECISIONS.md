@@ -2398,3 +2398,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Deploys that follow the release strategy without a document have automatic rollback on, as a document does by default. A document's `rollback.automatic: false` is kept by the deploys after it. Nothing is rolled back when the node refused the new container before it stopped the old one: the running copy goes back on record instead. A copy counts as stable only while its program does not restart.
 **Why.** With `recreate` the old copy stops first, so a failure left the service down until a person acted. A container that ended at once passed the readiness gate, because Docker calls one that waits for its next restart running.
 **Notes.** Releases from before 0.1.9 do not say whether someone chose the setting. Without a document, they count as not chosen.
+
+## D-344 An in-place deploy fails when the new copy keeps ending
+
+**Status.** In force. Extends D-313 and D-343.
+**Decision.** Agents say what the program of a copy does: it runs, restarts or has ended. After an in-place deploy the server asks once a second. The deploy succeeds when the same start was seen for five seconds, or when the program ended with exit code 0 for good. It fails when the program ended with an error, or still restarts after 30 looks. The failed copy stays on record as deployed. Nothing is rolled back.
+**Why.** The node only reported that the container started, so a crashing service counted as deployed.
+**Notes.** Marking the copy `failed` would stop the reconciler from looking after a service that only waited for its database. Health checks are not asked: an in-place deploy never waited for them.

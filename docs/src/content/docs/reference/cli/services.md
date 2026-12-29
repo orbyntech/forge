@@ -510,7 +510,7 @@ forge services deploy [OPTIONS] <SERVICE>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `billing-api` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `--wait` | flag | off | no | Wait for the jobs and print them when they finish | `--wait` |
+| `--wait` | flag | off | no | Wait for the jobs and print them when they finish. When a release fails and Forge [rolls it back](/docs/concepts/deployments/#failure-and-automatic-rollback), wait for that too | `--wait` |
 | `--wait-timeout-secs <WAIT_TIMEOUT_SECS>` | integer, seconds | `1800` | no | How long `--wait` waits. The jobs keep running after a timeout | `--wait-timeout-secs 600` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
@@ -537,7 +537,9 @@ JOB                     KIND            STATUS
 <job-id>                app.action      queued
 ```
 
-With `--wait`, the same columns for the finished jobs. With `-o json`,
+With `--wait`, the same columns for the finished jobs. A failure ends with what
+became of the release before, for example `Rolled back: release 1 is live again`;
+the exit code is still `10`. With `-o json`,
 `result` is an array of [job objects](/docs/reference/cli/jobs/#forge-jobs-get),
 install jobs first, and the stderr line is not printed:
 

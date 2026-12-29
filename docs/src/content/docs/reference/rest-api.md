@@ -2768,7 +2768,7 @@ under `/services` is the service's id.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| POST | `/deployments/validate` | Signed in — `{yaml, environment?, image?}` → `{valid, service, environment, runtime, artifact, policy}`. Checks the schema, artifact and policy only; changes nothing. `400` with a dotted path on an invalid document |
+| POST | `/deployments/validate` | Signed in — `{yaml, environment?, image?}` → `{valid, service, environment, runtime, artifact, policy, notes}`. Checks the schema, artifact, policy and health checks only; changes nothing. `notes` has one line per health check that asks a port the container does not publish. `400` with a dotted path on an invalid document |
 | POST | `/deployments/plan` | As `POST /deployments` — `{yaml, environment?, image?}` → the [plan view](#plan-view). Starts nothing |
 | POST | `/deployments` | `deploy` on the service (on its environment when the document creates it); `server.manage` on each node the placement adds or removes; `stack.privileged` (MFA) on the environment for container volumes outside the app folder — `{yaml, environment?, image?, allow_name_change?}` → `202` `{deployment, plan, installs}`. `installs` are the runtime install jobs started first (Docker Engine, App Store runtimes), as for `POST /services/{id}/deploy`. `409` when the service has a deployment running. Audited as `deployment.apply` |
 | GET | `/deployments?project=&environment=&service=&since=&before=&limit=&workspace=` | `view` on each row's service (a stack deploy: its environment) — the [deployments feed](#deployments-feed), newest first: release rollouts and every other deploy. `limit` 1–200, default 50 |

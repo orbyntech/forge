@@ -402,7 +402,7 @@ pub(crate) async fn container(
         None => None,
     };
 
-    let state = match found {
+    let state = match &found {
         Some(v) => v.pointer("/State/Status").and_then(Value::as_str).unwrap_or("unknown").to_owned(),
         None => "not-deployed".to_owned(),
     };
@@ -418,9 +418,13 @@ pub(crate) async fn container(
     // and every other node then pulls exactly that (#73).
     let digest = if action == "deploy" { image_digest(&spec.image).await } else { None };
 
+    // The server goes on watching a new copy that says what it does.
+    let program = found.filter(|_| action == "deploy").and_then(|v| container_state(&v).program);
+
     Ok(json!({
         "state": state,
         "logs": logs,
         "image_digest": digest,
+        "program": program,
     }))
 }
