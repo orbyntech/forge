@@ -16,6 +16,7 @@ import { Card, FEmpty, Pill, StatusBadge } from "../ui/forge";
 import { ApplyYamlDialog } from "./ApplyYamlDialog";
 import { DeploymentDrawer } from "./DeploymentDrawer";
 import { FeedDeploymentDrawer } from "./FeedDeploymentDrawer";
+import { shortId } from "../../lib/shortId";
 
 const icon = (i: React.ReactNode) => <span className="hd-ic">{i}</span>;
 const words = (s: string) => s.replace(/_/g, " ");
@@ -55,7 +56,7 @@ export function ReleasesTab({ app, swarm = false }: { app: Service; swarm?: bool
   const nodes = useServers().data ?? [];
   const hostOf = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const rollback = useRollback();
   const redeploy = useRedeployRelease();

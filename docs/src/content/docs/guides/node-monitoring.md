@@ -41,8 +41,9 @@ off). The charts sit on the left; on the right, the **System** card shows the
 node's OS, kernel, CPUs, RAM, disk, agent version, Docker (the engine version
 when the Docker API endpoint is enabled), node group, labels
 ([tags](/docs/guides/tags/)), interfaces and last heartbeat, and **Replicas
-here** lists the services placed on the node with their state there. These
-are the node's *facts*:
+here** lists the services placed on the node with their state there, those
+that do not run first. A long list scrolls inside its card. These are the
+node's *facts*:
 
 - Forge asks the agent for them (`collect_facts`) when the node connects and
   then once a day. A failed attempt is retried after 10 minutes.
@@ -161,11 +162,12 @@ went to the kernel and to programs that ran only for a moment between two
 readings, such as health checks; no list can show those.
 
 The order stays still while the pointer is on the list, so a row does not
-move away while you select it. The pills above the list choose a kind;
+move away while you select it. An app that starts meanwhile is added at the end,
+and one that ends leaves the list. The pills above the list choose a kind;
 **Filters** has **User** and **State**. **State**, **Mem %**, **Virtual**,
 **CPU time** (the processor time a process has used since it started) and
 **Nice** are columns in the **View** menu. **Flat** there shows all processes
-in one list, where the **App** column says what each belongs to. A state that
+in one list, with an **App** column that says what each belongs to. A state that
 needs attention, such as `zombie` or `disk wait`, always shows next to the
 name. Select a process for its drawer: facts, resources, child processes,
 priority, signals and **End**.

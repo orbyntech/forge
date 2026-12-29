@@ -205,12 +205,14 @@ fn otlp_record(rec: &Value, resource: &Map<String, Value>, scope: Option<&str>, 
     }
 
     let exception = exception_text(&mut props);
-    let level = rec
-        .get("severityNumber")
-        .and_then(Value::as_i64)
-        .and_then(otlp_severity)
-        .map(str::to_owned)
-        .or_else(|| rec.get("severityText").and_then(Value::as_str).map(str::to_owned));
+    let text = rec.get("severityText").and_then(Value::as_str);
+    let number = rec.get("severityNumber").and_then(Value::as_i64).and_then(otlp_severity);
+    let level = number.or(text).map(str::to_owned);
+
+    // The number says how severe it is, the text what the service calls it.
+    if let Some(text) = text {
+        crate::log_level::keep_name(text, &mut props);
+    }
 
     let message = match rec.get("body").map(any_value) {
         Some(Value::String(s)) => s,
@@ -428,13 +430,14 @@ fn flatten_ecs(mut doc: Map<String, Value>) -> Map<String, Value> {
 }
 
 /// A level from a string (`"warn"`) or a number: pino's 10–60 or an OTLP
-/// severity number.
+/// severity number. Another number stays as text, for the nearest level.
 fn level_of(v: Option<Value>) -> Option<String> {
     match v? {
         Value::String(s) => Some(s),
         Value::Number(n) => {
             let n = n.as_i64()?;
             let name = match n {
+                25.. if n % 10 != 0 || n > 60 => return Some(n.to_string()),
                 10 => "verbose",
                 20 => "debug",
                 30 => "information",

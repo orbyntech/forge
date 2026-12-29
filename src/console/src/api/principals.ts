@@ -12,6 +12,7 @@ import { get } from "./client";
 import { useMe } from "./hooks";
 import { keys } from "./keys";
 import { normUsers } from "./users";
+import { shortId } from "../lib/shortId";
 
 /** A principal as the server sends it: `type:id`, `{ type, id }`, or nothing. */
 export type PrincipalValue = string | { type?: unknown; id?: unknown } | null | undefined;
@@ -51,7 +52,6 @@ interface PrincipalLabel {
   ref: string;
 }
 
-const shortId = (id: string) => id.slice(0, 8);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Names a principal from `names` (user id to display name); unknown users show their short id. */

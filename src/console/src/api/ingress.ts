@@ -9,6 +9,7 @@ import { useAction } from "./hooks";
 import type { MutationCallbacks } from "./mutation";
 import type { ServiceInstance } from "./types";
 import { keys } from "./keys";
+import { shortId } from "../lib/shortId";
 
 /** Mirrors `forge_catalog::ingress`. */
 export type IngressMode = "standalone" | "active_standby" | "active_active";
@@ -474,7 +475,7 @@ export const normSite = (v: unknown): Site | undefined => {
       status[k] = { ...(val as SiteEdgeStatus), warnings: arr<string>((val as SiteEdgeStatus).warnings) };
   return {
     id: s.id,
-    name: typeof s.name === "string" ? s.name : s.id.slice(0, 8),
+    name: typeof s.name === "string" ? s.name : shortId(s.id),
     config: {
       spec,
       placement,

@@ -7,6 +7,7 @@ import { nodeName } from "../../api/types";
 import { pendingUpdates, updateText } from "../../lib/packageUpdates";
 import { Card } from "../ui/forge";
 import { UpdateKindBadge } from "./PackageUpdateBadge";
+import { shortId } from "../../lib/shortId";
 
 const TOP = 5;
 
@@ -17,7 +18,7 @@ export function PackageUpdatesCard() {
   if (!list.length) return null;
   const host = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   return (
     <Card

@@ -141,7 +141,8 @@ ready again after 2 successes."
 
 The port of an HTTP or TCP check is the port on the node, not the one inside
 the container. With `8080:80`, check port 8080. When a check asks a port the
-container does not publish, the console and `forge services set-health` warn:
+container does not publish, the console, `forge services set-health`,
+`forge deploy validate` and `forge deploy plan` warn:
 nothing answers there, or another program does and the check says nothing about
 your service.
 

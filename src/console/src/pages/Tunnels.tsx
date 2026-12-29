@@ -13,6 +13,7 @@ import { Badge, Button, Confirm, Empty, ErrorNote, IconButton, Mono, Skeleton, T
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
 import { PrincipalName } from "../components/PrincipalName";
+import { shortId } from "../lib/shortId";
 
 type Tab = "open" | "history" | "grants";
 
@@ -141,7 +142,7 @@ function GrantsTab({ admin }: { admin: boolean }) {
             return (
               <tr key={g.id} className={`text-sm-dense ${dead ? "text-muted" : ""}`}>
                 <Td className="max-w-[160px] truncate" title={g.user}>
-                  {g.user || g.user_id.slice(0, 8) || "—"}
+                  {g.user || shortId(g.user_id) || "—"}
                 </Td>
                 <Td className="max-w-[260px]">
                   <span className="flex min-w-0 items-center gap-1.5">

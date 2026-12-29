@@ -6,6 +6,7 @@ import { useAction } from "./hooks";
 import { keys } from "./keys";
 import { principalRef } from "./principals";
 import { normSlots, type ReleaseSlot } from "./slots";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 
@@ -192,7 +193,7 @@ function normRelease(r: Partial<Release> | null | undefined): Release {
 export function artifactLabel(a: ReleaseArtifact | null | undefined): string {
   if (!a) return "—";
   if (a.kind === "image") return a.digest ? `${a.image}@${a.digest.replace(/^sha256:/, "").slice(0, 12)}` : a.image;
-  if (a.kind === "git") return `${a.repo}#${(a.commit ?? "").slice(0, 8)}${a.path ? ` (${a.path})` : ""}`;
+  if (a.kind === "git") return `${a.repo}#${shortId(a.commit ?? "")}${a.path ? ` (${a.path})` : ""}`;
   if (a.kind === "archive") return a.url;
   return "—";
 }

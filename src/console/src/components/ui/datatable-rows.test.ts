@@ -34,6 +34,16 @@ describe("arrange", () => {
     expect(names(arrange(rows, v, -1, g, total))).toEqual(["three", "one", "two", "five", "four"]);
     expect(names(arrange(rows, v, 1, g, total))).toEqual(["five", "two", "four", "one", "three"]);
   });
+
+  it("puts rows and groups without a value last, both ways round", () => {
+    const some = (r: R) => (r.n === "three" ? null : r.v);
+    expect(names(arrange(rows, some, -1, null, null))).toEqual(["four", "two", "five", "one", "three"]);
+    expect(names(arrange(rows, some, 1, null, null))).toEqual(["one", "five", "two", "four", "three"]);
+
+    const total = { of: (m: R[]) => (m[0]?.g === "c" ? null : (m[0]?.g ?? null)), column: "v" };
+    expect(arrange(rows, v, -1, g, total).at(-1)?.g).toBe("c");
+    expect(arrange(rows, v, 1, g, total).at(-1)?.g).toBe("c");
+  });
 });
 
 describe("pageBounds", () => {

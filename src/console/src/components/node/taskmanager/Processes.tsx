@@ -1,7 +1,7 @@
 // Task manager › Processes: one row per app (a Forge service, a container, a
 // system service, Orbyn Forge) with its totals, opened to see its processes.
 // Values refresh in place; the order stays still while the pointer is on the
-// list, so a row never moves away from under a click.
+// list (hold.ts), so a row does not move away from under a click.
 import { Box, Container, Cpu, Gauge, Lock, Server as ServerIcon, ShieldCheck, Skull, X } from "lucide-react";
 import { useState, type PointerEvent } from "react";
 
@@ -11,7 +11,9 @@ import type { Server } from "../../../api/types";
 import { bytes } from "../../../lib/format";
 import { Drawer, RowMenu, type RowAction } from "../../ui";
 import { DataTable, type Column } from "../../ui/datatable";
+import type { SortValue } from "../../ui/datatable-rows";
 import { FEmpty, Hint, StatusBadge } from "../../ui/forge";
+import { appRows, hold, rowValue, type Held } from "./hold";
 import { owners, protectedWhy, type Owner, type OwnerIndex, type OwnerKind } from "./owner";
 import { ProcessDetail } from "./ProcessDetail";
 import { PriorityDialog, SIGNAL_LABEL, SignalDialog, type PendingSignal } from "./ProcessDialogs";
@@ -26,6 +28,10 @@ interface Row {
 const OWNER_ICON = { forge: ShieldCheck, service: Box, container: Container, system: ServerIcon } as const;
 const KIND_LABEL: Record<OwnerKind, string> = { service: "Services", container: "Containers", system: "System", forge: "Forge" };
 const rowKey = (p: Proc) => `${p.pid}:${p.started}`;
+const keyOf = (r: Row) => rowKey(r.p);
+const appOf = (r: Row) => r.owner.key;
+/** Oldest first: the order of rows with the same value, which the busiest-first answer of the node changes all the time. */
+const byAge = (a: Proc, b: Proc) => a.started - b.started || a.pid - b.pid;
 const sum = (rows: Row[], of: (p: Proc) => number) => rows.reduce((a, r) => a + of(r.p), 0);
 
 /** The CPU cell: the part of the machine, and in the tooltip the part of a core. Coloured from one busy core. */
@@ -42,6 +48,7 @@ function CpuCell({ cpu, cores }: { cpu: number; cores: number }) {
 export function Processes({
   node,
   snapshot,
+  filter,
   loading,
   error,
   index,
@@ -51,6 +58,8 @@ export function Processes({
 }: {
   node: Server;
   snapshot: ProcessSnapshot | undefined;
+  /** The search the snapshot answers; `null` while the answer to a new one is on its way. */
+  filter: string | null;
   loading: boolean;
   error: unknown;
   index: OwnerIndex;
@@ -61,17 +70,19 @@ export function Processes({
   const [openPid, setOpenPid] = useState<number | null>(null);
   const [signal, setSignal] = useState<PendingSignal | null>(null);
   const [renice, setRenice] = useState<Proc | null>(null);
-  // The figures the order goes by while the pointer is on the list.
-  const [held, setHeld] = useState<Map<string, Proc> | null>(null);
-  const procs = snapshot?.processes ?? [];
+  // The list the order goes by while the pointer is on it.
+  const [held, setHeld] = useState<Held<Row> | null>(null);
+  const procs = [...(snapshot?.processes ?? [])].sort(byAge);
   const cores = snapshot?.summary.cpus.length ?? 1;
   const windows = snapshot?.summary.os === "windows";
   const caps = snapshot?.actions;
   const online = node.status === "online";
   const own = owners(procs, index, windows);
   const rows: Row[] = procs.map((p) => ({ p, owner: own.get(p.pid) ?? { key: `name:${p.name}`, label: p.name, kind: "system" }, why: protectedWhy(p, windows) }));
-  const still = (p: Proc) => held?.get(rowKey(p)) ?? p;
-  const hold = (e: PointerEvent) => e.pointerType === "mouse" && setHeld(new Map(procs.map((p) => [rowKey(p), p])));
+  const running = new Set(rows.map(keyOf));
+  const holdNow = () => setHeld(hold(rows, keyOf, appOf, filter));
+  if (held && filter !== null && held.filter !== filter) holdNow();
+  const still = (of: (r: Row) => string | number) => rowValue(held, keyOf, of);
   const may = canManage && !!caps && online;
   const noManage = !online ? `The node is ${node.status}` : !canManage ? "Needs process.manage on this node" : !caps ? "This agent does not offer process actions" : undefined;
 
@@ -99,7 +110,7 @@ export function Processes({
     {
       id: "name",
       header: "Name",
-      sort: (r) => r.p.name.toLowerCase(),
+      sort: still((r) => r.p.name.toLowerCase()),
       cell: (r) => (
         <div style={{ minWidth: 0 }}>
           <span className="row" style={{ gap: 6 }}>
@@ -115,16 +126,16 @@ export function Processes({
         </div>
       ),
     },
-    { id: "pid", header: "PID", right: true, sort: (r) => r.p.pid, cell: (r) => <span className="mono">{r.p.pid}</span> },
-    { id: "cpu", header: "CPU", right: true, desc: true, sort: (r) => still(r.p).cpu, cell: (r) => <CpuCell cpu={r.p.cpu} cores={cores} /> },
-    { id: "mem", header: "Memory", right: true, desc: true, sort: (r) => still(r.p).mem, cell: (r) => <span className="mono">{bytes(r.p.mem)}</span> },
-    { id: "app", header: "App", hidden: true, sort: (r) => r.owner.label.toLowerCase(), cell: (r) => <span className="trunc">{r.owner.label}</span> },
-    { id: "user", header: "User", sort: (r) => r.p.user, cell: (r) => <span className="mono sm trunc" title={r.p.container && /^\d+$/.test(r.p.user) ? `User ${r.p.user} of the container` : r.p.user}>{r.p.user || "—"}</span> },
-    { id: "state", header: "State", hidden: true, sort: (r) => stateOf(r.p), cell: (r) => <StatusBadge status={stateOf(r.p)} tone={STATE_TONE[stateOf(r.p)] ?? ""} /> },
-    { id: "memp", header: "Mem %", right: true, desc: true, hidden: true, sort: (r) => still(r.p).mem_pct, cell: (r) => <span className="mono">{pctText(r.p.mem_pct)}</span> },
-    { id: "virt", header: "Virtual", right: true, desc: true, hidden: true, sort: (r) => still(r.p).virt, cell: (r) => <span className="mono">{bytes(r.p.virt)}</span> },
-    { id: "time", header: "CPU time", right: true, desc: true, hidden: true, sort: (r) => still(r.p).cpu_time ?? 0, cell: (r) => <span className="mono">{clock(r.p.cpu_time)}</span> },
-    ...(windows ? [] : [{ id: "nice", header: "Nice", right: true, hidden: true, sort: (r: Row) => r.p.nice ?? 0, cell: (r: Row) => <span className="mono">{r.p.nice ?? "—"}</span> }]),
+    { id: "pid", header: "PID", right: true, sort: still((r) => r.p.pid), cell: (r) => <span className="mono">{r.p.pid}</span> },
+    { id: "cpu", header: "CPU", right: true, desc: true, sort: still((r) => r.p.cpu), cell: (r) => <CpuCell cpu={r.p.cpu} cores={cores} /> },
+    { id: "mem", header: "Memory", right: true, desc: true, sort: still((r) => r.p.mem), cell: (r) => <span className="mono">{bytes(r.p.mem)}</span> },
+    { id: "app", header: "App", flat: true, sort: still((r) => r.owner.label.toLowerCase()), cell: (r) => <span className="trunc">{r.owner.label}</span> },
+    { id: "user", header: "User", sort: still((r) => r.p.user), cell: (r) => <span className="mono sm trunc" title={r.p.container && /^\d+$/.test(r.p.user) ? `User ${r.p.user} of the container` : r.p.user}>{r.p.user || "—"}</span> },
+    { id: "state", header: "State", hidden: true, sort: still((r) => stateOf(r.p)), cell: (r) => <StatusBadge status={stateOf(r.p)} tone={STATE_TONE[stateOf(r.p)] ?? ""} /> },
+    { id: "memp", header: "Mem %", right: true, desc: true, hidden: true, sort: still((r) => r.p.mem_pct), cell: (r) => <span className="mono">{pctText(r.p.mem_pct)}</span> },
+    { id: "virt", header: "Virtual", right: true, desc: true, hidden: true, sort: still((r) => r.p.virt), cell: (r) => <span className="mono">{bytes(r.p.virt)}</span> },
+    { id: "time", header: "CPU time", right: true, desc: true, hidden: true, sort: still((r) => r.p.cpu_time ?? 0), cell: (r) => <span className="mono">{clock(r.p.cpu_time)}</span> },
+    ...(windows ? [] : [{ id: "nice", header: "Nice", right: true, hidden: true, sort: still((r: Row) => r.p.nice ?? 0), cell: (r: Row) => <span className="mono">{r.p.nice ?? "—"}</span> }]),
     {
       id: "act",
       header: "",
@@ -149,30 +160,31 @@ export function Processes({
     },
   ];
 
-  // What a group's header shows under the columns, and what it is sorted by.
-  const totals = (m: Row[], of: (p: Proc) => Proc) => ({
-    cpu: sum(m, (p) => of(p).cpu),
-    mem: sum(m, (p) => of(p).mem),
-    memp: sum(m, (p) => of(p).mem_pct),
-    time: sum(m, (p) => of(p).cpu_time ?? 0),
+  // What a group's header shows under the columns.
+  const totals = (m: Row[]) => ({
+    cpu: sum(m, (p) => p.cpu),
+    mem: sum(m, (p) => p.mem),
+    memp: sum(m, (p) => p.mem_pct),
+    time: sum(m, (p) => p.cpu_time ?? 0),
   });
-  const orderOf = (m: Row[], column: string | null): string | number => {
-    const t = totals(m, still);
+  const orderOf = (shown: Row[], column: string | null): SortValue => {
+    const m = appRows(held, keyOf, appOf, shown, (k) => running.has(k));
     const first = m[0];
+    if (!first) return null;
     switch (column) {
       case "cpu":
       case "mem":
       case "memp":
       case "time":
-        return t[column];
+        return totals(m)[column];
       case "virt":
-        return sum(m, (p) => still(p).virt);
+        return sum(m, (p) => p.virt);
       case "pid":
         return Math.min(...m.map((r) => r.p.pid));
       case "user":
-        return first?.p.user ?? "";
+        return first.p.user;
       default:
-        return first?.owner.label.toLowerCase() ?? "";
+        return first.owner.label.toLowerCase();
     }
   };
   const s = snapshot?.summary;
@@ -183,10 +195,10 @@ export function Processes({
 
   return (
     <>
-      <div onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
+      <div onPointerEnter={(e: PointerEvent) => e.pointerType === "mouse" && holdNow()} onPointerLeave={() => setHeld(null)}>
         <DataTable
           rows={rows}
-          rowKey={(r) => rowKey(r.p)}
+          rowKey={keyOf}
           columns={columns}
           noun="processes"
           placeholder="Search name, PID, user or command"
@@ -200,7 +212,7 @@ export function Processes({
           groupBy={[
             {
               label: "App",
-              get: (r) => r.owner.key,
+              get: appOf,
               order: orderOf,
               render: (_k, m) => {
                 const o = m[0]?.owner;
@@ -215,7 +227,7 @@ export function Processes({
                 );
               },
               cells: (_k, m) => {
-                const t = totals(m, (p) => p);
+                const t = totals(m);
                 return {
                   cpu: <CpuCell cpu={t.cpu} cores={cores} />,
                   mem: <span className="mono">{bytes(t.mem)}</span>,

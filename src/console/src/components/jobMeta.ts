@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { useClusters, useServers } from "../api/hooks";
 import { type Job, type JobStep, nodeName } from "../api/types";
+import { shortId } from "../lib/shortId";
 
 export const isActive = (j?: Pick<Job, "status"> | null) => !!j && (j.status === "queued" || j.status === "running");
 
@@ -13,7 +14,6 @@ type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
 const s = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 const cap = (v: string) => (v ? v[0]!.toUpperCase() + v.slice(1).replace(/_/g, " ") : v);
-const shortId = (v: string) => (v.length > 12 ? v.slice(0, 12) : v);
 
 const VERB: Record<string, string> = {
   install: "Install",

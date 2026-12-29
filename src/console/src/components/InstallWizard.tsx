@@ -9,6 +9,7 @@ import { versionLabel } from "../lib/packageVersion";
 import { choiceValue, type VersionChoice } from "../lib/versionChoice";
 import { choiceText, FitProblems, useVersionFit, VersionStep } from "./versions/VersionStep";
 import { Badge, Button, Field, Input, Modal, Mono, Select, Status } from "./ui";
+import { shortId } from "../lib/shortId";
 
 const STEPS = ["Nodes", "Version", "Settings", "Review"] as const;
 
@@ -109,7 +110,7 @@ export function InstallWizard({
   const configOk = mustAccept.every((p) => params[p.key] === "true");
   const hostOf = (id: string) => {
     const n = nodes.find((x) => x.id === id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
   };
   const version = choice ? choiceValue(choice) : "";
   const versionBlock = !choice

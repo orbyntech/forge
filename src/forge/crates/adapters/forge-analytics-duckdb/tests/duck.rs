@@ -13,7 +13,7 @@ use std::sync::Arc;
 use forge_analytics_duckdb::parts::{DAY_MS, Family, HOUR_MS, Part};
 use forge_analytics_duckdb::{DuckDb, DuckDbConfig, Limits};
 use forge_core::analytics::{AnalyticsStore, FileWrite, NodeMinute, Resolution, Retention, SpoolFileWriter, SpoolRows};
-use forge_core::logs::{IngestContext, LogEvent, LogFilter, LogPage, LogQuery, SearchLimits, parse_batch};
+use forge_core::logs::{IngestContext, LogEvent, LogPage, LogQuery, SearchLimits, parse_batch};
 use forge_core::{ManualClock, ServerId, ServiceId, Timestamp};
 
 /// 2026-11-22T10:00:00Z
@@ -77,7 +77,7 @@ fn query(service: ServiceId) -> LogQuery {
         stack: None,
         source: None,
         levels: vec![],
-        filter: LogFilter::default(),
+        filter: None,
         from: None,
         to: None,
         page: LogPage::Older(None),

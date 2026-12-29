@@ -250,6 +250,9 @@ pub(crate) async fn native(action: &str, spec: &AppSpec, tail: u32) -> AppsResul
     let state = native_status(spec).await;
     let logs = if action == "logs" { Some(native_logs(spec, tail).await) } else { None };
 
+    // The server goes on watching a new copy that says what it does.
+    let program = if action == "deploy" { native_program(spec).await } else { None };
+
     // `user`: the account the app runs as, for the deploy's audit record.
-    Ok(json!({ "state": state, "logs": logs, "user": user }))
+    Ok(json!({ "state": state, "logs": logs, "user": user, "program": program }))
 }

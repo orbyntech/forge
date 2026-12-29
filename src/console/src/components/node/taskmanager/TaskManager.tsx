@@ -213,7 +213,7 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
 
       <TabBar tabs={tabs} value={sub} onChange={setSub} label="Task manager views" />
 
-      {sub === "processes" && <Processes node={node} snapshot={snap} loading={q.isLoading && online} error={q.error} index={index} canManage={canManage} onSearch={setSearch} onChanged={() => void q.refetch()} />}
+      {sub === "processes" && <Processes node={node} snapshot={snap} filter={q.isPlaceholderData ? null : filter} loading={q.isLoading && online} error={q.error} index={index} canManage={canManage} onSearch={setSearch} onChanged={() => void q.refetch()} />}
       {sub === "performance" && <Performance summary={s} samples={samples} volumes={volumes} />}
     </div>
   );

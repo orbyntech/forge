@@ -64,6 +64,9 @@ pub struct Validated {
     pub runtime: forge_catalog::Runtime,
     pub artifact: String,
     pub policy: cat::RolloutPolicy,
+    /// What to look at before deploying it, such as a health check on a port
+    /// the container does not publish.
+    pub notes: Vec<String>,
 }
 
 pub async fn validate(
@@ -74,6 +77,7 @@ pub async fn validate(
     crate::deploy::strategy::set_image(&mut doc, input.image.as_deref());
     let artifact = doc.spec.artifact.resolve(doc.spec.runtime).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let policy = doc.policy().map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let notes = crate::deploy::port_notes::of_document(&doc, &artifact)?;
 
     Ok(Json(Validated {
         valid: true,
@@ -82,6 +86,7 @@ pub async fn validate(
         runtime: doc.spec.runtime,
         artifact: artifact.label(),
         policy,
+        notes,
     }))
 }
 

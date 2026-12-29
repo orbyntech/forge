@@ -21,6 +21,7 @@ import { PaneNotice } from "./PaneNotice";
 import { flash, paneActions } from "./paneMenu";
 import type { Notice, PaneStatus, RelayMsg, TerminalHandle } from "./paneTypes";
 import { SEARCH_DECORATIONS, termColors } from "./themes";
+import { shortId } from "../../lib/shortId";
 
 interface Props {
   serverId: string;
@@ -201,7 +202,7 @@ export const TerminalPane = forwardRef<TerminalHandle, Props>(function TerminalP
     mayGlass.current = false;
     minutes.current = null;
     approvedUntil.current = null;
-    const target = container ? `container ${container.slice(0, 24)} on ${serverId.slice(0, 8)}` : `${login}@${serverId.slice(0, 8)}`;
+    const target = container ? `container ${container.slice(0, 24)} on ${shortId(serverId)}` : `${login}@${shortId(serverId)}`;
     t.writeln(`\x1b[2m— connecting to ${target} …\x1b[0m`);
     const qs = new URLSearchParams({ ...(container ? {} : { login }), cols: String(t.cols), rows: String(t.rows) });
     // Browsers hide why an upgrade was refused; ask first so the real reason

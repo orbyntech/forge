@@ -5,6 +5,7 @@ import { Container, Server } from "lucide-react";
 
 import type { MetricSample } from "../../api/hooks";
 import { nodeFacts, nodeName, type ClusterMode, type Server as Node } from "../../api/types";
+import { shortId } from "../../lib/shortId";
 
 /** Native (Forge scheduler) or Swarm, as a chip. */
 export function ModeBadge({ mode }: { mode?: ClusterMode | null }) {
@@ -70,7 +71,7 @@ export const nodeState = (n: Node) => (n.status === "online" && n.drained ? "dra
 /** A node's name as a link to it (truncated with a tooltip). */
 export function NodeLink({ node, id, label, className = "nm" }: { node?: Pick<Node, "id" | "hostname" | "display_name"> | null; id?: string; label?: string; className?: string }) {
   const nid = node?.id ?? id ?? "";
-  const name = label ?? (node ? nodeName(node) : nid.slice(0, 8) || "—");
+  const name = label ?? (node ? nodeName(node) : shortId(nid) || "—");
   if (!nid) return <span className="faint">—</span>;
   return (
     <Link to="/nodes/$nodeId" params={{ nodeId: nid }} className={`${className} trunc`} title={name}>

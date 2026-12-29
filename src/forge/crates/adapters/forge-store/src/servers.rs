@@ -148,7 +148,7 @@ impl ServerRepository for Store {
     async fn delete_server(&self, id: ServerId, at: Timestamp) -> DomainResult<()> {
         let sid = id.to_string();
         let scope = format!("server:{sid}");
-        let mut tx = self.pool().begin().await.map_err(db_err)?;
+        let mut tx = self.begin_write().await?;
         let exists = sqlx::query("SELECT id FROM servers WHERE id = $1")
             .bind(&sid)
             .fetch_optional(&mut *tx)

@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, ChevronRight, Minus, Search, X } from "lucide-react";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { shortId } from "../lib/shortId";
 
 /** A child row (e.g. a node a service runs on). */
 export interface TreeLeaf {
@@ -14,6 +15,8 @@ export interface TreeLeaf {
 export interface TreeSection {
   id: string;
   label: string;
+  /** Tooltip of the header; defaults to `label`. */
+  title?: string;
 }
 
 /** A selectable row (e.g. a service). Children are shown only when there are two or more. */
@@ -84,7 +87,7 @@ export const treeRules = {
 };
 
 type Row =
-  | { kind: "section"; key: string; label: string; depth: number; groups: TreeGroup[] }
+  | { kind: "section"; key: string; label: string; title: string; depth: number; groups: TreeGroup[] }
   | { kind: "group"; g: TreeGroup; key: string; depth: number }
   | { kind: "leaf"; g: TreeGroup; leaf: TreeLeaf; key: string; depth: number };
 
@@ -110,8 +113,6 @@ function toggleSection(sel: TreeSelection, groups: TreeGroup[]): TreeSelection {
 const STEP = 12;
 /** Left padding of the top level, in px. A row's checkbox starts 22px after its padding (arrow and gap). */
 const PAD = 4;
-
-const short = (id: string) => (id.length > 12 ? id.slice(0, 8) : id);
 
 /**
  * Multi-select over a two-level tree (groups → leaves), e.g. service → node,
@@ -161,11 +162,11 @@ export function TreeMultiSelect({
   const names = [
     ...value.groups.map((id) => {
       const g = byId.get(id);
-      return g ? titleOf(g) : short(id);
+      return g ? titleOf(g) : shortId(id);
     }),
     ...value.leaves.map((l) => {
       const g = byId.get(l.group);
-      return `${g ? titleOf(g) : short(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? short(l.leaf)}`;
+      return `${g ? titleOf(g) : shortId(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? shortId(l.leaf)}`;
     }),
   ];
   const summary = n === 0 ? placeholder : n === 1 ? names[0]! : `${names[0]} +${n - 1}`;
@@ -285,7 +286,7 @@ function Panel({
         const key = sectionKey(g, d);
         if (!emitted.has(key)) {
           emitted.add(key);
-          out.push({ kind: "section", key, label: path[d]!.label, depth: d, groups: under.get(key) ?? [] });
+          out.push({ kind: "section", key, label: path[d]!.label, title: path[d]!.title ?? path[d]!.label, depth: d, groups: under.get(key) ?? [] });
         }
         if (!needle && collapsed.has(key)) hidden = true;
       }
@@ -444,7 +445,7 @@ function Panel({
                   {sOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 </button>
                 <Box state={sState} />
-                <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.label}>
+                <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.title}>
                   {r.label}
                 </span>
                 <span className="shrink-0 font-mono text-2xs text-faint tabular-nums">{treeRules.countLabel(r.groups.length, one, noun)}</span>

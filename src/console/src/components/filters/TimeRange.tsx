@@ -48,7 +48,7 @@ export function TimeRange({ presets, value, onChange }: { presets: readonly Rang
   const custom = !value.range && !!(value.since || value.until);
   const on = (key: string) => value.range === key;
   return (
-    <div role="group" aria-label="Time range" className="inline-flex max-w-full min-w-0 overflow-hidden rounded-full border border-line bg-panel">
+    <div role="group" aria-label="Time range" className="inline-flex max-w-full min-w-0 overflow-hidden rounded-[9px] border border-line bg-panel">
       {[...presets, { key: "all", label: "All" }].map((p) => (
         <button
           key={p.key}

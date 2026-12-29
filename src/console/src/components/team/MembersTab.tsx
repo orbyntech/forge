@@ -14,6 +14,7 @@ import { FEmpty, Pill, StatusBadge } from "../ui/forge";
 import { Confirm, RowMenu, type RowAction, ago, short, time } from "../ui";
 import { roleLabel, useScopes } from "./roles";
 import { EditUserDrawer } from "./UserDrawers";
+import { shortId } from "../../lib/shortId";
 
 interface Person {
   id: string;
@@ -69,7 +70,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
     const byUser = new Map<string, RoleBinding[]>();
     for (const b of bindings.data ?? []) byUser.set(b.user_id, [...(byUser.get(b.user_id) ?? []), b]);
     const list: Person[] = (users.data ?? []).map((u) => ({ id: u.id, user: u, login: loginOf(u), name: u.display_name, signIn: signInOf(u), bindings: byUser.get(u.id) ?? [] }));
-    for (const [id, bs] of byUser) if (!list.some((p) => p.id === id)) list.push({ id, user: null, login: id.slice(0, 8), name: "", signIn: null, bindings: bs });
+    for (const [id, bs] of byUser) if (!list.some((p) => p.id === id)) list.push({ id, user: null, login: shortId(id), name: "", signIn: null, bindings: bs });
     return list;
   }, [users.data, bindings.data]);
 

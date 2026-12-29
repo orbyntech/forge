@@ -27,6 +27,7 @@ import {
 import { errorText, useToast } from "../../app/toast";
 import { ago, Badge, Button, Confirm, CopyButton, CopyIcon, Drawer, Empty, ErrorNote, Field, Input, Modal, Panel, RowMenu, type RowAction, Select, Skeleton, Switch, Table, Td, time, useRowMenu } from "../ui";
 import { CodeView } from "../CodeField";
+import { shortId } from "../../lib/shortId";
 
 const SIG: Record<WebhookSignature, { label: string; tone: "ok" | "warn" | "muted"; help: string }> = {
   forge: { label: "Forge", tone: "ok", help: "HMAC of timestamp and body (X-Forge-Signature). Best for any CI." },
@@ -481,7 +482,7 @@ function DeliveriesDrawer({ w, onClose }: { w: Webhook; onClose: () => void }) {
                   {d.job_id ? (
                     <span className="inline-flex items-center gap-1">
                       <Link to="/jobs" className="font-mono text-2xs text-accent hover:underline" title={`Job ${d.job_id}`}>
-                        {d.job_id.slice(0, 8)}
+                        {shortId(d.job_id)}
                       </Link>
                       <CopyIcon text={d.job_id} label="Copy job id" />
                     </span>

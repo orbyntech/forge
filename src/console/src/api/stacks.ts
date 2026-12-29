@@ -8,6 +8,7 @@ import { useAction } from "./hooks";
 import type { Job } from "./types";
 import { keys } from "./keys";
 import { principalRef } from "./principals";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 
@@ -262,7 +263,7 @@ export function normStack(v: unknown): Stack | null {
     id: v.id,
     workspace_id: s(v.workspace_id),
     environment_id: s(v.environment_id),
-    name: s(v.name, v.id.slice(0, 8)),
+    name: s(v.name, shortId(v.id)),
     kind: v.kind === "container" ? "container" : "compose",
     default_server: s(v.default_server),
     dir: typeof v.dir === "string" && v.dir ? v.dir : null,
@@ -377,7 +378,7 @@ export function normPreview(v: unknown): Preview | null {
             ? [
                 {
                   server_id: s(m.server_id),
-                  hostname: s(m.hostname, s(m.server_id).slice(0, 8)),
+                  hostname: s(m.hostname, shortId(s(m.server_id))),
                 },
               ]
             : [],
@@ -396,7 +397,7 @@ export function normPreview(v: unknown): Preview | null {
     return [
       {
         server_id: s(x.server_id),
-        hostname: s(x.hostname, s(x.server_id).slice(0, 8)),
+        hostname: s(x.hostname, shortId(s(x.server_id))),
         services: strs(x.services),
         internal_ip: s(x.internal_ip),
         ports: normPorts(x.ports),

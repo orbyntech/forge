@@ -109,15 +109,20 @@ export function SystemCard({ node, canEdit }: { node: Server; canEdit: boolean }
 const KIND_ICON: Record<string, typeof Box> = { container: Box, systemd: Workflow, "compose-service": Layers };
 const TONE: Record<string, FTone> = { ok: "ok", warn: "warn", bad: "bad", muted: "" };
 
+/** Rows the card shows in full; a longer list scrolls inside it. */
+const SHORT = 8;
+/** Copies that need a look come first, so the scroll never hides them. */
+const RANK: Record<string, number> = { bad: 0, warn: 1 };
+
 /** Every service with a placement on this node, with its environment and the state on this node. */
 export function ReplicasCard({ node }: { node: Server }) {
   const w = useWorkloads();
   const here = w.rows.flatMap((r) => {
     const p = r.s.placements.find((x) => x.serverId === node.id);
-    return p ? [{ r, p }] : [];
+    return p ? [{ r, st: runStatus(p.instance, node) }] : [];
   });
-  here.sort((a, b) => a.r.s.name.localeCompare(b.r.s.name));
-  return (
+  here.sort((a, b) => (RANK[a.st.tone] ?? 2) - (RANK[b.st.tone] ?? 2) || a.r.s.name.localeCompare(b.r.s.name));
+  const card = (
     <Card title="Replicas here" aside={here.length ? <span className="xs faint">{here.length}</span> : undefined}>
       {w.isLoading && !here.length ? (
         <Skeleton rows={2} />
@@ -127,9 +132,8 @@ export function ReplicasCard({ node }: { node: Server }) {
         </FEmpty>
       ) : (
         <div className="col" style={{ gap: 0 }}>
-          {here.map(({ r, p }) => {
+          {here.map(({ r, st }) => {
             const Icon = KIND_ICON[r.s.runtime] ?? Box;
-            const st = runStatus(p.instance, node);
             return (
               <div key={r.s.id} className="row" style={{ padding: "5px 0" }}>
                 <Icon className="i faint" aria-hidden />
@@ -151,4 +155,5 @@ export function ReplicasCard({ node }: { node: Server }) {
       )}
     </Card>
   );
+  return here.length > SHORT ? <div className="fillcol">{card}</div> : card;
 }
