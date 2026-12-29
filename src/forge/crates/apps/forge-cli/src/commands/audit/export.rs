@@ -42,10 +42,11 @@ pub struct ExportFilter {
     /// Resource containing this, such as `server:<id>`.
     #[arg(long)]
     pub resource: Option<String>,
-    /// Only newer entries: a duration (`30m`, `12h`, `7d`) or epoch milliseconds.
+    /// Only newer entries: a duration (`30m`, `12h`, `7d`), a time such as
+    /// `2026-11-20T02:00Z`, or epoch milliseconds.
     #[arg(long)]
     pub since: Option<String>,
-    /// Only older entries: a duration back from now or epoch milliseconds.
+    /// Only older entries: like `--since`.
     #[arg(long)]
     pub until: Option<String>,
     /// Only this workspace's entries (id). Needs `audit.read` on that

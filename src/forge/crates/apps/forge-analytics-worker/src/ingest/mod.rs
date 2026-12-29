@@ -5,6 +5,7 @@
 
 pub mod attribution;
 pub mod dedupe;
+pub mod key_uses;
 pub mod seen;
 pub mod spool_file;
 pub mod upload;
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use forge_analytics_proto::WorkerError;
 use forge_analytics_proto::tuning::Tuning;
-use forge_core::analytics::{ContainerMinute, FileWrite, SpoolFileWriter, SpoolRows};
+use forge_core::analytics::{ContainerMinute, FileWrite, KeyUse, SpoolFileWriter, SpoolRows};
 use forge_core::logs::{ContainerContext, IngestContext, LogEvent, LogStream};
 use forge_core::{ServerId, ServiceId, Timestamp};
 use forge_proto::messages::{
@@ -26,6 +27,7 @@ use tokio::sync::watch;
 
 use self::attribution::{attribute, attribute_node, clip};
 use self::dedupe::{BatchKey, Stored};
+use self::key_uses::KeyUses;
 use crate::analytics::Analytics;
 use crate::batcher::{BatchError, LogBatcher};
 use crate::maps::Maps;
@@ -89,6 +91,7 @@ pub struct Ingest {
     free_disk: Arc<AtomicU64>,
     spool: Arc<dyn SpoolFileWriter>,
     stored: Mutex<Stored>,
+    key_uses: KeyUses,
 }
 
 impl Ingest {
@@ -102,6 +105,7 @@ impl Ingest {
             free_disk: d.free_disk,
             spool: d.spool,
             stored: Mutex::new(Stored::default()),
+            key_uses: KeyUses::default(),
         }
     }
 
@@ -225,12 +229,19 @@ impl Ingest {
             .await
             .map_err(|e| ImportError::Refused(WorkerError::Unavailable { reason: e.to_string() }))?;
 
+        self.key_uses.record(imported.key_uses);
+
         // A file sent again was counted the first time.
         if write == FileWrite::Stored {
             self.analytics.note_skipped(skipped);
         }
 
         Ok(FileImport { rows, skipped, write })
+    }
+
+    /// The ingest keys used on nodes since the last call.
+    pub fn take_key_uses(&self) -> Vec<KeyUse> {
+        self.key_uses.take()
     }
 
     /// The pushed maps.
@@ -430,6 +441,21 @@ mod tests {
         let done = t.spool_file(node, "f1", Timestamp(1), bytes.into()).await.unwrap();
         assert_eq!((done.rows, done.skipped), (0, 1));
         assert_eq!(a.status().skipped_rows, 1);
+    }
+
+    #[tokio::test]
+    async fn a_key_used_on_a_node_is_reported_once() {
+        let (node, svc) = (ServerId::new(), ServiceId::new());
+        let maps = Arc::new(Maps::default());
+        maps.replace(spool_file::tests::pushed(node, svc, "k1")).unwrap();
+        let t = ingest(ready(Arc::new(MemoryStore::default())).await, maps);
+        let rows = [spool_file::tests::app("k1", "{\"@mt\":\"x\"}"), spool_file::tests::app("k2", "{\"@mt\":\"x\"}")];
+        let bytes = spool_file::tests::file(&node.to_string(), &rows);
+        t.spool_file(node, "f1", Timestamp(9), bytes.into()).await.unwrap();
+
+        let used = KeyUse { token_hash: forge_secrets::crypto::sha256_hex(b"k1"), at: Timestamp(5) };
+        assert_eq!(t.take_key_uses(), [used]);
+        assert_eq!(t.take_key_uses(), [], "handed out once");
     }
 
     #[tokio::test]

@@ -4073,7 +4073,7 @@ placement change is picked up within 30 seconds. Serilog sends
 | `id`, `service_id` | id | The key and its service |
 | `name` | string | Where the key is used |
 | `prefix` | string | First 10 characters of the token, to tell keys apart |
-| `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute; `null` until first use |
+| `created_at`, `last_used_at` | epoch ms | `last_used_at` is updated at most once a minute for events sent to the server, and after the upload for events sent to a node; `null` until first use |
 | `created_by` | id or `null` | The user who created it; `null` for a managed key |
 | `managed` | boolean | `true` for the key Forge made for a service with `inject_log_key` (name `managed by Forge`). Revoking it rotates it: the next deploy makes a new one and puts it into the service's environment |
 

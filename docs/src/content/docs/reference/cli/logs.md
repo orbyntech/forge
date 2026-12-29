@@ -66,14 +66,14 @@ forge logs [OPTIONS]
 | `--container <CONTAINER>` | string, at most 256 characters | none | no | Container lines of this container: its name, or a prefix of its id | `--container web-1` |
 | `--stack <STACK>` | string, at most 256 characters | none | no | Lines of this stack: `<environment>/<stack>`, or a Compose project name | `--stack shop-prod/orders` |
 | `--source <SOURCE>` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers | `--source journal` |
-| `--from <FROM>` | epoch ms, or a duration back from now (`90s`, `15m`, `2h`, `7d`) | none | no | Window start, on the event time | `--from 2h` |
-| `--to <TO>` | epoch ms, or a duration back from now | now | no | Window end | `--to 15m` |
+| `--from <FROM>` | duration back from now (`90s`, `15m`, `2h`, `7d`), RFC 3339 with an offset, or epoch ms | none | no | Window start, on the event time. The seconds of a date are optional | `--from 2026-11-20T15:00Z` |
+| `--to <TO>` | the same as `--from` | now | no | Window end | `--to 15m` |
 | `--limit <N>` | integer | `100`, `10` or `100000` | no | Events per page, 1 to 500. With `--top`, how many values, 1 to 100. With `--export`, how many events, up to 100000. Values outside the range are clamped | `--limit 500` |
 | `--follow`, `-f` | flag | off | no | After the first page, ask for newer events every 2 seconds and print them until you press Ctrl+C | `-f` |
 | `--top <NAME>` | property or built-in name | none | no | Instead of events, print the most frequent values of this name and how many events have each. Counts every event the other flags select. Not with `--follow` or `--export` | `--top Customer` |
 | `--export <FILE>` | path ending in `.csv` or `.ndjson`, or `-` | none | no | Save every matching event, newest first, to a new file that only you can read. `-` writes JSON lines to stdout. Not with `--follow` | `--export errors.csv` |
 
-`--from` and `--to` count back from your machine's clock. When the
+A duration in `--from` or `--to` counts back from your machine's clock. When the
 administrator set a maximum search lookback, an older `--from` is moved
 forward to that limit without an error.
 

@@ -75,8 +75,8 @@ forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--since <SINCE>]
 | `--rule <RULE>` | rule id | — | no | Only this rule's alarms | `--rule <rule-id>` |
 | `--node <NODE>` | node id, host name or display name | — | no | Only this node's alarms | `--node web-01` |
 | `--workspace <WORKSPACE>` | workspace id | none | no | Only this workspace's alarms | `--workspace <workspace-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only alarms fired at or after this time. A duration counts back from now | `--since 7d` |
-| `--until <UNTIL>` | duration or epoch milliseconds | none | no | Only alarms fired before this time | `--until 1d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only alarms fired at or after this time. A duration counts back from now | `--since 7d` |
+| `--until <UNTIL>` | duration, RFC 3339, or epoch milliseconds | none | no | Only alarms fired before this time | `--until 1d` |
 | `--before <CURSOR>` | `<fired_at ms>:<alarm id>`, or epoch milliseconds | none | no | Only alarms older than this one: a cursor, the `fired_at` and `id` of the last row you have. A plain number is the same as `--until` | `--before 1794590525506:<alarm-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
@@ -130,7 +130,7 @@ forge alerts stats [--since <SINCE>] [--workspace <WORKSPACE>]
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--since <SINCE>` | duration (`48h`, `7d`) or epoch milliseconds | 30 days back | no | Start of the window. At most 200 days are counted | `--since 7d` |
+| `--since <SINCE>` | duration (`48h`, `7d`), RFC 3339, or epoch milliseconds | 30 days back | no | Start of the window. At most 200 days are counted | `--since 7d` |
 | `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
 
 **Examples**

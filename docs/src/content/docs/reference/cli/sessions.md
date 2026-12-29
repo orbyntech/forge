@@ -121,8 +121,8 @@ forge sessions history [--search <text>] [--failed] [--with-recording] [--mine] 
 | `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
 | `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
 | `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
-| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
-| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--since <when>`, `--from <when>` | duration, RFC 3339, or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration, RFC 3339, or epoch ms | — | no | Only older entries | `--until 1d` |
 | `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |
@@ -179,8 +179,8 @@ forge sessions commands [--search <text>] [--started] [--mine] [--user <person>]
 | `--environment <id>` | id | all | no | Only this environment | `--environment <environment-id>` |
 | `--session <id>` | id | all | no | Only one terminal session | `--session <session-id>` |
 | `--kind <kind>` | `terminal`, `container` or `exec` | all | no | How it was opened | `--kind container` |
-| `--since <when>`, `--from <when>` | duration or epoch ms | — | no | Only newer entries | `--since 7d` |
-| `--until <when>`, `--to <when>` | duration or epoch ms | — | no | Only older entries | `--until 1d` |
+| `--since <when>`, `--from <when>` | duration, RFC 3339, or epoch ms | — | no | Only newer entries | `--since 7d` |
+| `--until <when>`, `--to <when>` | duration, RFC 3339, or epoch ms | — | no | Only older entries | `--until 1d` |
 | `--workspace <id>` | id | the server's workspace | no | Another workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page; `0` prints every row | `--limit 200` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print | `--page 2` |

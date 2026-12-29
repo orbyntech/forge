@@ -17,6 +17,7 @@ import { useCrumbs } from "../app/crumbs";
 import { errorText } from "../app/toast";
 import { type TreeSelection, TreeMultiSelect } from "../components/TreeMultiSelect";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
+import { useUnzoomed } from "../components/charts/useUnzoomed";
 import { TimeRange } from "../components/filters/TimeRange";
 import { EventRow, type RowContext, type RowTools } from "../components/logs/EventRow";
 import { EventsAround } from "../components/logs/EventsAround";
@@ -78,9 +79,7 @@ export function Logs() {
       replace: true,
     });
 
-  // The time range before the first zoom; none when the window was picked or came with a link.
-  const [unzoomed, setUnzoomed] = useState<Pick<LogFilter, "range" | "from" | "to">>();
-  const zoomed = !!filter.from && !!filter.to ? unzoomed : undefined;
+  const zoom = useUnzoomed<Pick<LogFilter, "range" | "from" | "to">>(!!filter.from && !!filter.to);
   const [around, setAround] = useState<LogEvent>();
   const [wantLive, setLive] = useState(false);
   // A window that ended has no new events.
@@ -178,7 +177,7 @@ export function Logs() {
                 presets={RANGE_PRESETS}
                 value={timed ? { range: filter.range, since: filter.from, until: filter.to } : { range: "all" }}
                 onChange={(v) => {
-                  setUnzoomed(undefined);
+                  zoom.forget();
                   setFilter({ ...filter, range: LOG_RANGES.find((r) => r === v.range), from: v.since, to: v.until });
                 }}
               />
@@ -220,14 +219,14 @@ export function Logs() {
               error={histogram.error && !mistake && !analyticsUnavailable(histogram.error) ? histogram.error : undefined}
               legend={<LevelFilter filter={filter} onChange={setFilter} histogram={histogram.data} />}
               onPick={(from, to) => {
-                setUnzoomed(zoomed ?? keepTime);
+                zoom.keep(keepTime);
                 setFilter({ ...filter, range: undefined, from, to });
               }}
               onReset={
-                zoomed
+                zoom.unzoomed
                   ? () => {
-                      setUnzoomed(undefined);
-                      setFilter({ ...filter, ...zoomed });
+                      zoom.forget();
+                      setFilter({ ...filter, ...zoom.unzoomed });
                     }
                   : undefined
               }

@@ -332,13 +332,18 @@ Type `shop` to confirm: shop
 - **Where it is read.** The question goes to the controlling terminal
   (`/dev/tty` on Linux and macOS, the console's `CONIN$` and `CONOUT$` on
   Windows), and the answer is read from there, never from standard input. A
-  pipe, a here-document or `yes |` cannot answer it.
+  pipe, a here-document or `yes |` cannot answer it. When stderr is not a
+  terminal, the question is also written there.
 - **Wrong text.** The command exits `1` with code `cancelled`. Nothing is
   deleted.
 - **No terminal.** In CI, cron, a container without a TTY, or with
   `--non-interactive`, the delete is refused: exit `2`, code
   `confirmation_needs_terminal`. The message says deletes need a person at a
   terminal or the console.
+- **No answer.** When standard input is not a terminal, the command waits 60
+  seconds for somebody to type the name. Then it stops with the same exit code
+  and code, and nothing is deleted. A script that runs without a person should
+  pass `--non-interactive`, which refuses at once.
 - **`--yes`.** Delete commands still accept `--yes`, so older scripts get a
   clear error instead of a parse error, but it is hidden from `--help` and
   ignored. Passing it prints

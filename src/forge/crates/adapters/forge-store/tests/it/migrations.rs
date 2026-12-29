@@ -198,6 +198,32 @@ async fn log_keys_without_a_service_are_removed() {
     assert_eq!(left, ["k1"]);
 }
 
+/// The nodes' uses reach the key by its hash, and never move it back.
+#[tokio::test]
+async fn the_last_use_of_a_log_key_only_moves_forward() {
+    use forge_core::analytics::KeyUse;
+    use forge_core::ports::LogKeyRepository;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_sqlite(&dir.path().join("forge.db")).await.unwrap();
+    sqlx::query(
+        "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_at)
+         VALUES ('k1', 's', 'a', 'flk_1', 'h1', 5), ('k2', 's', 'b', 'flk_2', 'h2', 5)",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let used = |hash: &str, at| KeyUse { token_hash: hash.into(), at: forge_core::Timestamp(at) };
+
+    store.touch_log_keys(&[used("h1", 30), used("revoked", 30)]).await.unwrap();
+    store.touch_log_keys(&[used("h1", 20)]).await.unwrap();
+    let rows: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT id, last_used_at FROM log_ingest_keys ORDER BY id")
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows, [("k1".into(), Some(30)), ("k2".into(), None)]);
+}
+
 /// `object_store_adoptions` columns the test reads.
 type PendingRow = (String, String, Option<String>, String, Option<i64>, String);
 
