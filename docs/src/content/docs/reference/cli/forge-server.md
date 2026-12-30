@@ -981,6 +981,28 @@ operational: postgres://forge:***@db1:5432/forge_op
 analytics:   engine=Off database=forge_op_analytics
 ```
 
+### forge-server db compact
+
+Rewrites the SQLite database without its free room, which gives that room back
+to the disk. Stop Forge first: nothing else can use the database meanwhile. The
+disk needs room for two more copies of the data. It takes no options and
+refuses a PostgreSQL database, which reuses its room by itself. See
+[Check and clear the data store](/docs/guides/data-store/).
+
+**Examples**
+
+```sh
+# Make the database file smaller while Forge is stopped
+sudo runuser -u forge -- /opt/forge/forge-server --config /etc/forge/forge.toml db compact
+```
+
+**Sample output**
+
+```text
+$ forge-server --config /etc/forge/forge.toml db compact
+compacted: 1840 MiB -> 612 MiB
+```
+
 ## forge-server audit
 
 Recovery of the [audit log](/docs/concepts/audit/)'s key and checkpoints on

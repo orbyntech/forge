@@ -51,6 +51,7 @@ mod compression;
 mod console_access;
 mod container_reads;
 mod container_shell;
+mod datastore;
 mod deploy_from_ci;
 mod deploy_strategy;
 mod device_login;

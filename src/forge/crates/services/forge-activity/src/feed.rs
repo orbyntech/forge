@@ -24,8 +24,10 @@ const TICK: Duration = Duration::from_secs(2);
 /// How often old events are deleted.
 const SWEEP: Duration = Duration::from_secs(3600);
 const DAY_MS: i64 = 86_400_000;
-/// How long history is kept, and that of background checks.
-const KEEP_MS: i64 = 14 * DAY_MS;
+/// How many days history is kept.
+pub const KEEP_DAYS: u32 = 14;
+const KEEP_MS: i64 = KEEP_DAYS as i64 * DAY_MS;
+/// How long background checks are kept.
 const KEEP_BACKGROUND_MS: i64 = DAY_MS;
 /// Unfinished jobs looked at after a restart.
 const RECOVER: u32 = 500;

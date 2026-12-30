@@ -15,6 +15,7 @@ mod audit;
 mod command_log;
 mod connectors;
 mod console_fields;
+mod datastore;
 mod deploy;
 mod deploy_feed;
 mod files;

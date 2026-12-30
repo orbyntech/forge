@@ -23,6 +23,7 @@ pub(crate) mod connectors;
 mod console;
 mod container_telemetry;
 pub(crate) mod containers;
+pub mod datastore;
 mod deliveries;
 mod delivery_retry;
 mod deployment_feed;
@@ -411,6 +412,10 @@ pub fn router(state: AppState) -> Router {
         .route("/server/mfa", axum::routing::put(server_settings::put_mfa))
         .route("/server/mfa/methods", axum::routing::put(mfa_methods::put))
         .route("/server/timezone", axum::routing::put(timezone::put).delete(timezone::delete))
+        .route("/server/datastore", get(datastore::get))
+        .route("/server/datastore/history", get(datastore::history))
+        .route("/server/datastore/clear", post(datastore::clear))
+        .route("/server/datastore/compact", post(datastore::compact))
         .route("/branding", get(branding::get))
         .route("/branding/logo", get(branding::logo))
         .route("/server/branding", axum::routing::put(branding::put).delete(branding::delete))

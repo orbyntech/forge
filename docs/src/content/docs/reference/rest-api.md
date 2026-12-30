@@ -1825,6 +1825,41 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/system-email \
 {"status":"ready","smtp_host":"smtp.example.com","smtp_port":587,"tls":"starttls","username":"forge","password_set":true,"from":"forge@example.com","subject_prefix":null}
 ```
 
+## Data store
+
+The main database, shown in the console under **Settings → Data store**. See
+[Check and clear the data store](/docs/guides/data-store/).
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/server/datastore` | `view` on the platform — the figures below, read at most every 30 seconds |
+| GET | `/server/datastore/history?what=&older_than_days=` | `view` on the platform — `{entries}`: how many entries clearing would delete now |
+| POST | `/server/datastore/clear` | `system.update` on the platform, MFA-verified session — `{what, older_than_days}` deletes old history → `{what, older_than_days, removed, more}`. One request deletes at most 50,000 entries; `more` says that some are left. Audited as `server.datastore.clear` with the same fields (refusals as `denied`) |
+| POST | `/server/datastore/compact` | Same — gives the free room inside a SQLite file back to the disk → `{before_bytes, after_bytes}`. `409` on PostgreSQL and for more than 200 MiB of data. Audited as `server.datastore.compact` |
+
+`what` is `jobs`, `deployments`, `alarms`, `notifications`, `activity` or
+`health_history`. `older_than_days` is at least 1 for `activity` and
+`health_history`, 7 for the others, and at most 3650; anything else is `400`.
+Both `POST` requests answer `409` while another one runs.
+
+`GET /server/datastore` answers:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `engine` | `sqlite` or `postgres` | The database engine |
+| `version` | string | Its version |
+| `size_bytes` | integer | Size of the database, without the write-ahead log |
+| `free_bytes` | integer or `null` | Room inside the file that new data fills first; `null` on PostgreSQL |
+| `wal_bytes` | integer or `null` | Size of the write-ahead log; `null` on PostgreSQL |
+| `rows_estimated` | boolean | Whether the row counts are estimates (PostgreSQL) |
+| `can_compact` | boolean | Whether `/compact` accepts a database of this engine and size |
+| `read_at` | integer | When the figures were read, epoch ms |
+| `areas[].area` | string | A value of `what`, or `configuration`, `command_log` or `audit_log` |
+| `areas[].rows`, `areas[].bytes` | integer | Rows and size of its tables together, indexes included |
+| `areas[].keep_days` | integer or `null` | The age at which Forge deletes entries by itself; `null`: never |
+| `areas[].clear_min_days` | integer or `null` | The smallest `older_than_days`; `null`: it cannot be cleared |
+| `areas[].tables[]` | object | `{name, rows, bytes}`, the largest first |
+
 ## Analytics settings
 
 Runtime analytics settings: retention, the embedded engine's CPU and memory,

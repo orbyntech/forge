@@ -42,6 +42,8 @@ pub struct AdminArea {
     pub system_email: forge_identity::system_email::SystemEmail,
     /// The console's name, titles and logo (D-299).
     pub branding: forge_identity::branding::Branding,
+    /// The main data store: its figures and clearing it (D-358).
+    pub datastore: forge_datastore::DataStoreAdmin,
     /// The time zone emails show times in (D-304).
     pub timezone: forge_identity::timezone::Timezone,
     /// Cross-area: sign-in, for the password-reset rate limit and whether
