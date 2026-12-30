@@ -223,6 +223,15 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
                 </dd>
               </>
             )}
+            {d.message_id && (
+              <>
+                <dt className="text-muted">Message ID</dt>
+                <dd className="flex min-w-0 items-center gap-1" title="Search the mailbox or the mail server's log for it when a sent email did not arrive.">
+                  <span className="truncate font-mono text-xs">{d.message_id}</span>
+                  <CopyIcon text={d.message_id} label="Copy message ID" />
+                </dd>
+              </>
+            )}
             <dt className="text-muted">Created</dt>
             <dd>{time(d.created_at)}</dd>
             <dt className="text-muted">Finished</dt>

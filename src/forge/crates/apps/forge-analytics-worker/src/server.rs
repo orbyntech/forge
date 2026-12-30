@@ -218,10 +218,13 @@ where
 /// Writes an export, one frame per chunk. False when the connection is of
 /// no more use.
 async fn export<W: AsyncWrite + Unpin>(worker: &Worker, q: LogExport, wr: &mut W) -> bool {
+    let cost = worker.cost("log_export").await;
     let limit = Duration::from_secs(u64::from(EXPORT_TIMEOUT_SECS));
     let end = tokio::time::timeout(limit, export_chunks(worker, q, wr)).await.unwrap_or_else(|_| {
         Err(ExportStop::Refused(WorkerError::Unavailable { reason: "the export took too long".into() }))
     });
+
+    cost.done(None, end.is_err()).await;
 
     let last: Response = match end {
         Ok(()) => Ok(Reply::ExportEnd),

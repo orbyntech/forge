@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -25,6 +25,7 @@ forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
 forge-activity = { path = "crates/services/forge-activity" }
+forge-datastore = { path = "crates/services/forge-datastore" }
 forge-command-log = { path = "crates/services/forge-command-log" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }

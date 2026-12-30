@@ -44,6 +44,7 @@ Library crates:
 | `forge-identity` | Passwords (Argon2id), TOTP, sessions, CSRF, OAuth 2.1 + PKCE, OIDC SSO, passkeys; sign-in protection (throttles, proof-of-work challenges, image CAPTCHA), password recovery and the system email, the MFA setting, access assignments, console access, and the service accounts deploy webhooks run as |
 | `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, the analytics settings changed at runtime, and SQL on the store with its saved queries (D-128, D-136, D-141, D-297) |
 | `forge-command-log` | Terminals opened through Forge and the commands run in them: who and where, filed under the container's service and environment, kept for a limited time and handed to the alert rules (D-325). Its `recordings` module writes what shells showed to encrypted files (D-337) |
+| `forge-datastore` | The main data store: its size by area, clearing finished history in batches, and compacting a SQLite file (D-358) |
 | `forge-remote-policy` | What a person may do on a node: login grants, which narrow `terminal.open` to accounts (D-333), and rules that hold a command or shell for a reason or an approval, with break-glass (D-336) |
 | `forge-remote` | Remote access: port tunnels and their grants, tunnel targets and connections (relayed or direct SSH), browser terminals' node lookups and SSH endpoints, container shells, the open remote sessions, file transport through the agent link and Docker endpoints (D-091, D-100, D-114) |
 | `forge-ingress` | Ingress: sites and their edges, upstream refresh and re-apply after a rollout, endpoint checks (static roots, basic auth), routing, cluster ingress profiles and their DNS health loop, uploaded TLS certificates and Let's Encrypt renewal (D-169, D-203) |
@@ -64,7 +65,7 @@ A crate may depend only on layers above it in this table.
 | --- | --- | --- | --- |
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
 | Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-api-types`, `forge-catalog` | Domain |
-| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-remote-policy`, `forge-command-log`, `forge-ingress` | Domain, protocol, other services |
+| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-remote-policy`, `forge-command-log`, `forge-datastore`, `forge-ingress` | Domain, protocol, other services |
 | Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-registry`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |
 
@@ -587,6 +588,8 @@ the host; those lines carry the same label and are stored with
 Docker boundary: the helper reads Docker as root, but the agent drives it
 only through the closed, unsigned `container_telemetry` request, which reads
 and whose settings (`enabled`, `exclude`) can only make collection smaller.
+The same kind of request, `edge_traffic`, returns sums of the last minute
+from an edge's traffic log, which the agent may not read itself (D-356).
 The agent writes the helper's batch to its analytics spool and
 acknowledges it to the helper only after the lines are sealed on disk, so
 only lines on disk move the helper's per-container cursor. The worker

@@ -140,6 +140,13 @@ async fn an_edge_keeps_what_is_not_forges() {
     let s = run_op(&profile(json!({ "op": "status", "vips": [] }))).await.unwrap();
     assert_eq!((&s["outdated"], &s["other_sites"]), (&json!(false), &json!(["other.example.com"])), "{s}");
 
+    // The endpoint's own switch decides about HSTS, whatever the profile says.
+    site_action("apply", &site(json!({ "hsts": false }))).await.unwrap();
+    get("shop.example.com", "https://shop.example.com/", |got| {
+        got.is_some_and(|g| g.contains("from-the-app") && !g.contains("Strict-Transport-Security"))
+    });
+    site_action("apply", &site(json!({}))).await.unwrap();
+
     // A name Let's Encrypt refuses does not take the others down.
     let two = json!({ "domains": ["shop.example.com", "www.example.com"] });
     std::fs::write("/tmp/refuse", "www.example.com").unwrap();
@@ -187,6 +194,21 @@ async fn an_edge_keeps_what_is_not_forges() {
     get("nobody.example.com", "https://nobody.example.com/", has("from-the-app"));
     site_action("apply", &site(masked.clone())).await.unwrap();
     get("nobody.example.com", "https://nobody.example.com/", |g| g.is_none());
+
+    // Not where somebody else does already: the refusal names the file.
+    let own = "/etc/nginx/conf.d/own-default.conf";
+    std::fs::write(own, "server {\n    listen 80 default_server;\n    server_name _;\n    return 404;\n}\n").unwrap();
+    std::fs::remove_file("/etc/nginx/forge/sites/_unknown.conf").unwrap();
+    let mut second = masked.clone();
+    second["default_site"] = json!(true);
+    let e = site_action("apply", &site(second)).await.unwrap_err().to_string();
+    assert!(e.contains("already answers unknown names") && e.contains(own), "{e}");
+    assert!(!read("/etc/nginx/forge/sites/shop.conf").contains("default_server"));
+    std::fs::remove_file(own).unwrap();
+
+    // The helper sums what passed; a line for each request is in the log.
+    let traffic = forge_agent::fabric::traffic::read().unwrap().unwrap();
+    assert!(traffic["shop.example.com"].requests > 0, "{traffic:?}");
 
     // Nothing is left behind.
     run_op(&profile(json!({ "op": "remove" }))).await.unwrap();

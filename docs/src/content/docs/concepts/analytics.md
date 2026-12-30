@@ -115,6 +115,21 @@ interrupts the query. Because DuckDB runs inside the worker, the worker's
 memory limit must leave room for it (`worker_memory_limit_mb` at least
 `duckdb_memory_mb` plus 256).
 
+## Expensive work in the server log
+
+The worker writes a line to the server log for work that takes a second or
+longer, or during which its memory grows by 64 MiB or more:
+
+| Line | Fields |
+| --- | --- |
+| `expensive analytics query` | `kind` (such as `log_search`, `log_histogram`, `log_export`, `node_history` or `sql`), `ms`, `window_hours` (missing when the search has no start), `rows` (found, not read), `failed`, `memory_before_mib` and `memory_mib` |
+| `slow DuckDB analytics job` | `job` (`rollups`, `retention` or `compaction`), `ms` and `done` |
+| `the analytics worker's memory grew` | `memory_before_mib` and `memory_mib`, compared every 10 seconds. It covers ingest and short jobs too |
+
+The lines never have the search text or SQL. DuckDB keeps memory it used for
+the next query, up to its limit, so the memory stays up after a large search.
+That is not a leak.
+
 ## The analytics worker process
 
 All analytics work runs in one process, `forge-analytics-worker`, not in

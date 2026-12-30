@@ -25,7 +25,7 @@ pub async fn create(
 ) -> ApiResult<(StatusCode, Json<Site>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
-    input.settle_query_logging(None);
+    input.settle(None);
     resolve(&state, ws, &mut input).await?;
     forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, None)?;
     check(&input)?;
@@ -71,7 +71,7 @@ pub async fn update(
     let mut site = load(&state, ws, &id).await?;
     let stored = spec_of(&site).ok();
     input.spec.name.clone_from(&site.name);
-    input.settle_query_logging(stored.as_ref().map(|s| s.access_log_query));
+    input.settle(stored.as_ref());
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
     forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, stored.as_ref())?;

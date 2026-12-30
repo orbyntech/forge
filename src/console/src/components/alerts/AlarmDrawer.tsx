@@ -12,7 +12,7 @@ import { errorText, useToast } from "../../app/toast";
 import { PrincipalName } from "../PrincipalName";
 import { Drawer, ErrorNote, Field, Skeleton, TextArea, ago, short, time } from "../ui";
 import { StatusBadge } from "../ui/forge";
-import { STATE_FTONE, SevBadge, subjectLabel, value } from "./alarmParts";
+import { AlarmStateBadge, SevBadge, subjectLabel, value } from "./alarmParts";
 import { CertificateLink } from "./certificateName";
 import { DeliveryBadge, POLICY_ROLE_HINT, eventLabel, lastResult, useNotificationRights } from "./parts";
 import { SilencedMarker } from "./SilencesTab";
@@ -177,13 +177,18 @@ export function AlarmDrawer({ id, intent, onClose, onSilence, onOpenSilence }: D
           )}
           <div className="row wrap mb" style={{ gap: 6 }}>
             <SevBadge s={a.severity} />
-            <StatusBadge status={a.state} tone={STATE_FTONE[a.state]} />
+            <AlarmStateBadge a={a} />
             {a.acknowledged_at && <StatusBadge status="acknowledged" label={`acknowledged ${ago(a.acknowledged_at)}`} />}
             {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
           </div>
           {a.silence?.reason && (
             <p className="hint">
               Notifications are held back until {time(a.silence.until)}: <b>{a.silence.reason}</b>
+            </p>
+          )}
+          {a.state === "firing" && a.recovering && (
+            <p className="hint">
+              The problem is over since {time(a.recovering.since)}. The alarm ends at {time(a.recovering.until)} if it does not come back.
             </p>
           )}
           <dl className="dl mb">

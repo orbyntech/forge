@@ -1239,7 +1239,7 @@ The Nginx settings go into Forge's endpoints on each edge; see
 | `ingress.nginx.client_max_body_mb` | integer, MB, 1 to 10240 | `25` | Without effect: each endpoint has its own `max_body_mb`. Still read, so older files keep working |
 | `ingress.nginx.gzip` | bool | `true` | Compress responses |
 | `ingress.nginx.server_tokens` | bool | `false` | Show the Nginx version |
-| `ingress.nginx.hsts` | bool | `true` | Send `Strict-Transport-Security` on HTTPS |
+| `ingress.nginx.hsts` | bool | `true` | Whether new endpoints of the cluster start with HSTS. Existing ones keep their own `hsts` |
 | `ingress.nginx.real_ip_from` | list of IPv4 addresses or CIDRs | `[]` | Proxies in front of the edges whose `X-Forwarded-For` is trusted |
 | `ingress.nginx.rate_limit` | integer, requests per second per client IP | `0` (off) | A global rate limit. Sites can add their own |
 | `ingress.nginx.access_log` | `combined`, `json` or `off` | `combined` | The access log format |

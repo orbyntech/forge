@@ -88,6 +88,9 @@ pub trait MailTransport: Send + Sync + std::fmt::Debug {
     /// Checks one address (`ops@example.com` or `Ops <ops@example.com>`)
     /// and returns it as it is sent. `Invalid` when it is not one.
     fn mailbox(&self, raw: &str) -> DomainResult<String>;
+    /// The `Message-ID` header of a delivery's mail, the same on every
+    /// attempt.
+    fn message_id(&self, delivery: DeliveryId) -> String;
     /// Sends one mail.
     async fn send(&self, mail: &OutboundMail) -> SendOutcome;
 }

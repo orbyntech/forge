@@ -140,6 +140,20 @@ async fn remove() -> FabricResult<Value> {
     Ok(json!({ "removed": true }))
 }
 
+/// The last minute of traffic for a status answer; nothing when this node has
+/// no traffic log or it cannot be read.
+async fn edge_traffic() -> Value {
+    let read = tokio::task::spawn_blocking(super::traffic::read);
+
+    match read.await.map_err(FabricError::from).and_then(|r| r) {
+        Ok(t) => serde_json::to_value(t).unwrap_or(Value::Null),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read the traffic log of this edge");
+            Value::Null
+        }
+    }
+}
+
 async fn status(vips: &[String]) -> Value {
     let nginx_running = run("pgrep", &["-x", "nginx"]).await.is_ok();
     let nginx_installed = nginx_bin().is_ok();
@@ -162,37 +176,8 @@ async fn status(vips: &[String]) -> Value {
         "other_sites": sites_of_others().await,
         "keepalived": if ka_running { "running" } else if Path::new("/usr/sbin/keepalived").exists() { "stopped" } else { "not-installed" },
         "vips_held": held,
-        "traffic": traffic_snapshot().map_or(Value::Null, |t| serde_json::to_value(t).unwrap_or(Value::Null)),
+        "traffic": edge_traffic().await,
     })
-}
-
-/// Throughput per endpoint and upstream over the last minute, from the end
-/// of the traffic log (at most 2 MB is read).
-/// `None` when this node is not an edge (no traffic log, or idle for 10 minutes).
-#[must_use]
-pub fn traffic_snapshot() -> Option<std::collections::BTreeMap<String, forge_catalog::ingress::SiteTraffic>> {
-    use std::io::{Read, Seek, SeekFrom};
-    const WINDOW: f64 = 60.0;
-    const MAX: u64 = 2 * 1024 * 1024;
-    let mut f = std::fs::File::open(forge_catalog::ingress::TRAFFIC_LOG).ok()?;
-    let meta = f.metadata().ok()?;
-    let len = meta.len();
-
-    // Skip the read when nothing was logged recently.
-    if meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age.as_secs() > 600) {
-        return Some(std::collections::BTreeMap::new());
-    }
-
-    f.seek(SeekFrom::Start(len.saturating_sub(MAX))).ok()?;
-    let mut buf = Vec::new();
-    f.take(MAX).read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
-
-    // Skip a partial first line when we started mid-file.
-    let text = if len > MAX { text.split_once('\n').map_or("", |(_, r)| r) } else { &text };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-
-    Some(forge_catalog::ingress::traffic(text, now, WINDOW))
 }
 
 pub async fn run_op(op: &IngressOp) -> AgentResult<Value> {

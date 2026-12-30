@@ -109,4 +109,12 @@ describe("hstsSwitch", () => {
     expect(hstsSwitch({ tls: "acme" })).toEqual({ on: true, disabled: false });
     expect(hstsSwitch({ tls: "uploaded", hsts: false })).toEqual({ on: false, disabled: false });
   });
+
+  it("is on for every endpoint of a cluster that turns it on", () => {
+    expect(hstsSwitch({ tls: "acme" }, false)).toEqual({ on: false, disabled: false });
+    expect(hstsSwitch({ tls: "acme", hsts: false }, true)).toEqual({ on: false, disabled: false });
+    expect(hstsSwitch({ tls: "acme", hsts: true }, false)).toEqual({ on: true, disabled: false });
+    // Left out, so that the server settles it the same way.
+    expect(blankSpec().hsts).toBeUndefined();
+  });
 });

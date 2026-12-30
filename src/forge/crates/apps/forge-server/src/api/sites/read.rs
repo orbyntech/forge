@@ -141,7 +141,7 @@ pub async fn preview(
 ) -> ApiResult<Json<Preview>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
-    input.settle_query_logging(None);
+    input.settle(None);
     resolve(&state, ws, &mut input).await?;
 
     if let Some(auth) = input.spec.access.basic_auth.as_mut() {

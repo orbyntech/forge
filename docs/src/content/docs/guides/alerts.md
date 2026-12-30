@@ -106,7 +106,8 @@ You see the same after you create or change a rule. See
    **Alarms** with the state **firing**.
 2. Select the alarm, optionally type a note, and select **Acknowledge**. The
    alarm keeps firing; the timeline shows who acknowledged it.
-3. When the node is back online, the alarm turns **resolved**.
+3. When the node is back online, the alarm turns **resolved**. A rule with a
+   **Hold** time first shows it as **recovering**, with the minutes left.
 
 With the CLI:
 
@@ -129,6 +130,7 @@ forge alerts ack <alarm-id> --note "Rebooting the node"
 | `400` "the subject is lowercase dotted segments…" | The subject has capitals, spaces or empty parts | Use a subject such as `node.agent.status` |
 | `400` "invalid rule condition" | The `spec` JSON does not match the condition format | Compare it with the example above or the [REST reference](/docs/reference/rest-api/#alerts) |
 | The alarm turned **ended** instead of **resolved** | The rule was changed, disabled or deleted, or the node was removed, while it fired | Expected: Forge ends tracking without claiming recovery |
+| An alarm still fires although the node is back | The **Hold** time of the rule runs, so that a node that comes and goes does not send a mail each time | Wait until **recovering** ends, or set a shorter **Hold (minutes)** in the rule |
 | No alarm although a service is down | The rule has no current data about that service | Open the rule and read which resources report nothing; [update the agent](/docs/guides/update-agents/) if the node's is older than Forge |
 | An alarm although you stopped the service yourself | A stopped container counts as `exited`, whoever stopped it | [Silence](/docs/guides/silence-alarms/) the service before planned work |
 | No alarm although the node is offline | The node is not in the rule's **Nodes**, the rule is disabled, or the duration has not passed | Check the rule; evaluation runs every 15 seconds |

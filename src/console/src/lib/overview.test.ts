@@ -49,6 +49,8 @@ describe("overview", () => {
     const got = attention({ ...none, alarms: [alarm], nodes, tree });
     expect(got.map((a) => a.key)).toEqual(["alarm:al", "node:lab-b", "service:web"]);
     expect(got[0]?.detail).toBe("worker · shop / production on lab-a");
+    const over = attention({ ...none, alarms: [{ ...alarm, recovering: { since: 10, until: 20 } }], nodes, tree });
+    expect(over[0]?.detail).toBe("worker · shop / production on lab-a · recovering");
   });
 
   it("counts several alarms on one service as one problem", () => {

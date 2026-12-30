@@ -120,3 +120,18 @@ fn the_sites_of_others_are_named() {
     assert_eq!(other_sites(&dump(&[SHOP, own])), ["a.example.net", "b.example.net"]);
     assert!(other_sites(&dump(&[SHOP])).is_empty());
 }
+
+#[test]
+fn who_else_answers_unknown_names_is_named() {
+    let own = "/etc/nginx/forge/sites/shop.conf";
+    let mine = (own, "server {\n    listen 80 default_server;\n}\n");
+    let other = ("/etc/nginx/sites-enabled/own", "server {\n listen 0.0.0.0:80 default_server;\n}\n");
+    let refusing = (CATCH_ALL_CONF, "server {\n    listen 80 default_server;\n}\n");
+    let taken = |files: &[(&str, &str)], ports: &[u16]| default_elsewhere(&dump(files), own, ports).unwrap();
+
+    assert_eq!(taken(&[mine, other], &[80, 443]).as_deref(), Some("/etc/nginx/sites-enabled/own"));
+    assert_eq!(taken(&[other, mine], &[80]).as_deref(), Some("/etc/nginx/sites-enabled/own"));
+    assert_eq!(taken(&[mine, other], &[443]), None, "another port");
+    assert_eq!(taken(&[mine, refusing], &[80]), None, "Forge's own blocks make room");
+    assert_eq!(taken(&[SHOP], &[80, 443]), None, "nobody is marked");
+}

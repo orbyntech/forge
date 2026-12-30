@@ -272,7 +272,7 @@ Other symptoms:
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The delivery shows **sent** but nobody got the email | The server accepted it and then filtered it, or it went to spam | Check the spam folder and the server's log for the `Message-ID` `<delivery-id@…>` |
+| The delivery shows **sent** but nobody got the email | The server accepted it and then filtered it, or it went to spam | Copy the **Message ID** from the delivery's details. Search the mailbox for it, spam folder included (in Gmail: `in:anywhere rfc822msgid:<message-id>`), then the server's log. If neither has it, ask the mail administrator |
 | A recipient got the same email twice | The server's answer to the first attempt was lost and Forge retried | Filter repeats by `Message-ID`: it is the same on every retry |
 | Out-of-office replies reach the sender address | The replying server ignores `Auto-Submitted: auto-generated` | Use a sender address that discards replies |
 

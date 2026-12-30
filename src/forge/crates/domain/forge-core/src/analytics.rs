@@ -263,8 +263,6 @@ pub struct LogPurge {
 pub const MAX_WINDOW_MS: i64 = 400 * 24 * 3_600_000;
 /// Most containers in one history answer.
 pub const MAX_HISTORY_CONTAINERS: u32 = 200;
-/// Widest log histogram window.
-pub const MAX_HISTOGRAM_WINDOW_MS: i64 = 31 * 24 * 3_600_000;
 
 /// A node's history in a window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -176,6 +176,10 @@ pub(crate) enum DbCmd {
     },
     /// Prints the operational and analytics database settings (no passwords).
     Show,
+    /// Rewrites the SQLite database without its free room, which gives that
+    /// room back to the disk. Stop Forge first; the disk needs room for two
+    /// more copies of the data meanwhile.
+    Compact,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]

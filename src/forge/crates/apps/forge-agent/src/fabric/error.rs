@@ -147,6 +147,12 @@ pub enum FabricError {
          them to the endpoint, or renew it with certbot on the node for every name"
     )]
     WouldDropNames { cert: String, names: String },
+    /// Another site of the node already answers unknown names.
+    #[error(
+        "another site on this node already answers unknown names: its `default_server` is in {file}. Turn off \
+         \"Answer unknown names\" for this endpoint, or remove `default_server` from that file"
+    )]
+    DefaultTaken { file: String },
     /// `nginx -t` failed after a renewal.
     #[error("nginx -t failed after renewal:\n{0}")]
     NginxTestAfterRenewal(Box<FabricError>),
@@ -273,6 +279,7 @@ impl From<FabricError> for AgentError {
             | F::NoUploadedCertificate
             | F::NotAcme
             | F::WouldDropNames { .. }
+            | F::DefaultTaken { .. }
             | F::UnknownSiteAction { .. }
             | F::BadZone { .. }
             | F::BadNameServers
@@ -370,6 +377,7 @@ impl From<FabricError> for CommandError {
             | F::NoUploadedCertificate
             | F::NotAcme
             | F::WouldDropNames { .. }
+            | F::DefaultTaken { .. }
             | F::NginxTestAfterRenewal(_)
             | F::UnknownSiteAction { .. }
             | F::BadZone { .. }

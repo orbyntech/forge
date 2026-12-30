@@ -131,6 +131,9 @@ async fn trackers_and_cursors_persist() {
     let mut t = s.trackers().await.unwrap();
     t.sort_by(|x, y| x.0.cmp(&y.0));
     assert_eq!(t, vec![("a".into(), 2, json!({"x": 2})), ("b".into(), 1, json!({}))]);
+    let some = s.trackers_of(&["b".into(), "gone".into()]).await.unwrap();
+    assert_eq!(some, vec![("b".into(), 1, json!({}))]);
+    assert!(s.trackers_of(&[]).await.unwrap().is_empty());
     s.delete_trackers(&["b".into()]).await.unwrap();
     assert_eq!(s.trackers().await.unwrap().len(), 1);
 }

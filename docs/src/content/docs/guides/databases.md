@@ -226,6 +226,8 @@ and a CPU cap later without editing `forge.toml`; see
 
 ## Next steps
 
+- [Check and clear the data store](/docs/guides/data-store/): sizes, old history
+  and free room
 - [Configuration reference](/docs/reference/configuration/#databases)
 - [`forge-server db`](/docs/reference/cli/forge-server/#forge-server-db)
 - [Configure analytics retention and limits](/docs/guides/analytics-settings/)

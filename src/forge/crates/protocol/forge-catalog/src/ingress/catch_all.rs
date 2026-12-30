@@ -25,8 +25,8 @@ struct Socket {
 /// Who answers unknown names on a socket now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Answers {
-    /// A block marked `default_server`.
-    Marked,
+    /// A block marked `default_server`, in this file.
+    Marked { file: String },
     /// The first block, because none is marked; whether it is Forge's.
     First { forge: bool },
 }
@@ -120,16 +120,16 @@ impl Reader<'_> {
             return Ok(());
         }
 
-        let Some((path, text)) = self.files.get(n) else { return Ok(()) };
+        let Some((path, text)) = self.files.get(n).map(|(p, t)| (*p, t)) else { return Ok(()) };
 
-        if *path == CATCH_ALL_CONF {
+        if path == CATCH_ALL_CONF {
             return Ok(());
         }
 
         let forge = path.starts_with(SITES_DIR);
 
         let Ok(found) = statements(text) else {
-            return if text.contains("listen") { Err(UnreadableConfig((*path).to_owned())) } else { Ok(()) };
+            return if text.contains("listen") { Err(UnreadableConfig(path.to_owned())) } else { Ok(()) };
         };
 
         for s in found {
@@ -144,7 +144,7 @@ impl Reader<'_> {
             let Some(at) = listens.then_some(first).and_then(|a| socket(a)) else { continue };
 
             if options.iter().any(|o| o == "default_server" || o == "default") {
-                self.out.insert(at, Answers::Marked);
+                self.out.insert(at, Answers::Marked { file: path.to_owned() });
             } else {
                 self.out.entry(at).or_insert(Answers::First { forge });
             }
@@ -156,7 +156,10 @@ impl Reader<'_> {
 
 /// Who answers unknown names per socket.
 fn answers(dump: &str) -> Result<BTreeMap<Socket, Answers>, UnreadableConfig> {
-    let files = files(dump);
+    answers_in(files(dump))
+}
+
+fn answers_in(files: Vec<(&str, String)>) -> Result<BTreeMap<Socket, Answers>, UnreadableConfig> {
     let count = files.len();
     let mut reader = Reader { read: vec![false; count], files, out: BTreeMap::new() };
     (0..count).try_for_each(|n| reader.read(n))?;
@@ -245,6 +248,20 @@ pub fn catch_all(dump: &str, rejects: bool) -> Result<Option<String>, Unreadable
              # turn on \"Answer unknown names\" on that endpoint. To use a default_server of your own,\n\
              # delete this file: Forge does not write it again while yours is there.\n{out}"
     )))
+}
+
+/// The file in which a block other than those of the endpoint file `own`
+/// already answers unknown names on one of `ports`, from the output of
+/// `nginx -T`. Nginx refuses a second one.
+pub fn default_elsewhere(dump: &str, own: &str, ports: &[u16]) -> Result<Option<String>, UnreadableConfig> {
+    // Without the endpoint's own file, so that it does not hide another.
+    let count = |(path, _): &(&str, String)| *path != own;
+    let answers = answers_in(files(dump).into_iter().filter(count).collect())?;
+
+    Ok(answers.into_iter().find_map(|(at, who)| match who {
+        Answers::Marked { file } if ports.contains(&at.port) => Some(file),
+        _ => None,
+    }))
 }
 
 /// The files whose sites are not Forge's: what a setting for the whole

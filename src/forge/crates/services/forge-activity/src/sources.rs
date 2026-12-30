@@ -10,7 +10,7 @@ use forge_core::notifications::{AlarmTransition, TransitionKind};
 use forge_core::observation::{HealthState, ObservedValue, ReasonCode, StartupState, Transition, TransitionFeed};
 use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
 use forge_core::ports::{AuditRepository, InstallationRepository};
-use forge_core::{Clock, DomainError, DomainResult, EntityKind, EntityRef, Timestamp};
+use forge_core::{Clock, DomainError, DomainResult, EntityRef, Timestamp};
 
 use crate::changes;
 use crate::directory::{Directory, Place};
@@ -171,7 +171,7 @@ impl Sources {
             };
 
             let mut place = Place::default();
-            dir.at(&mut place, &alarm.resource).await;
+            dir.at(&mut place, &alarm.seen_through()).await;
 
             if let (None, Some(s)) = (&place.node, alarm.server) {
                 dir.at_node(&mut place, s).await;
@@ -247,8 +247,8 @@ impl Sources {
                 continue;
             }
 
-            let mut place =
-                Place { visible_to: vec![EntityRef::new(EntityKind::Installation, i.id)], ..Place::default() };
+            // An installation is no Cedar entity: whoever sees its node sees it.
+            let mut place = Place { visible_to: vec![EntityRef::server(i.server_id)], ..Place::default() };
             dir.at_node(&mut place, i.server_id).await;
             out.push(at_place(plain(id, now, Cat::Update, title), place, severity, Some(detail)));
         }

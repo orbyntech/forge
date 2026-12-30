@@ -284,6 +284,7 @@ impl HelperRequest {
                 | Self::HealthCheck { .. }
                 | Self::ContainerTelemetry { .. }
                 | Self::StackStates {}
+                | Self::EdgeTraffic {}
                 | Self::AppStates {}
                 | Self::ContainerExits { .. }
                 | Self::SessionCommands { .. }

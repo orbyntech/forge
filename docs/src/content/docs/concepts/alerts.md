@@ -56,7 +56,8 @@ alarm; the alarm keeps firing until it recovers. Notes go on the timeline.
 
 **Recovery** has its own condition and a hold time, so an alarm does not
 flap around one threshold. For example, CPU > 85 % for 30 minutes fires,
-and CPU < 75 % for 5 minutes clears it.
+and CPU < 75 % for 5 minutes clears it. While the hold time runs, the alarm
+still fires and the console shows it as **recovering**, with the time left.
 
 ## Missing data is unknown
 

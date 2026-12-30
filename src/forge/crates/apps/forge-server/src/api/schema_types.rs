@@ -54,6 +54,34 @@ impl ArchiveFormat {
     }
 }
 
+/// History that can be cleared from the main data store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
+#[schemars(rename_all = "snake_case")]
+pub enum StoreHistory {
+    Jobs,
+    Deployments,
+    Alarms,
+    Notifications,
+    Activity,
+    HealthHistory,
+}
+
+impl StoreHistory {
+    #[must_use]
+    pub const fn from_core(h: forge_core::datastore::StoreHistory) -> Self {
+        use forge_core::datastore::StoreHistory as H;
+
+        match h {
+            H::Jobs => Self::Jobs,
+            H::Deployments => Self::Deployments,
+            H::Alarms => Self::Alarms,
+            H::Notifications => Self::Notifications,
+            H::Activity => Self::Activity,
+            H::HealthHistory => Self::HealthHistory,
+        }
+    }
+}
+
 /// Job status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
 #[schemars(rename_all = "snake_case")]
@@ -211,17 +239,23 @@ mod tests {
 
     #[test]
     fn mirrors_use_the_real_wire_names() {
+        use forge_core::datastore::StoreHistory as H;
         use forge_core::files::{ArchiveFormat as F, RootKind as K};
         use forge_core::model::{AgentMode as M, JobStatus as S};
         assert_eq!(names::<AgentMode>(), wire(&[M::ReadOnly, M::Ask, M::Auto]));
         assert_eq!(names::<ArchiveFormat>(), wire(&[F::Zip, F::TarGz, F::Tar]));
         assert_eq!(names::<JobStatus>(), wire(&[S::Queued, S::Running, S::Succeeded, S::Failed, S::Cancelled]));
+        assert_eq!(
+            names::<StoreHistory>(),
+            wire(&[H::Jobs, H::Deployments, H::Alarms, H::Notifications, H::Activity, H::HealthHistory])
+        );
         assert_eq!(names::<RootKind>(), wire(&[K::Node, K::Service, K::Container]));
 
         // Each mirror converts from every real variant (compile-time exhaustive).
         assert_eq!(AgentMode::from_core(M::Ask), AgentMode::Ask);
         assert_eq!(ArchiveFormat::from_core(F::TarGz), ArchiveFormat::TarGz);
         assert_eq!(JobStatus::from_core(S::Failed), JobStatus::Failed);
+        assert_eq!(StoreHistory::from_core(H::HealthHistory), StoreHistory::HealthHistory);
         assert_eq!(RootKind::from_core(K::Container), RootKind::Container);
     }
 

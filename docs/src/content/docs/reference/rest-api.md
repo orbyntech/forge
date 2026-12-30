@@ -136,6 +136,7 @@ up when it acts.
 | `analytics_query` | boolean | `analytics.query` on the workspace | **Settings → Analytics** (**Storage** and **Query Analytics**) |
 | `plugins` | boolean | `view` on the platform | **Plugins** |
 | `platform_settings` | boolean | `view` on the platform | **Settings**, **Secrets & registries** (**Registries** tab) |
+| `data_store` | boolean | a `platform_admin` role binding on the platform | **Settings → Data store** |
 
 "Wider" means the workspace or the platform. **Overview** and **Profile**
 have no flag: every signed-in user sees them. A sidebar item with several
@@ -148,7 +149,7 @@ besides **Overview**, the console opens it after sign-in.
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
  "notifications_manage": false, "audit_view": false, "audit_platform": false, "history_view": false, "recordings_view": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false,
- "analytics_query": false, "plugins": false, "platform_settings": false}
+ "analytics_query": false, "plugins": false, "platform_settings": false, "data_store": false}
 ```
 
 This example is an `operator` on one cluster.
@@ -1825,6 +1826,44 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/system-email \
 {"status":"ready","smtp_host":"smtp.example.com","smtp_port":587,"tls":"starttls","username":"forge","password_set":true,"from":"forge@example.com","subject_prefix":null}
 ```
 
+## Data store
+
+The main database, shown in the console under **Settings → Data store**. See
+[Check and clear the data store](/docs/guides/data-store/).
+
+Every request needs the `platform_admin` role on the platform; an access
+profile cannot grant it. Others get `403`.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/server/datastore` | Platform admin — the figures below, read at most every 30 seconds |
+| GET | `/server/datastore/history?what=&older_than_days=` | Platform admin — `{entries}`: how many entries clearing would delete now |
+| POST | `/server/datastore/clear` | Platform admin, MFA-verified session — `{what, older_than_days}` deletes old history → `{what, older_than_days, removed, more}`. One request deletes at most 50,000 entries; `more` says that some are left. Audited as `server.datastore.clear` with the same fields (refusals as `denied`) |
+| POST | `/server/datastore/compact` | Same — gives the free room inside a SQLite file back to the disk → `{before_bytes, after_bytes}`. `409` on PostgreSQL and for more than 200 MiB of data. Audited as `server.datastore.compact` |
+
+`what` is `jobs`, `deployments`, `alarms`, `notifications`, `activity` or
+`health_history`. `older_than_days` is at least 1 for `activity` and
+`health_history`, 7 for the others, and at most 3650; anything else is `400`.
+Both `POST` requests answer `409` while another one runs.
+
+`GET /server/datastore` answers:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `engine` | `sqlite` or `postgres` | The database engine |
+| `version` | string | Its version |
+| `size_bytes` | integer | Size of the database, without the write-ahead log |
+| `free_bytes` | integer or `null` | Room inside the file that new data fills first; `null` on PostgreSQL |
+| `wal_bytes` | integer or `null` | Size of the write-ahead log; `null` on PostgreSQL |
+| `rows_estimated` | boolean | Whether the row counts are estimates (PostgreSQL) |
+| `can_compact` | boolean | Whether `/compact` accepts a database of this engine and size |
+| `read_at` | integer | When the figures were read, epoch ms |
+| `areas[].area` | string | A value of `what`, or `configuration`, `command_log` or `audit_log` |
+| `areas[].rows`, `areas[].bytes` | integer | Rows and size of its tables together, indexes included |
+| `areas[].keep_days` | integer or `null` | The age at which Forge deletes entries by itself; `null`: never |
+| `areas[].clear_min_days` | integer or `null` | The smallest `older_than_days`; `null`: it cannot be cleared |
+| `areas[].tables[]` | object | `{name, rows, bytes}`, the largest first |
+
 ## Analytics settings
 
 Runtime analytics settings: retention, the embedded engine's CPU and memory,
@@ -2457,7 +2496,7 @@ rm -f report-header
 | PUT | `/installations/{id}/update-notice` | `{action: "skip", build}`, `{action: "remind_later", days}` (1–90) or `{action: "show"}` — `server.manage` |
 | PUT | `/installations/{id}/policy` | `{update_policy}`: `notify` or `auto_patch` — `package.manage` (MFA). Automatic patches run as the person who last set `auto_patch`, with their current roles |
 | GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`). `held`: kept at this build outside Forge; `quiet`: skipped (`skipped`) or put off (`snoozed_until`); `previous`: the build a rollback installs; `needs_migration`: the update needs `accept_major` |
-| GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node) |
+| GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node). `unread` maps an edge that could not read its traffic to the reason |
 | GET | `/package-releases` | Vendor release lines per product: latest, LTS, EOL (any signed-in user) |
 | POST | `/package-updates/check` | Ask every node you manage for fresh build facts (`server.manage` per node) |
 
@@ -2501,7 +2540,7 @@ in `error`, not as a failed request.
 
 | Method | Path | Permission |
 | --- | --- | --- |
-| GET / POST | `/sites` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it (the list then holds only the sites whose cluster or an edge node you may view) / `workspace.manage` — body `{name, domains, http_port?, https_port?, placement?, kind?, targets?, standby_targets?, upstreams?, standby, balance, proxy?, redirect?, static_root?, rules?, tls, acme_email, cert_id?, force_https, hsts?, websockets, max_body_mb, rate_limit, rate_burst?, cache?, gzip?, access?, redirects?, headers?, unavailable?, maintenance?, default_site?, ignore_invalid_headers?, access_log_query?, access_log_mask_keys?, custom, dns?}`; every field is in the [site spec](/docs/reference/cli/sites-certificates/#site-spec). Without `access_log_query`, `POST` stores `masked` and `PUT` keeps the stored value. A second `default_site` in the workspace on the same edge and port answers `409`; one of another workspace makes the apply fail. A rule whose `access` has only `deny` while the endpoint has an `allow` list answers `400`, and a top-level `allow` or `deny` in `custom` that can never have an effect `400`. `placement`: `{kind: nodes, server_ids: [..]}` (nodes with Nginx) or `{kind: cluster, cluster_id}` (the cluster's ingress profile decides the edges; `400` without a profile); the older `edges` and `cluster_id` fields are still read when `placement` is absent. `kind` (the default `/` rule): `proxy` (default), `balancer`, `redirect` (needs `redirect: {to, code: 301\|302\|307\|308 = 301, keep_path = true}`) or `static` (needs `static_root: {root, index = "index.html", spa = false}`; `root` must be inside an approved file root on every edge and the caller needs `file.read` there). `proxy`: `{preserve_host = true, strip_prefix = false, read_timeout_s = 300 (1–3600), connect_timeout_s = 5 (1–300), buffering = true}`. `rules` (≤ 50, matched before `/`): `{path, match_kind: prefix\|exact\|regex, kind, targets?, standby_targets?, upstreams?, standby?, balance, websockets, proxy?, redirect?, static_root?}`. `http_port` 80 and `https_port` 443 by default (`acme` needs 80). `hsts` defaults to `true` and applies only with TLS (the header is sent on the HTTPS server; with `tls: off` it is accepted and ignored); `rate_burst` 0–100000 (0 = twice `rate_limit`); `max_body_mb` 1–10240 (25). `cache`: `{key = "$scheme$request_method$host$request_uri", extensions = [], ttl_minutes = 60, ignore_headers = false, max_size_mb = 1024}`. `gzip`: `{level = 5 (1–9), types}`. `access`: `{deny: [ip\|cidr], allow: [ip\|cidr\|"private"], basic_auth?: {realm = "Restricted", users: [{user, password?}]}, hotlink?: {referers, extensions}}`. `redirects` (≤ 100): `{from: <one of the domains>\|/path, to: <url>, code = 301, keep_path = true}`. Basic-auth passwords are hashed (SHA-512 crypt) on save; hashes and passwords are never returned. Send `{user}` to keep a user's stored password, `{user, password}` to set a new one. `targets` are `{kind: app, service_id, port}`, `{kind: node, server_id, port}` or `{kind: external, address}`, resolved into `upstreams` on save and every apply; a proxy or balancer that ends up with no upstream is refused with `400`. `tls`: `off`, `acme` or `uploaded` (with `cert_id`, which must cover every domain). Unknown fields are refused. `409 domain_taken` when another site of the workspace already lists one of the domains (compared without regard to case or a trailing dot) |
+| GET / POST | `/sites` | `view` on the workspace, or any role binding or unexpired access-profile assignment in it (the list then holds only the sites whose cluster or an edge node you may view) / `workspace.manage` — body `{name, domains, http_port?, https_port?, placement?, kind?, targets?, standby_targets?, upstreams?, standby, balance, proxy?, redirect?, static_root?, rules?, tls, acme_email, cert_id?, force_https, hsts?, websockets, max_body_mb, rate_limit, rate_burst?, cache?, gzip?, access?, redirects?, headers?, unavailable?, maintenance?, default_site?, ignore_invalid_headers?, access_log_query?, access_log_mask_keys?, custom, dns?}`; every field is in the [site spec](/docs/reference/cli/sites-certificates/#site-spec). Without `access_log_query`, `POST` stores `masked` and `PUT` keeps the stored value. A second `default_site` in the workspace on the same edge and port answers `409`; one of another workspace makes the apply fail. A rule whose `access` has only `deny` while the endpoint has an `allow` list answers `400`, and a top-level `allow` or `deny` in `custom` that can never have an effect `400`. `placement`: `{kind: nodes, server_ids: [..]}` (nodes with Nginx) or `{kind: cluster, cluster_id}` (the cluster's ingress profile decides the edges; `400` without a profile); the older `edges` and `cluster_id` fields are still read when `placement` is absent. `kind` (the default `/` rule): `proxy` (default), `balancer`, `redirect` (needs `redirect: {to, code: 301\|302\|307\|308 = 301, keep_path = true}`) or `static` (needs `static_root: {root, index = "index.html", spa = false}`; `root` must be inside an approved file root on every edge and the caller needs `file.read` there). `proxy`: `{preserve_host = true, strip_prefix = false, read_timeout_s = 300 (1–3600), connect_timeout_s = 5 (1–300), buffering = true}`. `rules` (≤ 50, matched before `/`): `{path, match_kind: prefix\|exact\|regex, kind, targets?, standby_targets?, upstreams?, standby?, balance, websockets, proxy?, redirect?, static_root?}`. `http_port` 80 and `https_port` 443 by default (`acme` needs 80). `hsts`, when left out, is the cluster's `ingress.nginx.hsts` for a new endpoint (`true` without a cluster) and what it has for an existing one; it applies only with TLS (the header is sent on the HTTPS server; with `tls: off` it is accepted and ignored); `rate_burst` 0–100000 (0 = twice `rate_limit`); `max_body_mb` 1–10240 (25). `cache`: `{key = "$scheme$request_method$host$request_uri", extensions = [], ttl_minutes = 60, ignore_headers = false, max_size_mb = 1024}`. `gzip`: `{level = 5 (1–9), types}`. `access`: `{deny: [ip\|cidr], allow: [ip\|cidr\|"private"], basic_auth?: {realm = "Restricted", users: [{user, password?}]}, hotlink?: {referers, extensions}}`. `redirects` (≤ 100): `{from: <one of the domains>\|/path, to: <url>, code = 301, keep_path = true}`. Basic-auth passwords are hashed (SHA-512 crypt) on save; hashes and passwords are never returned. Send `{user}` to keep a user's stored password, `{user, password}` to set a new one. `targets` are `{kind: app, service_id, port}`, `{kind: node, server_id, port}` or `{kind: external, address}`, resolved into `upstreams` on save and every apply; a proxy or balancer that ends up with no upstream is refused with `400`. `tls`: `off`, `acme` or `uploaded` (with `cert_id`, which must cover every domain). Unknown fields are refused. `409 domain_taken` when another site of the workspace already lists one of the domains (compared without regard to case or a trailing dot) |
 | GET / PUT / DELETE | `/sites/{id}` | `view` / `workspace.manage`; a non-empty `custom` also needs `server.command` (MFA) on every edge, and a static directory `file.read` on every edge plus an approved root. `config` returns `spec` (with basic-auth users as `{user}` only), `placement`, `edges`, `cluster_id`, `targets`, `standby_targets` and `dns`. Sites of another workspace return `404`. `PUT` answers `409 domain_taken` like `POST`; `DELETE` answers `409` while the site is applied on an edge, naming `forge sites remove <name>` |
 | POST | `/sites/preview` | `view` on the workspace — the same body as `POST /sites`; resolves edges and targets exactly as save and apply do, stores nothing and contacts no node. → `{variant, config, http, https, custom, custom_error, edges, upstreams, standby, targets: [{target, standby, upstreams: [{address, standby, server_id, state}]}]}`. `variant` is `https` with TLS and `http` when `tls` is `off`; `config` is that variant's main configuration (read-only; Forge rewrites it on every apply); `https` is `null` when `tls` is `off`; `custom` is the custom file as written to the edges. `custom_error` is `null`, or `{line, directive, message}` (`directive` is `null` when none was read) for the first refused custom line; the other fields are then rendered without the custom file. Basic-auth hashes in the preview are placeholders. `400` when the rest of the spec is invalid, a service or node target is not in this workspace, or a service is not placed yet |
 | POST | `/sites/{id}/apply` | `view` on the workspace + `proxy.manage` (MFA) on every edge (and the DNS node); a non-empty `custom` also `server.command` (MFA) on every edge; a static directory also `file.read` and an approved root on every edge; `tls: uploaded` also `certificate.use` (MFA). `400` without edges. An edge's `result.result.warnings`, also kept in `edge_status[<edge>].warnings`, names what needs attention: certbot certificates made outside Forge that the site can stop from renewing, names Let's Encrypt refused, and query keys in the access log that look like secrets (never their values). `400` naming the node when the spec uses an option its agent does not read yet |
@@ -3570,7 +3609,7 @@ Alert rules and alarms ([concept](/docs/concepts/alerts/)). Paths are under
 | DELETE | `/alert-rules/{id}` | `alert.manage` → `204`. Its alarms stay; firing ones end ("the rule was deleted"). Audited as `alert.rule.delete` |
 | GET | `/alert-subjects?workspace=<id>` | `alert.view` on the workspace — `{subjects, seen_health}`: every subject a rule can watch (`{subject, pattern, kind, states?, unit?, scopes, source, description}`; `kind` is `number`, `state` or `event`, `source` `agent`, `probe` or `control_plane`, `pattern` `true` for `health.<purpose>.{check}`) and the concrete `health.*` subjects observed on the workspace's services (sorted, at most 200). See the [subjects table](/docs/concepts/alerts/#subjects) |
 | GET | `/alert-rule-templates?place=<place>` | `alert.view` on the workspace — the [rule templates](/docs/reference/alert-rule-templates/): `{id, place, name, description, severity, subject, scope, spec}`. `place` is `node`, `service`, `database`, `certificate` or `any` (default: all); another value answers `400` |
-| GET | `/alarms?workspace=&active=&rule=&server=&since=&until=&before=&limit=` | `alert.view` on the workspace, and `view` on each alarm's resource (others are left out): for an installation's alarm `view` on its node, for a certificate's `view` on the workspace. Newest first; `active=true` only firing; `since` and `until` (epoch ms) bound `fired_at` (`since` inclusive, `until` exclusive); `before` is a cursor, `<fired_at ms>:<alarm id>` of the last alarm of the previous page, or a plain epoch ms that acts as `until` (`400` otherwise); `limit` 1–500, default `100` |
+| GET | `/alarms?workspace=&active=&rule=&server=&since=&until=&before=&limit=` | `alert.view` on the workspace, and `view` on each alarm's resource (others are left out): for an installation's alarm `view` on its node, for a certificate's `view` on the workspace. Newest first; `active=true` only firing; `since` and `until` (epoch ms) bound `fired_at` (`since` inclusive, `until` exclusive); `before` is a cursor, `<fired_at ms>:<alarm id>` of the last alarm of the previous page, or a plain epoch ms that acts as `until` (`400` otherwise); `limit` 1–500, default `100`. An alarm that still fires although its problem is over has `recovering`: `{since, until}` (epoch ms), when the problem was over and when the alarm resolves if it does not come back |
 | GET | `/alarms/stats?workspace=&since=` | `alert.view` and `view` on the workspace — `{per_day, per_rule, mttr_ms, deliveries}` (below) |
 | GET | `/alarms/{id}` | `alert.view` + `view` on the resource (else `404`) — the alarm plus `events[]` (`{at, kind, actor?, detail}`; kinds `fired`, `matched` (a terminal rule matched again), `resolved`, `ended`, `acknowledged`, `unacknowledged`, `note`) |
 | POST | `/alarms/{id}/acknowledge` | `alert.manage` — optional `{note}` (≤ 2000 characters). The alarm keeps its state. Audited as `alert.alarm.acknowledge` |
@@ -3851,7 +3890,9 @@ The answers of `GET /notification-deliveries/{id}` and of the test
 endpoint add `attempts`, the list of attempts, oldest first. Each attempt is
 `{delivery_id, number, at, ok, http_status?, error?, duration_ms}`:
 `number` starts at `1`, `error` is an error class, `duration_ms` is how
-long the attempt took.
+long the attempt took. For an email channel they also add `message_id`, the
+`Message-ID` header of the email: search the mailbox or the mail server's log
+for it.
 
 Final deliveries are kept for 30 days.
 
@@ -4014,7 +4055,7 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `name` | string, at most 200 characters | required | `/logs/values` only: a property (`Customer`, `User.Name`), or a built-in name such as `@Service`, `@Level` or `@MessageTemplate`. As in a search, a name without `@` is the event's own property first |
 | `format` | `csv` or `ndjson` | `csv` | `/logs/export` only |
 | `utc_offset` | integer, minutes | `0` | How far the caller's clock is ahead of UTC, for dates in `q` without an offset (`120` for UTC+2) |
-| `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
+| `from`, `to` | epoch ms | none | Time window on the event time `ts` |
 | `before` | cursor | none | Older events than this cursor: the `next` of a previous page. `before` and `after` are read by `/logs` only |
 | `after` | cursor | none | Newer events than this cursor: the `newest` of a previous page (live tail). Not with `before` |
 | `limit` | integer | `100` | `/logs`: events per page, clamped to 1 to 500. `/logs/values`: values, 1 to 100, `10` by default. `/logs/export`: events, up to 100,000, which is the default |
@@ -4022,9 +4063,11 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 `/logs` returns events newest first. `next` is `null` at the end of the log.
 With `after`, an empty page keeps `newest` equal to the cursor passed.
 
-The histogram window may be at most 31 days. Its step is the smallest of
-1 s, 5 s, 10 s, 30 s, 1 min, 5 min, 10 min, 30 min, 1 h, 3 h, 6 h, 12 h,
-1 day and 7 days that gives at most about 60 buckets. Each bucket is
+The histogram counts the events that `/logs` pages through. Without `from` it
+starts on the day (UTC) of the first one, and without `to` it ends now; events
+with a later time count in the last bucket. Its step is the smallest of 1 s,
+5 s, 10 s, 30 s, 1 min, 5 min, 10 min, 30 min, 1 h, 3 h, 6 h, 12 h, 1 day and
+whole weeks that gives at most about 60 buckets. Each bucket is
 `{t, counts}`, where `counts` maps a level to a number; empty buckets are
 included.
 

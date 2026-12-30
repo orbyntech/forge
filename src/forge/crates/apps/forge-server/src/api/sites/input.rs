@@ -61,6 +61,11 @@ pub struct SiteInput {
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub access_log_query: Option<QueryLogging>,
+    /// Send `Strict-Transport-Security` on HTTPS. Left out, a new endpoint
+    /// follows its cluster's setting (on without a cluster) and an existing
+    /// one keeps what it has.
+    #[serde(default)]
+    pub hsts: Option<bool>,
     /// Explicit edge nodes; ignored when `cluster_id` is set (the cluster's
     /// ingress profile decides).
     #[serde(default)]
@@ -99,15 +104,19 @@ pub(crate) struct StoredConfig<'a> {
 }
 
 impl SiteInput {
-    /// Settles what the access log keeps of query strings: what the request
-    /// asks for, else what the endpoint `stored`, else secrets are masked.
-    pub(crate) fn settle_query_logging(&mut self, stored: Option<QueryLogging>) {
-        self.spec.access_log_query = self.access_log_query.or(stored).unwrap_or(QueryLogging::Masked);
+    /// Settles the options that a request may leave out: what it asks for,
+    /// else what the endpoint has `stored`, else secrets are masked in the
+    /// access log and [`resolve`] asks the cluster about HSTS.
+    pub(crate) fn settle(&mut self, stored: Option<&SiteSpec>) {
+        let logging = self.access_log_query.or(stored.map(|s| s.access_log_query));
+        self.spec.access_log_query = logging.unwrap_or(QueryLogging::Masked);
+        self.hsts = self.hsts.or(stored.map(|s| s.hsts));
+        self.spec.hsts = self.hsts.unwrap_or(true);
     }
 }
 
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
-/// the edges from the cluster profile, resolves typed targets and writes out
+/// the edges (and HSTS, when nobody chose) from the cluster profile, resolves typed targets and writes out
 /// `private` in the allow list.
 pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
     input.spec.expand_private();
@@ -134,6 +143,11 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
                 ApiError::bad_request("this cluster has no ingress profile yet (Ingress → Configure)")
             })?;
         let ingress = profile.ingress.ok_or_else(|| ApiError::bad_request("this cluster's profile has no ingress"))?;
+
+        if input.hsts.is_none() {
+            input.spec.hsts = ingress.nginx.hsts;
+        }
+
         input.edges = ingress
             .edges
             .iter()

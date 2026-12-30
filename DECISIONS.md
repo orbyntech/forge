@@ -2482,3 +2482,31 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A cluster profile's Nginx settings go into the `server` blocks of Forge's endpoints, not to `http {}` level; only the custom block and `worker_connections` stay global. Names no endpoint serves get no answer, unless the node has its own `default_server` or an endpoint has `default_site`. New endpoints mask secrets in their access log; existing ones keep their setting. A certificate that misses a name or could not be renewed is shown and can raise an alarm, under the id `<site>@<edge>`.
 **Why.** Nodes also serve sites Forge does not manage, and applying a profile changed them. Nginx answers unknown names with whichever site comes first.
 **Notes.** Agents tell with the fact `site_options` that they read the new fields; an endpoint without them still applies on older agents.
+
+## D-356 A check asks about something the access rules know
+
+**Status.** Amended by D-357. Extends D-117, D-118, D-353 and D-355.
+**Decision.** Access to an alarm, its deliveries, its emails and its live event is checked on `seen_through`: the node of an installation, the workspace of a certificate, otherwise the resource itself. The helper answers one more unsigned request, `edge_traffic`: sums of the last minute from the fixed traffic log. A stack deploy waits for its one-off tasks to end, for a limited time when only the restart policy says that they are tasks.
+**Why.** Installations and certificates are no Cedar entities, so every such check refused everybody and policies emailed nobody. The agent may not read Nginx's logs and reported no traffic instead of an error, which also left the gates of canary releases without data. A failed migration looked like a good release.
+**Notes.** A cluster's HSTS setting still applies to all of its endpoints; the editor says so.
+
+## D-357 The endpoint decides about HSTS, and an alarm says that it recovers
+
+**Status.** In force. Amends D-355 and D-356.
+**Decision.** `hsts` of an endpoint always decides. The cluster's setting is the default for new endpoints, settled by the server when a request leaves it out. `GET /alarms` adds `recovering` (`since`, `until`) to a firing alarm whose problem is over while the recovery hold runs; its state stays `firing`. An email delivery shows its `Message-ID`.
+**Why.** A switch in the endpoint that did nothing misled people. A node that was back for minutes still looked offline. A mail server that accepts a message says nothing about the mailbox, so people need something to search for.
+**Notes.** `recovering` is read from the evaluator's stored state, not kept with the alarm.
+
+## D-358 Administrators see the main data store and clear finished history
+
+**Status.** In force.
+**Decision.** **Settings → Data store** shows the engine, its size and the tables by area. Clearing takes a kind of history and an age, never a table or SQL. It keeps what is still referred to: last jobs, the job behind a privileged approval, the current release's deployment, alarms with unsent messages. The audit log, the terminal command log and configuration have no clear action in any API. All of it, reading included, takes the platform administrator role itself; an access profile cannot grant it. A running Forge compacts at most 200 MiB; `forge-server db compact` does the rest offline.
+**Why.** Jobs, deployments and alarms were kept for ever. Reconciling runs as the principal of a resource's last job, so deleting by age alone would stop it.
+**Notes.** `VACUUM` took 1.7 s for 100 MB and 12 s for 500 MB; writers give up after 5 s.
+
+## D-359 Expensive analytics work is logged, and the server has a soft memory limit
+
+**Status.** In force. Extends D-140 and D-141.
+**Decision.** The worker logs a request or export that takes 1 s or during which its memory grows by 64 MiB, a DuckDB job that takes 1 s, and a jump of 64 MiB between two usage samples. The lines name the kind of work and figures, never search text, SQL or an engine's message. The installer's unit has `MemoryHigh=75%`, which slows and never kills.
+**Why.** A memory burst on a server could not be explained afterwards. The unit had no limit at all.
+**Notes.** The limit is a share because the embedded engine runs in the same unit with a budget of its own. `rows` are those found; DuckDB does not tell how many it read. Existing units change only when the installer runs again.

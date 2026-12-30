@@ -4,6 +4,8 @@ use forge_server::ServerConfig;
 
 use super::args::*;
 
+const MIB: u64 = 1024 * 1024;
+
 /// Fails when a command or flag of this binary is missing from its reference
 /// page (`docs/src/content/docs/reference/cli/forge-server.md`): every subcommand has a
 /// `## forge-server <path>` (or `### …`) heading and every flag and argument appears.
@@ -18,6 +20,23 @@ pub(crate) async fn db_command(config: &ServerConfig, cmd: DbCmd) -> anyhow::Res
             if let Some(u) = config.analytics_url() {
                 println!("             {}", forge_server::config::redact_url(&u));
             }
+        }
+        DbCmd::Compact => {
+            use forge_core::datastore::DataStore;
+
+            let url = config.database_url();
+            anyhow::ensure!(url.starts_with("sqlite:"), "PostgreSQL reuses the room of deleted data by itself");
+            anyhow::ensure!(
+                provision::check(&url).await?.contents == Contents::Forge,
+                "{} is not a database of this Forge version",
+                config.database_display()
+            );
+
+            let store = forge_store::Store::connect(&url).await?;
+            let before = store.facts().await?.size_bytes;
+            store.compact().await.map_err(|e| anyhow::anyhow!("is Forge stopped? {e}"))?;
+            let after = store.facts().await?.size_bytes;
+            println!("compacted: {} MiB -> {} MiB", before.div_ceil(MIB), after.div_ceil(MIB));
         }
         DbCmd::Check { create, allow_shared, json } => {
             let url = config.database_url();

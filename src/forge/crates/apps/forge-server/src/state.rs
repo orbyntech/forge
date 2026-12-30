@@ -926,6 +926,7 @@ impl Services {
             },
             alarms: Arc::new(forge_alerts::alarms::Alarms {
                 alerts: Arc::new(platform.store.clone()),
+                state: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
             }),
             stats: Arc::new(forge_alerts::stats::AlertStats {
@@ -1336,6 +1337,11 @@ impl Services {
             },
             environments,
         });
+        let datastore = forge_datastore::DataStoreAdmin::new(
+            Arc::new(platform.store.clone()),
+            platform.clock.clone(),
+            crate::tasks::store_retention(&platform.config),
+        );
         let admin = crate::api::areas::AdminState::new(crate::api::areas::AdminArea {
             platform: platform.clone(),
             audit: audit.clone(),
@@ -1346,6 +1352,7 @@ impl Services {
             pins,
             system_email,
             branding,
+            datastore,
             timezone,
             sign_in: sign_in.clone(),
             tenancy: tenancy.clone(),

@@ -48,6 +48,9 @@ pub const AUDIT_ALLOWED_HOSTS_UPDATE: &str = "server.allowed_hosts.update";
 /// Audit action of resetting the allowed hosts to `*`.
 pub const AUDIT_ALLOWED_HOSTS_CLEAR: &str = "server.allowed_hosts.clear";
 
+/// The refusal for anybody but a platform administrator.
+const SYSTEM_EMAIL_ONLY: &str = "system email is for platform administrators";
+
 /// Where the address links use comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -182,7 +185,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
 }
 
 /// Whether the caller holds the platform administrator role on the platform.
-async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
+pub(super) async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
     use forge_core::ports::RoleBindingRepository;
 
     let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
@@ -190,14 +193,13 @@ async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<boo
     Ok(bindings.iter().any(|b| b.role == forge_core::Role::PlatformAdmin && b.scope == EntityRef::platform()))
 }
 
-/// The system email is for platform administrators only: on top of
+/// For writes only platform administrators may make: on top of
 /// `system.update` (which a custom access profile could also grant), the
-/// caller must hold the platform administrator role.
-async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+/// caller must hold the platform administrator role. `why` is the refusal.
+pub(super) async fn admin_guard(state: &AdminState, caller: &Caller, action: &str, why: &str) -> ApiResult<EntityRef> {
     let platform = guard(caller, action).await?;
 
     if !is_platform_admin(state, caller).await? {
-        let why = "system email is for platform administrators";
         caller.audit_denied(action, &platform, None, why).await;
 
         return Err(ApiError::forbidden(why));
@@ -341,7 +343,7 @@ pub async fn put_system_email(
     caller: Caller,
     Json(SystemEmailRequest(req)): Json<SystemEmailRequest>,
 ) -> ApiResult<Json<SystemEmailView>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE, SYSTEM_EMAIL_ONLY).await?;
     let from = state.system_email.view().await?.smtp_host;
 
     if let Err(e) = state.system_email.set(&req, state.clock.now()).await {
@@ -363,7 +365,7 @@ pub async fn put_system_email(
 }
 
 pub async fn delete_system_email(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR, SYSTEM_EMAIL_ONLY).await?;
     let from = state.system_email.view().await?.smtp_host;
     state.system_email.clear().await?;
     let view = state.system_email.view().await?;
@@ -408,7 +410,7 @@ pub async fn test_system_email(
     caller: Caller,
     body: Option<Json<forge_api_types::server_setting::SystemEmailTest>>,
 ) -> ApiResult<Json<SystemEmailTestResult>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST, SYSTEM_EMAIL_ONLY).await?;
     let req = body.map(|Json(b)| b).unwrap_or_default();
     let to = req.to.or_else(|| caller.session.user.email.clone()).map(|t| t.trim().to_owned()).unwrap_or_default();
 

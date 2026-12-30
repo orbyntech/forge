@@ -160,6 +160,8 @@ export interface Delivery {
   resource?: { kind: string; id: string };
   /** Set on a policy's delivery to people (D-117). */
   recipients?: DeliveryRecipients;
+  /** The `Message-ID` header of an email (one delivery only, not in lists). */
+  message_id?: string;
 }
 
 export interface Attempt {
@@ -316,6 +318,7 @@ function normDeliveryBase(o: RawDelivery): Omit<Delivery, "attempts"> {
         ? { kind: o.resource.kind ?? "", id: o.resource.id }
         : undefined,
     recipients: normRecipients(o.recipients),
+    message_id: optStr(o.message_id),
   };
 }
 

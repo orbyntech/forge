@@ -42,6 +42,13 @@ fn container_telemetry_is_a_closed_unsigned_request() {
     assert!(HelperRequest::parse(&line).is_err(), "bounded");
 }
 
+/// The agent asks for sums of one fixed log: it cannot name a file.
+#[test]
+fn edge_traffic_is_a_closed_unsigned_request() {
+    assert!(HelperRequest::parse(r#"{"op":"edge_traffic"}"#).unwrap().allowed_unsigned());
+    assert!(HelperRequest::parse(r#"{"op":"edge_traffic","path":"/etc/shadow"}"#).is_err());
+}
+
 #[test]
 fn a_full_upload_chunk_fits_in_one_request() {
     let data = "A".repeat(forge_core::files::MAX_CHUNK_BYTES.div_ceil(3) * 4);

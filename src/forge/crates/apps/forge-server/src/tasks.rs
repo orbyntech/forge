@@ -110,8 +110,9 @@ async fn prune_key_acks(state: &AppState) {
     }
 }
 
-/// How long observation history is kept.
-const OBSERVATION_HISTORY_MS: i64 = 7 * 24 * 3_600_000;
+/// How many days observation history is kept.
+const OBSERVATION_HISTORY_DAYS: u32 = 7;
+const OBSERVATION_HISTORY_MS: i64 = OBSERVATION_HISTORY_DAYS as i64 * 24 * 3_600_000;
 /// Transitions kept in the feed (consumers further behind lose the oldest).
 const OBSERVATION_TRANSITIONS_KEPT: i64 = 100_000;
 
@@ -135,5 +136,15 @@ async fn sweep_observations(state: &AppState) {
         Ok(0) => {}
         Ok(n) => tracing::info!(removed = n, "observations of deleted resources removed"),
         Err(e) => tracing::warn!(error = %e, "observation orphan cleanup failed"),
+    }
+}
+
+/// How long Forge keeps what it deletes by itself, for the data store page.
+pub(crate) const fn store_retention(config: &crate::config::ServerConfig) -> forge_datastore::Retention {
+    forge_datastore::Retention {
+        activity_days: forge_activity::KEEP_DAYS,
+        notification_days: forge_alerts::notify::KEEP_DAYS,
+        health_days: OBSERVATION_HISTORY_DAYS,
+        command_log_days: config.audit.command_days,
     }
 }

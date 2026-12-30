@@ -136,6 +136,9 @@ export function Ingress() {
   const troubled = certs.filter((c) => c.days_left <= CERT_SOON_DAYS).length + siteCertificates(sites, host).filter((c) => needsSomeone(c.state)).length;
   const totalRps = traffic && traffic.total.requests > 0 ? traffic.total.requests / (traffic.window_secs || 60) : undefined;
 
+  const unread = Object.entries(traffic?.unread ?? {});
+  const flow = traffic && totalRps !== undefined ? `↓ ${bytesRate(traffic.total.in_bps)} · ↑ ${bytesRate(traffic.total.out_bps)}` : undefined;
+
   const newRoute = () => setDrawer({});
   const placement =
     cur?.kind === "cluster" ? (focus ? { kind: "nodes" as const, server_ids: [focus] } : { kind: "cluster" as const, cluster_id: cur.cluster.id }) : { kind: "nodes" as const, server_ids: cur ? [cur.nodeId] : [] };
@@ -195,7 +198,16 @@ export function Ingress() {
           icon={<Activity className="i" />}
           label="Requests / s"
           value={totalRps === undefined ? "—" : totalRps >= 100 ? totalRps.toFixed(0) : totalRps.toFixed(1)}
-          sub={traffic && totalRps !== undefined ? `↓ ${bytesRate(traffic.total.in_bps)} · ↑ ${bytesRate(traffic.total.out_bps)}` : "no traffic in the last minute"}
+          tone={unread.length ? "warn" : undefined}
+          sub={
+            unread.length ? (
+              <span title={unread.map(([id, why]) => `${host(id)}: ${why}`).join("\n")}>
+                {unread.length} edge{unread.length === 1 ? " does" : "s do"} not report {unread.length === 1 ? "its" : "their"} traffic
+              </span>
+            ) : (
+              (flow ?? "no traffic in the last minute")
+            )
+          }
         />
       </div>
 

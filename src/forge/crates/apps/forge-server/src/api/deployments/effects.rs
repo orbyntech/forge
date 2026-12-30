@@ -70,8 +70,8 @@ impl RolloutEffects for ApiEffects {
 
         let mut out = TrafficSample::default();
 
-        for (_, sites) in state.telemetry.traffic(since.0) {
-            for site in sites {
+        for (_, report) in state.telemetry.traffic(since.0) {
+            for site in report.sites {
                 for u in site.upstreams.iter().filter(|u| wanted.contains(&u.address)) {
                     out.requests += u.requests;
                     out.errors += u.errors;

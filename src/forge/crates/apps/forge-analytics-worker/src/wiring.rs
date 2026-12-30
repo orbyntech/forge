@@ -19,6 +19,7 @@ use tokio::task::JoinHandle;
 use crate::analytics::Analytics;
 use crate::batcher::LogBatcher;
 use crate::control::{Control, ControlDeps};
+use crate::cost::Cost;
 use crate::embedded::{self, EngineConfig, ManagedEngine};
 use crate::ingest::{FREE_DISK_UNKNOWN, Ingest, IngestDeps};
 use crate::maps::Maps;
@@ -267,8 +268,24 @@ impl Worker {
         self.sql.export(q).await
     }
 
-    /// Answers one request.
+    /// Answers one request, and logs it when it was expensive.
     pub async fn handle(&self, req: Request, blob: Vec<u8>) -> Response {
+        let cost = Cost::of(&*self.clock, &req).await;
+        let r = self.answer(req, blob).await;
+
+        if let Some(cost) = cost {
+            cost.answered(&r).await;
+        }
+
+        r
+    }
+
+    /// Starts measuring work that is no request.
+    pub(crate) async fn cost(&self, kind: &'static str) -> Cost<'_> {
+        Cost::start(&*self.clock, kind).await
+    }
+
+    async fn answer(&self, req: Request, blob: Vec<u8>) -> Response {
         match req {
             Request::Hello { .. } => Err(WorkerError::Protocol { reason: "already authenticated".into() }),
             Request::Ping => Ok(Reply::Pong { pid: std::process::id() }),

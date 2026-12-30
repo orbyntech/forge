@@ -25,6 +25,7 @@ use tokio::sync::watch;
 
 use crate::analytics::Analytics;
 use crate::batcher::LogBatcher;
+use crate::cost::MemoryWatch;
 use crate::embedded::{ManagedEngine, ProcessUsage, cpu_cap, proc_usage};
 use crate::ingest::FREE_DISK_UNKNOWN;
 
@@ -423,8 +424,12 @@ fn cpu_rate(prev: Option<(Instant, u64)>, usage: Option<ProcessUsage>, now: Inst
 
 /// Background loop: samples usage and free disk until shutdown.
 pub async fn run(control: Arc<Control>, mut shutdown: watch::Receiver<bool>) {
+    let mut memory = MemoryWatch::default();
+
     loop {
         control.sample().await;
+        memory.sample().await;
+
         tokio::select! {
             () = tokio::time::sleep(SAMPLE_EVERY) => {}
             _ = shutdown.changed() => return,

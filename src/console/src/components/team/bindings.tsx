@@ -10,7 +10,7 @@ import { roleLabel, useScopes } from "./roles";
 /** Names the scope of a binding, such as `Platform` or `shop / production`. */
 export function useScopeLabel() {
   const scopes = useScopes();
-  return (b: RoleBinding) =>
+  return (b: Pick<RoleBinding, "scope">) =>
     b.scope.kind === "platform" ? "Platform" : (scopes.find((s) => s.value === `${b.scope.kind}:${b.scope.id}`)?.label ?? `${b.scope.kind} · ${short(b.scope.id)}`);
 }
 

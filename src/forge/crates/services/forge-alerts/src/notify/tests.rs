@@ -106,6 +106,10 @@ impl MailTransport for Mailer {
         }
     }
 
+    fn message_id(&self, delivery: DeliveryId) -> String {
+        format!("<{delivery}@forge.example.com>")
+    }
+
     async fn send(&self, mail: &OutboundMail) -> SendOutcome {
         self.seen.lock().unwrap().push(mail.clone());
         let mut a = self.answers.lock().unwrap();
@@ -167,11 +171,16 @@ impl NodeVolumes for Volumes {
 
 /// Allows `alert.view` to the users it holds, nobody else.
 #[derive(Debug, Default)]
-struct Access(Mutex<HashSet<UserId>>);
+struct Access(Mutex<HashSet<UserId>>, Mutex<Vec<EntityRef>>);
 
 impl Access {
     fn allow(&self, user: UserId) {
         self.0.lock().unwrap().insert(user);
+    }
+
+    /// What was asked about, in order.
+    fn asked(&self) -> Vec<EntityRef> {
+        self.1.lock().unwrap().clone()
     }
 }
 
@@ -179,6 +188,7 @@ impl Access {
 impl forge_core::ports::Authorizer for Access {
     async fn authorize(&self, request: &forge_core::AccessRequest) -> DomainResult<()> {
         let Principal::User(u) = &request.principal;
+        self.1.lock().unwrap().push(request.resource.clone());
 
         if request.action == forge_core::Action::AlertView && self.0.lock().unwrap().contains(u) {
             Ok(())
