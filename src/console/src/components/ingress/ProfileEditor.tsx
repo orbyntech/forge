@@ -40,9 +40,9 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+function Toggle({ checked, onChange, title, children }: { checked: boolean; onChange: (v: boolean) => void; title?: string; children: ReactNode }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-sm-dense">
+    <label className="inline-flex items-center gap-1.5 text-sm-dense" title={title}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}
     </label>
   );
@@ -355,7 +355,7 @@ export function ProfileEditor({ clusterId, data, live }: { clusterId: string; da
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             <Toggle checked={ingress.nginx.gzip} onChange={(v) => setNginx({ gzip: v })}>gzip</Toggle>
-            <Toggle checked={ingress.nginx.hsts} onChange={(v) => setNginx({ hsts: v })}>HSTS on HTTPS</Toggle>
+            <Toggle checked={ingress.nginx.hsts} onChange={(v) => setNginx({ hsts: v })} title="Each endpoint can change it. Existing endpoints keep what they have.">HSTS for new endpoints</Toggle>
             <Toggle checked={ingress.nginx.server_tokens} onChange={(v) => setNginx({ server_tokens: v })}>Show Nginx version</Toggle>
           </div>
           <details className="rounded-md border border-line">

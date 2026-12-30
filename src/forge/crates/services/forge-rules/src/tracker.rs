@@ -239,28 +239,38 @@ impl Tracker {
         }
     }
 
+    /// Since when a firing condition is over while the recovery hold still
+    /// runs; `None` when it is not firing or not over. It resolves
+    /// `recovery.hold_ms` after that, unless it comes back.
+    #[must_use]
+    pub fn recovering_since(&self, spec: &RuleSpec, now: i64) -> Option<i64> {
+        self.clear_since.filter(|_| matches!(self.phase, Phase::Firing { .. }) && self.is_over(spec, now))
+    }
+
     /// Whether a firing condition has recovered at `now`. Never on unknown
     /// evidence.
     fn recovered(&self, spec: &RuleSpec, now: i64) -> bool {
-        if !self.known(now) {
+        self.is_over(spec, now) && self.clear_since.is_some_and(|t| now - t >= spec.recovery.hold_ms)
+    }
+
+    /// Whether the evidence at `now` says that a firing condition is over,
+    /// however short that is so.
+    fn is_over(&self, spec: &RuleSpec, now: i64) -> bool {
+        if !self.known(now) || self.clear_since.is_none() {
             return false;
         }
 
-        let hold = spec.recovery.hold_ms;
-
         match (&spec.mode, &spec.recovery.condition) {
             // Window modes without their own recovery: the window no longer
-            // qualifies, held for the hold time with valid evidence.
+            // qualifies.
             (Mode::WindowAverage { window_ms, min_coverage_pct }, None) => match self.average(now, *window_ms) {
                 Some((avg, cov)) if cov * 100.0 >= f64::from(*min_coverage_pct) => {
-                    !spec.trigger.holds(&Value::Num(avg)) && self.clear_since.is_some_and(|t| now - t >= hold)
+                    !spec.trigger.holds(&Value::Num(avg))
                 }
                 _ => false,
             },
-            (Mode::AnyInWindow { .. } | Mode::Repeated { .. }, None) => {
-                !self.trigger_met(spec, now).0 && self.clear_since.is_some_and(|t| now - t >= hold)
-            }
-            _ => self.clear_since.is_some_and(|t| now - t >= hold),
+            (Mode::AnyInWindow { .. } | Mode::Repeated { .. }, None) => !self.trigger_met(spec, now).0,
+            _ => true,
         }
     }
 

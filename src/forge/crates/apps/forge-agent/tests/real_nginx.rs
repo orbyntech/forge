@@ -140,6 +140,13 @@ async fn an_edge_keeps_what_is_not_forges() {
     let s = run_op(&profile(json!({ "op": "status", "vips": [] }))).await.unwrap();
     assert_eq!((&s["outdated"], &s["other_sites"]), (&json!(false), &json!(["other.example.com"])), "{s}");
 
+    // The endpoint's own switch decides about HSTS, whatever the profile says.
+    site_action("apply", &site(json!({ "hsts": false }))).await.unwrap();
+    get("shop.example.com", "https://shop.example.com/", |got| {
+        got.is_some_and(|g| g.contains("from-the-app") && !g.contains("Strict-Transport-Security"))
+    });
+    site_action("apply", &site(json!({}))).await.unwrap();
+
     // A name Let's Encrypt refuses does not take the others down.
     let two = json!({ "domains": ["shop.example.com", "www.example.com"] });
     std::fs::write("/tmp/refuse", "www.example.com").unwrap();

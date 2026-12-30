@@ -107,6 +107,8 @@ ID                                    STATE     SEVERITY  TITLE         NODE    
 01a1daee-bf4d-75db-9c82-103e266e90d9  resolved  critical  Node offline  web-01  2026-11-14 16:40:42  yes
 ```
 
+`STATE` is `firing`, `resolved`, `ended`, or `recovering` for a firing alarm
+whose problem is over while the hold time of its rule runs.
 `NODE` is the node's display name or host name; `FIRED (UTC)` and
 `ACKNOWLEDGED` are formatted for the table. With `-o json` each alarm has
 the [REST alarm fields](/docs/reference/rest-api/#alerts) (`fired_at` and

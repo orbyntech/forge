@@ -139,6 +139,9 @@ pub struct NginxSettings {
     pub client_max_body_mb: u32,
     pub gzip: bool,
     pub server_tokens: bool,
+    /// Whether new endpoints of the cluster start with HSTS. Each endpoint's
+    /// own setting decides (D-357); agents before 0.1.14 also added the
+    /// header to endpoints without it.
     pub hsts: bool,
     /// Trust `X-Forwarded-For` / PROXY protocol from these CIDRs (an L4 balancer in front).
     pub real_ip_from: Vec<String>,

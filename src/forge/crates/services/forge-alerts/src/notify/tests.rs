@@ -106,6 +106,10 @@ impl MailTransport for Mailer {
         }
     }
 
+    fn message_id(&self, delivery: DeliveryId) -> String {
+        format!("<{delivery}@forge.example.com>")
+    }
+
     async fn send(&self, mail: &OutboundMail) -> SendOutcome {
         self.seen.lock().unwrap().push(mail.clone());
         let mut a = self.answers.lock().unwrap();

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use forge_core::ports::SiteRepository;
 use forge_core::tags::FactsRepository;
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::common::{ADMIN_EMAIL, Client, PASSWORD, start};
@@ -40,6 +40,54 @@ async fn a_new_endpoint_masks_secrets_in_its_log() {
     admin.put(&path, body(json!({ "access_log_query": "off" }))).await;
     let (_, site) = admin.put(&path, body(json!({}))).await;
     assert_eq!(logged(&site), "off");
+    h.app.stop().await;
+}
+
+/// The cluster says how a new endpoint starts; after that only the endpoint
+/// decides (D-357).
+#[tokio::test]
+async fn the_endpoint_decides_about_hsts() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    step_up(&mut admin).await;
+    let edge = add_node(&h, "edge-1").await;
+    let (_, c) = admin.post("/api/v1/clusters", json!({ "name": "lab" })).await;
+    let cid = c["id"].as_str().unwrap().to_owned();
+    let node = format!("/api/v1/servers/{}", edge.id);
+    admin.call(Method::PATCH, &node, Some(json!({ "cluster_id": cid }))).await;
+    let cluster = json!({ "kind": "cluster", "cluster_id": cid });
+    let profile = async |hsts: bool| {
+        let nginx = json!({ "hsts": hsts });
+        let p = json!({ "ingress": { "mode": "standalone", "edges": [{ "server_id": edge.id }], "nginx": nginx } });
+        let (s, b) = admin.put(&format!("/api/v1/clusters/{cid}/profile"), p).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    };
+    let body = |name: &str, extra: Value| {
+        let mut v = on_node(name, &edge, extra);
+        v["placement"] = cluster.clone();
+        v
+    };
+
+    // On is the default of the node command, so it is stored as nothing.
+    let hsts = |site: &Value| site["config"]["spec"].get("hsts").cloned().unwrap_or(json!(true));
+
+    profile(false).await;
+    let (s, site) = admin.post("/api/v1/sites", body("shop", json!({}))).await;
+    assert_eq!((s, hsts(&site)), (StatusCode::CREATED, json!(false)), "it starts as the cluster says: {site}");
+    let path = format!("/api/v1/sites/{}", site["id"].as_str().unwrap());
+
+    profile(true).await;
+    let (_, site) = admin.put(&path, body("shop", json!({}))).await;
+    assert_eq!(hsts(&site), json!(false), "the cluster does not change an existing endpoint");
+    let (_, site) = admin.put(&path, body("shop", json!({ "hsts": true }))).await;
+    assert_eq!(hsts(&site), json!(true));
+
+    let (_, site) = admin.post("/api/v1/sites", body("api", json!({ "hsts": false }))).await;
+    assert_eq!(hsts(&site), json!(false), "one that says so stays without: {site}");
+    let (_, site) = admin.post("/api/v1/sites", body("web", json!({}))).await;
+    assert_eq!(hsts(&site), json!(true));
+    let (_, site) = admin.post("/api/v1/sites", on_node("alone", &edge, json!({}))).await;
+    assert_eq!(hsts(&site), json!(true), "on without a cluster");
     h.app.stop().await;
 }
 

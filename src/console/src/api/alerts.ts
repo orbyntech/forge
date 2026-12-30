@@ -120,6 +120,8 @@ export interface Alarm {
   previous?: string;
   /** Present while the alarm fires and an active silence holds its notifications back. */
   silence?: SilenceMark;
+  /** Present while it still fires although the problem is over: the rule's recovery time runs (older servers send none). */
+  recovering?: { since: number; until: number };
 }
 
 /** Keeps the alarm as the server sent it, with a usable `silence` or none (older servers send none). */

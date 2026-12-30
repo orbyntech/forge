@@ -3,9 +3,14 @@
 use async_trait::async_trait;
 use forge_core::alerts::AlertStateRepository;
 use forge_core::*;
+use sqlx::any::AnyRow;
 
 use crate::row::*;
 use crate::{Store, db_err};
+
+fn tracker_row(r: &AnyRow) -> DomainResult<(String, i64, serde_json::Value)> {
+    Ok((text(r, "fingerprint")?, int(r, "rule_revision")?, json(r, "state")?))
+}
 
 #[async_trait]
 impl AlertStateRepository for Store {
@@ -14,7 +19,30 @@ impl AlertStateRepository for Store {
             .fetch_all(self.pool())
             .await
             .map_err(db_err)?;
-        rows.iter().map(|r| Ok((text(r, "fingerprint")?, int(r, "rule_revision")?, json(r, "state")?))).collect()
+        rows.iter().map(tracker_row).collect()
+    }
+
+    async fn trackers_of(&self, fingerprints: &[String]) -> DomainResult<Vec<(String, i64, serde_json::Value)>> {
+        let mut out = Vec::with_capacity(fingerprints.len());
+
+        for chunk in fingerprints.chunks(200) {
+            let marks: Vec<String> = (1..=chunk.len()).map(|i| format!("${i}")).collect();
+            let sql = format!(
+                "SELECT fingerprint, rule_revision, state FROM alert_trackers WHERE fingerprint IN ({})",
+                marks.join(", ")
+            );
+            let mut q = sqlx::query(&sql);
+
+            for fp in chunk {
+                q = q.bind(fp.clone());
+            }
+
+            for r in q.fetch_all(self.pool()).await.map_err(db_err)? {
+                out.push(tracker_row(&r)?);
+            }
+        }
+
+        Ok(out)
     }
 
     async fn save_trackers(

@@ -485,7 +485,7 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
           aria-pressed={hsts.on}
           disabled={hsts.disabled}
           title={hsts.hint ?? "Tell browsers to use HTTPS only (Strict-Transport-Security)"}
-          onClick={() => setF((c) => ({ ...c, spec: { ...c.spec, hsts: c.spec.hsts === false } }))}
+          onClick={() => setF((c) => ({ ...c, spec: { ...c.spec, hsts: !hsts.on } }))}
         >
           <Check className="i" />
           HSTS

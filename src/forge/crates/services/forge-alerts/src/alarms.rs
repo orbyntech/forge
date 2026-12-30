@@ -1,11 +1,15 @@
 //! Alarm handling by operators (#11, D-087): the alarm list, the timeline,
 //! acknowledgements and notes.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter, AlertRepository, MAX_NOTE};
-use forge_core::{AlarmId, Clock, DomainError, DomainResult, Principal};
+use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter, AlarmState, AlertRepository, AlertStateRepository, MAX_NOTE};
+use forge_core::{AlarmId, AlertRuleId, Clock, DomainError, DomainResult, Principal, Timestamp};
+use forge_rules::{RuleSpec, Tracker};
 use serde::Serialize;
+
+use crate::parse_spec;
 
 /// Operator events (acknowledgements and notes) one alarm may collect.
 pub const MAX_OPERATOR_EVENTS: usize = 500;
@@ -31,10 +35,20 @@ fn note_detail(note: &str) -> DomainResult<serde_json::Value> {
     serde_json::to_value(NoteDetail { note }).map_err(DomainError::internal)
 }
 
+/// A firing alarm whose problem is gone, but not for long enough yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Recovering {
+    /// When the problem was over.
+    pub since: Timestamp,
+    /// When the alarm resolves if the problem does not come back.
+    pub until: Timestamp,
+}
+
 /// Alarms as operators see and handle them.
 #[derive(Debug, Clone)]
 pub struct Alarms {
     pub alerts: Arc<dyn AlertRepository>,
+    pub state: Arc<dyn AlertStateRepository>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -47,6 +61,47 @@ impl Alarms {
     /// One alarm.
     pub async fn get(&self, id: AlarmId) -> DomainResult<Alarm> {
         self.alerts.get_alarm(id).await
+    }
+
+    /// Which of `alarms` are in the recovery time of their rule, in the same
+    /// order, as of the last evaluation.
+    pub async fn recovering(&self, alarms: &[Alarm]) -> DomainResult<Vec<Option<Recovering>>> {
+        let firing: Vec<String> =
+            alarms.iter().filter(|a| a.state == AlarmState::Firing).map(|a| a.fingerprint.clone()).collect();
+
+        if firing.is_empty() {
+            return Ok(vec![None; alarms.len()]);
+        }
+
+        let trackers: HashMap<String, (i64, Tracker)> = self
+            .state
+            .trackers_of(&firing)
+            .await?
+            .into_iter()
+            // Terminal rules keep something else there and never recover.
+            .filter_map(|(fp, rev, state)| Some((fp, (rev, serde_json::from_value(state).ok()?))))
+            .collect();
+
+        let rules: HashMap<AlertRuleId, (i64, RuleSpec)> = self
+            .alerts
+            .list_rules(None)
+            .await?
+            .into_iter()
+            .filter_map(|r| Some((r.id, (r.revision, parse_spec(&r.spec).ok()?))))
+            .collect();
+
+        let now = self.clock.now().0;
+
+        Ok(alarms
+            .iter()
+            .map(|a| {
+                let (tracked, tracker) = trackers.get(&a.fingerprint).filter(|_| a.state == AlarmState::Firing)?;
+                let (_, spec) = rules.get(&a.rule_id).filter(|(revision, _)| revision == tracked)?;
+                let since = tracker.recovering_since(spec, now)?;
+
+                Some(Recovering { since: Timestamp(since), until: Timestamp(since + spec.recovery.hold_ms) })
+            })
+            .collect())
     }
 
     /// An alarm's timeline.

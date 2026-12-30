@@ -9,6 +9,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use forge_alerts::alarms::Recovering;
 use forge_alerts::silence::SilenceMark;
 use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter};
 use forge_core::*;
@@ -77,6 +78,10 @@ pub struct AlarmView {
     /// Present while the alarm fires and an active silence covers it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub silence: Option<SilenceMark>,
+    /// Present while the alarm still fires although its problem is over: the
+    /// recovery time of its rule runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovering: Option<Recovering>,
 }
 
 /// An alarm, its silence and its timeline.
@@ -87,10 +92,17 @@ pub struct AlarmDetail {
     pub events: Vec<AlarmEvent>,
 }
 
-/// Adds to each alarm the silence that covers it now.
-async fn with_silences(state: &HealthArea, alarms: Vec<Alarm>) -> ApiResult<Vec<AlarmView>> {
+/// Adds to each alarm the silence that covers it now and its recovery time.
+async fn views(state: &HealthArea, alarms: Vec<Alarm>) -> ApiResult<Vec<AlarmView>> {
     let marks = state.notifier.silences.marks(&alarms).await?;
-    Ok(alarms.into_iter().zip(marks).map(|(alarm, silence)| AlarmView { alarm, silence }).collect())
+    let recovering = state.alarms.recovering(&alarms).await?;
+
+    Ok(alarms
+        .into_iter()
+        .zip(marks)
+        .zip(recovering)
+        .map(|((alarm, silence), recovering)| AlarmView { alarm, silence, recovering })
+        .collect())
 }
 
 /// Drops alarms on resources the caller cannot `view`.
@@ -145,7 +157,7 @@ pub async fn list_alarms(
 
     out.truncate(limit as usize);
 
-    Ok(Json(with_silences(&state, out).await?))
+    Ok(Json(views(&state, out).await?))
 }
 
 /// An alarm the caller may see: `alert.view` on its workspace and `view` on
@@ -170,7 +182,7 @@ pub async fn get_alarm(
 ) -> ApiResult<Json<AlarmDetail>> {
     let a = alarm_for(&state, &caller, id, Action::AlertView).await?;
     let events = state.alarms.events(id).await?;
-    let alarm = with_silences(&state, vec![a]).await?.pop().ok_or_else(|| ApiError::not_found("alarm not found"))?;
+    let alarm = views(&state, vec![a]).await?.pop().ok_or_else(|| ApiError::not_found("alarm not found"))?;
 
     Ok(Json(AlarmDetail { alarm, events }))
 }

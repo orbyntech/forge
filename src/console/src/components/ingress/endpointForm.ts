@@ -61,7 +61,6 @@ export const blankSpec = (): SiteSpec => ({
   tls: "off",
   acme_email: "",
   force_https: true,
-  hsts: true,
   websockets: true,
   max_body_mb: 25,
   rate_limit: 0,
@@ -73,18 +72,15 @@ export const blankSpec = (): SiteSpec => ({
 /**
  * The HSTS switch of a route. `Strict-Transport-Security` is sent only on the
  * HTTPS server, so without TLS the switch shows off and is disabled; the
- * stored choice is kept for when TLS is turned back on. A cluster whose ingress
- * settings turn HSTS on sends it for every endpoint (`cluster`).
+ * stored choice is kept for when TLS is turned back on. A new route has made no
+ * choice yet and starts with the cluster's setting (`cluster`).
  */
-export const hstsSwitch = (spec: Pick<SiteSpec, "tls" | "hsts">, cluster = false): { on: boolean; disabled: boolean; hint?: string } => {
-  if (spec.tls === "off") return { on: false, disabled: true, hint: "Needs TLS: browsers ignore HSTS over plain HTTP." };
-  if (cluster) return { on: true, disabled: true, hint: "On for every endpoint of this cluster: change it under Ingress → Settings." };
-  return { on: spec.hsts !== false, disabled: false };
-};
+export const hstsSwitch = (spec: Pick<SiteSpec, "tls" | "hsts">, cluster = true): { on: boolean; disabled: boolean; hint?: string } =>
+  spec.tls === "off" ? { on: false, disabled: true, hint: "Needs TLS: browsers ignore HSTS over plain HTTP." } : { on: spec.hsts ?? cluster, disabled: false };
 
-/** Whether the cluster an endpoint is placed on turns HSTS on for all of them. */
+/** Whether new endpoints of this placement start with HSTS. */
 export const useClusterHsts = (placement: Placement): boolean =>
-  !!useClusterProfile(placement.kind === "cluster" ? placement.cluster_id : undefined).data?.profile?.ingress?.nginx?.hsts;
+  useClusterProfile(placement.kind === "cluster" ? placement.cluster_id : undefined).data?.profile?.ingress?.nginx?.hsts ?? true;
 
 export const blankDns = (): DnsCfg => ({
   server_id: "",

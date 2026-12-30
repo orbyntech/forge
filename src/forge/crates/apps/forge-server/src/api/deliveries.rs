@@ -18,6 +18,9 @@ pub struct DeliveryView {
     #[serde(flatten)]
     pub delivery: Delivery,
     pub attempts: Vec<DeliveryAttempt>,
+    /// The `Message-ID` of an email.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -126,6 +129,7 @@ pub async fn get_delivery(
     }
 
     let ws = delivery.workspace_id;
+    let message_id = state.notifier.message_id(&delivery).await?;
 
-    Ok(Json(DeliveryView { delivery: shown(&caller, ws, vec![delivery]).await.remove(0), attempts }))
+    Ok(Json(DeliveryView { delivery: shown(&caller, ws, vec![delivery]).await.remove(0), attempts, message_id }))
 }

@@ -352,7 +352,9 @@ pub async fn test_channel(
     });
     caller.audit(AUDIT_CHANNEL_TEST, &EntityRef::workspace(ws), Some(ws), details).await;
 
-    Ok(Json(DeliveryView { delivery: shown(&caller, ws, vec![delivery]).await.remove(0), attempts }))
+    let message_id = state.notifier.message_id(&delivery).await?;
+
+    Ok(Json(DeliveryView { delivery: shown(&caller, ws, vec![delivery]).await.remove(0), attempts, message_id }))
 }
 
 // ---- policies --------------------------------------------------------------
