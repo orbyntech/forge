@@ -287,6 +287,8 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 /* ---------- Seq-style log view ---------- */
 .seq-top { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; }
 .seq-q { min-width: 0; position: relative; }
+/* The bar stacks its rows, so the search box's flex basis would become its height. */
+.seq-top > .fsearch { flex: none; }
 .qbox { display: flex; align-items: flex-start; gap: 7px; border: 1px solid var(--color-line); border-radius: 10px; padding: 5px 5px 5px 11px; color: var(--color-faint); background: var(--color-panel-2); transition: border-color .12s, box-shadow .12s, background .12s; }
 .qbox:hover { border-color: var(--color-line-strong); }
 .qbox:focus-within { border-color: var(--color-accent); box-shadow: var(--f-ring); background: var(--color-panel); }
