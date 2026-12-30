@@ -35,6 +35,7 @@ forge-nodes.workspace = true
 forge-catalog = { workspace = true, features = ["yaml", "schema"] }
 forge-activity.workspace = true
 forge-command-log.workspace = true
+forge-datastore.workspace = true
 forge-alerts.workspace = true
 forge-rules.workspace = true
 forge-secrets.workspace = true

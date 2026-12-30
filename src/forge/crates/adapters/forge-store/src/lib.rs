@@ -19,6 +19,7 @@ mod cluster_profiles;
 mod clusters;
 mod command_log;
 mod connectors;
+mod datastore;
 mod deploy;
 mod deploy_feed;
 mod docker;

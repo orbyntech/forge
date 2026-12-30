@@ -21,6 +21,7 @@ pub mod client_address;
 pub mod clock;
 pub mod command_log;
 pub mod csv;
+pub mod datastore;
 pub mod deploy;
 pub mod deploy_feed;
 mod entity_refs;

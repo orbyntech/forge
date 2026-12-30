@@ -2444,6 +2444,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-datastore"
+version = "0.1.13"
+dependencies = [
+ "async-trait",
+ "forge-core",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-deploy-log"
 version = "0.1.13"
 dependencies = [
@@ -2808,6 +2820,7 @@ dependencies = [
  "forge-catalog",
  "forge-command-log",
  "forge-core",
+ "forge-datastore",
  "forge-deploy-log",
  "forge-docker",
  "forge-file-gateway",

@@ -18,5 +18,5 @@ mod sources;
 pub use describe::describes;
 pub use directory::Directory;
 pub use exits::ContainerExit;
-pub use feed::{ActivityFeed, NodeChange};
+pub use feed::{ActivityFeed, KEEP_DAYS, NodeChange};
 pub use sources::Sources;

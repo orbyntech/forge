@@ -41,6 +41,9 @@ pub struct NotifyConfig {
     pub test_cooldown: Duration,
 }
 
+/// How many days final deliveries are kept.
+pub const KEEP_DAYS: u32 = 30;
+
 impl Default for NotifyConfig {
     fn default() -> Self {
         Self {
@@ -51,7 +54,7 @@ impl Default for NotifyConfig {
             public_url: forge_core::public_address::PublicAddress::default(),
             batch: 50,
             concurrency: 4,
-            retention: Duration::from_secs(30 * 24 * 3600),
+            retention: Duration::from_secs(KEEP_DAYS as u64 * 24 * 3600),
             per_channel: 2,
             pause_after_timeouts: 2,
             channel_pause: Duration::from_secs(60),

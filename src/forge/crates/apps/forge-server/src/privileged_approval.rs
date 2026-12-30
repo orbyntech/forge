@@ -29,7 +29,7 @@ use crate::service_jobs::APP_ACTION_KIND;
 
 /// Settings key prefix: `service.privileged_approval.<service>.<node>` holds
 /// a [`Record`].
-const KEY_PREFIX: &str = "service.privileged_approval.";
+const KEY_PREFIX: &str = forge_core::datastore::PRIVILEGED_APPROVAL_PREFIX;
 
 fn key(service: ServiceId, server: ServerId) -> String {
     format!("{KEY_PREFIX}{service}.{server}")

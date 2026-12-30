@@ -136,6 +136,7 @@ up when it acts.
 | `analytics_query` | boolean | `analytics.query` on the workspace | **Settings → Analytics** (**Storage** and **Query Analytics**) |
 | `plugins` | boolean | `view` on the platform | **Plugins** |
 | `platform_settings` | boolean | `view` on the platform | **Settings**, **Secrets & registries** (**Registries** tab) |
+| `data_store` | boolean | a `platform_admin` role binding on the platform | **Settings → Data store** |
 
 "Wider" means the workspace or the platform. **Overview** and **Profile**
 have no flag: every signed-in user sees them. A sidebar item with several
@@ -148,7 +149,7 @@ besides **Overview**, the console opens it after sign-in.
  "sftp_access": true, "tunnels": true, "alerts_view": false, "alerts_manage": false,
  "notifications_manage": false, "audit_view": false, "audit_platform": false, "history_view": false, "recordings_view": false, "users_manage": false,
  "access_manage": false, "vault": false, "forge_updates": false, "analytics_configure": false,
- "analytics_query": false, "plugins": false, "platform_settings": false}
+ "analytics_query": false, "plugins": false, "platform_settings": false, "data_store": false}
 ```
 
 This example is an `operator` on one cluster.
@@ -1824,6 +1825,44 @@ curl -sS -X PUT https://<forge-host>/api/v1/server/system-email \
 ```json
 {"status":"ready","smtp_host":"smtp.example.com","smtp_port":587,"tls":"starttls","username":"forge","password_set":true,"from":"forge@example.com","subject_prefix":null}
 ```
+
+## Data store
+
+The main database, shown in the console under **Settings → Data store**. See
+[Check and clear the data store](/docs/guides/data-store/).
+
+Every request needs the `platform_admin` role on the platform; an access
+profile cannot grant it. Others get `403`.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/server/datastore` | Platform admin — the figures below, read at most every 30 seconds |
+| GET | `/server/datastore/history?what=&older_than_days=` | Platform admin — `{entries}`: how many entries clearing would delete now |
+| POST | `/server/datastore/clear` | Platform admin, MFA-verified session — `{what, older_than_days}` deletes old history → `{what, older_than_days, removed, more}`. One request deletes at most 50,000 entries; `more` says that some are left. Audited as `server.datastore.clear` with the same fields (refusals as `denied`) |
+| POST | `/server/datastore/compact` | Same — gives the free room inside a SQLite file back to the disk → `{before_bytes, after_bytes}`. `409` on PostgreSQL and for more than 200 MiB of data. Audited as `server.datastore.compact` |
+
+`what` is `jobs`, `deployments`, `alarms`, `notifications`, `activity` or
+`health_history`. `older_than_days` is at least 1 for `activity` and
+`health_history`, 7 for the others, and at most 3650; anything else is `400`.
+Both `POST` requests answer `409` while another one runs.
+
+`GET /server/datastore` answers:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `engine` | `sqlite` or `postgres` | The database engine |
+| `version` | string | Its version |
+| `size_bytes` | integer | Size of the database, without the write-ahead log |
+| `free_bytes` | integer or `null` | Room inside the file that new data fills first; `null` on PostgreSQL |
+| `wal_bytes` | integer or `null` | Size of the write-ahead log; `null` on PostgreSQL |
+| `rows_estimated` | boolean | Whether the row counts are estimates (PostgreSQL) |
+| `can_compact` | boolean | Whether `/compact` accepts a database of this engine and size |
+| `read_at` | integer | When the figures were read, epoch ms |
+| `areas[].area` | string | A value of `what`, or `configuration`, `command_log` or `audit_log` |
+| `areas[].rows`, `areas[].bytes` | integer | Rows and size of its tables together, indexes included |
+| `areas[].keep_days` | integer or `null` | The age at which Forge deletes entries by itself; `null`: never |
+| `areas[].clear_min_days` | integer or `null` | The smallest `older_than_days`; `null`: it cannot be cleared |
+| `areas[].tables[]` | object | `{name, rows, bytes}`, the largest first |
 
 ## Analytics settings
 

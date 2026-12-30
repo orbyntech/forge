@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::common::*;
 
-const FIELDS: [&str; 28] = [
+const FIELDS: [&str; 29] = [
     "fleet_view",
     "services_view",
     "projects_view",
@@ -34,6 +34,7 @@ const FIELDS: [&str; 28] = [
     "analytics_query",
     "plugins",
     "platform_settings",
+    "data_store",
 ];
 
 /// The capabilities object with exactly `on` set to true.
