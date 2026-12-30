@@ -459,6 +459,7 @@ node.load.per_cpu           number  ratio                             servers   
 app.instance.state          state   active|inactive|failed|running|exited|completed  services  control_plane
 package.state               state   running|stopped|not-installed     installations  control_plane
 tls.cert.expires_in_days    number  days                              certificates   control_plane
+tls.cert.state              state   -                                 certificates   control_plane
 health.readiness.{check}    state   pending|passing|failing|disabled  services   probe
 health.readiness.http       state   (seen)                            services   probe
 ```
@@ -541,7 +542,7 @@ forge alerts create-rule --template <ID> [--node <NODE>]... [--service <SERVICE>
 | `--node <NODE>` | node id, hostname or name; repeatable | every node | no | Nodes a node template watches | `--node web-1 --node web-2` |
 | `--service <SERVICE>` | service id or name; repeatable | every service | no | Services a service template watches | `--service shop` |
 | `--package <PACKAGE>` | installation id or package name; repeatable | every installation | no | Installations a database template watches. A package name must match one installation; use the id when it is installed on several nodes | `--package postgresql` |
-| `--certificate <CERT>` | certificate id or name; repeatable | every certificate | no | Uploaded ingress certificates a certificate template watches | `--certificate www` |
+| `--certificate <CERT>` | certificate id or name, `<site>` or `<site>@<node>`; repeatable | every certificate | no | Ingress certificates a certificate template watches: an uploaded one, or that of a site with Let's Encrypt, on every edge or on one | `--certificate shop@lab-a` |
 | `--check <NAME>` | health check name | none | for `{check}` templates | Fills `{check}` in a service template's subject | `--check http` |
 | `--severity <SEVERITY>` | `info`, `warning`, `major` or `critical` | the template's | no | Override the severity | `--severity critical` |
 | `--name <NAME>` | text, 1–120 characters | the template's name | no | Override the rule name | `--name "Shop DB stopped"` |

@@ -155,7 +155,20 @@ The table output prints the site as a key/value list. With `-o json`:
 
 Shape from the server's schema; not captured on a live system. Per edge,
 `status` is `applied`, `removed`, `failed` or `pending`. `cert` appears only
-for Let's Encrypt sites, once Forge has checked the certificate.
+for Let's Encrypt sites, once Forge has checked the certificate. It has:
+
+| Field | Meaning |
+| --- | --- |
+| `days_left`, `not_after`, `expiry` | When the certificate ends: whole days left at the last check, epoch ms, and text in UTC |
+| `domains` | The names it covers |
+| `uncovered` | Names of the site it does not cover: HTTPS fails for them |
+| `missing` | `true` when the edge has none |
+| `checked_at`, `renewed_at` | When Forge last read it, and last renewed it (epoch ms) |
+| `renew_error` | Why the last renewal failed; it stays until one works |
+| `error` | Why the certificate could not be read |
+
+A field without a value is left out. `not_after`, `domains` and `uncovered`
+need an updated agent.
 
 With `--spec`:
 
@@ -256,7 +269,8 @@ forge sites update [OPTIONS] --file <FILE> <SITE>
 
 :::caution
 `update` replaces the whole spec. A field you leave out falls back to its
-default; it does not keep its current value. Start from the stored spec:
+default; it does not keep its current value (except `access_log_query`, which
+stays as it is). Start from the stored spec:
 
 ```sh
 forge sites get <site> --spec > site.json
@@ -595,7 +609,8 @@ workspace and `server.manage` on that edge, which must be one of the
 site's edges.
 
 The access log holds each request line, including the query string, unless
-the site sets [`access_log_query`](#site-spec) to `masked` or `off`.
+the site sets [`access_log_query`](#site-spec) to `masked` (the default for a
+new site) or `off`.
 
 Both files are rotated daily and kept for 14 days, by a rule Forge writes to
 `/etc/logrotate.d/forge-nginx` when it applies a site. You can change that
@@ -890,8 +905,10 @@ field schema and is checked by the server only.
 The spec covers the whole endpoint: its `placement`, the default rule's
 `kind`, path `rules`, `redirects`, `cache`, `gzip` and `access`, as in the
 [endpoint editor](/docs/guides/ingress/#edit-a-route). Unknown fields are
-refused. Edges whose agent is older than the server refuse the newer fields
-when you apply.
+refused. The fields `default_site`, `ignore_invalid_headers`, `headers`,
+`unavailable`, `maintenance`, `send_timeout_s`, `request_buffering` and a
+rule's `access`, `rate_limit` and `rate_burst` need an updated agent: `apply`
+answers `400` and names the node to update.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -910,19 +927,24 @@ when you apply.
 | `static_root` | object | none | With `kind: "static"`: `{"root": "/srv/…", "index": "index.html", "spa": false}`. `root` must be inside an approved file root on every edge |
 | `rules` | list of rules | `[]` | Up to 50 path rules, matched before `/` (see below). Rules with the same targets, standby, balance and weights share one Nginx upstream block |
 | `tls` | enum: `off`, `acme`, `uploaded` | `off` | `acme`: Let's Encrypt over HTTP-01 (needs Certbot on the edges). `uploaded`: the certificate in `cert_id` |
+| `default_site` | boolean | `false` | Also answer names no site serves, and the bare IP address. One site per edge and port (`409` otherwise). See [What Nginx answers for other names](/docs/guides/ingress/#what-nginx-answers-for-other-names) |
 | `acme_email` | string | `""` | Contact email for Let's Encrypt. Required with `tls: "acme"` |
 | `cert_id` | id | `""` | Uploaded certificate id. Required with `tls: "uploaded"`; it must cover every domain and must not have expired |
 | `force_https` | boolean | `true` | Redirect HTTP to HTTPS when TLS is on |
 | `hsts` | boolean | `true` | Send `Strict-Transport-Security` on HTTPS |
 | `websockets` | boolean | `true` | Pass WebSocket upgrades |
 | `max_body_mb` | integer, MB | `25` | Largest request body, `1` to `10240` |
+| `ignore_invalid_headers` | boolean | `true` | Drop request headers whose names have characters such as a dot. Set `false` for object storage |
+| `headers` | object | none | Security headers: `{"nosniff": true, "frame": "deny", "referrer": "same-origin", "csp": "default-src 'self'"}`, each optional. `frame`: `deny` or `same_origin`. `referrer`: `no-referrer`, `same-origin`, `strict-origin` or `strict-origin-when-cross-origin`. `csp`: one line, at most 4096 characters, without `"`, `\` and `$`. One that is set replaces the header the service sends |
+| `unavailable` | object | none | Page for `502`, `503` and `504` from Nginx: `{"title": "…", "message": "…"}` (at most 120 and 1000 characters) or `{"html": "…"}` (at most 64 KiB). `{}` is a plain default page. A client over its rate limit then gets `429` |
+| `maintenance` | boolean | `false` | Answer every request with `503` and the `unavailable` page. Certificates still renew |
 | `rate_limit` | integer, requests/s | `0` | Requests per second per client IP. `0` is unlimited |
 | `rate_burst` | integer, requests | `0` | Requests allowed above the rate, `0` to `100000`. `0` is twice the rate |
 | `cache` | object | none | Proxy cache: `{"key": "$scheme$request_method$host$request_uri", "extensions": [], "ttl_minutes": 60, "ignore_headers": false, "max_size_mb": 1024}` (TTL 1–525600, size 1–1048576) |
 | `gzip` | object | none | Compression: `{"level": 5, "types": ["text/css", …]}`, level 1–9, at most 50 MIME types |
 | `access` | object | none | `{"deny": [], "allow": [], "basic_auth": {"realm": "Restricted", "users": [{"user": "ops", "password": "…"}]}, "hotlink": {"referers": [], "extensions": ["jpg"]}}`. Addresses are IPs or CIDRs (500 in total). `private` in `allow` is replaced on save by the [private address ranges](/docs/guides/ingress/#serve-an-endpoint-only-inside-your-network). Send `{"user": "ops"}` without `password` to keep the stored password; Forge stores only a SHA-512 crypt hash and never returns it |
 | `redirects` | list | `[]` | Up to 100 `{"from": "www.example.com" or "/old", "to": "https://…", "code": 301, "keep_path": true}`. A domain `from` must be one of the site's domains |
-| `access_log_query` | enum: `full`, `masked`, `off` | `full` | What the site's own access log keeps of each request's query string. `full`: the whole request line. `masked`: the values of the first three occurrences (a fourth and later ones stay) of each of `access_token`, `token`, `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `password`, `key` and `id_token` (and the keys in `access_log_mask_keys`), matched without regard to case, becomes `***`. `off`: method, path and protocol only. The `Referer` header is logged as sent either way. The Forge traffic log never holds the URI. Takes effect on the next apply. Example: `"masked"` |
+| `access_log_query` | enum: `full`, `masked`, `off` | `masked` for a new site; `update` keeps the stored value. The stored spec leaves `full` out | What the site's own access log keeps of each request's query string. `full`: the whole request line. `masked`: the values of the first three occurrences (a fourth and later ones stay) of each of `access_token`, `token`, `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `password`, `key` and `id_token` (and the keys in `access_log_mask_keys`), matched without regard to case, becomes `***`. `off`: method, path and protocol only. The `Referer` header is logged as sent either way. The Forge traffic log never holds the URI. Takes effect on the next apply. Example: `"masked"` |
 | `access_log_mask_keys` | list of strings | `[]` | With `masked`, up to 20 more query keys to mask: letters, digits, `_`, `-` and `.`, at most 64 characters each. Example: `["session", "api_key"]` |
 | `custom` | string | `""` | The custom configuration file, included inside the `server` blocks; directives from the [allowlist](/docs/guides/ingress/#custom-configuration) only |
 | `cluster_id` | id | none | Older form of `placement` with `kind: "cluster"`, still read when `placement` is absent |
@@ -949,6 +971,9 @@ A path rule:
 | `targets`, `standby_targets`, `upstreams`, `standby`, `balance`, `weights` | as above | `[]` / `round_robin` | Where a `proxy` or `balancer` rule sends requests |
 | `websockets` | boolean | `true` | Pass WebSocket upgrades |
 | `proxy`, `redirect`, `static_root` | objects | as above | Per-rule options |
+| `access` | object | as the site | `{"allow": [], "deny": []}`: replaces the site's address lists for this path. Empty lists open it to everybody. Not for redirects |
+| `rate_limit` | integer, requests/s | as the site | Requests per second per client IP on this path. `0` is unlimited. Not for redirects |
+| `rate_burst` | integer, requests | `0` | As for the site; needs `rate_limit` |
 
 The `proxy` object:
 
@@ -957,8 +982,10 @@ The `proxy` object:
 | `preserve_host` | boolean | `true` | Send the client's `Host` upstream |
 | `strip_prefix` | boolean | `false` | Remove the matched prefix. Only on prefix rules ending in `/` |
 | `read_timeout_s` | integer, s | `300` | 1–3600 |
+| `send_timeout_s` | integer, s | `60` | 1–3600 |
 | `connect_timeout_s` | integer, s | `5` | 1–300 |
 | `buffering` | boolean | `true` | Turn off for streaming responses |
+| `request_buffering` | boolean | `true` | Nginx reads the whole request before it sends it on. Turn off for large uploads |
 
 The `dns` object:
 

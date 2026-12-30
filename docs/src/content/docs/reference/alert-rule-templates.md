@@ -136,16 +136,20 @@ database's own port yet; see the note under
 
 ## Certificate templates
 
-Scope `certificates`: uploaded ingress certificates. In the console:
-**Ingress** → **Certificates**, **Alert** on a certificate.
+Scope `certificates`: uploaded ingress certificates, and those of Let's
+Encrypt, one for each endpoint and edge. In the console: **Ingress** →
+**Certificates**, **Alert** on a certificate. The id of a Let's Encrypt
+certificate is `<site-id>@<node-id>`.
 
 | ID | Name | Severity | Subject | Trigger | Mode | Recovery |
 | --- | --- | --- | --- | --- | --- | --- |
 | `certificate-expires-14d` | Certificate expires within 14 days | warning | `tls.cert.expires_in_days` | `lt` `14` | immediate | trigger no longer holds, hold `0` |
 | `certificate-expires-3d` | Certificate expires within 3 days | critical | `tls.cert.expires_in_days` | `lt` `3` | immediate | trigger no longer holds, hold `0` |
+| `certificate-problem` | Certificate not renewed or incomplete | major | `tls.cert.state` | state in `renewal-failed`, `incomplete` | immediate | trigger no longer holds, hold `0` |
 
 Replacing the certificate with a renewed one resolves the alarm on the next
-pass.
+pass. Forge looks at Let's Encrypt certificates every 6 hours, and at each
+apply and renewal.
 
 ## Example
 

@@ -11,6 +11,37 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## An edge answers only for its own names
+
+When you apply an endpoint with an updated agent, Forge also closes connections
+for names that no endpoint serves, and for the bare IP address. See
+[What Nginx answers for other names](/docs/guides/ingress/#what-nginx-answers-for-other-names).
+
+- **Check what asks your edges by IP address**, such as a load balancer's health
+  check or a monitor. Have it send an endpoint's name, or turn on **Answer
+  unknown names** for the endpoint that should answer.
+- An edge where you set a `default_server` yourself does not change.
+- Forge's own check for DNS failover asks for a name of its own and keeps working.
+
+## A cluster's ingress settings stay inside Forge's endpoints
+
+The Nginx settings of a cluster's ingress profile used to apply to every site
+of the node. They now go into Forge's endpoints only.
+
+- **Update the agents on the edges, then apply each ingress profile once.**
+  Until then the old settings stay in force on the whole node.
+- Other sites on an edge lose the settings they got this way: HSTS, gzip,
+  timeouts, the body size limit (Nginx's own is 1 MB), trusted proxies and the
+  rate limit. Set what they need in their own files first.
+- **Worker connections** now take effect: Forge sets them in
+  `/etc/nginx/nginx.conf`.
+
+## New endpoints mask secrets in their access log
+
+An endpoint created without `access_log_query` now gets `masked`; it used to be
+`full`. Existing endpoints do not change, also when a script updates them
+without the field. To keep the whole URL, send `"access_log_query": "full"`.
+
 ## Alert emails have new subjects
 
 Alert emails now say what happened in plain words. The subject changed from
