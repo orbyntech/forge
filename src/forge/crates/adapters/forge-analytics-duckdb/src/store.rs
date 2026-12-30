@@ -34,6 +34,8 @@ const QUEUE: usize = 64;
 const JOB_EVERY: Duration = Duration::from_secs(3600);
 /// The first run after start-up.
 const JOB_FIRST: Duration = Duration::from_secs(60);
+/// A job that takes this long is logged.
+const SLOW_JOB_MS: u64 = 1_000;
 
 /// How to open the store.
 #[derive(Debug, Clone)]
@@ -247,6 +249,8 @@ impl DuckDb {
 
         if let Err(e) = &r {
             tracing::warn!(job = name, error = %e, "DuckDB analytics job failed");
+        } else if report.duration_ms >= SLOW_JOB_MS {
+            tracing::info!(job = name, ms = report.duration_ms, done = report.done, "slow DuckDB analytics job");
         }
 
         let mut reports = guard(&self.reports);

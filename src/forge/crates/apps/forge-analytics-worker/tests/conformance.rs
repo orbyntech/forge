@@ -230,6 +230,11 @@ async fn suite(store: Arc<dyn AnalyticsStore>) {
     let got: Vec<(i64, &str, u64)> = h.iter().map(|b| (b.t - T0, b.level.as_str(), b.count)).collect();
     assert_eq!(got, [(0, "Error", 1), (0, "Information", 2), (0, "Warning", 1), (MIN, "Information", 1)]);
 
+    // Without a window it counts what the list shows.
+    let shown = store.query_logs(&base(&f)).await.unwrap().len() as u64;
+    let days = store.log_histogram(&base(&f), 24 * 60 * MIN).await.unwrap();
+    assert_eq!(days.iter().map(|b| b.count).sum::<u64>(), shown);
+
     // Node history, one row per minute.
     store.write_node_minutes(&[minute(f.node, T0, 10.0), minute(f.node, T0 + MIN, 30.0)]).await.unwrap();
     let pts = store.node_series(f.node, Timestamp(T0), Timestamp(T0 + 10 * MIN), Resolution::Minute).await.unwrap();

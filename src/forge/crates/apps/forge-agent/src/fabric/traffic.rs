@@ -116,9 +116,11 @@ mod tests {
     #[test]
     fn a_log_that_cannot_be_read_is_reported() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("file");
-        std::fs::write(&file, "x").unwrap();
-        let e = read_at(&file.join("traffic.log")).unwrap_err().to_string();
+
+        // A folder in its place cannot be read as a file on any system.
+        let log = dir.path().join("traffic.log");
+        std::fs::create_dir(&log).unwrap();
+        let e = read_at(&log).unwrap_err().to_string();
         assert!(e.contains("traffic.log"), "{e}");
     }
 }

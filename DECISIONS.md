@@ -2503,3 +2503,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** **Settings → Data store** shows the engine, its size and the tables by area. Clearing takes a kind of history and an age, never a table or SQL. It keeps what is still referred to: last jobs, the job behind a privileged approval, the current release's deployment, alarms with unsent messages. The audit log, the terminal command log and configuration have no clear action in any API. All of it, reading included, takes the platform administrator role itself; an access profile cannot grant it. A running Forge compacts at most 200 MiB; `forge-server db compact` does the rest offline.
 **Why.** Jobs, deployments and alarms were kept for ever. Reconciling runs as the principal of a resource's last job, so deleting by age alone would stop it.
 **Notes.** `VACUUM` took 1.7 s for 100 MB and 12 s for 500 MB; writers give up after 5 s.
+
+## D-359 Expensive analytics work is logged, and the server has a soft memory limit
+
+**Status.** In force. Extends D-140 and D-141.
+**Decision.** The worker logs a request or export that takes 1 s or during which its memory grows by 64 MiB, a DuckDB job that takes 1 s, and a jump of 64 MiB between two usage samples. The lines name the kind of work and figures, never search text, SQL or an engine's message. The installer's unit has `MemoryHigh=75%`, which slows and never kills.
+**Why.** A memory burst on a server could not be explained afterwards. The unit had no limit at all.
+**Notes.** The limit is a share because the embedded engine runs in the same unit with a budget of its own. `rows` are those found; DuckDB does not tell how many it read. Existing units change only when the installer runs again.

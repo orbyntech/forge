@@ -997,6 +997,9 @@ for every format's answer.
    `source` is `ingest`, `container`, `journal`, `file`, `syslog` or `gelf`.
    `node` takes comma-separated node ids. Container lines, syslog and GELF
    messages that belong to no service need `view` on their node.
+
+   **Reset** beside the filters clears all of it: the time range, the services,
+   these filters, the levels and the search. It also stops **Live**.
 4. Select levels above the chart to show only those levels. Each shows how
    many events it has in the chosen time. An application can also have
    [levels of its own](#levels-of-your-own).
@@ -1060,8 +1063,9 @@ like the search box, `--source container` shows container output, and
 `-o json` gives every field of each event. With no matching events the
 table prints `no rows`.
 
-The histogram above the stream counts events per level over the window
-(the last 24 hours by default). Select the number of events to hide or show it; the
+The histogram above the stream counts the events per level that the filters
+and the time range select, the same events as in the list. With **All** it
+starts on the day of the first one. Select the number of events to hide or show it; the
 browser remembers your choice.
 
 ### Search the logs
