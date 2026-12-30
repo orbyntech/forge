@@ -109,7 +109,7 @@ fn nginx_global_render_and_filters() {
     };
     n.validate().unwrap();
     let c = n.render();
-    assert!(c.contains("set_real_ip_from 10.0.0.0/8;") && c.contains("rate=20r/s") && c.contains("forge_json"));
+    assert!(c.contains("rate=20r/s") && !c.contains("access_log") && !c.contains("set_real_ip_from"), "{c}");
     n.custom = "load_module x.so;".into();
     assert!(n.validate().is_err());
     n.custom = String::new();

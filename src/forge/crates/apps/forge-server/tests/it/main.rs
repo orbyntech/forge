@@ -57,6 +57,7 @@ mod device_login;
 mod docker_resources;
 mod edge_security;
 mod elevated_tokens;
+mod endpoint_options;
 mod endpoints;
 mod enroll_limit;
 mod environments;

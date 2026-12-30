@@ -8,7 +8,7 @@ mod reach;
 mod renewal;
 mod service;
 
+pub(crate) use apply::warnings_of;
 pub use edges::{edges_of, spec_of};
 pub use reach::{EdgeCheck, EdgeFinding, NotChecked};
-pub use renewal::{RENEW_AT_DAYS, due};
 pub use service::Sites;

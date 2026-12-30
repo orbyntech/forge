@@ -7,9 +7,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::certificates::WatchedCertificates;
 use forge_core::alerts::{AlertRule, RuleScope};
 use forge_core::model::AgentStatus;
-use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
+use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository};
 use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServerId, Timestamp, WorkspaceId};
 use serde::Serialize;
 
@@ -73,7 +74,7 @@ pub struct RuleCoverage {
     pub servers: Arc<dyn ServerRepository>,
     pub services: Arc<dyn ServiceRepository>,
     pub installations: Arc<dyn InstallationRepository>,
-    pub certificates: Arc<dyn CertificateRepository>,
+    pub certificates: WatchedCertificates,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -217,14 +218,10 @@ impl RuleCoverage {
                 .collect(),
             RuleScope::Certificates { .. } => self
                 .certificates
-                .list_certificates(Some(ws))
+                .list(Some(ws), self.clock.now())
                 .await?
                 .into_iter()
-                .map(|c| Target {
-                    resource: EntityRef::new(EntityKind::Certificate, c.id),
-                    name: c.name,
-                    server_id: None,
-                })
+                .map(|c| Target { resource: c.resource, name: c.name, server_id: c.server })
                 .collect(),
         })
     }

@@ -47,6 +47,10 @@ impl SiteSpec {
         for r in &self.rules {
             r.validate()?;
 
+            if let Some(a) = &r.access {
+                a.check_opens(&r.path, !self.access.allow.is_empty())?;
+            }
+
             if !paths.insert((r.match_kind as u8, r.path.as_str())) {
                 return Err(format!("two rules for `{}`", r.path));
             }
@@ -65,6 +69,11 @@ impl SiteSpec {
         }
 
         features::validate_features(self.cache.as_ref(), self.gzip.as_ref(), &self.access)?;
+        self.headers.validate()?;
+
+        if let Some(page) = &self.unavailable {
+            page.validate()?;
+        }
 
         if self.tls == Tls::Acme {
             if self.domains.iter().any(|d| d.starts_with("*.")) {

@@ -13,13 +13,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::certificates::WatchedCertificates;
 use crate::notify::target::{TargetRules, address_allowed, check_address};
 use crate::notify::{ChannelSecrets, Notifier, Outbound, ResourceNames, SendOutcome, Transport};
 use async_trait::async_trait;
 use forge_core::notifications::FailureClass;
-use forge_core::ports::{
-    CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository, VaultRepository,
-};
+use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository, VaultRepository};
 use forge_core::{ChannelId, DomainError, DomainResult, EntityKind, EntityRef, VaultItemId, WorkspaceId};
 use forge_secrets::Envelope;
 use tokio::sync::watch;
@@ -209,7 +208,7 @@ pub struct StoreNames {
     pub servers: Arc<dyn ServerRepository>,
     pub apps: Arc<dyn ServiceRepository>,
     pub packages: Arc<dyn InstallationRepository>,
-    pub certificates: Arc<dyn CertificateRepository>,
+    pub certificates: WatchedCertificates,
 }
 
 #[async_trait]
@@ -230,10 +229,7 @@ impl ResourceNames for StoreNames {
                 let i = self.packages.get_installation(resource.id.parse().ok()?).await.ok()??;
                 Some(i.package)
             }
-            EntityKind::Certificate => {
-                let c = self.certificates.get_certificate(resource.id.parse().ok()?).await.ok()??;
-                Some(c.name)
-            }
+            EntityKind::Certificate => self.certificates.name(&resource.id).await.ok()?,
             _ => None,
         }
     }

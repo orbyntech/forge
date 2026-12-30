@@ -141,6 +141,12 @@ pub enum FabricError {
     /// Only Let's Encrypt certificates are renewed here.
     #[error("only Let's Encrypt certificates are renewed by Forge")]
     NotAcme,
+    /// A new certificate for the site would lose names somebody else needs.
+    #[error(
+        "the certificate `{cert}` was made outside Forge and also covers {names}, which a new one would lose; add \
+         them to the endpoint, or renew it with certbot on the node for every name"
+    )]
+    WouldDropNames { cert: String, names: String },
     /// `nginx -t` failed after a renewal.
     #[error("nginx -t failed after renewal:\n{0}")]
     NginxTestAfterRenewal(Box<FabricError>),
@@ -266,6 +272,7 @@ impl From<FabricError> for AgentError {
             | F::HostsNotUtf8 { .. }
             | F::NoUploadedCertificate
             | F::NotAcme
+            | F::WouldDropNames { .. }
             | F::UnknownSiteAction { .. }
             | F::BadZone { .. }
             | F::BadNameServers
@@ -362,6 +369,7 @@ impl From<FabricError> for CommandError {
             | F::CertbotFailed(_)
             | F::NoUploadedCertificate
             | F::NotAcme
+            | F::WouldDropNames { .. }
             | F::NginxTestAfterRenewal(_)
             | F::UnknownSiteAction { .. }
             | F::BadZone { .. }

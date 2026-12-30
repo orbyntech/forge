@@ -2,6 +2,7 @@
 
 use forge_catalog::SiteSpec;
 use forge_catalog::ingress::Target;
+use forge_catalog::sites::QueryLogging;
 use forge_core::model::Site;
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,12 @@ pub struct SiteInput {
     #[serde(flatten)]
     #[schemars(with = "serde_json::Value")]
     pub spec: SiteSpec,
+    /// What the access log keeps of query strings (`full`, `masked` or
+    /// `off`). Left out, a new endpoint gets `masked` and an existing one
+    /// keeps what it has.
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub access_log_query: Option<QueryLogging>,
     /// Explicit edge nodes; ignored when `cluster_id` is set (the cluster's
     /// ingress profile decides).
     #[serde(default)]
@@ -91,11 +98,19 @@ pub(crate) struct StoredConfig<'a> {
     pub(crate) dns: Option<&'a DnsConfig>,
 }
 
+impl SiteInput {
+    /// Settles what the access log keeps of query strings: what the request
+    /// asks for, else what the endpoint `stored`, else secrets are masked.
+    pub(crate) fn settle_query_logging(&mut self, stored: Option<QueryLogging>) {
+        self.spec.access_log_query = self.access_log_query.or(stored).unwrap_or(QueryLogging::Masked);
+    }
+}
+
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
 /// the edges from the cluster profile, resolves typed targets and writes out
 /// `private` in the allow list.
 pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
-    input.spec.access.expand_private();
+    input.spec.expand_private();
 
     match input.placement.clone() {
         Some(Placement::Cluster { cluster_id }) => input.cluster_id = Some(cluster_id),
@@ -146,6 +161,11 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
 
 pub(crate) fn check(input: &SiteInput) -> ApiResult<()> {
     input.spec.validate().map_err(ApiError::bad_request)?;
+
+    // Endpoints saved before still apply, with a warning.
+    if let Some(e) = input.spec.unreachable_access_rule() {
+        return Err(ApiError::bad_request(format!("custom configuration, {e}")));
+    }
 
     if input.edges.is_empty() {
         return Err(ApiError::bad_request("choose the node that serves this endpoint (a node with Nginx installed)"));

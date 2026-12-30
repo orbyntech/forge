@@ -779,7 +779,7 @@ impl Services {
                 servers: Arc::new(store.clone()),
                 apps: Arc::new(store.clone()),
                 packages: Arc::new(store.clone()),
-                certificates: Arc::new(store.clone()),
+                certificates: crate::alert_evidence::certificates(&store),
             }),
             sources: forge_alerts::notify::background::Sources {
                 servers: Arc::new(store.clone()),
@@ -910,7 +910,7 @@ impl Services {
                 tenancy: Arc::new(platform.store.clone()),
                 servers: Arc::new(platform.store.clone()),
                 installations: Arc::new(platform.store.clone()),
-                certificates: Arc::new(platform.store.clone()),
+                certificates: crate::alert_evidence::certificates(&platform.store),
                 observations: Arc::new(platform.store.clone()),
                 resolver: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
@@ -921,7 +921,7 @@ impl Services {
                 servers: Arc::new(platform.store.clone()),
                 services: Arc::new(platform.store.clone()),
                 installations: Arc::new(platform.store.clone()),
-                certificates: Arc::new(platform.store.clone()),
+                certificates: crate::alert_evidence::certificates(&platform.store),
                 clock: platform.clock.clone(),
             },
             alarms: Arc::new(forge_alerts::alarms::Alarms {

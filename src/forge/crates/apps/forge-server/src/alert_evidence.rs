@@ -5,8 +5,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_alerts::alerting::ControlPlaneSource;
+use forge_alerts::certificates::WatchedCertificates;
 
 use crate::platform::Platform;
+
+/// The certificates alert rules can watch.
+pub(crate) fn certificates(store: &forge_store::Store) -> WatchedCertificates {
+    let store = Arc::new(store.clone());
+
+    WatchedCertificates { uploaded: store.clone(), sites: store.clone(), servers: store }
+}
 
 /// The evidence behind every subject, over this server's store.
 pub(crate) fn source(p: &Platform) -> ControlPlaneSource {
@@ -17,7 +25,7 @@ pub(crate) fn source(p: &Platform) -> ControlPlaneSource {
         services: store.clone(),
         installations: store.clone(),
         update_notices: store.clone(),
-        certificates: store.clone(),
+        certificates: certificates(&p.store),
         observations: store.clone(),
         tag_watch: Arc::new(crate::tag_watch::TagWatchEvidence { settings: store }),
         clock: p.clock.clone(),

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use forge_core::ports::{
     CertificateRepository, ClusterRepository, InstallationRepository, JobRepository, ProjectRepository,
-    ResourceResolver, ServerRepository, ServiceRepository, TenancyRepository,
+    ResourceResolver, ServerRepository, ServiceRepository, SiteRepository, TenancyRepository,
 };
 use forge_core::*;
 
@@ -88,6 +88,14 @@ impl Store {
                 let mut chain = vec![e.clone()];
                 chain.extend(self.server_chain(i.server_id).await?);
                 Ok(chain)
+            }
+            // Let's Encrypt: named by its endpoint and edge.
+            EntityKind::Certificate if e.id.contains('@') => {
+                let (site, _) = forge_core::ingress::parse_site_certificate_id(&e.id)
+                    .ok_or_else(|| DomainError::Invalid(format!("bad id in {e}")))?;
+                let site =
+                    self.get_site(site).await?.ok_or_else(|| DomainError::NotFound(format!("certificate {}", e.id)))?;
+                Ok(vec![e.clone(), EntityRef::new(EntityKind::Workspace, site.workspace_id)])
             }
             EntityKind::Certificate => {
                 let c = self
