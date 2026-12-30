@@ -299,6 +299,8 @@ ExecStart=/opt/forge/forge-server --config /etc/forge/forge.toml serve
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
+Environment=MALLOC_ARENA_MAX=2
+MemoryHigh=75%
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
@@ -309,6 +311,23 @@ ReadWritePaths=/var/lib/forge /opt/forge
 [Install]
 WantedBy=multi-user.target
 ```
+
+`MemoryHigh=75%` keeps Forge and its analytics worker from taking all the
+memory of the machine. Above three quarters of it, Linux takes back Forge's
+file cache first and then slows Forge down; it stops nothing. The figure that
+`systemctl status` shows includes that file cache, so it is much higher than
+what the processes use.
+
+An update from the console or with `forge system apply` replaces the binaries
+and leaves the unit as it is. To add the limit there, or to choose another one:
+
+```sh
+sudo mkdir -p /etc/systemd/system/forge-server.service.d
+printf '[Service]\nMemoryHigh=75%%\n' | sudo tee /etc/systemd/system/forge-server.service.d/memory.conf
+sudo systemctl daemon-reload
+```
+
+It applies at once, without a restart. The installer keeps this file.
 
 ### The forge.toml it writes
 
