@@ -221,7 +221,9 @@ edge.
 7. Under **Site options**, set **compress**, **HSTS**, **Max request body**
    and **Rate limit per client IP** if you need them. **HSTS** needs TLS:
    with **Off (HTTP only)** it is off and disabled, and your choice comes
-   back when you turn TLS on.
+   back when you turn TLS on. When the cluster's ingress settings turn HSTS
+   on, every endpoint of the cluster sends it, and you cannot turn it off for
+   one of them.
 8. Select **Save & reload**. Forge saves the route and applies it to the
    controller's edges: Nginx checks the configuration with `nginx -t`, then
    reloads without dropping connections. If applying fails on an edge, the
@@ -272,6 +274,8 @@ site comes first.
   and Nginx then closes the connection.
 - **To answer them with an endpoint,** turn on **Answer unknown names** under
   **Domains** in the full editor (`default_site`). One endpoint per edge and port can have it.
+  On an edge with its own `default_server`, the apply fails and names the file
+  that has it.
 
 :::caution
 Monitors, load balancers and health checks that ask the edge by its IP address
@@ -743,6 +747,9 @@ page whose own URL holds a token leaks it through the next request's
 **Path only** when no query string may reach the log.
 :::
 
+On **Routes**, the label **full URLs in log** marks the endpoints whose log
+keeps whole URLs.
+
 The Forge traffic log (`/var/log/nginx/forge-traffic.log`) never holds the
 URI, whatever you choose.
 
@@ -803,6 +810,10 @@ Every edge also logs one short line per proxied request to
 `/var/log/nginx/forge-traffic.log`. The agent sums the last minute, so
 **Routes**, **Upstreams**, **Health** and the controllers rail show
 throughput. `GET /api/v1/traffic?cluster_id=` returns the same figures.
+Most systems let only `root` read Nginx's logs, so the agent's root helper reads
+this one file and returns the sums, never a line of it. An edge that cannot
+read it shows as **does not report its traffic** under **Requests / s**, with
+the reason in its tooltip.
 
 To check an endpoint before saving, send its body to
 `POST /api/v1/sites/preview`. It returns the main configuration, the custom
@@ -837,6 +848,8 @@ See the [REST API reference](/docs/reference/rest-api/#ingress-sites-and-dns).
 | An `allow` line in the custom configuration is refused: it can never have an effect | **Allow only** is checked first | Add the address to **Allow only** |
 | Route shows **renewal failing** | Let's Encrypt cannot reach the challenge, or Certbot is missing | Point the domain at the edges, install **Certbot**, **Renew certificate now** |
 | `403` on an internal endpoint from your own node | The node reaches the edge from an address outside **Allow only**, such as its public address | Read the client address in **Logs → Access log** and add it, or make the name resolve to the edge's private address |
+| Apply fails with "another site on this node already answers unknown names" | The named file has a `default_server` | Turn off **Answer unknown names**, or remove `default_server` from that file |
+| Endless redirects, or the wrong site, behind a **Service** target | The target uses a port the service does not publish, and something else on the node answers there | Use the published port. The editor shows it next to the target |
 | `502` from the edge | The edge cannot reach the upstream | Check the cluster network and the service's port |
 | **Logs** shows the file is missing | The route was not applied on that edge since its agent was updated | Apply the endpoint again |
 | An edge is taken out of DNS | Three failed health checks in a row | Check the agent and Nginx on that edge |

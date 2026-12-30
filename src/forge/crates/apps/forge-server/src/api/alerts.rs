@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use forge_alerts::coverage::Coverage;
 use forge_alerts::rules::RuleDraft;
 use forge_alerts::silence::SilenceMark;
-use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter, AlertRule, RuleScope, Severity};
+use forge_core::alerts::{Alarm, AlarmEvent, AlarmFilter, AlertRule, RuleScope, Severity, seen_through};
 use forge_core::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -351,28 +351,9 @@ async fn with_silences(state: &HealthArea, alarms: Vec<Alarm>) -> ApiResult<Vec<
     Ok(alarms.into_iter().zip(marks).map(|(alarm, silence)| AlarmView { alarm, silence }).collect())
 }
 
-/// What `view` is checked on for an alarm's resource. Installations and
-/// ingress certificates are no Cedar entities (D-118): an installation's
-/// alarm is visible to whoever may view its node, a certificate's to whoever
-/// may view its workspace (as the certificate list is).
-fn view_target(a: &Alarm) -> EntityRef {
-    seen_through(&a.resource, a.server, a.workspace_id)
-}
-
-/// See [`view_target`].
-fn seen_through(resource: &EntityRef, server: Option<ServerId>, ws: WorkspaceId) -> EntityRef {
-    match resource.kind {
-        EntityKind::Installation => {
-            server.map_or_else(|| EntityRef::workspace(ws), |s| EntityRef::new(EntityKind::Server, s))
-        }
-        EntityKind::Certificate => EntityRef::workspace(ws),
-        _ => resource.clone(),
-    }
-}
-
 /// Drops alarms on resources the caller cannot `view`.
 async fn visible(caller: &Caller, alarms: Vec<Alarm>) -> Vec<Alarm> {
-    let refs = alarms.iter().map(view_target).collect();
+    let refs = alarms.iter().map(Alarm::seen_through).collect();
     let ok = caller.can_many(Action::View, refs).await;
 
     alarms.into_iter().zip(ok).filter(|(_, ok)| *ok).map(|(a, _)| a).collect()
@@ -429,7 +410,7 @@ pub async fn list_alarms(
 /// its resource. Hidden ones answer `404` (no existence leak).
 async fn alarm_for(state: &HealthArea, caller: &Caller, id: AlarmId, action: Action) -> ApiResult<Alarm> {
     let a = state.alarms.get(id).await.map_err(|_| ApiError::not_found("alarm not found"))?;
-    let ok = caller.can_many(Action::View, vec![view_target(&a)]).await;
+    let ok = caller.can_many(Action::View, vec![a.seen_through()]).await;
     if !ok.first().copied().unwrap_or(false) {
         return Err(ApiError::not_found("alarm not found"));
     }

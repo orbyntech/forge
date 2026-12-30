@@ -24,7 +24,7 @@ import {
 } from "../ui";
 import { CertProblems } from "./CertProblems";
 import { PemField } from "./Certificates";
-import type { EndpointForm } from "./endpointForm";
+import { type EndpointForm, hstsSwitch, useClusterHsts } from "./endpointForm";
 import { Check, SectionHead } from "./EndpointParts";
 import { CERT_SOON_DAYS, certState } from "../../lib/certificates";
 import { shortId } from "../../lib/shortId";
@@ -45,6 +45,7 @@ export function SslSection({
 }) {
   const toast = useToast();
   const s = f.spec;
+  const hsts = hstsSwitch(s, useClusterHsts(f.placement));
   const certs = useCertificates();
   const nodes = useServers().data ?? [];
   const renew = useRenewSite();
@@ -157,9 +158,10 @@ export function SslSection({
               Force HTTPS
             </Check>
             <Check
-              checked={s.hsts ?? true}
-              onChange={(hsts) => setSpec({ hsts })}
-              hint="Browsers remember to use HTTPS only (Strict-Transport-Security)."
+              checked={hsts.on}
+              disabled={hsts.disabled}
+              onChange={(v) => setSpec({ hsts: v })}
+              hint={hsts.hint ?? "Browsers remember to use HTTPS only (Strict-Transport-Security)."}
             >
               HSTS
             </Check>

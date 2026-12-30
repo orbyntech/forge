@@ -608,14 +608,21 @@ pub struct DeliveryQuery {
 
 /// Drops deliveries of alarms on resources the caller cannot `view`. Test
 /// messages name no resource and stay.
-pub(super) async fn visible(caller: &Caller, deliveries: Vec<Delivery>) -> Vec<Delivery> {
-    let (with, mut out): (Vec<Delivery>, Vec<Delivery>) = deliveries.into_iter().partition(|d| d.resource.is_some());
-    let refs: Vec<EntityRef> = with.iter().filter_map(|d| d.resource.clone()).collect();
-    let ok = caller.can_many(Action::View, refs).await;
-    out.extend(with.into_iter().zip(ok).filter(|(_, ok)| *ok).map(|(d, _)| d));
-    out.sort_by_key(|d| std::cmp::Reverse((d.created_at, d.id)));
+pub(super) async fn visible(
+    state: &HealthArea,
+    caller: &Caller,
+    deliveries: Vec<Delivery>,
+) -> ApiResult<Vec<Delivery>> {
+    let targets = state.notifier.people.deliveries_seen_through(&deliveries).await?;
+    let allowed = caller.can_many(Action::View, targets.iter().flatten().cloned().collect()).await;
+    let mut allowed = allowed.into_iter();
 
-    out
+    Ok(deliveries
+        .into_iter()
+        .zip(targets)
+        .filter(|(_, target)| target.is_none() || allowed.next() == Some(true))
+        .map(|(d, _)| d)
+        .collect())
 }
 
 /// Hides the addresses of deliveries to people from callers who do not
@@ -653,7 +660,7 @@ pub async fn list_deliveries(
         let page = state.notifier.deliveries(&filter, limit).await?;
         let full = page.len() == limit as usize;
         filter.before = page.last().map(|d| (d.created_at, d.id));
-        out.extend(visible(&caller, page).await);
+        out.extend(visible(&state, &caller, page).await?);
 
         if out.len() >= limit as usize || !full {
             break;
@@ -678,7 +685,7 @@ pub async fn get_delivery(
     let (delivery, attempts) = state.notifier.delivery(id).await.map_err(|e| or_not_found(e, MISSING))?;
     authorize_found(&caller, Action::AlertView, delivery.workspace_id, MISSING).await?;
 
-    if visible(&caller, vec![delivery.clone()]).await.is_empty() {
+    if visible(&state, &caller, vec![delivery.clone()]).await?.is_empty() {
         return Err(ApiError::not_found(MISSING));
     }
 

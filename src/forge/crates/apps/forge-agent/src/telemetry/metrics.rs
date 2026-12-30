@@ -20,6 +20,8 @@ pub struct Sampler {
     last_top: Option<Instant>,
     /// Whether the top-process list is attached at all.
     top: bool,
+    /// Why the edge's traffic could not be read last time; empty when it was.
+    traffic_error: String,
 }
 
 /// What is measured over the time between two heartbeats.
@@ -61,6 +63,7 @@ impl Sampler {
             rates: None,
             last_top: None,
             top: true,
+            traffic_error: String::new(),
         }
     }
 
@@ -141,6 +144,8 @@ impl Sampler {
             mem_used = l.total_memory.saturating_sub(l.free_memory);
         }
 
+        let traffic = self.route_traffic().await;
+
         NodeMetrics {
             cpu_percent: rates.cpu_percent,
             mem_total_bytes: mem_total,
@@ -155,7 +160,8 @@ impl Sampler {
             host_uptime_secs: System::uptime(),
             cpu_count: u32::try_from(self.sys.cpus().len()).unwrap_or(u32::MAX),
             volumes,
-            traffic: route_traffic(),
+            traffic,
+            traffic_error: self.traffic_error.clone(),
             top_processes: self.top_due().await,
             // Filled by the agent from the helper's container samples.
             containers: Vec::new(),
@@ -202,6 +208,23 @@ impl Sampler {
         r
     }
 
+    /// Edge nodes: the last minute of proxied traffic. Why it cannot be read
+    /// goes to Forge with the metrics, and to the log when it changes.
+    async fn route_traffic(&mut self) -> Vec<forge_proto::messages::SiteTraffic> {
+        let (sites, error) = match crate::fabric::traffic::last_minute().await {
+            Ok(t) => (on_the_wire(t), String::new()),
+            Err(e) => (Vec::new(), e.to_string()),
+        };
+
+        if !error.is_empty() && error != self.traffic_error {
+            tracing::warn!(%error, "could not read the traffic of this edge");
+        }
+
+        self.traffic_error = error;
+
+        sites
+    }
+
     /// The top processes when a minute has passed since the last list. The
     /// scan reads all of `/proc`, so it runs off the async threads.
     async fn top_due(&mut self) -> Vec<forge_proto::messages::TopProcess> {
@@ -236,8 +259,8 @@ fn is_hardware(name: &str) -> bool {
     cfg!(target_os = "linux") && std::path::Path::new("/sys/class/net").join(name).join("device").exists()
 }
 
-/// Edge nodes: the last minute of proxied traffic, for the console.
-fn route_traffic() -> Vec<forge_proto::messages::SiteTraffic> {
+/// The traffic of an edge as the heartbeat carries it.
+fn on_the_wire(traffic: crate::fabric::traffic::EdgeTraffic) -> Vec<forge_proto::messages::SiteTraffic> {
     // Whole bytes per second are plenty for a console figure.
     #[allow(
         clippy::cast_possible_truncation,
@@ -245,8 +268,8 @@ fn route_traffic() -> Vec<forge_proto::messages::SiteTraffic> {
         reason = "clamped to non-negative; whole bytes per second for display"
     )]
     let b = |x: f64| x.max(0.0).round() as u64;
-    crate::fabric::ingress::traffic_snapshot()
-        .unwrap_or_default()
+
+    traffic
         .into_iter()
         .take(500)
         .map(|(site, t)| forge_proto::messages::SiteTraffic {

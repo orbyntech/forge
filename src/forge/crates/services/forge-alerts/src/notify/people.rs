@@ -15,15 +15,15 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use forge_core::alerts::Alarm;
+use forge_core::alerts::{Alarm, seen_through};
 use forge_core::model::User;
 use forge_core::notifications::{
-    DeliveryRecipients, MAX_RESOLVED_RECIPIENTS, NotificationPolicy, RecipientSkip, SkippedRecipient,
+    Delivery, DeliveryRecipients, MAX_RESOLVED_RECIPIENTS, NotificationPolicy, RecipientSkip, SkippedRecipient,
 };
 use forge_core::ports::{Authorizer, ResourceResolver, RoleBindingRepository, UserRepository};
 use forge_core::{
     AccessRequest, Action, AuthzContext, DomainError, DomainResult, EntityKind, EntityRef, Principal, ResourceRef,
-    UserId, WorkspaceId,
+    ServerId, UserId, WorkspaceId,
 };
 
 /// The ports recipient resolution reads through.
@@ -92,6 +92,39 @@ impl People {
         Ok(out)
     }
 
+    /// What access to each delivery is checked on (see [`seen_through`]);
+    /// `None` for a test message, which names no resource.
+    pub async fn deliveries_seen_through(&self, deliveries: &[Delivery]) -> DomainResult<Vec<Option<EntityRef>>> {
+        // A delivery does not say on which node an installation is.
+        let installations: Vec<EntityRef> = deliveries
+            .iter()
+            .filter_map(|d| d.resource.clone())
+            .filter(|r| r.kind == EntityKind::Installation)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let mut nodes: HashMap<EntityRef, ServerId> = HashMap::new();
+
+        for resolved in self.resolver.resolve_many(&installations).await {
+            match resolved {
+                Ok(r) => {
+                    let node = r.ancestors.iter().find(|a| a.kind == EntityKind::Server);
+
+                    if let Some(id) = node.and_then(|n| n.id.parse().ok()) {
+                        nodes.insert(r.entity, id);
+                    }
+                }
+                Err(DomainError::NotFound(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+
+        Ok(deliveries
+            .iter()
+            .map(|d| d.resource.as_ref().map(|r| seen_through(r, nodes.get(r).copied(), d.workspace_id)))
+            .collect())
+    }
+
     /// The alarm's resource with its ancestors. A resource that is gone
     /// keeps its workspace as its only ancestor.
     async fn resource(&self, alarm: &Alarm) -> DomainResult<ResourceRef> {
@@ -131,15 +164,11 @@ impl People {
             self.users.get_users(&candidates).await?.into_iter().map(|u| (u.id, u)).collect();
         let asked: Vec<UserId> =
             candidates.iter().copied().filter(|id| users.get(id).is_some_and(|u| !u.disabled)).collect();
+        let target = alarm.seen_through();
         let requests: Vec<AccessRequest> = asked
             .iter()
             .map(|id| {
-                AccessRequest::new(
-                    Principal::User(*id),
-                    Action::AlertView,
-                    alarm.resource.clone(),
-                    AuthzContext::default(),
-                )
+                AccessRequest::new(Principal::User(*id), Action::AlertView, target.clone(), AuthzContext::default())
             })
             .collect();
         let allowed: HashSet<UserId> = asked

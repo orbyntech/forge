@@ -362,3 +362,46 @@ async fn policy_people_are_checked() {
     assert_eq!(e.n.policy(p.id).await.unwrap(), p, "round trip");
     assert!(matches!(e.n.delete_channel(mail.id).await, Err(DomainError::Conflict(_))));
 }
+
+/// Installations and certificates are no Cedar entities: asking about one
+/// refuses everybody, so the check goes to the node or the workspace (D-356).
+#[tokio::test]
+async fn people_are_checked_on_something_the_access_rules_know() {
+    let e = env().await;
+    let mail = e.mail_channel().await;
+    let user = e.person(Some("ann@example.com"), true, Role::Operator, None).await;
+    e.people_policy(&mail, vec![user], vec![]).await;
+    let node = ServerId::new();
+
+    e.fire_at(Severity::Major, EntityRef::new(EntityKind::Certificate, "site@edge")).await;
+    let mut package = e.fire_at(Severity::Major, EntityRef::new(EntityKind::Installation, "i-1")).await;
+    e.n.plan().await.unwrap();
+
+    let asked = e.access.asked();
+    assert_eq!(asked.len(), 2, "one check for each alarm");
+    assert!(asked.iter().all(|r| *r == EntityRef::workspace(e.ws)), "{asked:?}");
+    assert!(e.people().await.iter().all(|d| d.status == DeliveryStatus::Pending));
+
+    package.server = Some(node);
+    assert_eq!(package.seen_through(), EntityRef::server(node), "an installation is seen with its node");
+}
+
+#[tokio::test]
+async fn a_delivery_is_seen_like_its_alarm() {
+    let e = env().await;
+    let hook = e.webhook("ops", false).await;
+    e.policy(&[&hook]).await;
+    let node = EntityRef::server(ServerId::new());
+
+    e.fire_at(Severity::Major, EntityRef::new(EntityKind::Certificate, "site@edge")).await;
+    e.fire_at(Severity::Major, EntityRef::new(EntityKind::Installation, forge_core::InstallationId::new())).await;
+    e.fire_at(Severity::Major, node.clone()).await;
+    e.n.plan().await.unwrap();
+
+    let mut seen: Vec<EntityRef> =
+        e.n.people.deliveries_seen_through(&e.deliveries().await).await.unwrap().into_iter().flatten().collect();
+    seen.sort_by_key(ToString::to_string);
+    let mut want = vec![node, EntityRef::workspace(e.ws), EntityRef::workspace(e.ws)];
+    want.sort_by_key(ToString::to_string);
+    assert_eq!(seen, want, "a certificate, and an installation that is gone, belong to the workspace");
+}

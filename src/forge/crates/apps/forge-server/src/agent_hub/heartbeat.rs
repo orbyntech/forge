@@ -84,7 +84,8 @@ pub(super) async fn heartbeat(
     if let Some(m) = &hb.metrics {
         state.telemetry.record(server.id, forge_telemetry::metrics::Sample::from_wire(now, m));
         state.telemetry.set_volumes(server.id, forge_telemetry::metrics::volumes_from_wire(m));
-        state.telemetry.set_traffic(server.id, now.0, m.traffic.clone());
+        let (sites, error) = (m.traffic.clone(), m.traffic_error.chars().take(300).collect());
+        state.telemetry.set_traffic(server.id, forge_telemetry::metrics::EdgeReport { at: now.0, sites, error });
 
         // CPU, memory and root disk as observations for alert rules (#11, D-085
         // amendment). In the background: a heartbeat stays cheap, and a

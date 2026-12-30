@@ -11,6 +11,31 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Canary gates see the traffic of the edges
+
+On most systems the agent was not allowed to read the edges' traffic log. The
+gates of a canary (`max_error_rate`, `max_p95_ms`) then had no data, and the
+release went on with a warning. Once you update the agents on the edges, the
+gates work: a release that breaks them fails.
+
+- **Check the limits in your deployment files** before the next canary release.
+- **Ingress** shows requests per second again.
+
+## Stack deploys wait for one-off tasks
+
+A stack deploy used to succeed while a one-off task, such as a database
+migration, still ran. It now waits for the task to end and fails with it. A
+service with `restart: "no"` that never ends, publishes no ports and has no
+health check makes each deploy wait 9½ minutes: give it a health check, or
+`restart: unless-stopped`. See
+[Start the services](/docs/guides/compose-stacks/#5-start-the-services).
+
+## Other sites on an edge show the Nginx version again
+
+Since 0.1.13, a cluster's ingress settings no longer change sites that Forge
+does not manage. These sites then send Nginx's version in the `Server` header,
+unless their own configuration has `server_tokens off;`.
+
 ## An edge answers only for its own names
 
 When you apply an endpoint with an updated agent, Forge also closes connections

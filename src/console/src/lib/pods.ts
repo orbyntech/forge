@@ -72,6 +72,8 @@ function servingLook(i: ServiceInstance, live: LiveState, check: CheckStatus | u
       if (check === "unhealthy") return look("bad", "unhealthy", "It runs, but its health check fails");
       if (check === "degraded") return look("warn", "degraded", "It runs, but part of its health check fails");
       return look("ok", "running", check === "healthy" ? "It runs and its health check passes" : live.why);
+    case "completed":
+      return look("ok", "completed");
     case "changing":
       return { tone: "warn", busy: true, state: live.label, why: live.why };
     case "stopped":

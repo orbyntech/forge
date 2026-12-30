@@ -24,6 +24,8 @@ export interface TrafficReport {
   edges: Record<string, Flow & { sites: Record<string, Flow> }>;
   nodes: Record<string, NodeFlow>;
   unmatched: Record<string, NodeFlow>;
+  /** Edges that could not read their traffic, with the reason. */
+  unread: Record<string, string>;
 }
 
 /** Query keys of edge traffic. */
@@ -46,6 +48,7 @@ export const useTraffic = (clusterId?: string | null) =>
         edges: (ok && r.edges) || {},
         nodes: (ok && r.nodes) || {},
         unmatched: (ok && r.unmatched) || {},
+        unread: (ok && r.unread) || {},
       };
     },
     refetchInterval: 15_000,

@@ -125,6 +125,7 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
 
     match action {
         "apply" => {
+            check_default(spec).await?;
             let mut warnings = warnings(spec).await;
             std::fs::create_dir_all(format!("{ACME_ROOT}/.well-known/acme-challenge"))?;
             let custom = (spec.custom_path(), Some(spec.render_custom()));

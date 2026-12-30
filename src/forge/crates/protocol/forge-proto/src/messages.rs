@@ -520,6 +520,9 @@ pub struct NodeMetrics {
     /// [`MAX_CONTAINER_SAMPLES`]. Empty in the heartbeats in between.
     #[prost(message, repeated, tag = "16")]
     pub containers: Vec<ContainerSample>,
+    /// Edge nodes: why `traffic` could not be read; empty when it was.
+    #[prost(string, tag = "17")]
+    pub traffic_error: String,
 }
 
 /// One process in a node's per-minute top list.

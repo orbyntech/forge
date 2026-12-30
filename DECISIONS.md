@@ -2482,3 +2482,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** A cluster profile's Nginx settings go into the `server` blocks of Forge's endpoints, not to `http {}` level; only the custom block and `worker_connections` stay global. Names no endpoint serves get no answer, unless the node has its own `default_server` or an endpoint has `default_site`. New endpoints mask secrets in their access log; existing ones keep their setting. A certificate that misses a name or could not be renewed is shown and can raise an alarm, under the id `<site>@<edge>`.
 **Why.** Nodes also serve sites Forge does not manage, and applying a profile changed them. Nginx answers unknown names with whichever site comes first.
 **Notes.** Agents tell with the fact `site_options` that they read the new fields; an endpoint without them still applies on older agents.
+
+## D-356 A check asks about something the access rules know
+
+**Status.** In force. Extends D-117, D-118, D-353 and D-355.
+**Decision.** Access to an alarm, its deliveries, its emails and its live event is checked on `seen_through`: the node of an installation, the workspace of a certificate, otherwise the resource itself. The helper answers one more unsigned request, `edge_traffic`: sums of the last minute from the fixed traffic log. A stack deploy waits for its one-off tasks to end, for a limited time when only the restart policy says that they are tasks.
+**Why.** Installations and certificates are no Cedar entities, so every such check refused everybody and policies emailed nobody. The agent may not read Nginx's logs and reported no traffic instead of an error, which also left the gates of canary releases without data. A failed migration looked like a good release.
+**Notes.** A cluster's HSTS setting still applies to all of its endpoints; the editor says so.

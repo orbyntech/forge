@@ -123,6 +123,11 @@ pub enum HelperRequest {
     /// read-only, and Forge learns the same rows from every deploy, so the
     /// agent may ask without a signed command.
     StackStates {},
+    /// What went through this edge in the last minute
+    /// (`crate::fabric::traffic`): sums from the one log Forge's endpoints
+    /// write, which the agent cannot read. Read-only and without arguments,
+    /// so the agent may ask without a signed command.
+    EdgeTraffic {},
     /// The node's native service containers (`crate::apps::app_states`):
     /// read-only, so the agent may ask without a signed command (D-177).
     AppStates {},

@@ -21,7 +21,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Confirm, RowMenu, type RowAction, ago, time } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { FEmpty } from "../ui/forge";
-import { CertChip, MaintenanceBadge } from "./EndpointParts";
+import { CertChip, MaintenanceBadge, WholeUrlsBadge, logsWholeUrls } from "./EndpointParts";
 import { shortId } from "../../lib/shortId";
 
 /** One row of the routes table: the endpoint's default `/` route or one of its path rules. */
@@ -421,6 +421,7 @@ export function IngressRoutes({
                     </span>
                   ) : null}
                   {s.config.spec.maintenance && <MaintenanceBadge />}
+                  {logsWholeUrls(s) && <WholeUrlsBadge />}
                   <CertChip site={s} certs={certs} />
                   <span className="xs muted" title="Requests per second over every edge, last minute">{rpsText(siteRps(s, traffic))} req/s</span>
                 </span>

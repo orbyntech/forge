@@ -191,6 +191,12 @@ pub(crate) async fn handle(
         HelperRequest::StackStates {} => data(forge_agent::stacks::compose::states().await),
         #[cfg(not(unix))]
         HelperRequest::StackStates {} => HelperResponse::failed("compose stacks need a Linux node"),
+        HelperRequest::EdgeTraffic {} => data(
+            tokio::task::spawn_blocking(forge_agent::fabric::traffic::read)
+                .await
+                .map_err(AgentError::from)
+                .and_then(|r| Ok(serde_json::to_value(r?)?)),
+        ),
         #[cfg(unix)]
         HelperRequest::AppStates {} => data(forge_agent::apps::app_states().await),
         #[cfg(not(unix))]
