@@ -23,6 +23,9 @@ import {
   useTargetContext,
 } from "./endpointForm";
 import { Check, SectionHead } from "./EndpointParts";
+import { ProxyFields } from "./ProxyFields";
+import { RoutePresets } from "./RoutePresets";
+import { RuleLimits } from "./RuleLimits";
 import { TargetEditor } from "./TargetEditor";
 import type { Member } from "../../api/ingress";
 
@@ -51,11 +54,8 @@ function RouteFields({
   apps: Service[];
   prefix?: string;
 }) {
-  const p = v.proxy ?? defaultProxy();
-  const setP = (x: Partial<ProxyOptions>) => on({ proxy: { ...p, ...x } });
   const r = v.redirect ?? { to: "", code: 301, keep_path: true };
   const s = v.static_root ?? { root: "", index: "index.html", spa: false };
-  const canStrip = !!prefix && prefix.endsWith("/");
   return (
     <div className="space-y-2.5">
       {isProxyKind(v.kind) && (
@@ -99,64 +99,13 @@ function RouteFields({
               </Field>
             </>
           )}
-          <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-            <Check
-              checked={p.preserve_host}
-              onChange={(preserve_host) => setP({ preserve_host })}
-              hint="Send the client's Host header upstream (off: the target's address)."
-            >
-              Preserve Host
-            </Check>
-            <Check
-              checked={p.strip_prefix}
-              disabled={!canStrip}
-              onChange={(strip_prefix) => setP({ strip_prefix })}
-              hint={
-                canStrip
-                  ? `Upstream sees /x instead of ${prefix}x.`
-                  : "Only for prefix rules whose path ends in /."
-              }
-            >
-              Strip prefix
-            </Check>
-            <Check
-              checked={v.websockets}
-              onChange={(websockets) => on({ websockets })}
-            >
-              WebSockets
-            </Check>
-            <Check
-              checked={p.buffering}
-              onChange={(buffering) => setP({ buffering })}
-              hint="Off for streaming responses (server-sent events)."
-            >
-              Buffering
-            </Check>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Read timeout (s)">
-              <Input
-                type="number"
-                min={1}
-                max={86400}
-                value={p.read_timeout_s}
-                onChange={(e) =>
-                  setP({ read_timeout_s: Number(e.target.value) })
-                }
-              />
-            </Field>
-            <Field label="Connect timeout (s)">
-              <Input
-                type="number"
-                min={1}
-                max={300}
-                value={p.connect_timeout_s}
-                onChange={(e) =>
-                  setP({ connect_timeout_s: Number(e.target.value) })
-                }
-              />
-            </Field>
-          </div>
+          <ProxyFields
+            value={v.proxy ?? defaultProxy()}
+            onChange={(proxy) => on({ proxy })}
+            websockets={v.websockets}
+            onWebsockets={(websockets) => on({ websockets })}
+            prefix={prefix}
+          />
         </>
       )}
       {v.kind === "redirect" && (
@@ -334,6 +283,7 @@ export function RoutingSection({
           }
         />
         <RouteFields v={def} on={onDef} members={ctx.members} apps={ctx.apps} />
+        {isProxyKind(kind) && <RoutePresets spec={s} onChange={(spec) => set({ spec })} />}
       </section>
       <section>
         <SectionHead
@@ -444,6 +394,7 @@ export function RoutingSection({
                     })
                   }
                 />
+                {v.kind !== "redirect" && <RuleLimits rule={r} onChange={(p) => setRule(r._k, p)} />}
               </div>
             );
           })}

@@ -6,14 +6,13 @@ import { errorText, useToast } from "../../app/toast";
 import { Button, Confirm, Empty, Field, Input, Modal, Skeleton, ago, Meter } from "../ui";
 import { CodeField } from "../CodeField";
 import { AddAlertButton } from "../alerts/AddAlert";
-import { type Certificate, type Site, useCertificates, useDeleteCertificate, useRenewSite, useSites, useUploadCertificate } from "../../api/ingress";
+import { CertProblems } from "./CertProblems";
+import { type Certificate, useCertificates, useDeleteCertificate, useRenewSite, useSites, useUploadCertificate } from "../../api/ingress";
+import { CERT_SOON_DAYS, type CertTone, certState, daysText, daysTone, endpointCertificate, siteCertificates } from "../../lib/certificates";
 import { shortId } from "../../lib/shortId";
 
-type Tone = "ok" | "warn" | "bad" | "idle";
-const toneText: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", idle: "text-faint" };
-const toneBar: Record<Tone, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", idle: "bg-faint/40" };
-const daysTone = (d?: number): Tone => (d === undefined ? "idle" : d < 0 ? "bad" : d <= 14 ? "warn" : "ok");
-const daysText = (d?: number) => (d === undefined ? "not checked yet" : d < 0 ? "expired" : `${d} day${d === 1 ? "" : "s"} left`);
+const toneText: Record<CertTone, string> = { ok: "text-ok", warn: "text-warn", bad: "text-bad", idle: "text-faint" };
+const toneBar: Record<CertTone, string> = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", idle: "bg-faint/40" };
 
 /** Reads a dropped / chosen PEM file into a text field. */
 export function PemField({ label, hint, value, onChange, placeholder }: { label: string; hint?: string; value: string; onChange: (v: string) => void; placeholder: string }) {
@@ -40,7 +39,7 @@ export function PemField({ label, hint, value, onChange, placeholder }: { label:
 }
 
 /** Validity used up, as a thin bar (full = just issued). */
-function Validity({ from, to, tone }: { from: number; to: number; tone: Tone }) {
+function Validity({ from, to, tone }: { from: number; to: number; tone: CertTone }) {
   const left = Math.max(0, Math.min(1, (to - Date.now()) / Math.max(1, to - from)));
   return (
     <Meter value={left * 100} bar={toneBar[tone]} className="h-1 w-full" title={`${Math.round(left * 100)}% of its validity left`} />
@@ -111,11 +110,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
   if (list.isLoading || sites.isLoading) return <Skeleton />;
   const certs = list.data ?? [];
   const acme = (sites.data ?? []).filter((s) => s.config.spec.tls === "acme" && (!clusterId || s.config.cluster_id === clusterId));
-  const acmeDays = (s: Site) => {
-    const d = s.config.edges.map((e) => s.edge_status[e]?.cert?.days_left).filter((x): x is number => typeof x === "number");
-    return d.length ? Math.min(...d) : undefined;
-  };
-  const attention = acme.filter((s) => daysTone(acmeDays(s)) !== "ok" || s.config.edges.some((e) => s.edge_status[e]?.cert?.renew_error)).length + certs.filter((c) => c.days_left <= 14).length;
+  const attention = acme.filter((s) => (endpointCertificate(s).worst?.kind ?? "unchecked") !== "ok").length + certs.filter((c) => c.days_left <= CERT_SOON_DAYS).length;
 
   return (
     <div className="max-w-5xl space-y-3">
@@ -123,7 +118,7 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
       <div className="grid gap-2 sm:grid-cols-3">
         <Stat icon={<Lock className="size-4" />} label="Let's Encrypt endpoints" value={acme.length} hint="renewed automatically at 5 days left" />
         <Stat icon={<FileKey2 className="size-4" />} label="Uploaded certificates" value={certs.length} hint="renewed by you, from your CA" />
-        <Stat icon={attention ? <AlertTriangle className="size-4" /> : <ShieldCheck className="size-4" />} label="Need attention" value={attention} hint={attention ? "expiring within 14 days, expired or failing" : "all certificates are healthy"} tone={attention ? "warn" : "ok"} />
+        <Stat icon={attention ? <AlertTriangle className="size-4" /> : <ShieldCheck className="size-4" />} label="Need attention" value={attention} hint={attention ? "expiring, failing or without every domain" : "all certificates are healthy"} tone={attention ? "warn" : "ok"} />
       </div>
 
       {/* Let's Encrypt */}
@@ -133,26 +128,34 @@ export function Certificates({ clusterId }: { clusterId?: string }) {
         ) : (
           <div className="divide-y divide-line">
             {acme.map((s) => {
-              const min = acmeDays(s);
+              const { worst } = endpointCertificate(s);
+              const watched = siteCertificates([s], host).map((c) => c.id);
               return (
                 <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm-dense">
-                  <Lock className={`size-4 shrink-0 ${toneText[daysTone(min)]}`} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{s.config.spec.domains.join(", ")}</div>
+                  <Lock className={`size-4 shrink-0 ${toneText[worst?.tone ?? "idle"]}`} />
+                  <div className="min-w-0 flex-1 basis-60">
+                    <div className="truncate font-medium" title={s.config.spec.domains.join(", ")}>{s.config.spec.domains.join(", ")}</div>
                     <div className="flex flex-wrap gap-1 pt-0.5">
                       {s.config.edges.map((e) => {
                         const c = s.edge_status[e]?.cert;
-                        const t: Tone = c?.renew_error || c?.error ? "bad" : daysTone(c?.days_left);
+                        const st = certState(c, s.config.spec.domains);
                         return (
-                          <span key={e} title={c?.renew_error ?? c?.error ?? (c?.renewed_at ? `renewed ${ago(c.renewed_at)}` : c?.checked_at ? `checked ${ago(c.checked_at)}` : undefined)} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs">
-                            <span className={`size-1.5 rounded-full ${toneBar[t]}`} />
+                          <span key={e} title={st.why ?? (c?.renewed_at ? `renewed ${ago(c.renewed_at)}` : c?.checked_at ? `checked ${ago(c.checked_at)}` : undefined)} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs">
+                            <span className={`size-1.5 rounded-full ${toneBar[st.tone]}`} />
                             {host(e)}
-                            <span className="text-faint">{c?.renew_error ? "renewal failing" : c?.missing ? "not issued" : daysText(c?.days_left)}</span>
+                            <span className={st.tone === "warn" || st.tone === "bad" ? toneText[st.tone] : "text-faint"}>{st.label}</span>
                           </span>
                         );
                       })}
                     </div>
+                    <CertProblems site={s} host={host} />
                   </div>
+                  <AddAlertButton
+                    label="Alert"
+                    disabled={!watched.length}
+                    prefill={{ place: "certificate", templateId: "certificate-problem", targets: { certificates: watched } }}
+                    title={watched.length ? `Create an alert for the certificate of ${s.name}` : "No edge has reported a certificate yet"}
+                  />
                   <Button className="h-7 px-2 text-xs" disabled={renewing === s.id} onClick={() => renewNow(s.id)} title="Renew now on every edge">
                     <RefreshCw className={`size-3.5 ${renewing === s.id ? "animate-spin" : ""}`} /> Renew now
                   </Button>

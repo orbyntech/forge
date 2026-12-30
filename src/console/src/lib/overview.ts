@@ -3,6 +3,7 @@
 import type { Alarm, Severity } from "../api/alerts";
 import type { Certificate } from "../api/ingress";
 import { type Server, nodeName } from "../api/types";
+import { CERT_SOON_DAYS, type SiteCertificate, needsSomeone } from "./certificates";
 import { type TreeEnv, type TreeProject, type TreeService, replicaProblems } from "./explorerTree";
 
 /**
@@ -85,13 +86,23 @@ interface AttentionInput {
   nodes: readonly Server[];
   tree: readonly TreeProject[];
   certificates: readonly Pick<Certificate, "id" | "name" | "days_left">[];
+  /** Let's Encrypt certificates, one for each endpoint and edge. */
+  siteCertificates: readonly SiteCertificate[];
   /** Disk use in percent by node id. */
   disk: ReadonlyMap<string, number>;
 }
 
-const CERT_DAYS = 14;
 const DISK_PCT = 85;
 const RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info: 3 };
+
+const expiry = (days: number) => (days < 0 ? "has expired" : days === 0 ? "expires today" : `expires in ${days} day${days === 1 ? "" : "s"}`);
+
+/** What is wrong with a Let's Encrypt certificate, as a title. */
+function certTitle({ kind, days = 0, uncovered }: SiteCertificate["state"]): string {
+  if (kind === "failing") return "Certificate does not renew";
+  if (kind === "incomplete") return `Certificate leaves out ${uncovered.length === 1 ? uncovered[0] : `${uncovered.length} domains`}`;
+  return `Certificate ${expiry(days)}`;
+}
 
 /**
  * Alarms first, worst and newest on top, one entry per resource; then what no alarm speaks for:
@@ -99,12 +110,15 @@ const RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info
  * to expire. A resource with an alarm is not listed twice, and a service is
  * not listed for a node that is offline.
  */
-export function attention({ alarms, nodes, tree, certificates, disk }: AttentionInput): Attention[] {
+export function attention({ alarms, nodes, tree, certificates, siteCertificates, disk }: AttentionInput): Attention[] {
   const firing = alarms.filter((a) => a.state === "firing").sort((a, b) => RANK[a.severity] - RANK[b.severity] || b.fired_at - a.fired_at);
   const alarmed = new Set(firing.map((a) => a.resource.id));
   const services = new Map(tree.flatMap((p) => p.envs.flatMap((e) => e.services.map((s) => [s.id, `${s.name} · ${p.name} / ${e.name}`] as const))));
   const nodeNames = new Map(nodes.map((n) => [n.id, nodeName(n)]));
+  const certNames = new Map([...certificates, ...siteCertificates].map((c) => [c.id, c.name]));
   const about = (a: Alarm) => {
+    // The name of a Let's Encrypt certificate already says on which node it is.
+    if (a.resource.kind === "certificate") return certNames.get(a.resource.id) ?? "";
     const what = services.get(a.resource.id) ?? nodeNames.get(a.resource.id);
     const on = a.server && a.server !== a.resource.id ? nodeNames.get(a.server) : undefined;
     return [what, on && `on ${on}`].filter(Boolean).join(" ");
@@ -149,9 +163,14 @@ export function attention({ alarms, nodes, tree, certificates, disk }: Attention
       }
 
   for (const c of certificates) {
-    if (c.days_left > CERT_DAYS || alarmed.has(c.id)) continue;
-    const when = c.days_left < 0 ? "has expired" : c.days_left === 0 ? "expires today" : `expires in ${c.days_left} day${c.days_left === 1 ? "" : "s"}`;
-    out.push({ key: `certificate:${c.id}`, kind: "certificate", id: c.id, tone: c.days_left <= 3 ? "bad" : "warn", title: `Certificate ${when}`, detail: c.name });
+    if (c.days_left > CERT_SOON_DAYS || alarmed.has(c.id)) continue;
+    out.push({ key: `certificate:${c.id}`, kind: "certificate", id: c.id, tone: c.days_left <= 3 ? "bad" : "warn", title: `Certificate ${expiry(c.days_left)}`, detail: c.name });
+  }
+  for (const { id, name, state } of siteCertificates) {
+    if (!needsSomeone(state) || alarmed.has(id)) continue;
+    const left = state.days !== undefined && state.kind !== "soon" && state.kind !== "expired" ? ` · ${state.days} day${state.days === 1 ? "" : "s"} left` : "";
+    const tone = state.tone === "bad" || (state.days ?? CERT_SOON_DAYS) <= 3 ? "bad" : "warn";
+    out.push({ key: `certificate:${id}`, kind: "certificate", id, tone, title: certTitle(state), detail: `${name}${left}` });
   }
 
   return out.sort((a, b) => Number(a.tone === "warn") - Number(b.tone === "warn"));

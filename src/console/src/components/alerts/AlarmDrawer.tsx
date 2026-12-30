@@ -13,6 +13,7 @@ import { PrincipalName } from "../PrincipalName";
 import { Drawer, ErrorNote, Field, Skeleton, TextArea, ago, short, time } from "../ui";
 import { StatusBadge } from "../ui/forge";
 import { STATE_FTONE, SevBadge, subjectLabel, value } from "./alarmParts";
+import { CertificateLink } from "./certificateName";
 import { DeliveryBadge, POLICY_ROLE_HINT, eventLabel, lastResult, useNotificationRights } from "./parts";
 import { SilencedMarker } from "./SilencesTab";
 import { valueText } from "./terminalRule";
@@ -186,6 +187,14 @@ export function AlarmDrawer({ id, intent, onClose, onSilence, onOpenSilence }: D
             </p>
           )}
           <dl className="dl mb">
+            {a.resource?.kind === "certificate" && (
+              <>
+                <dt>Certificate</dt>
+                <dd>
+                  <CertificateLink id={a.resource.id} />
+                </dd>
+              </>
+            )}
             <dt>Subject</dt>
             <dd className={isTerminalSubject(a.subject) ? undefined : "mono"}>{subjectLabel(a.subject)}</dd>
             <dt>Value</dt>

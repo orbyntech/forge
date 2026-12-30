@@ -7,9 +7,9 @@ import { useMemo } from "react";
 import { useAlarmStats, useAlarms } from "../api/alerts";
 import { useWorkloads } from "../api/explorer";
 import { useClusters, useLatestMetrics, useMe, useProjects, useServers, useServices } from "../api/hooks";
-import { useCertificates } from "../api/ingress";
+import { useCertificates, useSites } from "../api/ingress";
 import { type MetricsHistory, useMetricsHistory } from "../api/metrics";
-import type { Cluster, Server as Node } from "../api/types";
+import { type Cluster, type Server as Node, nodeName } from "../api/types";
 import { type DeployBucket, feedDeployActive, useDeploymentFeed, useDeploymentStats } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import { RecentDeployments } from "../components/deploy/RecentDeployments";
@@ -23,7 +23,9 @@ import { ServiceMap } from "../components/overview/ServiceMap";
 import { Skeleton } from "../components/ui";
 import { PackageUpdatesCard } from "../components/updates/PackageUpdatesCard";
 import { Card, FEmpty, Hint, Kpi, PageHead, Pill } from "../components/ui/forge";
+import { siteCertificates } from "../lib/certificates";
 import { attention, countStates } from "../lib/overview";
+import { shortId } from "../lib/shortId";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -66,12 +68,14 @@ export function Overview() {
   const work = useWorkloads();
   const latest = useLatestMetrics().data;
   const certificates = useCertificates().data;
+  const sites = useSites().data;
   const svcList = Array.isArray(services.data) ? services.data : [];
   const states = useMemo(() => countStates(work.tree), [work.tree]);
   const needs = useMemo(() => {
     const disk = new Map(Object.entries(latest && typeof latest === "object" ? latest : {}).flatMap(([id, m]) => ((d) => (d === undefined ? [] : [[id, d] as const]))(usageOf(m).disk)));
-    return attention({ alarms: alarms.data ?? [], nodes, tree: work.tree, certificates: Array.isArray(certificates) ? certificates : [], disk });
-  }, [alarms.data, nodes, work.tree, certificates, latest]);
+    const host = (id: string) => ((n) => (n ? nodeName(n) : shortId(id)))(nodes.find((n) => n.id === id));
+    return attention({ alarms: alarms.data ?? [], nodes, tree: work.tree, certificates: Array.isArray(certificates) ? certificates : [], siteCertificates: siteCertificates(sites ?? [], host), disk });
+  }, [alarms.data, nodes, work.tree, certificates, sites, latest]);
   const online = nodes.filter((n) => n.status === "online").length;
   const offline = nodes.filter((n) => n.status === "offline").length;
   const open = (Array.isArray(alarms.data) ? alarms.data : []).filter((a) => a.state === "firing");

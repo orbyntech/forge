@@ -5,6 +5,7 @@ import { type AppRoute, appRoutes, domainHref } from "../../api/ingress";
 import type { Service } from "../../api/types";
 import { ErrorNote, Skeleton } from "../ui";
 import { Card, Pill } from "../ui/forge";
+import { MaintenanceBadge } from "./EndpointParts";
 import { fanOut, sitesForApp, useSites } from "./sites";
 import { balanceLabel, type Site } from "./types";
 
@@ -88,6 +89,7 @@ function RouteRow({ site, routes, fan, several }: { site: Site; routes: AppRoute
         ))}
       </ul>
       <div className="flex shrink-0 flex-wrap items-center gap-1 md:justify-end">
+        {spec.maintenance && <MaintenanceBadge />}
         <Pill tone={secure ? "ok" : ""}>{spec.tls === "off" ? "HTTP" : spec.tls === "acme" ? "Let's Encrypt" : "TLS"}</Pill>
         <Pill tone={edges ? "" : "warn"} title={edges ? "Nodes that answer for this domain" : "No node answers for this domain yet"}>
           {edges ? count(edges, "edge") : "no edges"}

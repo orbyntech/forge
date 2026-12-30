@@ -13,20 +13,16 @@ export function EdgeApplyStatus({ site, host }: { site: Site; host: (id: string)
           <li key={e} className="text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <Status value={st?.status === "applied" ? "online" : st?.status === "failed" ? "failed" : "pending"} />
-              <span className="w-36 truncate font-medium" title={host(e)}>
+              <span className="w-36 min-w-0 truncate font-medium" title={host(e)}>
                 {host(e)}
               </span>
               <span className="text-faint" title={st?.updated_at ? time(st.updated_at) : undefined}>
                 {st?.updated_at ? ago(st.updated_at) : "never applied"}
               </span>
-              {st?.error && (
-                <span className="min-w-0 flex-1 truncate text-bad" title={st.error}>
-                  {st.error}
-                </span>
-              )}
             </div>
+            {st?.error && <p className="mt-1 [overflow-wrap:anywhere] text-bad select-text">{st.error}</p>}
             {st?.warnings?.map((w) => (
-              <p key={w} className="mt-1 break-words text-warn">
+              <p key={w} className="mt-1 [overflow-wrap:anywhere] text-warn select-text">
                 {w}
               </p>
             ))}

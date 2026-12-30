@@ -27,6 +27,7 @@ import { useCrumbs } from "../app/crumbs";
 import type { AlertTab } from "../app/router";
 import { errorText, useToast } from "../app/toast";
 import { AlarmDrawer } from "../components/alerts/AlarmDrawer";
+import { useCertificateNames } from "../components/alerts/certificateName";
 import { ChannelsTab } from "../components/alerts/ChannelsTab";
 import { DeliveriesTab } from "../components/alerts/DeliveriesTab";
 import { PoliciesTab } from "../components/alerts/PoliciesTab";
@@ -186,13 +187,14 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
   const toast = useToast();
   const q = useAlarms(false);
   const nodes = useServers().data ?? [];
+  const certificate = useCertificateNames((q.data ?? []).some((a) => a.resource?.kind === "certificate"));
   const name = (a: Alarm) => {
     const id = a.server ?? a.resource?.id ?? "";
     const n = nodes.find((s) => s.id === id);
     const host = n ? nodeName(n) : shortId(id);
     // Installations and certificates (D-118) say what they are; a package is shown by its node.
     if (a.resource?.kind === "installation") return `package on ${host}`;
-    if (a.resource?.kind === "certificate") return `certificate ${shortId(a.resource.id ?? "")}`;
+    if (a.resource?.kind === "certificate") return certificate(a.resource.id ?? "");
     return host || "—";
   };
   const columns: Column<Alarm>[] = [
