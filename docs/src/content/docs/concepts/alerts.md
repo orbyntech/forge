@@ -361,9 +361,10 @@ The format is fixed and versioned (`schema_version` `1`). In Slack-style
 text, Forge makes names and values inert: markup is escaped, `@` mentions
 are broken, and line breaks are removed, so a rule name or a state reported
 by a node cannot page a whole chat channel or fake a second alert. An email
-carries the same facts; its subject, such as
-`[FIRING][critical] Node offline — lab-b`, sorts and filters well, and the
-same cleaning keeps a name from adding a header or a line.
+says in plain words what happened and what to do, with a subject such as
+`[FIRING] Forge lost contact with lab-b`. It also shows facts around the alarm,
+such as the other copies of a service. The same cleaning keeps a name from adding
+a header or a line.
 
 ### Why channels are stricter than policies
 

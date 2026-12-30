@@ -2468,3 +2468,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The time a node last reported a state is stored apart from the time the record changed. What a failed stack deploy left running is registered. Adopted containers turn `stranded` with their node, but Forge never starts or moves them. A service leaves a lost node only for an empty node or one of the same kind, protected or not. `forge system apply` names the nodes of protected environments, and a script must choose with `--agents`.
 **Why.** Marking a service stranded made its old state look new, so alarms ended by themselves. A staging service could move to production, and one command changed production agents unasked.
 **Notes.** A silence on a node does not cover the services there: they can belong to an environment its author has no role on.
+
+## D-354 An alert email tells one story in plain words
+
+**Status.** In force. Extends D-113, amends the content of D-119.
+**Decision.** The subject, the plain-text part and the HTML part are written from one story per kind of alarm: what happened, what it means, pictures, facts and at most three steps. Facts around the alarm (copies, last contact, earlier alarms, the rule's limit) are read when the mail is sent, are optional, and stay out of the webhook payload. **I'm on it** and **Silence** open the alarm in the console, which asks first.
+**Why.** Readers did not understand mails made of rule names, subjects and ids. Mail scanners open links, so a link must not change anything.
+**Notes.** Other services are named only from the alarm's own environment, because `alert.view` covers one resource. The severity left the subject.

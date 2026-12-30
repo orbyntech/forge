@@ -89,15 +89,20 @@ const ingress = createRoute({
 const dns = createRoute({ getParentRoute: parent, path: "/dns", component: lazyRouteComponent(() => import("../pages/Dns"), "Dns") });
 const ALERT_TABS = ["alarms", "rules", "policies", "channels", "deliveries", "silences"] as const;
 export type AlertTab = (typeof ALERT_TABS)[number];
+const ALARM_INTENTS = ["take", "silence"] as const;
+/** What a link in an alert email asks for. Opening it changes nothing: the alarm asks first. */
+export type AlarmIntent = (typeof ALARM_INTENTS)[number];
 const alerts = createRoute({
   getParentRoute: parent,
   path: "/alerts",
   // `?alarm=<id>` is the link in notification messages: it opens that alarm.
+  // `&do=take` and `&do=silence` come from the buttons in alert emails.
   // `?silence=<id>` opens a silence (links from alarms and deliveries).
-  validateSearch: (s: Record<string, unknown>): { tab?: AlertTab; alarm?: string; silence?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: AlertTab; alarm?: string; silence?: string; do?: AlarmIntent } => ({
     tab: ALERT_TABS.find((t) => t === s.tab),
     alarm: typeof s.alarm === "string" && s.alarm ? s.alarm : undefined,
     silence: typeof s.silence === "string" && s.silence ? s.silence : undefined,
+    do: optOneOf(s.do, ALARM_INTENTS),
   }),
   component: lazyRouteComponent(() => import("../pages/Alerts"), "Alerts"),
 });

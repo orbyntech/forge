@@ -30,7 +30,7 @@ fn channel_input(email: EmailInput) -> ChannelInput {
 }
 
 impl Env {
-    async fn email(&self) -> Channel {
+    pub(super) async fn email(&self) -> Channel {
         let input = channel_input(email_input(Some("forge"), Some(PASSWORD)));
         self.n.create_channel(self.ws, input, self.who.clone()).await.unwrap()
     }
@@ -158,7 +158,7 @@ async fn a_fired_alarm_sends_one_email_with_the_facts() {
     let mails = e.mailer.mails();
     assert_eq!(mails.len(), 1, "one email for one firing");
     let m = &mails[0];
-    assert_eq!(m.subject, "[prod] [FIRING][critical] Node offline \u{2014} web-01");
+    assert_eq!(m.subject, "[prod] [FIRING] Forge lost contact with web-01");
     assert_eq!((m.username.as_deref(), m.password.as_deref()), (Some("forge"), Some(PASSWORD)));
     assert_eq!(m.to.len(), 2);
     assert!(m.body.contains(&format!("https://forge.example.com/alerts?alarm={}", a.id)), "{}", m.body);
@@ -169,7 +169,7 @@ async fn a_fired_alarm_sends_one_email_with_the_facts() {
     e.resolve(&a).await;
     e.n.plan().await.unwrap();
     assert_eq!(e.n.dispatch().await.unwrap().sent, 1);
-    assert!(e.mailer.mails()[1].subject.starts_with("[prod] [RESOLVED][critical]"));
+    assert!(e.mailer.mails()[1].subject.starts_with("[prod] [RESOLVED] web-01 answers again after"));
 }
 
 #[tokio::test]
@@ -222,6 +222,6 @@ async fn a_test_message_goes_out_by_email() {
     let (d, attempts) = e.n.test_channel(c.id).await.unwrap();
     assert_eq!((d.status, attempts.len()), (DeliveryStatus::Sent, 1));
     let m = e.mailer.mails().pop().unwrap();
-    assert_eq!(m.subject, "[prod] [TEST] Test notification from Orbyn Forge");
+    assert_eq!(m.subject, "[prod] [TEST] Test mail from Orbyn Forge");
     assert_eq!(e.receiver.count(), 0, "nothing goes over HTTP");
 }

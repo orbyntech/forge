@@ -87,7 +87,8 @@ the message was not sent.
 
 A test makes one attempt and does not retry. A webhook receiver gets a
 payload with `"event": {"type": "test", …}` and no alarm. A chat shows
-`Test notification from Orbyn Forge. No alarm fired.`
+`Test notification from Orbyn Forge. No alarm fired.` An email says
+**It works!** and names the channel.
 
 ## Create a policy
 

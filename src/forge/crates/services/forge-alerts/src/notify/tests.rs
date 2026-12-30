@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_core::alerts::{Alarm, AlarmFilter, AlarmState, AlertRepository, RuleScope, Severity};
+use forge_core::node_volumes::{NodeVolume, NodeVolumes};
 use forge_core::notifications::SmtpTls;
 use forge_core::notifications::{
     Channel, ChannelKind, Delivery, DeliveryEvent, DeliveryFilter, DeliveryStatus, FailureClass,
@@ -25,6 +26,7 @@ use serde_json::json;
 use super::target::TargetRules;
 use super::*;
 
+mod background;
 mod email;
 mod people;
 mod retry;
@@ -153,6 +155,16 @@ impl ResourceNames for Names {
     }
 }
 
+/// A node whose disk is 97.5% full.
+#[derive(Debug)]
+struct Volumes;
+
+impl NodeVolumes for Volumes {
+    fn node_volumes(&self, _: ServerId) -> Vec<NodeVolume> {
+        vec![NodeVolume { mount_point: "/".into(), total_bytes: 200 << 30, used_bytes: 195 << 30 }]
+    }
+}
+
 /// Allows `alert.view` to the users it holds, nobody else.
 #[derive(Debug, Default)]
 struct Access(Mutex<HashSet<UserId>>);
@@ -211,6 +223,14 @@ async fn env() -> Env {
         mail: mailer.clone(),
         secrets: secrets.clone(),
         names: Arc::new(Names),
+        sources: crate::notify::background::Sources {
+            servers: store.clone(),
+            services: store.clone(),
+            environments: store.clone(),
+            projects: store.clone(),
+            clusters: store.clone(),
+            volumes: Arc::new(Volumes),
+        },
         clock: clock.clone(),
         times: Arc::new(forge_core::shown_time::UtcTime),
         config: NotifyConfig {

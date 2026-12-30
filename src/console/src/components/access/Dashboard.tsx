@@ -277,7 +277,7 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
                     {selUser ? ` · ${bindings.isSuccess ? bindingsOf(bindingList, selUser.id).length : "—"} built-in` : ""}
                   </span>
                 </div>
-                {selUser && <BuiltinStrip bindings={bindingsOf(bindingList, selUser.id)} idx={idx} loading={bindings.isPending} error={bindings.error} canManage={canListUsers} />}
+                {selUser && <BuiltinStrip service={selUser?.kind === "service"} bindings={bindingsOf(bindingList, selUser.id)} idx={idx} loading={bindings.isPending} error={bindings.error} canManage={canListUsers} />}
                 <ResourceTable
                   key={`${view}:${search.id}`}
                   principal={selUser ? { kind: "user", id: selUser.id } : { kind: "group", id: selGroup?.id ?? "" }}
@@ -375,9 +375,10 @@ const bindingScope = (idx: ScopeIndex, b: RoleBinding) =>
 
 /**
  * A user's built-in roles (role bindings) as read-only tags. They are granted
- * and revoked from Team › Members; the rows below show where each applies.
+ * and revoked from Team › Members or Service accounts; the rows below show where each applies.
  */
-function BuiltinStrip({ bindings, idx, loading, error, canManage }: { bindings: RoleBinding[]; idx: ScopeIndex; loading: boolean; error: unknown; canManage: boolean }) {
+function BuiltinStrip({ bindings, idx, loading, error, canManage, service }: { bindings: RoleBinding[]; idx: ScopeIndex; loading: boolean; error: unknown; canManage: boolean; service: boolean }) {
+  const where = service ? "Service accounts" : "Members";
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-line px-3 py-1.5">
       <span className="text-[10px] font-semibold tracking-wide text-faint uppercase">Built-in roles</span>
@@ -391,14 +392,14 @@ function BuiltinStrip({ bindings, idx, loading, error, canManage }: { bindings: 
         <span className="text-2xs text-muted">None.</span>
       ) : (
         bindings.map((b) => (
-          <Tag key={b.id} state="builtin" title={`Built-in role ${roleLabel(b.role)} on ${bindingScope(idx, b)}; granted ${time(b.created_at)}. Revoke it from Members.`}>
+          <Tag key={b.id} state="builtin" title={`Built-in role ${roleLabel(b.role)} on ${bindingScope(idx, b)}; granted ${time(b.created_at)}. Revoke it from ${where}.`}>
             {roleLabel(b.role)} <span className="font-medium opacity-75">· {bindingScope(idx, b)}</span>
           </Tag>
         ))
       )}
       {canManage && (
-        <Link to="/team" search={{ tab: "members" }} className="ml-auto shrink-0 text-2xs text-accent hover:underline">
-          Grant or revoke in Members
+        <Link to="/team" search={{ tab: service ? "accounts" : "members" }} className="ml-auto shrink-0 text-2xs text-accent hover:underline">
+          Grant or revoke in {where}
         </Link>
       )}
     </div>

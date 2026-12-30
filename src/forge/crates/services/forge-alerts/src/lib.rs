@@ -17,6 +17,7 @@ pub mod alarms;
 pub mod alerting;
 pub mod catalog;
 pub mod coverage;
+pub mod end_reason;
 pub mod notify;
 pub mod notify_mail;
 pub mod notifying;
@@ -193,7 +194,7 @@ impl Evaluator {
                     Some(_) => {
                         // The rule changed: never mix the old condition's
                         // history with the new one.
-                        report.ended += self.end_active(&fp, now, "the rule changed").await?;
+                        report.ended += self.end_active(&fp, now, end_reason::RULE_CHANGED).await?;
                         Tracker::new()
                     }
                     None => Tracker::new(),
@@ -221,12 +222,12 @@ impl Evaluator {
 
             let rule = rule_of(&fp).and_then(|id| by_id.get(&id));
             let reason = match rule {
-                None => Some("the rule was deleted"),
-                Some((r, _)) if !r.enabled => Some("the rule was disabled"),
-                Some((r, _)) if r.revision != rev => Some("the rule changed"),
+                None => Some(end_reason::RULE_DELETED),
+                Some((r, _)) if !r.enabled => Some(end_reason::RULE_DISABLED),
+                Some((r, _)) if r.revision != rev => Some(end_reason::RULE_CHANGED),
                 Some(_) => match resource_of(&fp) {
                     Some(res) if matches!(self.resolver.resolve(&res).await, Err(DomainError::NotFound(_))) => {
-                        Some("the resource was deleted")
+                        Some(end_reason::RESOURCE_DELETED)
                     }
                     _ => None,
                 },

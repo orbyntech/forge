@@ -49,6 +49,7 @@ impl Notifier {
             subject,
             body: mail.body.clone(),
             html: Some(letter(mail, &brand)),
+            icons: Vec::new(),
             mark: brand.mark,
             delivery_id: DeliveryId::new(),
             at: self.clock.now(),

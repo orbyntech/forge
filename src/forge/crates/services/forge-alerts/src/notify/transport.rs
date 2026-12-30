@@ -6,6 +6,8 @@ use forge_core::mail_brand::MailMark;
 use forge_core::notifications::SmtpTls;
 use forge_core::{ChannelId, DeliveryId, DomainResult, EntityRef, Timestamp, VaultItemId, WorkspaceId};
 
+use super::email::Icon;
+
 /// One HTTP request to a receiver.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Outbound {
@@ -55,6 +57,8 @@ pub struct OutboundMail {
     /// The same message as HTML (D-119); sent with `body` as
     /// `multipart/alternative`.
     pub html: Option<String>,
+    /// The icons `html` shows (D-354).
+    pub icons: Vec<Icon>,
     /// The picture `html` shows as `cid:` + `MARK_CID`.
     pub mark: MailMark,
     /// The same on every retry; the transport makes it the `Message-ID`, so

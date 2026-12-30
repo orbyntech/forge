@@ -11,6 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use forge_core::node_volumes::{NodeVolume, NodeVolumes};
 use forge_core::{ServerId, Timestamp};
 use forge_proto::messages::NodeMetrics;
 use serde::Serialize;
@@ -214,6 +215,15 @@ impl Telemetry {
     #[must_use]
     pub fn probes(&self, server: ServerId) -> Vec<ProbeRun> {
         self.with(|i| i.probes.get(&server).map(|q| q.iter().cloned().collect()).unwrap_or_default())
+    }
+}
+
+impl NodeVolumes for Telemetry {
+    fn node_volumes(&self, server: ServerId) -> Vec<NodeVolume> {
+        self.volumes(server)
+            .into_iter()
+            .map(|v| NodeVolume { mount_point: v.mount_point, total_bytes: v.total, used_bytes: v.used })
+            .collect()
     }
 }
 

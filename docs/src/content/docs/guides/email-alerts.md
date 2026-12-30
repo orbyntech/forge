@@ -84,7 +84,7 @@ the new one in **Replace password**. Leave it empty to keep the stored one.
 2. Read the result under the row. **sent** means the SMTP server accepted
    the message (`SMTP 250`).
 3. Check the recipients' mailboxes for a message with the subject
-   `[prod] [TEST] Test notification from Orbyn Forge`. Look in the spam
+   `[prod] [TEST] Test mail from Orbyn Forge`. Look in the spam
    folder too.
 
 With the CLI:
@@ -151,29 +151,44 @@ looked up for each alarm.
 
 ## What the email looks like
 
-Each email has a designed HTML part and a plain-text part with the same
-facts. Mail clients show the HTML part; a client or filter that reads only
-text uses the plain-text part.
+Each email says in plain words what happened, what that means, and what to do
+about it. This one is about a service that stopped on one of its two nodes:
 
-The HTML part shows:
+![An alert email with a red top that says "shop-web has stopped on lab-a", the state of both copies, a bar with the last 24 hours, three numbered steps, and the buttons Open the alarm and I'm on it](../../../assets/screenshots/email-alerts-service-stopped.webp)
 
-- The Orbyn Forge header, then a coloured banner with the event: **FIRING**
-  in red, orange, amber or blue by severity, **RESOLVED** in green,
-  **REMINDER**, **ENDED** and **TEST**.
-- The alarm's title and one paragraph in plain words, for example
-  `Node lab-b has not reported to Forge for 2 minutes.`
-- **What to check**: a few short checks for that kind of alarm, such as
-  whether the agent service is running or what is filling the disk.
-- A details table: severity, state, resource, node, observed value, rule,
-  and when the alarm fired and closed, in UTC and as a duration.
-- An **Open alarm in Forge** button. On the alarm page you can acknowledge
-  or silence the alarm.
-- Why you got the email: the policy and the channel that sent it.
+From top to bottom:
 
-The button and links appear only when the server's `public_url` is set to
-the console's `https://` address. The email loads no remote images and
-contains no tracking. The Forge mark travels inside the message. The full
-layout is in the [notification payload reference](/docs/reference/notification-payload/#html-part).
+- **The headline and its colour.** Red is critical, orange is major or a
+  warning, blue is information. Green means solved, and grey means that Forge no
+  longer watches the resource.
+- **What it means**, in one or two sentences.
+- **Pictures**, depending on the alarm: the state of every copy of the service,
+  where the connection to a node breaks, how full a disk is, the last 24 hours,
+  or what happened in which order.
+- **Facts**, such as the project and environment, the last contact with the
+  node, and how often this happened in the last 7 days.
+- **What to do now**: up to three steps for that kind of alarm.
+- **Open the alarm** and **I'm on it**. The second button opens the alarm in the
+  console, where you confirm that you take it. Your team then sees that somebody
+  is working on it, and the reminders stop. **Silence this alarm** works the same
+  way. Neither changes anything until you confirm in the console.
+- **Small print**: the alert rule, the severity, the value, the exact time, and
+  the policy and channel that sent the email.
+
+A fact that Forge cannot read at that moment is left out. The email is sent
+anyway.
+
+The buttons and links appear only when the console has a
+[public address](/docs/reference/configuration/#public-address). The email loads
+no remote images and contains no tracking: the pictures travel inside the
+message. A plain-text part with the same content is included for mail programs
+that show no HTML. The full layout is in the
+[notification payload reference](/docs/reference/notification-payload/#html-part).
+
+:::note
+An email about a service names other services on the same node only when they
+belong to the same environment.
+:::
 
 ## Verify
 
@@ -181,8 +196,8 @@ layout is in the [notification payload reference](/docs/reference/notification-p
    (`sudo systemctl stop forge-agent`) when you have a `node.agent.status`
    rule.
 2. Within a few seconds the recipients get one email with a subject like
-   `[prod] [FIRING][critical] Node offline — lab-b`. The body lists the
-   alarm, the resource, the observed value and a link to the alarm.
+   `[prod] [FIRING] Forge lost contact with lab-b`. The body says what
+   happened, when, and what to check, with a link to the alarm.
 3. Select **Delivery history**. The delivery shows **sent**, and **Details**
    shows the attempt with `SMTP 250`.
 4. Start the agent again. When the alarm resolves, a second email arrives

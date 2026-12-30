@@ -11,6 +11,18 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Alert emails have new subjects
+
+Alert emails now say what happened in plain words. The subject changed from
+`[FIRING][critical] Node offline — lab-b` to
+`[FIRING] Forge lost contact with lab-b`.
+
+- **Check your mail filters.** The markers `[FIRING]`, `[REMINDER]`,
+  `[RESOLVED]`, `[ENDED]` and `[TEST]` and the channel's prefix stay the same.
+  The severity and the rule's name are no longer in the subject. They are in the
+  body, on the lines `Severity:` and `Alert rule:`.
+- Webhooks and Slack-compatible messages did not change.
+
 ## A script chooses what happens to agents in production
 
 `forge system apply` updates the server, then the agents. When that reaches

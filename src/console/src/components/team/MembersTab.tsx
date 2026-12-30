@@ -1,18 +1,20 @@
-// Team › Members: every user (and any principal seen only in role bindings),
+// Team › Members: the people (and any principal seen only in role bindings),
 // their built-in roles, status and last activity, with the row actions an
 // administrator needs. Disable and delete are refused by the server for
-// yourself and for the last platform admin; the UI says so up front.
+// yourself and for the last platform admin; the UI says so up front. Service
+// accounts have their own tab (accountAccess.tsx).
 import { Ban, CircleCheck, Fingerprint, Pencil, Plus, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { useBindings, useMe, useRevokeBinding, useUsers } from "../../api/hooks";
+import { useBindings, useMe, useUsers } from "../../api/hooks";
 import type { RoleBinding, User } from "../../api/types";
 import { type SignIn, loginOf, signInOf, useClearPasskeys, useDeleteUser, useUpdateUser } from "../../api/users";
 import { errorText, useToast } from "../../app/toast";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge } from "../ui/forge";
-import { Confirm, RowMenu, type RowAction, ago, short, time } from "../ui";
-import { roleLabel, useScopes } from "./roles";
+import { Confirm, RowMenu, type RowAction, ago, time } from "../ui";
+import { RevokeConfirm, RolePills, useScopeLabel } from "./bindings";
+import { roleLabel } from "./roles";
 import { EditUserDrawer } from "./UserDrawers";
 import { shortId } from "../../lib/shortId";
 
@@ -22,14 +24,13 @@ interface Person {
   login: string;
   name: string;
   /** How they sign in; null when the account is not in the user list. */
-  signIn: SignIn | null;
+  signIn: Exclude<SignIn, "token"> | null;
   bindings: RoleBinding[];
 }
 
-const SIGN_IN: Record<SignIn, { label: string; tone: "acc" | "line"; title: string }> = {
+const SIGN_IN: Record<Exclude<SignIn, "token">, { label: string; tone: "acc" | "line"; title: string }> = {
   sso: { label: "SSO", tone: "acc", title: "Signs in with single sign-on" },
   password: { label: "Password", tone: "line", title: "Signs in with a password (and passkeys or an authenticator app)" },
-  token: { label: "API token", tone: "line", title: "Service account: no interactive sign-in, only API tokens. Manage it under Service accounts." },
 };
 
 type Pending =
@@ -54,7 +55,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
   const users = useUsers(canManage);
   const bindings = useBindings();
   const me = useMe();
-  const scopes = useScopes();
+  const scopeLabel = useScopeLabel();
   const toast = useToast();
   const update = useUpdateUser();
   const del = useDeleteUser();
@@ -63,14 +64,15 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
   const close = () => setPending(null);
   const myId = me.data?.user.id;
 
-  const scopeLabel = (b: RoleBinding) =>
-    b.scope.kind === "platform" ? "Platform" : (scopes.find((s) => s.value === `${b.scope.kind}:${b.scope.id}`)?.label ?? `${b.scope.kind} · ${short(b.scope.id)}`);
-
   const people = useMemo<Person[]>(() => {
     const byUser = new Map<string, RoleBinding[]>();
     for (const b of bindings.data ?? []) byUser.set(b.user_id, [...(byUser.get(b.user_id) ?? []), b]);
-    const list: Person[] = (users.data ?? []).map((u) => ({ id: u.id, user: u, login: loginOf(u), name: u.display_name, signIn: signInOf(u), bindings: byUser.get(u.id) ?? [] }));
-    for (const [id, bs] of byUser) if (!list.some((p) => p.id === id)) list.push({ id, user: null, login: shortId(id), name: "", signIn: null, bindings: bs });
+    const list: Person[] = (users.data ?? []).flatMap((u) => {
+      const signIn = signInOf(u);
+      return signIn === "token" ? [] : [{ id: u.id, user: u, login: loginOf(u), name: u.display_name, signIn, bindings: byUser.get(u.id) ?? [] }];
+    });
+    const known = new Set((users.data ?? []).map((u) => u.id));
+    for (const [id, bs] of byUser) if (!known.has(id)) list.push({ id, user: null, login: shortId(id), name: "", signIn: null, bindings: bs });
     return list;
   }, [users.data, bindings.data]);
 
@@ -86,7 +88,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
       { label: "Show access", icon: ShieldCheck, hidden: !u, onSelect: () => onAccess(p.id) },
       { label: "Edit name", icon: Pencil, hidden: !u || !canManage, onSelect: () => u && setPending({ kind: "edit", user: u }) },
       ...p.bindings.map((b) => ({ label: `Revoke ${roleLabel(b.role)} · ${scopeLabel(b)}`, icon: X, danger: true, onSelect: () => setPending({ kind: "revoke", binding: b, login: p.login }) })),
-      { label: "Remove passkeys", icon: Fingerprint, danger: true, hidden: !u || !canManage || p.signIn === "token", onSelect: () => setPending({ kind: "passkeys", id: p.id, login: p.login }) },
+      { label: "Remove passkeys", icon: Fingerprint, danger: true, hidden: !u || !canManage, onSelect: () => setPending({ kind: "passkeys", id: p.id, login: p.login }) },
       u?.disabled
         ? { label: "Enable", icon: CircleCheck, hidden: !canManage, onSelect: () => update.mutate({ id: u.id, disabled: false }, { onSuccess: () => toast(`${p.login} enabled`), onError: (e) => toast(errorText(e), "error") }) }
         : { label: "Disable", icon: Ban, danger: true, hidden: !u || !canManage, disabled: !!why, hint: why, onSelect: () => u && setPending({ kind: "disable", user: u }) },
@@ -107,7 +109,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
               {p.name || p.login}
             </b>
             <div className="xs faint mono trunc" title={p.login} style={{ userSelect: "all" }}>
-              {p.user ? (p.signIn === "token" ? `${p.login} · service account` : p.login) : `${p.login} · not in the user list`}
+              {p.user ? p.login : `${p.login} · not in the user list`}
             </div>
           </div>
         </div>
@@ -134,13 +136,7 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
       sort: (p) => p.bindings.length,
       cell: (p) =>
         p.bindings.length ? (
-          <div className="row wrap" style={{ gap: 4 }}>
-            {p.bindings.map((b) => (
-              <Pill key={b.id} tone={b.role === "platform_admin" ? "warn" : "acc"} title={`Granted ${ago(b.created_at)} · ${scopeLabel(b)}`}>
-                {roleLabel(b.role)} <span className="faint">· {scopeLabel(b)}</span>
-              </Pill>
-            ))}
-          </div>
+          <RolePills bindings={p.bindings} scopeLabel={scopeLabel} />
         ) : (
           <span className="xs faint" title="Can sign in but sees nothing, unless a group or an Access role grants more">
             no built-in role
@@ -279,29 +275,5 @@ export function MembersTab({ canManage, onGrant, onAdd, onAccess }: { canManage:
       )}
       {pending?.kind === "revoke" && <RevokeConfirm binding={pending.binding} login={pending.login} scope={scopeLabel(pending.binding)} onClose={close} />}
     </>
-  );
-}
-
-function RevokeConfirm({ binding, login, scope, onClose }: { binding: RoleBinding; login: string; scope: string; onClose: () => void }) {
-  const revoke = useRevokeBinding();
-  const toast = useToast();
-  return (
-    <Confirm
-      open
-      onOpenChange={(o) => !o && !revoke.isPending && onClose()}
-      title="Revoke role?"
-      body={`${login} loses ${roleLabel(binding.role)} on ${scope} immediately, unless a group or an Access role still grants the same.`}
-      confirmLabel="Revoke"
-      busy={revoke.isPending}
-      onConfirm={() =>
-        revoke.mutate(binding.id, {
-          onSuccess: () => {
-            toast("Role revoked");
-            onClose();
-          },
-          onError: (e) => toast(errorText(e), "error"),
-        })
-      }
-    />
   );
 }

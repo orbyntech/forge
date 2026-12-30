@@ -220,19 +220,20 @@ forge users delete dana
 you gave (`dana`), and `--yes` cannot skip it. **Edit name** in the row
 menu changes the display name.
 
-**Members** lists service accounts too. Their **Sign-in** column reads
-**API token**: a service account never signs in to the console, it only
-uses its API tokens.
+**Members** lists people only. A service account never signs in to the console;
+it uses API tokens, and you find it under **Service accounts**. Its row menu has
+**Grant role**, **Show access**, **Revoke** *role · scope* and **Disable**.
 
 The other tabs of **Team & access**: **Access** shows every resource a user
 or group can reach and why, with groups and custom roles. A user's built-in
 roles appear there as well, read-only: under **Built-in roles** above the
 resource list, and on each resource they reach (bound there, or inherited
-from a parent or the platform). Grant and revoke them from **Members**.
+from a parent or the platform). Grant and revoke them from **Members**, or from
+**Service accounts** for a service account.
 Listing users on **Access** needs `user.manage`; with only `access.manage`
 you manage groups and roles there. **Roles** is the permission matrix of
 the built-in roles; **Service accounts** holds the accounts that own API
-keys for CI. The old `/members` and `/access` links open these tabs.
+keys for CI, with their roles. The old `/members` and `/access` links open these tabs.
 
 ![The Team & access Members tab with a member's row menu open, showing Grant role, Show access, Revoke and Disable](../../../assets/screenshots/roles-and-access-member-menu.webp)
 
