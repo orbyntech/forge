@@ -35,8 +35,14 @@ pub enum Restarts {
 
 /// What `app`'s restart policy allows. A policy with a limit counts as
 /// [`Restarts::Never`] here: Docker or systemd already used up its tries.
+/// Nothing starts an adopted service either.
 #[must_use]
 pub fn restarts(app: &Service) -> Restarts {
+    // Not Forge's container or unit until its first deploy (D-180).
+    if app.adopted_from.is_some() {
+        return Restarts::Never;
+    }
+
     let stored = match Stored::deserialize(&app.spec) {
         Ok(s) => s,
         Err(e) => {

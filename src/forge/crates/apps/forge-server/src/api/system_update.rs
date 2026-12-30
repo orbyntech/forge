@@ -40,6 +40,23 @@ pub struct View {
     pub asset_target: &'static str,
     /// The release feed this server checks.
     pub feed_url: String,
+    /// The nodes of protected environments whose agent an update with
+    /// `agents: rollout` changes too, by name. Empty for a caller who may
+    /// not update.
+    pub protected_nodes: Vec<String>,
+}
+
+async fn view(state: &AdminState, status: update::Status, can_update: bool) -> ApiResult<Json<View>> {
+    let protected_nodes = if can_update { state.nodes.agent_updates.protected_names().await? } else { Vec::new() };
+
+    Ok(Json(View {
+        status,
+        can_update,
+        target: crate::BUILD_TARGET,
+        asset_target: update::target(),
+        feed_url: state.config.update.feed_url.clone(),
+        protected_nodes,
+    }))
 }
 
 fn public_key(state: &AdminState) -> String {
@@ -51,13 +68,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
     status.enabled = state.config.update.enabled;
     let can_update = caller.can(Action::SystemUpdate, EntityRef::platform()).await;
 
-    Ok(Json(View {
-        status,
-        can_update,
-        target: crate::BUILD_TARGET,
-        asset_target: update::target(),
-        feed_url: state.config.update.feed_url.clone(),
-    }))
+    view(&state, status, can_update).await
 }
 
 pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<View>> {
@@ -66,13 +77,7 @@ pub async fn check(State(state): State<AdminState>, caller: Caller) -> ApiResult
         .await
         .map_err(|e| ApiError::bad_request(format!("cannot reach the release feed: {e}")))?;
 
-    Ok(Json(View {
-        status,
-        can_update: true,
-        target: crate::BUILD_TARGET,
-        asset_target: update::target(),
-        feed_url: state.config.update.feed_url.clone(),
-    }))
+    view(&state, status, true).await
 }
 
 fn list_url(state: &AdminState) -> String {

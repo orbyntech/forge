@@ -128,6 +128,12 @@ A resource without data usually is one of these:
   an alarm. A systemd service you stop in Forge counts as `inactive`, not
   `failed`, and raises only the liveness alarm. Before planned work, create a
   [silence](/docs/guides/silence-alarms/).
+- **A container stops by itself.** With the default restart policy, Forge
+  [starts it again](/docs/guides/services/#keep-services-running), usually
+  within half a minute. A rule that waits longer, such as **Instance failed**
+  with its 60 seconds, then raises no alarm. It does when the container keeps
+  stopping, when its restart policy is `no`, and for adopted containers and
+  compose services, which Forge does not start again.
 - **A one-off task ends.** A compose service with `restart: "no"` or
   `on-failure`, or one that another service waits for with
   `service_completed_successfully`, counts as `completed` once it ended without

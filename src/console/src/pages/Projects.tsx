@@ -8,7 +8,7 @@ import { useCrumbs } from "../app/crumbs";
 import { usePref } from "../app/prefs";
 import { FEmpty, PageHead, StatusBadge } from "../components/ui/forge";
 import { ProjectTile, ServicesTable } from "../components/workloads/bits";
-import { svcStatus } from "../components/workloads/status";
+import { needsAttention } from "../components/workloads/status";
 import { ErrorNote, Skeleton } from "../components/ui";
 
 type View = "grid" | "list";
@@ -85,7 +85,7 @@ export function Projects() {
                   {p.description && <p className="sm muted">{p.description}</p>}
                   <div className="col mt" style={{ gap: 6 }}>
                     {p.envs.map((e) => {
-                      const bad = e.services.filter((s) => ["failed", "degraded"].includes(svcStatus(s))).length;
+                      const bad = e.services.filter(needsAttention).length;
                       return (
                         <div key={e.id} className="row sm">
                           <span className="grow trunc row" style={{ gap: 4 }}>

@@ -104,6 +104,7 @@ impl Fleet {
                 role: InstanceRole::Active,
                 status: InstanceStatus::Deployed,
                 state: None,
+                observed_at: None,
                 last_job_id: None,
                 last_error: None,
                 updated_at: Timestamp(1),
@@ -190,4 +191,28 @@ async fn every_node_of_a_swarm_has_the_environments_of_its_cluster() {
     for node in [a, b] {
         assert_eq!(f.names(node).await, [("production".to_owned(), true)]);
     }
+}
+
+#[tokio::test]
+async fn nodes_that_serve_a_protected_environment_are_listed_at_once() {
+    let f = fleet(ClusterMode::Default).await;
+    let (production, staging) = (f.environment("production", true).await, f.environment("staging", false).await);
+    let (a, b) = (f.node("lab-a", None).await, f.node("lab-b", None).await);
+    let own = f.node("lab-c", Some(production)).await;
+    f.service(production, Some(a)).await;
+    f.service(staging, Some(b)).await;
+
+    let mut expected = vec![a, own];
+    expected.sort();
+    let mut listed = f.store.protected_nodes().await.unwrap();
+    listed.sort();
+    assert_eq!(listed, expected);
+
+    // Swarm may start it on any node of the cluster.
+    let swarm = fleet(ClusterMode::Swarm).await;
+    let production = swarm.environment("production", true).await;
+    let node = swarm.node("lab-a", None).await;
+    assert!(swarm.store.protected_nodes().await.unwrap().is_empty());
+    swarm.service(production, None).await;
+    assert_eq!(swarm.store.protected_nodes().await.unwrap(), vec![node]);
 }

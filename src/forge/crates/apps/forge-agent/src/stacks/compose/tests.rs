@@ -169,3 +169,25 @@ async fn invalid_operations_are_pinned() {
 
     assert_eq!(seen(e), ("Invalid", why));
 }
+
+#[test]
+fn a_removed_stack_leaves_no_empty_folder() {
+    let base = tempfile::tempdir().unwrap();
+    let dir = |p: &str| base.path().join(p);
+
+    for d in ["prod/shop", "prod/blog", "dev/shop"] {
+        std::fs::create_dir_all(dir(d)).unwrap();
+    }
+
+    remove_empty(base.path(), &dir("prod/shop"));
+    assert!(!dir("prod/shop").exists() && dir("prod/blog").exists(), "the environment has another stack");
+    std::fs::write(dir("prod/blog/notes.txt"), "mine").unwrap();
+    remove_empty(base.path(), &dir("prod/blog"));
+    assert!(dir("prod/blog/notes.txt").exists(), "data stays");
+    remove_empty(base.path(), &dir("dev/shop"));
+    assert!(!dir("dev").exists() && base.path().exists());
+
+    let chosen = tempfile::tempdir().unwrap();
+    remove_empty(base.path(), chosen.path());
+    assert!(chosen.path().exists(), "a chosen folder stays");
+}

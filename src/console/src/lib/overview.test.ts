@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { Alarm } from "../api/alerts";
 import type { Environment, Project, Server, Service, ServiceInstance } from "../api/types";
+import { needsAttention } from "../components/workloads/status";
 import { buildTree } from "./explorerTree";
-import { attention, countStates, envServices, projectRank } from "./overview";
+import { attention, countStates, envServices, projectRank, serviceState, serviceWhy } from "./overview";
 
 const node = (id: string, status: Server["status"] = "online") => ({ id, hostname: id, status, last_seen_at: 5 }) as unknown as Server;
 const inst = (server_id: string, over: Partial<ServiceInstance> = {}): ServiceInstance => ({ service_id: "", server_id, role: "active", status: "deployed", state: "running", last_job_id: null, last_error: null, updated_at: 0, desired: "running", ...over });
@@ -46,6 +47,25 @@ describe("overview", () => {
     const got = attention({ ...none, alarms: [alarm], nodes, tree });
     expect(got.map((a) => a.key)).toEqual(["alarm:al", "node:lab-b", "service:web"]);
     expect(got[0]?.detail).toBe("worker · shop / production on lab-a");
+  });
+
+  it("counts several alarms on one service as one problem", () => {
+    const alarm = (id: string, severity: string, on: string, fired_at: number) => ({ id, state: "firing", severity, title: `Rule ${id}`, resource: { kind: "service", id: on }, server: null, fired_at }) as unknown as Alarm;
+    const got = attention({ ...none, alarms: [alarm("a", "warning", "worker", 3), alarm("b", "critical", "worker", 9), alarm("c", "major", "web", 5)] });
+    expect(got.map((a) => [a.title, a.also, a.since])).toEqual([
+      ["Rule b", ["Rule a"], 3],
+      ["Rule c", undefined, 5],
+    ]);
+  });
+
+  it("agrees with the service pages, and sees a failed deploy whose old copies still run", () => {
+    const services = buildTree([project], [env], [service("api", inst("lab-a", { status: "failed" })), service("jobs", inst("lab-a", { state: "exited" })), service("web", inst("lab-a"))], nodes)[0]?.envs[0]?.services ?? [];
+    expect(services.map((s) => [s.name, serviceState(s), needsAttention(s)])).toEqual([
+      ["api", "degraded", true],
+      ["jobs", "down", true],
+      ["web", "ok", false],
+    ]);
+    expect(services.map(serviceWhy)[0]).toBe("the last deploy failed");
   });
 
   it("warns about full disks and certificates before they fail", () => {

@@ -11,6 +11,28 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## A script chooses what happens to agents in production
+
+`forge system apply` updates the server, then the agents. When that reaches
+nodes of a [protected environment](/docs/guides/project-explorer/), the
+question before the start now names them.
+
+- **Scripts that pass `--yes` must choose.** Without `--agents`, the command
+  stops with `agents_not_chosen` and changes nothing. Add `--agents rollout` to
+  update every agent, or `--agents none` to leave them all.
+- An installation without protected environments needs no change.
+
+## A lost node's services stay among nodes of their kind
+
+When a node is lost, Forge moves a movable service only to an empty node or to
+one that serves the same kind of environments: protected or not protected. A
+service from a staging node no longer moves to a production node. If no such node
+is online, the service stays and raises the `service-stranded` alert.
+
+Adopted containers now turn `stranded` too when their node is lost. Forge still
+never starts, deploys or moves them, but rules about stranded services can start
+to fire for them.
+
 ## Alert rules see more services
 
 Rules about a service's state or its default health check used to have data only

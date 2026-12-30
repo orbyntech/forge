@@ -60,6 +60,7 @@ async fn a_planned_check_is_queued_once() {
         params: BTreeMap::new(),
         status: InstallationStatus::Installed,
         state: None,
+        observed_at: None,
         env: BTreeMap::new(),
         last_job_id: Some(install.id),
         last_error: None,

@@ -107,6 +107,7 @@ async fn cluster_profiles_validate_scope_and_feed_ingress_endpoints() {
                 role: role.parse().unwrap(),
                 status: forge_core::model::InstanceStatus::Deployed,
                 state: Some("active".into()),
+                observed_at: Some(now),
                 last_job_id: None,
                 last_error: None,
                 updated_at: now,

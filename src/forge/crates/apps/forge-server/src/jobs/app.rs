@@ -895,6 +895,8 @@ impl JobHandler for AppJob {
 
 #[cfg(test)]
 mod tests {
+    use forge_core::Timestamp;
+
     use super::result::settle;
     use super::*;
 
@@ -937,6 +939,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
+            observed_at: Some(forge_core::Timestamp(0)),
             last_job_id: None,
             last_error: None,
             updated_at: forge_core::Timestamp(0),
@@ -953,18 +956,20 @@ mod tests {
     #[test]
     fn an_answer_without_a_state_keeps_the_last_known_one() {
         let mut i = instance("deploying", None);
-        settle(&mut i, "deploy", Some("active".into()));
+        settle(&mut i, "deploy", Some("active".into()), Timestamp(7));
+        assert_eq!(i.observed_at, Some(Timestamp(7)));
         assert_eq!((i.status.as_str(), i.state.as_deref()), ("deployed", Some("active")));
-        settle(&mut i, "follow", None);
+        settle(&mut i, "follow", None, Timestamp(8));
+        assert_eq!(i.observed_at, Some(Timestamp(7)), "logs say nothing about the state");
         assert_eq!(i.state.as_deref(), Some("active"), "following logs changes nothing");
 
         // A reported state still replaces it.
-        settle(&mut i, "stop", Some("exited".into()));
+        settle(&mut i, "stop", Some("exited".into()), Timestamp(9));
         assert_eq!(i.state.as_deref(), Some("exited"));
 
         // A placement that was never deployed stays pending for read-only actions.
         let mut p = instance("pending", None);
-        settle(&mut p, "status", Some("not-deployed".into()));
+        settle(&mut p, "status", Some("not-deployed".into()), Timestamp(9));
         assert_eq!(p.status, forge_core::model::InstanceStatus::Pending);
     }
 
@@ -979,6 +984,7 @@ mod tests {
             params: std::collections::BTreeMap::new(),
             status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
+            observed_at: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,
             last_error: error.map(str::to_owned),

@@ -9,6 +9,9 @@
 //! Steps: dispatch → await_result → record (status, services registered as
 //! services).
 
+mod failed;
+mod services;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,11 +20,11 @@ use async_trait::async_trait;
 use forge_catalog::stacks::{StackOp, interpolate, project_name, with_dependencies};
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::files::FileRepository;
-use forge_core::model::{AgentStatus, Service, ServiceInstance, StackJobOp, StackNodeStatus, StackServiceAction};
+use forge_core::model::{AgentStatus, StackJobOp, StackNodeStatus, StackServiceAction};
 use forge_core::ports::{ClusterRepository, FabricRepository, ServerRepository, ServiceRepository, TenancyRepository};
 use forge_core::registries::image_host;
 use forge_core::stacks::{Stack, StackNode, StackRepository};
-use forge_core::{Action, Clock, ServerId, ServiceId, StackId, WorkspaceId};
+use forge_core::{Action, Clock, ServerId, StackId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
 use forge_proto::messages::StackAction;
 use forge_proto::{Command, CommandSigner};
@@ -35,6 +38,8 @@ use crate::stacks::{Deps, node_part, ns_slug, open_env, parse_compose, plan, sta
 pub const KIND: &str = "stack.action";
 
 const COMMAND_TTL: Duration = Duration::from_secs(120);
+/// How long a node may take for a short operation.
+const READ_WAIT: Duration = Duration::from_secs(150);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Payload {
@@ -241,31 +246,6 @@ impl StackJob {
         self.stacks.put_node(&n).await.map_err(retry)
     }
 
-    /// A deploy the node rejected: Compose may have created some containers
-    /// (an image pull or a health check failed later), so the node keeps the
-    /// planned service names. Logs, start/stop, refresh and down then work on
-    /// what is there; the deployed revision and the services stay as they were.
-    async fn deploy_failed(&self, p: &Payload, ctx: &StepContext, error: &str) -> Result<(), StepError> {
-        self.set_status(p, ctx, Some(StackNodeStatus::Failed), Some(error.to_owned())).await?;
-        let planned: Vec<String> =
-            ctx.state_value("services").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-        let Some(mut n) = self.node(p).await? else { return Ok(()) };
-        let mut changed = false;
-
-        for s in planned {
-            if !n.services.contains(&s) {
-                n.services.push(s);
-                changed = true;
-            }
-        }
-
-        if changed {
-            self.stacks.put_node(&n).await.map_err(retry)?;
-        }
-
-        Ok(())
-    }
-
     /// The operation for the node, the services of its part and (for a
     /// deploy) the resolved images it runs.
     async fn build_op(&self, p: &Payload) -> Result<(StackOp, Vec<String>, Vec<String>), StepError> {
@@ -384,7 +364,19 @@ impl StackJob {
             ctx.set_state("images", json!(images));
         }
 
-        let op_json = serde_json::to_string(&op).map_err(fatal)?;
+        let operation = self.send(&p, ctx, &op)?;
+        ctx.set_state("operation_id", json!(operation));
+
+        if let Some(b) = busy(&p) {
+            self.set_status(&p, ctx, Some(b), None).await?;
+        }
+
+        Ok(())
+    }
+
+    /// Signs `op` and queues it for the node; returns its operation id.
+    fn send(&self, p: &Payload, ctx: &StepContext, op: &StackOp) -> Result<String, StepError> {
+        let op_json = serde_json::to_string(op).map_err(fatal)?;
         let (body, signed) = self.signer.issue(
             &p.server_id.to_string(),
             &ctx.job.principal.to_string(),
@@ -392,16 +384,9 @@ impl StackJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub
-            .enqueue(p.server_id, &body.operation_id, signed.into())
-            .map_err(|e| StepError::Retryable(e.to_string()))?;
-        ctx.set_state("operation_id", json!(body.operation_id));
+        self.hub.enqueue(p.server_id, &body.operation_id, signed.into()).map_err(retry)?;
 
-        if let Some(b) = busy(&p) {
-            self.set_status(&p, ctx, Some(b), None).await?;
-        }
-
-        Ok(())
+        Ok(body.operation_id)
     }
 
     async fn await_result(&self, ctx: &mut StepContext) -> Result<(), StepError> {
@@ -418,7 +403,7 @@ impl StackJob {
         let wait = match p.op {
             StackJobOp::Deploy | StackJobOp::Down => Duration::from_secs(35 * 60),
             StackJobOp::Service if p.action == StackServiceAction::Pull => Duration::from_secs(35 * 60),
-            _ => Duration::from_secs(150),
+            _ => READ_WAIT,
         };
 
         let result = self.hub.wait(&op, wait).await.ok_or_else(|| retry("the node did not report a result in time"))?;
@@ -509,136 +494,6 @@ impl StackJob {
             }
         }
     }
-
-    /// Services registered from this stack, by service name.
-    async fn registered(&self, stack: &Stack) -> Result<Vec<Service>, StepError> {
-        Ok(self
-            .apps
-            .list_services(Some(stack.environment_id))
-            .await
-            .map_err(retry)?
-            .into_iter()
-            .filter(|a| {
-                a.runtime == forge_core::model::ServiceRuntime::ComposeService && a.spec["stack_id"] == json!(stack.id)
-            })
-            .collect())
-    }
-
-    /// Registers each service of this node as a service (runtime
-    /// `compose-service`) placed on the node.
-    async fn register(
-        &self,
-        stack: &Stack,
-        p: &Payload,
-        services: &[String],
-        state: &Value,
-        ctx: &StepContext,
-    ) -> Result<(), StepError> {
-        let now = self.clock.now();
-        let existing = self.registered(stack).await?;
-
-        for svc in services {
-            let reported = service_state(state, svc);
-            let spec = json!({
-                "stack": stack.name,
-                "stack_id": stack.id,
-                "service": svc,
-                "image": reported.as_ref().and_then(|r| r["image"].as_str()),
-                "ports": reported.as_ref().map(|r| r["ports"].clone()).unwrap_or(json!([])),
-            });
-
-            let app = match existing.iter().find(|a| a.spec["service"] == json!(svc)) {
-                Some(a) => {
-                    let mut a = a.clone();
-                    a.spec = spec;
-                    a.updated_at = now;
-                    a
-                }
-                None => Service {
-                    id: ServiceId::new(),
-                    workspace_id: stack.workspace_id,
-                    environment_id: stack.environment_id,
-                    name: format!("{}-{svc}", stack.name),
-                    runtime: forge_core::model::ServiceRuntime::ComposeService,
-                    spec,
-                    env: Vec::new(),
-                    created_by: ctx.job.principal.clone(),
-                    created_at: now,
-                    updated_at: now,
-                    version: 0,
-                    source: String::new(),
-                    secrets_changed_at: None,
-                    adopted_from: None,
-                    adopted_id: None,
-                },
-            };
-
-            self.apps.put_service(&app).await.map_err(retry)?;
-            self.apps
-                .put_instance(&ServiceInstance {
-                    service_id: app.id,
-                    server_id: p.server_id,
-                    role: forge_core::model::InstanceRole::Active,
-                    status: forge_core::model::InstanceStatus::Deployed,
-                    state: reported.as_ref().and_then(|r| r["state"].as_str()).map(str::to_owned),
-                    last_job_id: Some(ctx.job.id),
-                    last_error: None,
-                    updated_at: now,
-                    desired: forge_core::model::InstanceDesired::Running,
-                    deployed_release: None,
-                    exit_code: None,
-                })
-                .await
-                .map_err(retry)?;
-        }
-
-        // Services no longer in this node's part leave it.
-        let keep: BTreeSet<&String> = services.iter().collect();
-
-        for a in existing {
-            let svc = a.spec["service"].as_str().unwrap_or_default().to_owned();
-            if !keep.contains(&svc) {
-                self.remove_instance(&a, p.server_id).await?;
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Records the state `ps` reported, as an agent's push does (D-352).
-    async fn sync_states(&self, stack: &Stack, p: &Payload, state: &Value) -> Result<(), StepError> {
-        let services = self.registered(stack).await?;
-        let mine: Vec<&Service> = services.iter().collect();
-        let rows = state.as_array().map_or(&[][..], Vec::as_slice);
-        let seen = crate::stack_states::copies(self.stacks.as_ref(), stack, &mine, rows).await.map_err(retry)?;
-
-        crate::stack_states::record(self.apps.as_ref(), self.clock.as_ref(), p.server_id, &seen).await.map_err(retry)
-    }
-
-    async fn remove_instance(&self, a: &Service, server: ServerId) -> Result<(), StepError> {
-        self.apps.delete_instance(a.id, server).await.map_err(retry)?;
-
-        if self.apps.list_instances(a.id).await.map_err(retry)?.is_empty() {
-            self.apps.delete_service(a.id).await.map_err(retry)?;
-        }
-
-        Ok(())
-    }
-
-    async fn deregister(&self, p: &Payload) -> Result<(), StepError> {
-        let Some(stack) = self.stacks.get_stack(p.stack_id).await.map_err(retry)? else { return Ok(()) };
-
-        for a in self.registered(&stack).await? {
-            self.remove_instance(&a, p.server_id).await?;
-        }
-
-        Ok(())
-    }
-}
-
-/// The reported `ps` entry of one service.
-fn service_state(state: &Value, service: &str) -> Option<Value> {
-    state.as_array()?.iter().find(|s| s["service"] == service).cloned()
 }
 
 #[async_trait]
@@ -673,6 +528,7 @@ impl JobHandler for StackJob {
 
 #[cfg(test)]
 mod tests {
+    use super::services::service_state;
     use super::*;
 
     #[test]

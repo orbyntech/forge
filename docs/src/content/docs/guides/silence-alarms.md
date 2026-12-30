@@ -38,6 +38,12 @@ wait. For how silences behave, see
 The silence covers the alarm's resource, so a new alarm on the same node or
 service inside the window is covered too.
 
+:::note
+A silence on a node covers the node and its packages, not the services that run
+on it. When you work on a node, also silence its environment or its services.
+Otherwise the **Service stranded** alarm, for example, still notifies.
+:::
+
 With the CLI or the API, name the resource in the scope:
 
 ```sh
@@ -159,6 +165,7 @@ silence sends nothing. The ended silence stays in the list as history.
 | `409` "a workspace has at most 200 silences that have not ended" | Too many active or scheduled silences | End silences you no longer need, or ask a workspace administrator |
 | `409` "one person has at most 50 silences that have not ended" | You have too many active or scheduled silences | End your silences you no longer need |
 | A `critical` alarm still notified during the silence | Its severity is above the silence's highest severity | Expected. Raise `max_severity` only if a `critical` alarm must stay quiet |
+| An alarm of a service still notified while its node is silenced | A silence on a node does not cover the services on it | Silence the environment or the services as well |
 | No message after the silence ended | The alarm fired and resolved inside the silence, or another active silence still covers it | Expected. Check **Alerts** > **Silences** for an overlapping silence |
 
 ## Next steps

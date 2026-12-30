@@ -918,6 +918,9 @@ pub struct Installation {
     pub status: InstallationStatus,
     /// Last state reported by the recipe: `running`, `stopped`, `not-installed`.
     pub state: Option<String>,
+    /// When the node reported `state` (D-353).
+    #[serde(default)]
+    pub observed_at: Option<Timestamp>,
     /// The package's env file on the node, secrets redacted.
     pub env: std::collections::BTreeMap<String, String>,
     pub last_job_id: Option<JobId>,
@@ -1059,6 +1062,10 @@ pub struct ServiceInstance {
     /// Last state reported by the node, in the runtime's own words: systemd's
     /// (`active`, `inactive`, `failed`, …) or Docker's (`running`, `exited`, …).
     pub state: Option<String>,
+    /// When the node reported `state`. `updated_at` also moves when Forge
+    /// itself changes the row (D-353).
+    #[serde(default)]
+    pub observed_at: Option<Timestamp>,
     pub last_job_id: Option<JobId>,
     pub last_error: Option<String>,
     pub updated_at: Timestamp,

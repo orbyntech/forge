@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use forge_core::ServiceId;
+use forge_core::{ServiceId, Timestamp};
 use forge_jobs::{StepContext, StepError};
 use serde_json::Value;
 
@@ -112,7 +112,12 @@ impl AppJob {
         // only once: its first answer must not replace that afterwards.
         if p.action == "deploy" {
             if let Some(first) = state.take() {
-                self.update(&p, ctx, |i| i.state = Some(first)).await?;
+                let at = self.clock.now();
+                self.update(&p, ctx, |i| {
+                    i.state = Some(first);
+                    i.observed_at = Some(at);
+                })
+                .await?;
             }
 
             crash = self.crash(ctx, &p, &out).await?;
@@ -122,8 +127,9 @@ impl AppJob {
 
         // Also after a crash: this copy is the one the node has now, and the
         // node goes on starting it.
+        let at = self.clock.now();
         self.update(&p, ctx, |i| {
-            settle(i, &p.action, state);
+            settle(i, &p.action, state, at);
 
             if p.action == "deploy" {
                 i.deployed_release = release;
@@ -141,7 +147,12 @@ impl AppJob {
 /// reading logs never makes a running instance look stopped (issue #64).
 /// Reading status or logs keeps a `drifted` or `stranded` mark: only a
 /// change made on the node clears it (D-177).
-pub(super) fn settle(i: &mut forge_core::model::ServiceInstance, action: &str, reported: Option<String>) {
+pub(super) fn settle(
+    i: &mut forge_core::model::ServiceInstance,
+    action: &str,
+    reported: Option<String>,
+    at: Timestamp,
+) {
     let read = matches!(action, "status" | "logs" | "follow");
     let marked =
         matches!(i.status, forge_core::model::InstanceStatus::Drifted | forge_core::model::InstanceStatus::Stranded);
@@ -152,5 +163,6 @@ pub(super) fn settle(i: &mut forge_core::model::ServiceInstance, action: &str, r
 
     if reported.is_some() {
         i.state = reported;
+        i.observed_at = Some(at);
     }
 }

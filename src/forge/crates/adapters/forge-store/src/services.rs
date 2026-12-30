@@ -63,6 +63,7 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
         role: text(r, "role")?.parse()?,
         status: forge_core::model::InstanceStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
+        observed_at: opt_int(r, "observed_at")?.map(Timestamp),
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         updated_at: ts(r, "updated_at")?,
@@ -221,11 +222,11 @@ impl ServiceRepository for Store {
     async fn put_instance(&self, i: &ServiceInstance) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO service_instances (service_id, server_id, role, status, state, last_job_id, last_error, updated_at,
-                                            desired, deployed_release, exit_code)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                            desired, deployed_release, exit_code, observed_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              ON CONFLICT (service_id, server_id) DO UPDATE SET role = $3, status = $4, state = $5, last_job_id = $6,
                                                           last_error = $7, updated_at = $8, desired = $9,
-                                                          deployed_release = $10, exit_code = $11",
+                                                          deployed_release = $10, exit_code = $11, observed_at = $12",
         )
         .bind(i.service_id.to_string())
         .bind(i.server_id.to_string())
@@ -238,6 +239,7 @@ impl ServiceRepository for Store {
         .bind(i.desired.as_str())
         .bind(i.deployed_release.clone())
         .bind(i.exit_code)
+        .bind(i.observed_at.map(|t| t.0))
         .execute(self.pool())
         .await
         .map_err(db_err)?;

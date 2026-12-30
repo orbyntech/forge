@@ -62,11 +62,14 @@ struct Audited<'a> {
     /// The step that was refused.
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<&'a str>,
+    /// Forge started the job on its own; the actor lent only the rights.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    automatic: bool,
 }
 
 impl<'a> Audited<'a> {
-    const fn job(kind: &'a str) -> Self {
-        Self { kind, step: None }
+    fn job(job: &'a Job) -> Self {
+        Self { kind: &job.kind, step: None, automatic: job.is_automatic() }
     }
 }
 
@@ -136,7 +139,7 @@ impl JobEngine {
                     &job.resource,
                     job.workspace_id,
                     AuditOutcome::Denied,
-                    Audited::job(&job.kind),
+                    Audited { kind: &job.kind, step: None, automatic: false },
                 )
                 .await;
                 return Err(e);
@@ -151,7 +154,7 @@ impl JobEngine {
                 &EntityRef::new(forge_core::EntityKind::Job, created.id),
                 created.workspace_id,
                 AuditOutcome::Success,
-                Audited::job(&created.kind),
+                Audited::job(&created),
             )
             .await;
             self.emit(&created, None);
@@ -174,7 +177,7 @@ impl JobEngine {
                 &resource,
                 job.workspace_id,
                 AuditOutcome::Success,
-                Audited::job(&job.kind),
+                Audited::job(&job),
             )
             .await;
             let mut j = job;
@@ -282,7 +285,7 @@ impl JobEngine {
                     &ctx.job.resource,
                     ctx.job.workspace_id,
                     AuditOutcome::Denied,
-                    Audited { kind: &ctx.job.kind, step: Some(name) },
+                    Audited { step: Some(name), ..Audited::job(&ctx.job) },
                 )
                 .await;
                 self.finish(&ctx.job, JobStatus::Failed, Some(&msg)).await;
@@ -391,7 +394,7 @@ impl JobEngine {
                     &EntityRef::new(forge_core::EntityKind::Job, job.id),
                     job.workspace_id,
                     outcome,
-                    Audited::job(&job.kind),
+                    Audited::job(job),
                 )
                 .await;
                 let mut j = job.clone();

@@ -167,6 +167,7 @@ export function ForgeUpdates() {
                 onPick={setPicked}
                 blocked={blocking ? (why.find((r) => typeof r.text === "string")?.text as string | undefined) ?? "Updating is not possible right now" : null}
                 busy={busy}
+                protectedNodes={s?.protected_nodes ?? []}
                 onApply={setPlan}
               />
             )}

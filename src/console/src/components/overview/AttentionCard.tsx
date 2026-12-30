@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 
 import type { Attention } from "../../lib/overview";
 import { ago, time } from "../ui";
-import { Card } from "../ui/forge";
+import { Card, Pill } from "../ui/forge";
 
 const SHOWN = 6;
 const ICON: Record<Attention["kind"], LucideIcon> = { alarm: Bell, node: Server, service: Box, certificate: ShieldAlert, disk: HardDrive };
@@ -52,6 +52,7 @@ export function AttentionCard({ items, ready, calm }: { items: Attention[]; read
                 <b className="trunc" title={a.title}>{a.title}</b>
                 <span className="xs muted trunc" title={a.detail}>{a.detail || "—"}</span>
               </span>
+              {a.also && <Pill title={a.also.join("\n")}>+ {a.also.length} alarm{a.also.length === 1 ? "" : "s"}</Pill>}
               {a.since !== undefined && <span className="xs faint" title={time(a.since)}>{ago(a.since)}</span>}
               <ChevronRight className="i faint" aria-hidden />
             </Target>

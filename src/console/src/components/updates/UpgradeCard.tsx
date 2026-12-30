@@ -1,4 +1,4 @@
-import { ArrowRight, CircleArrowUp, HardDrive, Loader2, Server, TriangleAlert, Waypoints } from "lucide-react";
+import { ArrowRight, CircleArrowUp, HardDrive, Loader2, Lock, Server, TriangleAlert, Waypoints } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useAgentVersions } from "../../api/agentUpdates";
@@ -25,6 +25,7 @@ export function UpgradeCard({
   onPick,
   blocked,
   busy,
+  protectedNodes,
   onApply,
 }: {
   current: string;
@@ -34,6 +35,8 @@ export function UpgradeCard({
   /** Why this session cannot update now; `null`: it can. */
   blocked: string | null;
   busy: boolean;
+  /** Nodes of protected environments that a rollout reaches, by name. */
+  protectedNodes: string[];
   /** Asks to confirm the update; the page owns the dialog, which must outlive this card. */
   onApply: (plan: UpdatePlan) => void;
 }) {
@@ -89,6 +92,11 @@ export function UpgradeCard({
                 : "No Linux node is online, so no agent is updated."
               : "Stay on their version until you update them below."}
           </Step>
+          {follow && protectedNodes.length > 0 && (
+            <Step icon={<Lock className="i" />} title="Protected environments are included" warn>
+              The agents on {protectedNodes.join(", ")} are updated too. Turn the switch off to leave all agents as they are.
+            </Step>
+          )}
           {manual > 0 && (
             <Step icon={<TriangleAlert className="i" />} title={plural(manual, "node")} warn>
               Cannot update {manual === 1 ? "its agent" : "their agents"} from here; see the list below.

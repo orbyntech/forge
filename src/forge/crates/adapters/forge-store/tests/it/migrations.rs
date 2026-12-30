@@ -169,7 +169,8 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // grants, D-333); 0030 and 0031 add columns only (command history,
     // access windows); 0032 adds 4 tables and 5 indexes (command rules,
     // requests, decisions and break-glass, D-336); 0033 adds 1 table and 1
-    // index (terminal recordings, D-337); 0034 only deletes rows.
+    // index (terminal recordings, D-337); 0034 only deletes rows;
+    // 0035 adds columns only (report times, D-353).
     assert_eq!(objects, 200, "tables and indexes after all migrations");
 }
 
@@ -196,6 +197,30 @@ async fn log_keys_without_a_service_are_removed() {
     let new = Store::open_sqlite(&path).await.unwrap();
     let left: Vec<String> = sqlx::query_scalar("SELECT id FROM log_ingest_keys").fetch_all(new.pool()).await.unwrap();
     assert_eq!(left, ["k1"]);
+}
+
+/// Migration 0035 takes the last write as the time of a state already stored.
+#[tokio::test]
+async fn stored_states_keep_the_time_they_had() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forge.db");
+    let old = Store::open_sqlite_until(&path, 34).await.unwrap();
+    sqlx::query("PRAGMA foreign_keys = OFF").execute(old.pool()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO service_instances (service_id, server_id, role, status, state, updated_at)
+         VALUES ('svc-1', 'n1', 'active', 'deployed', 'running', 5), ('svc-2', 'n1', 'active', 'pending', NULL, 6)",
+    )
+    .execute(old.pool())
+    .await
+    .unwrap();
+    old.pool().close().await;
+
+    let new = Store::open_sqlite(&path).await.unwrap();
+    let times: Vec<Option<i64>> = sqlx::query_scalar("SELECT observed_at FROM service_instances ORDER BY service_id")
+        .fetch_all(new.pool())
+        .await
+        .unwrap();
+    assert_eq!(times, [Some(5), None]);
 }
 
 /// The nodes' uses reach the key by its hash, and never move it back.

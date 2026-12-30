@@ -89,15 +89,39 @@ pub(super) async fn deploy(
     write_private(Path::new(&format!("{}/{COMPOSE_FILE}", part.dir)), &to_yaml(&tree))?;
     write_private(Path::new(&format!("{}/{ENV_FILE}", part.dir)), &render_env(&part.env))?;
     let project = part.project();
-    let mut args =
-        vec!["up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "600", "--pull"];
+    let mut args = vec!["up", "--detach", "--no-build", "--remove-orphans", "--pull"];
     args.push(if pull { "always" } else { "missing" });
+
+    // Compose's own wait fails as soon as a container ends, also one of a
+    // task that did its work.
+    let tasks = wait::one_offs(&tree);
+
+    if tasks.is_empty() {
+        args.extend(["--wait", "--wait-timeout", "600"]);
+    }
+
     args.extend(services.iter().map(String::as_str));
-    let up = compose_with(&project, &part.dir, &args, LONG, auth).await;
+    let mut up = compose_with(&project, &part.dir, &args, LONG, auth).await.map(drop);
+
+    if up.is_ok() && !tasks.is_empty() {
+        up = wait::until_up(&project, &part.dir, &wait::Expected::new(&tree, services, tasks)).await;
+    }
+
     let status = ps(&project, &part.dir).await.unwrap_or_default();
     up.map_err(|e| StacksError::DeployFailed { source: Box::new(e), services: summary(&status) })?;
 
     Ok(json!({ "services": status, "ports": ports }))
+}
+
+/// Removes a stack's folder below `base` when it is empty, then that of its
+/// environment. Data somebody put there stays, as does a chosen folder.
+pub(super) fn remove_empty(base: &Path, dir: &Path) {
+    for d in [Some(dir), dir.parent()].into_iter().flatten() {
+        // `remove_dir` refuses a folder that holds something.
+        if d == base || !d.starts_with(base) || std::fs::remove_dir(d).is_err() {
+            return;
+        }
+    }
 }
 
 async fn down(project: &str, dir: &str, volumes: bool) -> StacksResult<Value> {
@@ -116,10 +140,7 @@ async fn down(project: &str, dir: &str, volumes: bool) -> StacksResult<Value> {
         let _ = std::fs::remove_file(format!("{dir}/{f}"));
     }
 
-    // Forge's own folder goes when empty; data in a chosen folder stays.
-    if dir.starts_with(STACKS_DIR) {
-        let _ = std::fs::remove_dir(dir);
-    }
+    remove_empty(Path::new(STACKS_DIR), Path::new(dir));
 
     Ok(json!({ "down": true, "volumes_removed": volumes }))
 }

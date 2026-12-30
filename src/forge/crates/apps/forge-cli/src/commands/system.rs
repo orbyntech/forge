@@ -26,9 +26,11 @@ pub enum SystemCmd {
         #[arg(long, alias = "to")]
         version: Option<String>,
         /// After the server restarts, update the agents to it in canary
-        /// batches (`rollout`), or leave them (`none`).
-        #[arg(long, value_parser = ["rollout", "none"], default_value = "rollout")]
-        agents: String,
+        /// batches (`rollout`), or leave them (`none`). Default: `rollout`.
+        /// Needed with `--yes` when nodes of a protected environment would
+        /// be updated too.
+        #[arg(long, value_parser = ["rollout", "none"])]
+        agents: Option<String>,
         /// Nodes per batch for the agent rollout (1-100).
         #[arg(long, default_value_t = 1)]
         batch: usize,
@@ -69,10 +71,46 @@ pub async fn system(g: &Global, cmd: SystemCmd) -> Result<()> {
                 }
             };
 
-            let then = if agents == "rollout" { ", then its agents follow" } else { "" };
+            let protected = protected_nodes(&api.get("/api/v1/system/update").await?);
+            let agents = agents_follow(agents, &protected, yes || g.non_interactive)?;
+            let then = then(&agents, &protected);
             confirm(g, yes, &format!("Update the Forge server at {} to {version}{then}? It restarts.", t.server))?;
             show(g, &api.post("/api/v1/system/update/apply", &apply_body(version, agents, batch)?).await?, None)
         }
+    }
+}
+
+/// The nodes of protected environments whose agent follows the server. An
+/// older server does not say; then there is nothing to name.
+fn protected_nodes(status: &Value) -> Vec<String> {
+    let names = status["protected_nodes"].as_array().into_iter().flatten();
+
+    names.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// What happens to the agents. Without a choice they follow, but a script
+/// must say so before that reaches a protected environment.
+fn agents_follow(chosen: Option<String>, protected: &[String], unattended: bool) -> Result<String> {
+    match chosen {
+        Some(a) => Ok(a),
+        None if unattended && !protected.is_empty() => Err(CliError::usage(format!(
+            "the update would also change the agents of protected environments ({}); add `--agents rollout` to update every agent, or `--agents none` to leave them all",
+            protected.join(", ")
+        ))
+        .with_code("agents_not_chosen")),
+        None => Ok("rollout".to_owned()),
+    }
+}
+
+/// How the question goes on about the agents.
+fn then(agents: &str, protected: &[String]) -> String {
+    match (agents, protected) {
+        ("rollout", []) => ", then its agents follow".to_owned(),
+        ("rollout", names) => format!(
+            ", then its agents follow, on nodes of protected environments too: {} (`--agents none` leaves them all)",
+            names.join(", ")
+        ),
+        _ => String::new(),
     }
 }
 

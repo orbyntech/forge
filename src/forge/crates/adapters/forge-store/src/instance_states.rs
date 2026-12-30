@@ -17,7 +17,7 @@ pub(crate) async fn record<'a>(
 
     for (service, seen) in observed {
         known += sqlx::query(
-            "UPDATE service_instances SET state = $3, exit_code = $4, updated_at = $5
+            "UPDATE service_instances SET state = $3, exit_code = $4, observed_at = $5
              WHERE service_id = $1 AND server_id = $2",
         )
         .bind(service.to_string())

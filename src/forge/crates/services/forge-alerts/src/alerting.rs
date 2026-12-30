@@ -72,9 +72,11 @@ impl Pass {
         self,
         resource: EntityRef,
         server: forge_core::ServerId,
-        at: Timestamp,
+        at: Option<Timestamp>,
         value: Option<Value>,
     ) -> SeriesSample {
+        // The node never reported one.
+        let Some(at) = at else { return self.sample(resource, Some(server), None) };
         let until = at.0 + STATE_FRESH_MS;
 
         if self.now < until {
@@ -139,7 +141,7 @@ fn instance_samples(instances: &[ServiceInstance], tasks: &HashSet<ServiceId>, p
         .iter()
         .map(|i| {
             let resource = EntityRef::new(EntityKind::Service, i.service_id);
-            p.reported(resource, i.server_id, i.updated_at, state_value(instance_state(i, tasks)))
+            p.reported(resource, i.server_id, i.observed_at, state_value(instance_state(i, tasks)))
         })
         .collect()
 }
@@ -171,7 +173,7 @@ fn installation_samples(installs: &[Installation], subject: &str, p: Pass) -> Ve
             let resource = EntityRef::new(EntityKind::Installation, i.id);
 
             if subject == PACKAGE_STATE {
-                p.reported(resource, i.server_id, i.updated_at, state_value(i.state.as_deref()))
+                p.reported(resource, i.server_id, i.observed_at, state_value(i.state.as_deref()))
             } else {
                 p.sample(resource, Some(i.server_id), state_value(Some(i.status.as_str())))
             }
@@ -380,6 +382,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::Failed,
             state: None,
+            observed_at: None,
             last_job_id: None,
             last_error: None,
             updated_at: Timestamp(1),
@@ -404,6 +407,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::Deployed,
             state: Some(state.into()),
+            observed_at: Some(Timestamp(1)),
             last_job_id: None,
             last_error: None,
             updated_at: Timestamp(1),
@@ -436,10 +440,13 @@ mod tests {
         let now = Pass { now: 10 * STATE_FRESH_MS, ..P };
         let mut i = installation();
         let at = |i: &Installation| installation_samples(std::slice::from_ref(i), PACKAGE_STATE, now).remove(0).sample;
-        i.updated_at = Timestamp(now.now - STATE_FRESH_MS + 1);
+
+        // Forge's own writes do not make it younger (D-353).
+        i.updated_at = Timestamp(now.now);
+        i.observed_at = Some(Timestamp(now.now - STATE_FRESH_MS + 1));
         assert_eq!(at(&i).valid_until, now.now + now.valid_ms);
-        i.updated_at = Timestamp(now.now - STATE_FRESH_MS);
-        assert_eq!((at(&i).at, at(&i).valid_until), (i.updated_at.0, now.now));
+        i.observed_at = Some(Timestamp(now.now - STATE_FRESH_MS));
+        assert_eq!((at(&i).at, at(&i).valid_until), (now.now - STATE_FRESH_MS, now.now));
         assert_eq!(
             installation_samples(&[i], PACKAGE_STATUS, now)[0].sample.at,
             now.now,
@@ -457,6 +464,7 @@ mod tests {
             params: Default::default(),
             status: forge_core::model::InstallationStatus::Installed,
             state: Some("stopped".into()),
+            observed_at: Some(Timestamp(1)),
             env: Default::default(),
             last_job_id: None,
             last_error: None,
