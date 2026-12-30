@@ -22,6 +22,7 @@
 //! and instances that are busy, are left alone.
 
 mod acting;
+mod moving;
 mod observing;
 mod restarts;
 
@@ -44,6 +45,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use self::acting::Acting;
+pub use self::moving::{movable, pick_target, policy};
 pub use self::observing::{AppStateRow, Observed, adopted_row, observe, observe_adopted};
 pub use self::restarts::{Restarts, restarts};
 use crate::service_jobs::{AppActionRequest, app_action_job};
@@ -194,55 +196,6 @@ pub fn retry_verdict(attempts: &[Timestamp], now: Timestamp) -> RetryVerdict {
     }
 
     RetryVerdict::Go
-}
-
-/// Whether a service can run on another node without losing data: a
-/// container with no volumes, no devices and no App Store env files. A
-/// systemd service is never movable.
-#[must_use]
-pub fn movable(spec: &Value, runtime: &str) -> bool {
-    let empty = |k: &str| spec.get(k).and_then(Value::as_array).is_none_or(Vec::is_empty);
-
-    runtime == "container" && empty("volumes") && empty("devices") && empty("env_files")
-}
-
-/// The service's node failure policy: its own `on_node_failure`, else move
-/// when movable and alert otherwise. A systemd service is never moved.
-#[must_use]
-pub fn policy(app: &Service) -> NodeFailurePolicy {
-    let chosen = app.spec.get("on_node_failure").and_then(|v| serde_json::from_value(v.clone()).ok());
-
-    match chosen {
-        _ if app.runtime != forge_core::model::Runtime::Container => NodeFailurePolicy::Alert,
-        Some(p) => p,
-        None if movable(&app.spec, app.runtime.as_str()) => NodeFailurePolicy::Move,
-        None => NodeFailurePolicy::Alert,
-    }
-}
-
-/// The node a service moves to from `old`: online, not drained, Linux, in
-/// the same workspace and cluster, not hosting the service yet; the one
-/// with the fewest instances first.
-#[must_use]
-pub fn pick_target(
-    old: &Server,
-    servers: &[Server],
-    hosting: &HashSet<ServerId>,
-    load: &HashMap<ServerId, usize>,
-) -> Option<ServerId> {
-    servers
-        .iter()
-        .filter(|s| {
-            s.id != old.id
-                && s.workspace_id == old.workspace_id
-                && s.status == AgentStatus::Online
-                && !s.drained
-                && crate::app_roots::supported(s)
-                && (old.cluster_id.is_none() || s.cluster_id == old.cluster_id)
-                && !hosting.contains(&s.id)
-        })
-        .min_by_key(|s| (load.get(&s.id).copied().unwrap_or(0), s.hostname.clone()))
-        .map(|s| s.id)
 }
 
 /// The fleet as one tick sees it.
@@ -514,86 +467,6 @@ impl ServiceReconciler {
         Ok(())
     }
 
-    /// Deploys the service on another node, then marks the old instance
-    /// stranded. Not atomic: the new placement and its job come first, so a
-    /// crash in between leaves a pending placement (shown, deployable by
-    /// hand) and the old instance unmarked, which the next tick moves again.
-    /// A failed submit removes the new placement (compensation).
-    async fn move_away(
-        &self,
-        fleet: &Fleet,
-        app: &Service,
-        siblings: &[&ServiceInstance],
-        i: &ServiceInstance,
-        node: &Server,
-    ) -> DomainResult<()> {
-        let servers: Vec<Server> = fleet.servers.values().cloned().collect();
-        let hosting: HashSet<ServerId> = siblings.iter().map(|s| s.server_id).collect();
-
-        let Some(target) = pick_target(node, &servers, &hosting, &fleet.load) else {
-            return self.strand_only(app, i, node, Some("no other eligible node")).await;
-        };
-
-        let Some(acting) = self.deploying_as(app, i, target).await? else { return Ok(()) };
-        let approver = acting.approver();
-        let Acting { principal, context, mounts, .. } = acting;
-        let now = self.clock.now();
-        let placed = ServiceInstance {
-            service_id: app.id,
-            server_id: target,
-            role: i.role,
-            status: forge_core::model::InstanceStatus::Pending,
-            state: None,
-            last_job_id: None,
-            last_error: None,
-            updated_at: now,
-            desired: InstanceDesired::Running,
-            deployed_release: None,
-            exit_code: None,
-        };
-        self.services.put_instance(&placed).await?;
-
-        let submitted = self
-            .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: target,
-                action: "deploy",
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &mounts,
-                principal: principal.clone(),
-                context,
-                idempotency_key: Some(format!("reconcile:{}:{}:move:{target}", app.id, i.server_id)),
-                pinned_digest: None,
-            }))
-            .await;
-
-        let job = match submitted {
-            Ok(j) => j,
-            Err(e) => {
-                self.services.delete_instance(app.id, target).await?;
-
-                return Err(e);
-            }
-        };
-
-        // The approval moves along. It counts once this job has succeeded.
-        if let Some(by) = approver {
-            crate::privileged_approval::record(self.settings.as_ref(), app, target, job.id, by, now).await?;
-        }
-
-        if self.strand(app, i, node, None).await? {
-            let details = json!({
-                "service": app.name, "from": i.server_id, "to": target, "job_id": job.id,
-                "on_behalf_of": principal.to_string(),
-            });
-            self.record(app, AUDIT_MOVE, AuditOutcome::Success, details).await;
-        }
-
-        Ok(())
-    }
-
     /// Marks an instance stranded; `true` when it was not already.
     async fn strand(&self, app: &Service, i: &ServiceInstance, node: &Server, why: Option<&str>) -> DomainResult<bool> {
         let lost = if node.drained { "its node is drained" } else { "its node is offline" };
@@ -721,7 +594,7 @@ mod tests {
 
     const GRACE: i64 = 300_000;
 
-    fn server(id: ServerId, status: AgentStatus, seen: i64) -> Server {
+    pub(super) fn server(id: ServerId, status: AgentStatus, seen: i64) -> Server {
         Server {
             id,
             workspace_id: forge_core::WorkspaceId::new(),
@@ -873,73 +746,6 @@ mod tests {
 
         let old: Vec<Timestamp> = (0..5).map(|n| Timestamp(now.0 - ATTEMPT_WINDOW_MS - n)).collect();
         assert_eq!(retry_verdict(&old, now), RetryVerdict::Go, "old attempts are forgotten");
-    }
-
-    #[test]
-    fn only_containers_without_local_data_are_movable() {
-        assert!(movable(&json!({ "image": "nginx" }), "container"));
-        assert!(!movable(&json!({ "volumes": ["/srv/data:/data"] }), "container"));
-        assert!(!movable(&json!({ "devices": [{ "host": "/dev/ttyUSB0" }] }), "container"));
-        assert!(!movable(&json!({ "env_files": ["postgres"] }), "container"));
-        assert!(!movable(&json!({}), "systemd"));
-    }
-
-    #[test]
-    fn the_policy_defaults_by_movability_and_systemd_never_moves() {
-        let mut app = Service {
-            id: ServiceId::new(),
-            workspace_id: forge_core::WorkspaceId::new(),
-            environment_id: forge_core::EnvironmentId::new(),
-            name: "web".into(),
-            runtime: forge_core::model::Runtime::Container.into(),
-            spec: json!({ "image": "nginx" }),
-            env: Vec::new(),
-            created_by: forge_core::Principal::User(forge_core::UserId::new()),
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-            version: 0,
-            source: String::new(),
-            secrets_changed_at: None,
-            adopted_from: None,
-            adopted_id: None,
-        };
-        assert_eq!(policy(&app), NodeFailurePolicy::Move);
-
-        app.spec["on_node_failure"] = json!("alert");
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-
-        app.spec = json!({ "volumes": ["/srv:/srv"] });
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-        app.spec["on_node_failure"] = json!("move");
-        assert_eq!(policy(&app), NodeFailurePolicy::Move, "an explicit choice wins");
-
-        app.runtime = forge_core::model::Runtime::Systemd.into();
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-    }
-
-    #[test]
-    fn the_target_is_an_eligible_node_with_the_fewest_instances() {
-        let old = server(ServerId::new(), AgentStatus::Offline, 0);
-        let same_ws = |status| {
-            let mut s = server(ServerId::new(), status, 0);
-            s.workspace_id = old.workspace_id;
-            s
-        };
-        let busy = same_ws(AgentStatus::Online);
-        let idle = same_ws(AgentStatus::Online);
-        let offline = same_ws(AgentStatus::Offline);
-        let mut drained = same_ws(AgentStatus::Online);
-        drained.drained = true;
-        let mut windows = same_ws(AgentStatus::Online);
-        windows.os = "windows".into();
-        let foreign = server(ServerId::new(), AgentStatus::Online, 0);
-
-        let all = vec![old.clone(), busy.clone(), idle.clone(), offline, drained, windows, foreign];
-        let load = HashMap::from([(busy.id, 3), (idle.id, 1)]);
-
-        assert_eq!(pick_target(&old, &all, &HashSet::new(), &load), Some(idle.id));
-        assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id]), &load), Some(busy.id));
-        assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id, busy.id]), &load), None);
     }
 
     #[test]
