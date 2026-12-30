@@ -1,8 +1,10 @@
 //! Alarms about packages and certificates, and the words for a subject this
 //! version does not know.
 
+use forge_core::ingress::parse_site_certificate_id;
+
 use super::{Case, Plot, todo};
-use crate::catalog::{PACKAGE_STATE, PACKAGE_STATUS, PACKAGE_UPDATE, TLS_CERT_EXPIRES};
+use crate::catalog::{PACKAGE_STATE, PACKAGE_STATUS, PACKAGE_UPDATE, TLS_CERT_EXPIRES, TLS_CERT_STATE};
 use crate::notify::email::icons::Icon;
 use crate::notify::email::words::{Text, name, number};
 
@@ -12,6 +14,7 @@ pub(super) fn plot(c: &Case<'_>) -> Option<Plot> {
         PACKAGE_STATUS if c.word() == Some("failed") => Some(package_failed(c)),
         PACKAGE_UPDATE => package_update(c),
         TLS_CERT_EXPIRES => certificate(c),
+        TLS_CERT_STATE => certificate_problem(c),
         _ => None,
     }
 }
@@ -129,12 +132,86 @@ fn package_update(c: &Case<'_>) -> Option<Plot> {
     })
 }
 
+/// What the mail calls the certificate.
+fn certificate_name(c: &Case<'_>) -> String {
+    let named = c.p.resource.as_ref().and_then(|r| r.name.as_deref());
+
+    named.map_or_else(|| "A certificate".to_owned(), |n| format!("The certificate \u{201c}{}\u{201d}", name(n)))
+}
+
+/// Whether it comes from Let's Encrypt, which Forge renews.
+fn renews_itself(c: &Case<'_>) -> bool {
+    c.p.resource.as_ref().is_some_and(|r| parse_site_certificate_id(&r.id).is_some())
+}
+
+/// The steps for a certificate Let's Encrypt refused.
+fn ask_again() -> Vec<super::Todo> {
+    vec![
+        todo(
+            "Read what Let\u{2019}s Encrypt said",
+            Text::from("In the console, under ")
+                .bold("Ingress")
+                .plain(", then ")
+                .bold("Certificates")
+                .plain(": the reason names the domain."),
+        ),
+        todo("Does the domain point at this node?", "Let\u{2019}s Encrypt has to reach it on port 80."),
+        todo("Try it again", Text::from("Press ").bold("Renew now").plain(" next to the certificate.")),
+    ]
+}
+
+fn certificate_problem(c: &Case<'_>) -> Option<Plot> {
+    let what = certificate_name(c);
+
+    let (fired, lasting, meaning) = match c.word()? {
+        "renewal-failed" => (
+            "was not renewed",
+            "has not been renewed",
+            "It still works. Once it expires, browsers warn visitors of the site.",
+        ),
+        "incomplete" => (
+            "does not cover every domain",
+            "has not covered every domain",
+            "The domains it covers work. Browsers warn visitors of the others.",
+        ),
+        "expired" => {
+            ("has expired", "has been expired", "Browsers warn visitors of the sites that use it, or block them.")
+        }
+        _ => return None,
+    };
+
+    Some(Plot {
+        icon: Some(Icon::FileBadgeWhite),
+        fired: format!("{what} {fired}"),
+        still: format!("{what} still {fired}"),
+        lasting: format!("{what} {lasting}"),
+        normal: format!("{what} is in order again"),
+        back: format!("{what} is in order again"),
+        watched: what.clone(),
+        happened: Text::default().bold(format!("{what} {fired}")),
+        meaning: meaning.into(),
+        todo: if renews_itself(c) { ask_again() } else { upload() },
+        label: "state",
+        ..Plot::default()
+    })
+}
+
+/// The steps for a certificate somebody has to bring.
+fn upload() -> Vec<super::Todo> {
+    vec![
+        todo("Get a new certificate", "From the place that issued this one."),
+        todo(
+            "Upload it",
+            Text::from("In the console, under ").bold("Ingress").plain(", then ").bold("Certificates").plain("."),
+        ),
+    ]
+}
+
 fn certificate(c: &Case<'_>) -> Option<Plot> {
     let days = c.number()?;
     let (will, has) = expiry(days);
-    let named = c.p.resource.as_ref().and_then(|r| r.name.as_deref());
-    let what =
-        named.map_or_else(|| "A certificate".to_owned(), |n| format!("The certificate \u{201c}{}\u{201d}", name(n)));
+    let what = certificate_name(c);
+    let itself = renews_itself(c);
 
     Some(Plot {
         icon: Some(Icon::FileBadgeWhite),
@@ -147,17 +224,14 @@ fn certificate(c: &Case<'_>) -> Option<Plot> {
         happened: Text::default().bold(format!("{what} was not renewed in time{has}")),
         meaning: if days < 0.0 {
             "Browsers warn visitors of the sites that use it, or block them.".into()
+        } else if itself {
+            "After that, browsers warn visitors of the site. Forge renews this certificate by itself, and that has not worked so far."
+                .into()
         } else {
             "After that, browsers warn visitors of the sites that use it. A certificate that was uploaded is not renewed by itself."
                 .into()
         },
-        todo: vec![
-            todo("Get a new certificate", "From the place that issued this one."),
-            todo(
-                "Upload it",
-                Text::from("In the console, under ").bold("Ingress").plain(", then ").bold("Certificates").plain("."),
-            ),
-        ],
+        todo: if itself { ask_again() } else { upload() },
         label: "days left",
         ..Plot::default()
     })

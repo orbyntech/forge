@@ -7,7 +7,7 @@
 //! (`app.instance.state`, `app.deploy.status`), each package installation's
 //! state, status and offered update (`package.state`, `package.status`,
 //! `package.update`) and each ingress
-//! certificate's expiry (`tls.cert.expires_in_days`). Every other subject
+//! certificate's expiry and state (`tls.cert.*`). Every other subject
 //! comes from observations (D-085): health states and node measurements
 //! such as `node.cpu.percent`.
 //!
@@ -21,16 +21,17 @@ use std::time::Duration;
 
 use crate::catalog::{
     APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, PACKAGE_UPDATE,
-    SERVICE_INSTANCE_STATE, TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
+    SERVICE_INSTANCE_STATE, TAG_WATCH_FAILURES, TLS_CERT_EXPIRES, TLS_CERT_STATE,
 };
+use crate::certificates::{Watched, WatchedCertificates};
 use crate::{Evaluator, SeriesSample, SeriesSource};
 use async_trait::async_trait;
 use forge_catalog::versions::UpdateKind;
 use forge_core::alerts::TagWatchFailures;
-use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, Service, ServiceInstance, TlsCertificate};
+use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, Service, ServiceInstance};
 use forge_core::observation::ObservationQuery;
 use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
-use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
+use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository};
 use forge_core::service_copies::{STATE_FRESH_MS, STATE_MISSING};
 use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServiceId, Timestamp};
 use forge_rules::{Sample, Value};
@@ -46,7 +47,7 @@ pub struct ControlPlaneSource {
     pub installations: Arc<dyn InstallationRepository>,
     /// Which updates somebody skipped or put off.
     pub update_notices: Arc<dyn PackageVersionRepository>,
-    pub certificates: Arc<dyn CertificateRepository>,
+    pub certificates: WatchedCertificates,
     pub observations: Arc<dyn ObservationQuery>,
     pub tag_watch: Arc<dyn TagWatchFailures>,
     pub clock: Arc<dyn Clock>,
@@ -196,11 +197,19 @@ fn update_samples(installs: &[Installation], notices: &[UpdateNotice], p: Pass) 
         .collect()
 }
 
-/// `tls.cert.expires_in_days`: one series per uploaded certificate.
-fn certificate_samples(certs: &[TlsCertificate], p: Pass) -> Vec<SeriesSample> {
+/// `tls.cert.expires_in_days` and `tls.cert.state`: one series for each
+/// certificate. One that is not there yet has no days left to count.
+fn certificate_samples(certs: Vec<Watched>, subject: &str, p: Pass) -> Vec<SeriesSample> {
     certs
-        .iter()
-        .map(|c| p.sample(EntityRef::new(EntityKind::Certificate, c.id), None, Some(p.days_until(c.not_after))))
+        .into_iter()
+        .map(|c| {
+            let value = match subject {
+                TLS_CERT_STATE => state_value(Some(c.state.as_str())),
+                _ => c.ends_at.map(|t| p.days_until(t)),
+            };
+
+            p.sample(c.resource, c.server, value)
+        })
         .collect()
 }
 
@@ -242,7 +251,9 @@ impl SeriesSource for ControlPlaneSource {
                 &self.update_notices.update_notices().await?,
                 p,
             )),
-            TLS_CERT_EXPIRES => Ok(certificate_samples(&self.certificates.list_certificates(None).await?, p)),
+            TLS_CERT_EXPIRES | TLS_CERT_STATE => {
+                Ok(certificate_samples(self.certificates.list(None, Timestamp(p.now)).await?, subject, p))
+            }
             TAG_WATCH_FAILURES => Ok(self
                 .tag_watch
                 .tag_watch_failures()
@@ -324,8 +335,9 @@ pub async fn run(l: AlertLoop, mut shutdown: watch::Receiver<bool>) {
 
 #[cfg(test)]
 mod tests {
+    use forge_core::ingress::CertificateState;
     use forge_core::model::NodeRole;
-    use forge_core::{CertificateId, InstallationId, Principal, ServerId, ServiceId, UserId, WorkspaceId};
+    use forge_core::{InstallationId, ServerId, ServiceId, WorkspaceId};
 
     use forge_core::model::PackageVersions;
 
@@ -507,23 +519,23 @@ mod tests {
 
     #[test]
     fn certificates_count_days_and_go_negative_once_expired() {
-        let cert = |not_after| TlsCertificate {
-            id: CertificateId::new(),
-            workspace_id: WorkspaceId::new(),
+        let cert = |ends_at: Option<i64>, state| Watched {
+            resource: EntityRef::new(EntityKind::Certificate, "c1"),
+            workspace: WorkspaceId::new(),
             name: "www".into(),
-            domains: vec!["www.example.com".into()],
-            issuer: "CA".into(),
-            not_before: Timestamp(0),
-            not_after: Timestamp(not_after),
-            fingerprint: String::new(),
-            chain_pem: String::new(),
-            sealed_key: String::new(),
-            created_by: Principal::User(UserId::new()),
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
+            server: None,
+            ends_at: ends_at.map(Timestamp),
+            state,
         };
-        let s = certificate_samples(&[cert(P.now + 36 * 3_600_000), cert(P.now - 86_400_000)], P);
-        assert_eq!(values(&s), vec![Some(Value::Num(1.5)), Some(Value::Num(-1.0))]);
+        let all = vec![
+            cert(Some(P.now + 36 * 3_600_000), CertificateState::Incomplete),
+            cert(Some(P.now - 86_400_000), CertificateState::Expired),
+            cert(None, CertificateState::RenewalFailed),
+        ];
+        let states = values(&certificate_samples(all.clone(), TLS_CERT_STATE, P));
+        assert_eq!(states[0], Some(Value::State("incomplete".into())));
+        let s = certificate_samples(all, TLS_CERT_EXPIRES, P);
+        assert_eq!(values(&s), vec![Some(Value::Num(1.5)), Some(Value::Num(-1.0)), None]);
         assert_eq!(s[0].resource.kind, EntityKind::Certificate);
     }
 }

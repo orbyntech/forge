@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { BadgeCheck, Bell, Box, ChevronRight, HardDrive, Server, ShieldAlert, Siren, type LucideIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { siteOfCertificate } from "../../lib/certificates";
 import type { Attention } from "../../lib/overview";
 import { ago, time } from "../ui";
 import { Card, Pill } from "../ui/forge";
@@ -14,6 +15,8 @@ function Target({ a, children }: { a: Attention; children: ReactNode }) {
   const cls = `ov-att ${a.tone}`;
   if (a.kind === "alarm") return <Link className={cls} to="/alerts" search={{ alarm: a.id }}>{children}</Link>;
   if (a.kind === "service") return <Link className={cls} to="/services/$serviceId" params={{ serviceId: a.id }}>{children}</Link>;
+  const siteId = a.kind === "certificate" ? siteOfCertificate(a.id) : undefined;
+  if (siteId) return <Link className={cls} to="/ingress/endpoints/$siteId" params={{ siteId }}>{children}</Link>;
   if (a.kind === "certificate") return <Link className={cls} to="/ingress">{children}</Link>;
   return <Link className={cls} to="/nodes/$nodeId" params={{ nodeId: a.id }}>{children}</Link>;
 }

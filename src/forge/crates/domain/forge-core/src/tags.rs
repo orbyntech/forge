@@ -123,6 +123,9 @@ pub const ADOPTED_UNITS_FACT: &str = "adopted_units";
 /// Fact an agent reports when it reads `weights` on an endpoint's path rules.
 /// An older one refuses the whole endpoint.
 pub const RULE_WEIGHTS_FACT: &str = "rule_weights";
+/// Fact an agent reports when it reads the endpoint options of 0.1.13
+/// (`SiteSpec::uses_new_options`). An older one refuses the whole endpoint.
+pub const SITE_OPTIONS_FACT: &str = "site_options";
 /// Fact an agent reports when its probe can check TCP alone (`tcp_only`). An
 /// older one ignores the flag and calls a node that answers ping reachable.
 pub const TCP_PROBE_FACT: &str = "tcp_probe";

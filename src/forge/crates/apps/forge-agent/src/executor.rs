@@ -229,6 +229,8 @@ impl LocalExecutor {
                 "log_files": cfg!(unix),
                 // Reads weights on an endpoint's path rules.
                 "rule_weights": true,
+                // Reads the endpoint options added in 0.1.13.
+                "site_options": true,
                 // Checks a TCP port alone (`NetProbe.tcp_only`).
                 "tcp_probe": true,
                 // Pushes native service container states for the service

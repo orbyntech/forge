@@ -193,6 +193,9 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
         </>
       }
     >
+      {f.spec.maintenance && (
+        <Hint tone="warn">Maintenance is on: every request gets 503 with the maintenance page. Turn it off in the advanced editor.</Hint>
+      )}
       <div className="field">
         <label htmlFor="rt-host">Hostnames</label>
         <Input

@@ -16,6 +16,7 @@
 pub mod alarms;
 pub mod alerting;
 pub mod catalog;
+pub mod certificates;
 pub mod coverage;
 pub mod end_reason;
 pub mod notify;

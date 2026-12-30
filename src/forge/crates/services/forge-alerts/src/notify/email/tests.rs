@@ -155,6 +155,8 @@ fn each_kind_of_alarm_has_its_own_words() {
         ("health.readiness.web", state("failing"), "shop-web does not pass its health check on lab-a"),
         ("health.startup.web", state("exhausted"), "shop-web did not start properly on lab-a"),
         ("tls.cert.expires_in_days", num(-1.0), "The certificate \u{201c}lab-a\u{201d} has expired"),
+        ("tls.cert.state", state("incomplete"), "The certificate \u{201c}lab-a\u{201d} does not cover every domain"),
+        ("tls.cert.state", state("renewal-failed"), "The certificate \u{201c}lab-a\u{201d} was not renewed"),
         ("package.state", state("stopped"), "lab-a has stopped on lab-a"),
         ("package.update", state("minor"), "There is an update for lab-a on lab-a"),
         ("terminal.open", state("ann (root) on lab-a"), "Somebody opened a terminal on lab-a"),

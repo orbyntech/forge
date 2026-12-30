@@ -6,6 +6,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Badge, CopyIcon, Drawer, ErrorNote, Mono, Skeleton, Table, Td, ago, duration, short, time } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { FEmpty } from "../ui/forge";
+import { CertificateLink } from "./certificateName";
 import { CHANNEL_ROLE_HINT, DeliveryBadge, attemptText, errorHelp, eventLabel, lastResult, useNotificationRights } from "./parts";
 
 const recipientCount = (n: number) => `${n} ${n === 1 ? "recipient" : "recipients"}`;
@@ -197,7 +198,7 @@ function DeliveryDrawer({ id, onClose, onOpenAlarm, onOpenSilence }: { id: strin
               <>
                 <dt className="text-muted">Resource</dt>
                 <dd className="min-w-0 truncate">
-                  {d.resource.kind} <Mono>{short(d.resource.id)}</Mono>
+                  {d.resource.kind} {d.resource.kind === "certificate" ? <CertificateLink id={d.resource.id} /> : <Mono>{short(d.resource.id)}</Mono>}
                 </dd>
               </>
             )}

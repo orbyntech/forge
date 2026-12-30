@@ -21,7 +21,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Confirm, RowMenu, type RowAction, ago, time } from "../ui";
 import { type Column, DataTable } from "../ui/datatable";
 import { FEmpty } from "../ui/forge";
-import { CertChip } from "./EndpointParts";
+import { CertChip, MaintenanceBadge } from "./EndpointParts";
 import { shortId } from "../../lib/shortId";
 
 /** One row of the routes table: the endpoint's default `/` route or one of its path rules. */
@@ -59,6 +59,11 @@ function rowOpts(site: Site, r?: RouteRule): string[] {
     if (s.rate_limit > 0) o.push(`${s.rate_limit} req/s limit`);
     if (s.access?.basic_auth?.users?.length) o.push("basic auth");
     if (s.custom.trim()) o.push("custom");
+    if (s.headers) o.push("security headers");
+    if (s.default_site) o.push("unknown names");
+  } else {
+    if (r.access) o.push(r.access.allow?.length || r.access.deny?.length ? "own addresses" : "open to everybody");
+    if (r.rate_limit !== undefined) o.push(r.rate_limit ? `${r.rate_limit} req/s limit` : "no rate limit");
   }
 
   return o;
@@ -305,7 +310,7 @@ export function IngressRoutes({
       <span className="row" style={{ gap: 4 }}>
         {s.config.edges.map((e) => {
           const st = s.edge_status[e];
-          const warning = st?.warnings?.[0];
+          const warning = st?.warnings?.join(" · ");
           const tone = st?.status === "applied" ? (warning ? "t-warn" : "t-ok") : st?.status === "failed" ? "t-bad" : "";
           const label = `${host(e)}: ${st?.status ?? "not applied"}${st?.error ? ` · ${st.error}` : ""}${warning ? ` · ${warning}` : ""}`;
 
@@ -415,6 +420,7 @@ export function IngressRoutes({
                       {on.map(host).join(", ")} only
                     </span>
                   ) : null}
+                  {s.config.spec.maintenance && <MaintenanceBadge />}
                   <CertChip site={s} certs={certs} />
                   <span className="xs muted" title="Requests per second over every edge, last minute">{rpsText(siteRps(s, traffic))} req/s</span>
                 </span>

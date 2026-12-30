@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_core::alerts::{RuleScope, ScopeKind, Severity};
+use forge_core::alerts::{ScopeKind, Severity};
 use forge_core::observation::{KNOWN_SUBJECT_PREFIXES, ObservationFilter, ObservationQuery};
-use forge_core::ports::{CertificateRepository, InstallationRepository, ResourceResolver};
+use forge_core::ports::ResourceResolver;
 use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, WorkspaceId};
 use forge_rules::{Cmp, Condition, Mode, Recovery, RuleSpec};
 use serde::{Deserialize, Serialize};
@@ -30,8 +30,10 @@ pub const PACKAGE_STATE: &str = "package.state";
 pub const PACKAGE_STATUS: &str = "package.status";
 /// The update a package installation is offered (D-323).
 pub const PACKAGE_UPDATE: &str = "package.update";
-/// Days until an uploaded ingress certificate expires.
+/// Days until an ingress certificate expires.
 pub const TLS_CERT_EXPIRES: &str = "tls.cert.expires_in_days";
+/// Whether an ingress certificate renews and covers its endpoint.
+pub const TLS_CERT_STATE: &str = "tls.cert.state";
 /// Registry checks of a watched image tag that failed in a row.
 pub const TAG_WATCH_FAILURES: &str = "app.tag_watch.failures";
 
@@ -45,6 +47,7 @@ pub const CONTROL_PLANE_SUBJECTS: &[&str] = &[
     PACKAGE_STATUS,
     PACKAGE_UPDATE,
     TLS_CERT_EXPIRES,
+    TLS_CERT_STATE,
     TAG_WATCH_FAILURES,
 ];
 
@@ -224,9 +227,15 @@ const DEFS: &[Def] = &[
             TLS_CERT_EXPIRES,
             "days",
             ScopeKind::Certificates,
-            "Days until an uploaded ingress TLS certificate expires (negative once expired).",
+            "Days until an ingress TLS certificate expires (negative once expired): uploaded ones, and those of Let's Encrypt on each edge of their endpoint.",
         )
     },
+    state(
+        TLS_CERT_STATE,
+        &["ok", "renewal-failed", "incomplete", "expired"],
+        ScopeKind::Certificates,
+        "Whether an ingress TLS certificate is in order. `renewal-failed`: Let's Encrypt refused the last renewal. `incomplete`: it does not cover every domain of its endpoint, so HTTPS fails for the others.",
+    ),
     Def {
         source: SubjectSource::ControlPlane,
         ..num(
@@ -405,38 +414,6 @@ pub async fn seen_health_subjects(
     Ok(subjects.into_iter().take(MAX_SEEN_SUBJECTS).collect())
 }
 
-/// The installations or certificates a scope names must exist in the
-/// workspace. Other scope kinds pass (the API checks nodes itself).
-pub async fn check_scope_ids(
-    installations: &dyn InstallationRepository,
-    certificates: &dyn CertificateRepository,
-    workspace: WorkspaceId,
-    scope: &RuleScope,
-) -> DomainResult<()> {
-    let (what, ids, known): (&str, &Vec<String>, BTreeSet<String>) = match scope {
-        RuleScope::Installations { ids } if !ids.is_empty() => {
-            let known = installations
-                .list_installations(None)
-                .await?
-                .into_iter()
-                .filter(|i| i.workspace_id == workspace)
-                .map(|i| i.id.to_string())
-                .collect();
-            ("installation", ids, known)
-        }
-        RuleScope::Certificates { ids } if !ids.is_empty() => {
-            let known =
-                certificates.list_certificates(Some(workspace)).await?.into_iter().map(|c| c.id.to_string()).collect();
-            ("certificate", ids, known)
-        }
-        _ => return Ok(()),
-    };
-
-    match ids.iter().find(|i| !known.contains(*i)) {
-        Some(bad) => Err(DomainError::Invalid(format!("no {what} {bad} in this workspace"))),
-        None => Ok(()),
-    }
-}
 /// Where a template is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -811,6 +788,16 @@ fn build() -> Vec<AlertTemplate> {
             TLS_CERT_EXPIRES,
             Certificates,
             spec(th(Cmp::Lt, 3.0), Mode::Immediate, plain()),
+        ),
+        t(
+            "certificate-problem",
+            Certificate,
+            "Certificate not renewed or incomplete",
+            "Let's Encrypt refused a renewal, or a certificate does not cover every domain of its endpoint.",
+            Major,
+            TLS_CERT_STATE,
+            Certificates,
+            spec(is(&["renewal-failed", "incomplete"]), Mode::Immediate, plain()),
         ),
     ]
 }

@@ -101,10 +101,16 @@ impl Profiles {
                 _ => "pending",
             };
 
-            out.insert(
-                e.to_string(),
-                json!({ "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": self.clock.now().0 }),
-            );
+            let mut entry = json!({
+                "status": status, "error": r["error"], "job_id": r["job_id"], "updated_at": self.clock.now().0,
+            });
+            let warnings = crate::sites::warnings_of(&r);
+
+            if !warnings.is_empty() {
+                entry["warnings"] = json!(warnings);
+            }
+
+            out.insert(e.to_string(), entry);
         }
 
         Ok(Value::Object(out))

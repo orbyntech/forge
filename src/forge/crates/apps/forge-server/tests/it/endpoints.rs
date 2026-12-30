@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::common::{ADMIN_EMAIL, Client, Harness, PASSWORD, start};
 
-async fn add_node(h: &Harness, hostname: &str) -> Server {
+pub(crate) async fn add_node(h: &Harness, hostname: &str) -> Server {
     let n = Server {
         id: forge_core::ServerId::new(),
         workspace_id: h.default_org.parse().unwrap(),
@@ -31,7 +31,7 @@ async fn add_node(h: &Harness, hostname: &str) -> Server {
     n
 }
 
-fn on_node(name: &str, edge: &Server, extra: Value) -> Value {
+pub(crate) fn on_node(name: &str, edge: &Server, extra: Value) -> Value {
     let mut v = json!({ "name": name, "domains": [format!("{name}.example.com")], "upstreams": ["10.0.0.5:8000"],
                         "placement": { "kind": "nodes", "server_ids": [edge.id] } });
 

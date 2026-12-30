@@ -4,8 +4,10 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use forge_catalog::SiteSpec;
+use forge_catalog::sites::{PathAccess, RouteRule, RuleKind};
 use forge_core::model::Site;
 use forge_core::{Action, ServerId, WorkspaceId};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::api::areas::{IngressArea, IngressState};
@@ -23,6 +25,7 @@ pub async fn create(
 ) -> ApiResult<(StatusCode, Json<Site>)> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
+    input.settle_query_logging(None);
     resolve(&state, ws, &mut input).await?;
     forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, None)?;
     check(&input)?;
@@ -36,6 +39,7 @@ pub async fn create(
     }
 
     check_domains_free(&sites, ws, None, &input.spec.domains)?;
+    check_default_free(&sites, ws, None, &input)?;
 
     let now = state.clock.now();
     let site = Site {
@@ -65,15 +69,19 @@ pub async fn update(
 ) -> ApiResult<Json<Site>> {
     caller.authorize(Action::WorkspaceManage, EntityRef::workspace(ws)).await?;
     let mut site = load(&state, ws, &id).await?;
+    let stored = spec_of(&site).ok();
     input.spec.name.clone_from(&site.name);
+    input.settle_query_logging(stored.as_ref().map(|s| s.access_log_query));
     check_targets_ws(&state, ws, &input).await?;
     resolve(&state, ws, &mut input).await?;
-    forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, spec_of(&site).ok().as_ref())?;
+    forge_ingress::endpoints::prepare_basic_auth(&mut input.spec, stored.as_ref())?;
     check(&input)?;
     check_certificate(&state, ws, &input).await?;
     authorize_custom(&caller, &input.spec.custom, &input.edges).await?;
     authorize_static(&state, &caller, &input.spec, &input.edges).await?;
-    check_domains_free(&state.sites.list().await?, ws, Some(&site.id), &input.spec.domains)?;
+    let sites = state.sites.list().await?;
+    check_domains_free(&sites, ws, Some(&site.id), &input.spec.domains)?;
+    check_default_free(&sites, ws, Some(&site.id), &input)?;
     site.config = config_of(&input)?;
     site.updated_at = state.clock.now();
     save_claiming(&state, &site).await?;
@@ -87,18 +95,41 @@ pub async fn update(
 }
 
 /// What the audit log records of a saved endpoint: the custom
-/// configuration is versioned there; basic-auth users by name only.
+/// configuration is versioned there, who may reach it and whether it is up
+/// are listed; basic-auth users by name only.
 pub(crate) fn audit_detail(input: &SiteInput) -> Value {
     let s = &input.spec;
     json!({
         "site": s.name,
         "domains": s.domains,
         "kind": s.kind,
-        "rules": s.rules.iter().map(|r| json!({ "path": r.path, "kind": r.kind })).collect::<Vec<_>>(),
+        "rules": s.rules.iter().map(AuditedRule::from).collect::<Vec<_>>(),
         "placement": input.placement,
+        "default_site": s.default_site,
+        "maintenance": s.maintenance,
+        "deny": s.access.deny,
+        "allow": s.access.allow,
+        "rate_limit": s.rate_limit,
         "basic_auth_users": s.access.basic_auth.as_ref().map(|b| b.users.iter().map(|u| u.user.clone()).collect::<Vec<_>>()),
         "custom": s.custom,
     })
+}
+
+/// A path rule in the audit log, with the limits it has of its own.
+#[derive(Serialize)]
+struct AuditedRule<'a> {
+    path: &'a str,
+    kind: RuleKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access: Option<&'a PathAccess>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rate_limit: Option<u32>,
+}
+
+impl<'a> From<&'a RouteRule> for AuditedRule<'a> {
+    fn from(r: &'a RouteRule) -> Self {
+        Self { path: &r.path, kind: r.kind, access: r.access.as_ref(), rate_limit: r.rate_limit }
+    }
 }
 
 /// Deletes an endpoint.
@@ -184,6 +215,36 @@ pub(crate) fn check_domains_free(
     ))
 }
 
+/// Refuses a second endpoint that answers unknown names on one node and
+/// port: Nginx takes only one. Only sites of workspace `ws` count: the answer
+/// would tell about those of others, and there `nginx -t` refuses the apply.
+pub(crate) fn check_default_free(
+    sites: &[Site],
+    ws: WorkspaceId,
+    except: Option<&str>,
+    input: &SiteInput,
+) -> ApiResult<()> {
+    if !input.spec.default_site {
+        return Ok(());
+    }
+
+    let ports = |s: &SiteSpec| [s.http_port, s.https_port];
+
+    let taken = sites.iter().filter(|s| s.workspace_id == ws && Some(s.id.as_str()) != except).any(|s| {
+        spec_of(s).is_ok_and(|other| {
+            other.default_site
+                && ports(&other).iter().any(|p| ports(&input.spec).contains(p))
+                && forge_ingress::sites::edges_of(s).iter().any(|e| input.edges.contains(e))
+        })
+    });
+
+    if taken {
+        return Err(ApiError::conflict("another endpoint on one of these nodes already answers unknown names"));
+    }
+
+    Ok(())
+}
+
 pub(crate) use forge_ingress::sites::spec_of;
 
 /// Authorizes taking `site` on or off its edges. Nothing is changed before
@@ -219,4 +280,57 @@ pub(crate) async fn authorize_edges(
     }
 
     Ok((spec, edges))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(extra: Value) -> SiteInput {
+        let mut v = json!({
+            "name": "shop", "domains": ["shop.example.com"], "upstreams": ["192.0.2.10:80"], "default_site": true,
+            "edges": [ServerId::new()],
+        });
+
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn another_workspace_never_shows_through_the_answer_for_unknown_names() {
+        let (ws, other) = (WorkspaceId::new(), WorkspaceId::new());
+        let input = input(json!({}));
+        let theirs = Site {
+            id: "theirs".into(),
+            workspace_id: other,
+            name: "shop".into(),
+            config: config_of(&input).unwrap(),
+            edge_status: json!({}),
+            created_at: forge_core::Timestamp(0),
+            updated_at: forge_core::Timestamp(0),
+        };
+        let sites = [theirs];
+
+        assert!(check_default_free(&sites, other, None, &input).is_err(), "in one workspace it is refused");
+        assert!(check_default_free(&sites, other, Some("theirs"), &input).is_ok(), "not by itself");
+        assert!(check_default_free(&sites, ws, None, &input).is_ok(), "nginx refuses it on the node");
+    }
+
+    #[test]
+    fn the_audit_log_says_who_may_reach_an_endpoint() {
+        let v = audit_detail(&input(json!({
+            "maintenance": true, "access": { "allow": ["192.0.2.0/24"], "deny": ["192.0.2.9"] },
+            "rules": [
+                { "path": "/hooks/", "upstreams": ["192.0.2.10:80"], "access": {}, "rate_limit": 0 },
+                { "path": "/api/", "upstreams": ["192.0.2.10:80"] },
+            ],
+        })));
+        assert_eq!((&v["default_site"], &v["maintenance"]), (&json!(true), &json!(true)));
+        assert_eq!((&v["allow"], &v["deny"]), (&json!(["192.0.2.0/24"]), &json!(["192.0.2.9"])));
+        assert_eq!(v["rules"][0], json!({ "path": "/hooks/", "kind": "proxy", "access": {}, "rate_limit": 0 }));
+        assert_eq!(v["rules"][1], json!({ "path": "/api/", "kind": "proxy" }));
+    }
 }

@@ -67,15 +67,6 @@ async fn tails_only_the_last_lines_and_reports_missing_logs() {
     assert!(cache.exists() && std::fs::read_dir(&cache).unwrap().next().is_none());
 }
 
-#[test]
-fn reads_certbot_expiry() {
-    let out = "Found the following certs:\n  Certificate Name: shop.example.com\n    Domains: shop.example.com\n    Expiry Date: 2027-02-08 12:00:00+00:00 (VALID: 89 days)\n";
-    assert_eq!(super::parse_expiry(out), Some(("2027-02-08 12:00:00+00:00".into(), 89)));
-    let gone = "    Expiry Date: 2026-01-01 00:00:00+00:00 (INVALID: EXPIRED)\n";
-    assert_eq!(super::parse_expiry(gone).map(|x| x.1), Some(-1));
-    assert_eq!(super::parse_expiry("No certificates found."), None);
-}
-
 /// The messages the helper reports for refused DNS operations, byte for byte.
 #[test]
 fn dns_refusal_messages_are_pinned() {

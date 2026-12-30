@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { Alarm } from "../api/alerts";
+import type { EdgeCert } from "../api/ingress";
 import type { Environment, Project, Server, Service, ServiceInstance } from "../api/types";
 import { needsAttention } from "../components/workloads/status";
+import { certState } from "./certificates";
 import { buildTree } from "./explorerTree";
 import { attention, countStates, envServices, projectRank, serviceState, serviceWhy } from "./overview";
 
@@ -25,7 +27,7 @@ const tree = buildTree(
   ],
   nodes,
 );
-const none = { alarms: [], nodes: [], tree: [], certificates: [], disk: new Map<string, number>() };
+const none = { alarms: [], nodes: [], tree: [], certificates: [], siteCertificates: [], disk: new Map<string, number>() };
 
 describe("overview", () => {
   it("gives every service one state, problems first", () => {
@@ -73,6 +75,25 @@ describe("overview", () => {
     expect(got.map((a) => [a.title, a.tone])).toEqual([
       ["Certificate expires in 2 days", "bad"],
       ["lab-a disk is 91% full", "warn"],
+    ]);
+  });
+
+  it("lists a Let's Encrypt certificate that needs someone, once", () => {
+    const cert = (id: string, c: Partial<EdgeCert>) => ({ id: `${id}@lab-a`, siteId: id, name: `${id} on lab-a`, state: certState(c, ["shop.example.com", "www.shop.example.com"], 0) });
+    const siteCertificates = [
+      cert("fine", { days_left: 60 }),
+      cert("soon", { days_left: 9 }),
+      cert("stuck", { days_left: 20, renew_error: "refused" }),
+      cert("partial", { days_left: 80, uncovered: ["www.shop.example.com"] }),
+      cert("alarmed", { days_left: 1 }),
+    ];
+    const alarm = { id: "al", state: "firing", severity: "major", title: "Certificate not renewed", resource: { kind: "certificate", id: "alarmed@lab-a" }, server: "lab-a", fired_at: 9 } as unknown as Alarm;
+    const got = attention({ ...none, nodes: [node("lab-a")], alarms: [alarm], siteCertificates });
+    expect(got.map((a) => [a.title, a.detail, a.tone])).toEqual([
+      ["Certificate not renewed", "alarmed on lab-a", "bad"],
+      ["Certificate does not renew", "stuck on lab-a · 20 days left", "bad"],
+      ["Certificate expires in 9 days", "soon on lab-a", "warn"],
+      ["Certificate leaves out www.shop.example.com", "partial on lab-a · 80 days left", "warn"],
     ]);
   });
 });

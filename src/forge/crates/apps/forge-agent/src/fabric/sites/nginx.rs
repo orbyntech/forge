@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use forge_catalog::sites::{CACHE_DIR, CUSTOM_DIR, HTPASSWD_DIR, LOG_DIR, SITES_DIR, TLS_DIR};
+use forge_catalog::sites::{CACHE_DIR, CUSTOM_DIR, HTPASSWD_DIR, LOG_DIR, PAGES_DIR, SITES_DIR, TLS_DIR};
 use tokio::process::Command;
 
 use crate::fabric::error::{FabricError, FabricResult};
@@ -11,6 +11,18 @@ pub(crate) async fn run(cmd: &str, args: &[&str]) -> FabricResult<String> {
     let out = Command::new(cmd).args(args).output().await.map_err(|e| FabricError::spawn(cmd, e))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if out.status.success() { Ok(text) } else { Err(FabricError::ProgramFailed { output: text.trim().to_owned() }) }
+}
+
+/// The whole configuration of this node, as Nginx reads it. Its warnings go to
+/// the error output and are not part of any file.
+pub(super) async fn dump(nginx: &str) -> FabricResult<String> {
+    let out = Command::new(nginx).arg("-T").output().await.map_err(|e| FabricError::spawn(nginx, e))?;
+
+    if !out.status.success() {
+        return Err(FabricError::ProgramFailed { output: String::from_utf8_lossy(&out.stderr).trim().to_owned() });
+    }
+
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 pub(crate) fn nginx_bin() -> FabricResult<&'static str> {
@@ -79,7 +91,17 @@ fn write_file(path: &str, content: &str) -> FabricResult<()> {
 
         return f.write_all(content.as_bytes()).map_err(|e| FabricError::file(path, e));
     }
-    std::fs::write(path, content).map_err(|e| FabricError::file(path, e))
+    std::fs::write(path, content).map_err(|e| FabricError::file(path, e))?;
+
+    // Nginx's workers read a page themselves, whatever the helper's umask.
+    #[cfg(unix)]
+    if path.starts_with(PAGES_DIR) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))
+            .map_err(|e| FabricError::file(path, e))?;
+    }
+
+    Ok(())
 }
 
 /// The nginx binary and the directories a swap writes into.
@@ -92,8 +114,8 @@ pub(super) struct Nginx<'a> {
 
 /// Writes `files`, runs `nginx -t`, reloads. Restores the previous files when
 /// the test fails, so a bad custom configuration never takes the edge down.
-pub(super) async fn swap(files: &[(String, Option<String>)]) -> FabricResult<String> {
-    let dirs = [SITES_DIR, CUSTOM_DIR, TLS_DIR, HTPASSWD_DIR, LOG_DIR, CACHE_DIR];
+pub(crate) async fn swap(files: &[(String, Option<String>)]) -> FabricResult<String> {
+    let dirs = [SITES_DIR, CUSTOM_DIR, TLS_DIR, HTPASSWD_DIR, LOG_DIR, CACHE_DIR, PAGES_DIR];
     let done = swap_with(&Nginx { bin: nginx_bin()?, dirs: &dirs, reload: true }, files).await?;
 
     // The site works without it: a node that cannot rotate only says so.

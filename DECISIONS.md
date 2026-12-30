@@ -2475,3 +2475,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The subject, the plain-text part and the HTML part are written from one story per kind of alarm: what happened, what it means, pictures, facts and at most three steps. Facts around the alarm (copies, last contact, earlier alarms, the rule's limit) are read when the mail is sent, are optional, and stay out of the webhook payload. **I'm on it** and **Silence** open the alarm in the console, which asks first.
 **Why.** Readers did not understand mails made of rule names, subjects and ids. Mail scanners open links, so a link must not change anything.
 **Notes.** Other services are named only from the alarm's own environment, because `alert.view` covers one resource. The severity left the subject.
+
+## D-355 The ingress changes only what belongs to Forge
+
+**Status.** In force. Extends D-169.
+**Decision.** A cluster profile's Nginx settings go into the `server` blocks of Forge's endpoints, not to `http {}` level; only the custom block and `worker_connections` stay global. Names no endpoint serves get no answer, unless the node has its own `default_server` or an endpoint has `default_site`. New endpoints mask secrets in their access log; existing ones keep their setting. A certificate that misses a name or could not be renewed is shown and can raise an alarm, under the id `<site>@<edge>`.
+**Why.** Nodes also serve sites Forge does not manage, and applying a profile changed them. Nginx answers unknown names with whichever site comes first.
+**Notes.** Agents tell with the fact `site_options` that they read the new fields; an endpoint without them still applies on older agents.

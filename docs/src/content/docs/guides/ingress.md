@@ -123,9 +123,10 @@ Skip this section when you serve endpoints from single nodes.
      **Virtual IP (keepalived, edges on one LAN)** only when the edges share
      one LAN.
 5. Optionally open **Nginx tuning** for worker connections, keep-alive,
-   upstream timeout, body size, rate limit, the access log format, gzip,
+   upstream timeout, rate limit, the access log format, gzip,
    HSTS and **Show Nginx version**. Under **Advanced** are trusted proxies
-   and custom `http {}` directives. If an edge lacks Nginx, or the DNS node
+   and custom `http {}` directives. See
+   [What a profile changes on a node](#what-a-profile-changes-on-a-node). If an edge lacks Nginx, or the DNS node
    lacks PowerDNS, a **Missing** bar offers **Install**.
 6. Select **Save & apply** in the bar at the bottom, or **Save** to keep
    the profile without touching the edges and **Apply** later. Forge writes
@@ -147,6 +148,36 @@ forge clusters ingress apply <cluster> --yes
 
 DNS, VRRP and tuning go in a JSON file; see the
 [ingress profile reference](/docs/reference/cli/clusters/#ingress-profile).
+
+### What a profile changes on a node
+
+An edge can also serve sites that Forge does not manage. The profile leaves
+them alone:
+
+| Setting | Applies to |
+| --- | --- |
+| Keep-alive, upstream timeout, gzip, HSTS, rate limit, trusted proxies, access log format, **Show Nginx version** | Forge's endpoints on the edge |
+| Worker connections | The whole Nginx of the edge: Forge sets it in the `events` block of `/etc/nginx/nginx.conf` |
+| Custom `http {}` directives | The whole Nginx of the edge, other sites included |
+
+Nginx sets HTTP/2 per port, so once an endpoint serves HTTPS on an edge, other
+sites on the same port also speak HTTP/2.
+
+An endpoint's own setting wins over the profile's. Each endpoint has its own
+request body limit and read timeouts, so the profile's `client_max_body_mb`
+has no effect on endpoints, and its upstream timeout counts only for paths in
+a custom configuration. The rate limit counts a client's requests over every
+endpoint of the edge.
+
+Before you apply custom `http {}` directives to an edge with sites of its own,
+the console names those sites and asks. It also asks when an edge has not said
+which sites it has.
+
+When a custom directive such as `gzip` is also in `/etc/nginx/nginx.conf`, where
+Nginx takes it only once, Forge comments out the line there and puts it back
+when you remove the directive or the profile. It never does this with
+directives that decide who may reach a site or that Nginx adds up, such as
+`deny`, `limit_req`, `real_ip_header` or `add_header`.
 
 Removing the profile (`forge clusters ingress remove`) takes the ingress off
 every edge. Each edge it succeeded on loses its edge role. An edge that was
@@ -225,6 +256,37 @@ Enter the **Domains**, check **Served by** and create it. Saving there
 does not touch the edges: select **Apply to edges** in the route's **⋯**
 menu on **Ingress** afterwards.
 
+## What Nginx answers for other names
+
+A request can reach an edge with a name that no endpoint serves, or with the
+bare IP address. When you apply an endpoint, Forge also writes
+`/etc/nginx/forge/sites/_unknown.conf`, which closes such connections without
+an answer, for HTTP and HTTPS. Without it, Nginx answers them with whichever
+site comes first.
+
+- **An edge with its own `default_server` is not changed.** Forge reads the
+  whole Nginx configuration and adds its answer, on ports 80 and 443, only where
+  one of its endpoints would answer otherwise.
+- **Nginx before 1.19.4 cannot refuse a name during the TLS handshake.** There
+  the handshake finishes with the certificate of one of the edge's endpoints,
+  and Nginx then closes the connection.
+- **To answer them with an endpoint,** turn on **Answer unknown names** under
+  **Domains** in the full editor (`default_site`). One endpoint per edge and port can have it.
+
+:::caution
+Monitors, load balancers and health checks that ask the edge by its IP address
+get no answer from an endpoint. Have them send the endpoint's name in the
+`Host` header, or turn on **Answer unknown names**.
+:::
+
+If Forge cannot read a file of the Nginx configuration that has `listen`
+lines, it leaves `_unknown.conf` as it is and the apply shows a warning that
+names the file.
+
+If you add a `default_server` of your own later, `nginx -t` reports a
+duplicate default server. Delete `_unknown.conf` and reload Nginx: Forge does
+not write it again while yours is there.
+
 ## Apply and remove a route
 
 **Save & reload** in the drawer applies the route. To apply it again
@@ -260,7 +322,8 @@ on the left:
 | **Domains** | The domain list, and the **HTTP port** (80 by default) and **HTTPS port** (443 by default). Let's Encrypt needs the HTTP port at 80 |
 | **Routing** | The **Default route ( / )** and the **Path rules** (see [Route by path](#route-by-path)) |
 | **Performance** | **Cache** and **Compression** (see [Cache and compress](#cache-and-compress)) |
-| **Access** | **IP access**, **Basic authentication**, **Limits** and **Hotlink protection** (see [Control access](#control-access)) |
+| **Access** | **IP access**, **Basic authentication**, **Limits**, **Security headers** and **Hotlink protection** (see [Control access](#control-access)) |
+| **Maintenance** | **Maintenance mode** and the **Page for visitors** (see [Show a page when the service does not answer](#show-a-page-when-the-service-does-not-answer)) |
 | **SSL** | The current certificate, **Force HTTPS**, **HSTS**, and the certificate source (see [Choose certificates](#choose-certificates)) |
 | **Redirects** | Domain and path redirects (see [Redirect domains and paths](#redirect-domains-and-paths)) |
 | **Config file** | **Main configuration** (read-only) and **Custom configuration** (see [Custom configuration](#custom-configuration)) |
@@ -289,8 +352,23 @@ Proxy and load-balancer rules have these options:
 | **Strip prefix** | off | The upstream sees `/x` instead of `/api/x`. Only for prefix rules whose path ends in `/` |
 | **WebSockets** | on | Pass WebSocket upgrades |
 | **Buffering** | on | Turn off for streaming responses such as server-sent events |
+| **Read the whole request first** | on | The service gets a request when all of it has arrived. Turn off for large uploads |
 | **Read timeout (s)** | 300 | 1–3600 |
+| **Send timeout (s)** | 60 | 1–3600 |
 | **Connect timeout (s)** | 5 | 1–300 |
+
+A path rule can also have its own limits. Under **Who may use this path**, pick
+**As the endpoint**, **Its own addresses**, which replace the endpoint's lists
+on this path, or **Everybody**. Leave **Rate limit** empty to use the
+endpoint's; `0` lifts the limit for the path.
+
+When the endpoint has an **Allow only** list, a path with its own addresses
+needs one too. A **Deny** list alone would let everybody else use the path, so
+Forge refuses to save it. To allow everybody except a few addresses, enter
+`0.0.0.0/0` and `::/0` under **Allow only**.
+
+A prefix rule with its own addresses comes before every regular-expression
+rule, so no such rule can serve a path below it.
 
 A load balancer also has **Standby targets** (used only when every active
 target is down) and **Balancing**: round robin, least connections or IP hash.
@@ -304,6 +382,20 @@ A path rule saved with plain upstreams (`upstreams` and `standby` in the
 [site spec](/docs/reference/cli/sites-certificates/#site-spec), for example
 from the CLI) opens with each upstream as an **Address** target, and saving
 the endpoint keeps them.
+
+### Publish object storage
+
+Object storage such as MinIO signs each request, so Nginx must not change it.
+Select the **Object storage (S3)** preset under **Routing** in the full editor.
+It changes the default route, and lists what it changed:
+
+- **Read the whole request first** and **Buffering** off, and longer read and send
+  timeouts, for large files;
+- a larger **Max request body**;
+- **Drop unusual request headers** off (`ignore_invalid_headers`), because Nginx
+  otherwise drops header names with characters such as a dot.
+
+**Preserve Host** must stay on: the signature covers the name.
 
 ### Serve static files
 
@@ -354,7 +446,11 @@ most 50). `text/html` is always compressed.
 | **Max request body (MB)** | 25 by default, 1–10240 |
 | **Hotlink protection** | The listed **Extensions** load only from the endpoint's own domains and **Also allowed referers** |
 
-Allow and deny hold at most 500 entries together.
+Allow and deny hold at most 500 entries together. They come before your custom
+configuration, and the first match decides. When **Allow only** is set, an
+`allow` at the top level of the custom configuration can therefore never let
+anybody in: Forge refuses to save it and names the line. Add the address to
+**Allow only** instead.
 
 Forge hashes basic-auth passwords (SHA-512 crypt) when you save and never
 shows or returns them. To keep a user's password, leave its field empty. On
@@ -452,6 +548,34 @@ The allow list protects the endpoint, and only that:
 - **It does not identify the caller.** Every machine in the ranges is let in.
   Add basic authentication, or check a token in the service.
 
+### Send security headers
+
+**Security headers**, under **Access**, adds these to every answer. A header you set replaces the
+one your service sends, so the browser never gets two.
+
+| Setting | Header |
+| --- | --- |
+| **Do not guess file types** | `X-Content-Type-Options: nosniff` |
+| **Show in a frame** | `X-Frame-Options`: `DENY` or `SAMEORIGIN` |
+| **Referrer** | `Referrer-Policy`: `no-referrer`, `same-origin`, `strict-origin` or `strict-origin-when-cross-origin` |
+| **Content security policy** | `Content-Security-Policy`, one line of at most 4096 characters, without `"`, `\` and `$` |
+
+An `add_header` inside a `location` of your custom configuration replaces all
+of them for that path: that is how Nginx works.
+
+### Show a page when the service does not answer
+
+In the **Maintenance** section, turn on **Also show a page when the app does not
+answer** to replace Nginx's own error page (`502`, `503` and `504` from Nginx).
+Give it a title and a message, or your own HTML of at most 64 KiB. Error pages your service sends itself are not
+touched. With this page, a client over its rate limit gets `429` instead of
+`503`.
+
+**Maintenance mode** shows the same page, with `503`, for every request, until
+you turn it off and apply again. Certificates still renew. Health checks and
+monitors of the endpoint fail meanwhile, so
+[silence](/docs/guides/silence-alarms/) their alerts first.
+
 ### Redirect domains and paths
 
 Each redirect has a **From**, a **To** URL, a **Code** (301 by default; 302,
@@ -517,12 +641,20 @@ full editor's **SSL** section:
   `site.certificate.renew`. With several edges, each edge gets its own
   certificate: an edge that does not hold a challenge asks the other edges.
   Wildcard domains are not supported with Let's Encrypt.
+  When you add a domain to a route, the next apply asks for a certificate with
+  every domain. If Let's Encrypt refuses, the domains that already work keep
+  working. The apply warns, and the certificate shows as **incomplete** with
+  the names it does not cover: HTTPS fails for these. Forge asks again every 6
+  hours; **Renew certificate now** asks at once.
   If certbot on the edge already has a certificate made outside Forge for one
   of the route's domains, its own renewal can fail once the route is applied,
   because the route answers the challenges from `/var/www/forge-acme`. Applying
   the route then shows a warning that names the certificate. Reissue it with
   that folder as the webroot of those domains, or delete it when nothing uses
-  it.
+  it. If the certificate has the name of the route's first domain and also
+  covers names the route does not have, Forge does not replace it: the apply
+  warns, and a renewal fails with the names. Add these names to the route, or
+  renew the certificate with certbot on the edge.
 - **Upload** or **From certificate store:** for paid or company
   certificates. Forge checks that the key matches, the certificate has not
   expired and it covers every domain. The private key is encrypted at rest,
@@ -539,6 +671,11 @@ The **Certificates** tab on **Ingress** lists the Let's Encrypt
 certificates, with **Renew now on every edge**, and the uploaded ones.
 Select **Upload a certificate** there to add one; the route drawer then
 offers it under **Uploaded certificate**.
+
+To hear about a certificate before visitors do, select **Alert** on it. The
+[certificate templates](/docs/reference/alert-rule-templates/#certificate-templates)
+cover expiry, a refused renewal and missing names, for both kinds of
+certificate.
 
 ## Read the logs
 
@@ -558,16 +695,17 @@ again after you change it.
 
 ### Keep tokens out of the access log
 
-By default the access log holds each request's full URL, query string
-included. Some apps must put a token in the URL: SignalR and WebSocket
+The access log holds each request's URL. Some apps must put a token in it: SignalR and WebSocket
 clients send `?access_token=<jwt>`, presigned storage links carry
-`X-Amz-Signature`, and OAuth callbacks carry `code`. Those values then sit
-in plain text in the log on every edge.
+`X-Amz-Signature`, and OAuth callbacks carry `code`. A new endpoint masks
+these values. An endpoint you made earlier keeps its setting; if its log holds
+such a value, applying it shows a warning that names the keys, never the
+values.
 
 1. Open the endpoint and go to **Logs**.
 2. Under **Query strings in the access log**, pick one:
-   - **Full** (`full`, the default): log the whole URL.
-   - **Masked** (`masked`): replace the values of `access_token`, `token`,
+   - **Full** (`full`): log the whole URL.
+   - **Masked** (`masked`, the default for a new endpoint): replace the values of `access_token`, `token`,
      `code`, `sig`, `signature`, `X-Amz-Signature`, `X-Amz-Credential`,
      `X-Amz-Security-Token`, `password`, `key` and `id_token` with `***`.
      Keys match without regard to case; the first three occurrences of each key
@@ -693,7 +831,10 @@ See the [REST API reference](/docs/reference/rest-api/#ingress-sites-and-dns).
 | A custom line is refused on save | The directive is not on the allowlist | Use an editor section or an allowed directive |
 | `403` when saving a custom configuration | No `server.command` (MFA) on an edge | Verify with MFA, or ask an administrator |
 | "static directory … is not inside an approved file root" | The directory is not approved on that edge | Approve the folder under **Files** on every edge |
-| Apply fails with an unknown field error on an edge | The edge's agent is older than the server | Update the agent on that edge, then apply again |
+| Apply fails with an unknown field error on an edge, or "uses options that need agent …" | The edge's agent is older than the server | Update the agent on that edge, then apply again |
+| Certificate shows **incomplete** | Let's Encrypt refused a certificate with every domain, often because one does not point at the edge | Point that domain at the edges, then **Renew certificate now** |
+| The edge closes the connection without an answer | No endpoint serves that name, or you asked by IP address | Use an endpoint's domain, or turn on **Answer unknown names**. See [What Nginx answers for other names](#what-nginx-answers-for-other-names) |
+| An `allow` line in the custom configuration is refused: it can never have an effect | **Allow only** is checked first | Add the address to **Allow only** |
 | Route shows **renewal failing** | Let's Encrypt cannot reach the challenge, or Certbot is missing | Point the domain at the edges, install **Certbot**, **Renew certificate now** |
 | `403` on an internal endpoint from your own node | The node reaches the edge from an address outside **Allow only**, such as its public address | Read the client address in **Logs → Access log** and add it, or make the name resolve to the edge's private address |
 | `502` from the edge | The edge cannot reach the upstream | Check the cluster network and the service's port |

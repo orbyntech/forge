@@ -3,11 +3,13 @@
 use std::path::Path;
 
 use forge_catalog::SiteSpec;
-use forge_catalog::sites::{ACME_ROOT, Tls};
+use forge_catalog::sites::{ACME_ROOT, QueryLogging, Tls, secret_keys_in};
 use serde_json::{Value, json};
 
+use super::certificate::*;
 use super::nginx::*;
 use super::outside_certs::{RENEWAL_DIR, outside_certificates};
+use super::unknown::*;
 use crate::error::AgentResult;
 use crate::fabric::error::{FabricError, FabricResult};
 
@@ -66,66 +68,56 @@ pub(super) async fn clear_cache(dir: &str) -> FabricResult<Value> {
     Ok(json!({ "state": "cleared", "removed": removed }))
 }
 
-/// Issues (or, with `force`, renews) the Let's Encrypt certificate over HTTP-01.
-async fn issue(spec: &SiteSpec, force: bool) -> FabricResult<String> {
-    if !Path::new("/usr/bin/certbot").exists() {
-        return Err(FabricError::NoCertbot);
+/// The keys of secrets the end of the site's access log holds in clear, for
+/// a site that logs whole queries.
+async fn secrets_in_log(spec: &SiteSpec) -> Vec<&'static str> {
+    if spec.access_log == "off" || spec.access_log_query != QueryLogging::Full {
+        return Vec::new();
     }
 
-    let name = cert_name(spec);
-    let mut args = vec![
-        "certonly",
-        "--webroot",
-        "-w",
-        ACME_ROOT,
-        "--non-interactive",
-        "--agree-tos",
-        "--cert-name",
-        &name,
-        "-m",
-        &spec.acme_email,
-    ];
-
-    if force {
-        args.push("--force-renewal");
-    }
-
-    for d in &spec.domains {
-        args.push("-d");
-        args.push(d);
-    }
-
-    let out = run("certbot", &args).await.map_err(|e| FabricError::CertbotFailed(Box::new(e)))?;
-
-    Ok(out.lines().rev().take(4).collect::<Vec<_>>().join("\n"))
-}
-
-fn cert_name(spec: &SiteSpec) -> String {
-    spec.domains.first().map(|d| d.trim_start_matches("*.").to_owned()).unwrap_or_default()
-}
-
-/// Expiry of the Let's Encrypt certificate, from `certbot certificates`.
-async fn certificate(spec: &SiteSpec) -> Value {
-    let name = cert_name(spec);
-    match run("certbot", &["certificates", "--cert-name", &name]).await {
-        Ok(out) => match parse_expiry(&out) {
-            Some((expiry, days)) => json!({ "expiry": expiry, "days_left": days }),
-            None => json!({ "missing": true }),
-        },
-        Err(e) => json!({ "error": e.to_string().lines().last().unwrap_or_default() }),
+    // A log nobody can read says nothing.
+    match tail(&spec.access_log_path()).await {
+        Ok(v) => v["log"].as_str().map(secret_keys_in).unwrap_or_else(Vec::new),
+        Err(_) => Vec::new(),
     }
 }
 
-/// `Expiry Date: 2027-02-08 12:00:00+00:00 (VALID: 89 days)` → (date, 89);
-/// `(INVALID: EXPIRED)` → (date, -1).
-pub(crate) fn parse_expiry(out: &str) -> Option<(String, i64)> {
-    let line = out.lines().find(|l| l.trim_start().starts_with("Expiry Date:"))?;
-    let rest = line.trim_start().trim_start_matches("Expiry Date:").trim();
-    let (date, tail) = rest.split_once(" (").unwrap_or((rest, ""));
-    let days =
-        if tail.contains("EXPIRED") { -1 } else { tail.split_whitespace().find_map(|w| w.parse::<i64>().ok())? };
+/// What an apply tells the operator besides that it worked.
+async fn warnings(spec: &SiteSpec) -> Vec<String> {
+    let mut out = outside_certificates(Path::new(RENEWAL_DIR), spec).await;
+    out.extend(spec.custom_warnings());
+    let keys = secrets_in_log(spec).await;
 
-    Some((date.trim().to_owned(), days))
+    if !keys.is_empty() {
+        out.push(format!(
+            "the access log holds the values of {} in clear; set \"Query strings in the access log\" to \"Masked\"",
+            keys.join(", ")
+        ));
+    }
+
+    out
+}
+
+/// Gives a site that is served over HTTP its certificate, or the one it has
+/// the names added since. Returns the log and what the operator should know.
+async fn secure(spec: &SiteSpec, has_cert: bool) -> FabricResult<(String, Option<String>)> {
+    if !has_cert {
+        let issued = issue(spec, false).await?;
+        let https = [(spec.site_path(), Some(rendered(spec, true)?)), (spec.custom_path(), Some(spec.render_custom()))];
+
+        return Ok((format!("\n{issued}\n{}", swap(&https).await?), None));
+    }
+
+    // A domain was added since: the names already served keep working.
+    let done = extend(spec).await?;
+
+    if !done.changed {
+        return Ok((String::new(), done.warning));
+    }
+
+    reload(nginx_bin()?).await?;
+
+    Ok((format!("\n{}", done.log), done.warning))
 }
 
 pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
@@ -133,54 +125,68 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
 
     match action {
         "apply" => {
-            let warnings = outside_certificates(Path::new(RENEWAL_DIR), spec).await;
+            let mut warnings = warnings(spec).await;
             std::fs::create_dir_all(format!("{ACME_ROOT}/.well-known/acme-challenge"))?;
             let custom = (spec.custom_path(), Some(spec.render_custom()));
-            let htpasswd = (spec.htpasswd_path(), spec.access.htpasswd());
+            let mut first = vec![(spec.htpasswd_path(), spec.access.htpasswd()), (spec.page_path(), spec.page())];
+            first.extend(make_room(spec, false));
 
             if spec.tls == Tls::Uploaded {
                 let m = spec.material.as_ref().ok_or(FabricError::NoUploadedCertificate)?;
                 let (crt, key) = spec.cert_files();
-                let log = swap(&[
+                first.extend([
                     (crt, Some(m.chain_pem.clone())),
                     (key, Some(m.key_pem.clone())),
-                    htpasswd,
-                    (spec.site_path(), Some(spec.render(true))),
+                    (spec.site_path(), Some(rendered(spec, true)?)),
                     custom,
-                ])
-                .await?;
+                ]);
+                let log = swap(&first).await?;
+                warnings.extend(refuse_unknown().await);
 
                 return Ok(json!({ "state": "applied", "https": true, "log": log, "warnings": warnings }));
             }
 
-            let has_cert = Path::new(&format!("{}/fullchain.pem", spec.cert_dir())).exists();
+            let has_cert = Path::new(&spec.cert_files().0).exists();
             let tls = spec.tls == Tls::Acme;
 
             // HTTP first (serves the ACME challenge), then the certificate, then HTTPS.
-            let mut log =
-                swap(&[htpasswd, (spec.site_path(), Some(spec.render(tls && has_cert))), custom.clone()]).await?;
+            first.extend([(spec.site_path(), Some(rendered(spec, tls && has_cert)?)), custom]);
+            let mut log = swap(&first).await?;
 
-            if tls && !has_cert {
-                if !Path::new("/usr/bin/certbot").exists() {
-                    return Err(FabricError::NoCertbot);
+            let secured = if tls { secure(spec, has_cert).await } else { Ok(Default::default()) };
+
+            // Without a certificate the site stays, over HTTP: it must not
+            // answer unknown names either.
+            let unknown = refuse_unknown().await;
+
+            let (more, warning) = secured.inspect_err(|_| {
+                if let Some(w) = &unknown {
+                    tracing::warn!(site = %spec.name, "{w}");
                 }
+            })?;
 
-                log.push_str(&format!("\n{}", issue(spec, false).await?));
-                log.push_str(&format!("\n{}", swap(&[(spec.site_path(), Some(spec.render(true))), custom]).await?));
-            }
+            log.push_str(&more);
+            warnings.extend(warning);
+            warnings.extend(unknown);
+            let cert = if tls { certificate(spec) } else { Value::Null };
 
-            Ok(json!({ "state": "applied", "https": tls, "log": log, "warnings": warnings }))
+            Ok(json!({ "state": "applied", "https": tls, "log": log, "warnings": warnings, "certificate": cert }))
         }
         "remove" => {
             let (crt, key) = spec.cert_files();
-            let mut files = vec![(spec.site_path(), None), (spec.custom_path(), None), (spec.htpasswd_path(), None)];
+            let paths = [spec.site_path(), spec.custom_path(), spec.htpasswd_path(), spec.page_path()];
+            let mut files: Vec<Change> = paths.into_iter().map(|p| (p, None)).collect();
+            files.extend(make_room(spec, true));
 
             if spec.tls == Tls::Uploaded {
                 files.extend([(crt, None), (key, None)]);
             }
 
             let log = swap(&files).await?;
-            Ok(json!({ "state": "removed", "log": log }))
+            forget_refusal(spec);
+            let warnings: Vec<String> = refuse_unknown().await.into_iter().collect();
+
+            Ok(json!({ "state": "removed", "log": log, "warnings": warnings }))
         }
         "renew" => {
             if spec.tls != Tls::Acme {
@@ -188,16 +194,18 @@ pub(super) async fn site(action: &str, spec: &SiteSpec) -> FabricResult<Value> {
             }
 
             let mut log = issue(spec, true).await?;
+            forget_refusal(spec);
             let nginx = nginx_bin()?;
             run(nginx, &["-t"]).await.map_err(|e| FabricError::NginxTestAfterRenewal(Box::new(e)))?;
             reload(nginx).await?;
             log.push_str("\nnginx reloaded");
-            Ok(json!({ "state": "renewed", "certificate": certificate(spec).await, "log": log }))
+            Ok(json!({ "state": "renewed", "certificate": certificate(spec), "log": log }))
         }
         "status" => Ok(json!({
-            "certificate": if spec.tls == Tls::Acme { certificate(spec).await } else { Value::Null },
+            "certificate": if spec.tls == Tls::Acme { certificate(spec) } else { Value::Null },
             "state": if Path::new(&spec.site_path()).exists() { "applied" } else { "missing" },
             "config": std::fs::read_to_string(spec.site_path()).ok(),
+            "log_secrets": secrets_in_log(spec).await,
         })),
         "clear_cache" => clear_cache(&spec.cache_path()).await,
         "access_log" => tail(&spec.access_log_path()).await,

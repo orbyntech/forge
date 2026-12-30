@@ -107,6 +107,24 @@ impl SiteSpec {
         format!("{HTPASSWD_DIR}/{}", self.name)
     }
 
+    /// The managed page shown when the app does not answer.
+    #[must_use]
+    pub fn page_path(&self) -> String {
+        format!("{PAGES_DIR}/{}.html", self.name)
+    }
+
+    /// The content of that page; `None` when the endpoint shows none.
+    #[must_use]
+    pub fn page(&self) -> Option<String> {
+        self.shows_page()
+            .then(|| self.unavailable.as_ref().map_or_else(|| UnavailablePage::default().render(), |p| p.render()))
+    }
+
+    /// Whether the endpoint has a page of its own for 502, 503 and 504.
+    pub(crate) fn shows_page(&self) -> bool {
+        self.maintenance || self.unavailable.is_some()
+    }
+
     /// The endpoint's proxy cache directory.
     #[must_use]
     pub fn cache_path(&self) -> String {
