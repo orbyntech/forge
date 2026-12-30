@@ -261,15 +261,6 @@ export function useLogTail(f: LogFilter, on: boolean) {
   });
 }
 
-/** The longest window the server draws a chart of. */
-const MAX_CHART_MS = 31 * 1440 * MINUTE;
-
-/** `f` with its window cut to what a chart can show: the end of it, or the last 24 hours without a start. */
-function chartFilter(f: LogFilter): LogFilter {
-  if (f.range || !f.from) return f;
-  return { ...f, from: Math.max(f.from, (f.to ?? Date.now()) - MAX_CHART_MS) };
-}
-
 /** What recent events offer for suggestions: their properties, and level names of the applications' own. */
 interface LogProperties {
   properties: PropertyFacet[];
@@ -358,14 +349,15 @@ export function useEventsAround(e: LogEvent, scope: LogFilter, newer: number, ol
   });
 }
 
-/** Counts per level over the window (default the last 24 hours). */
+/** Counts per level of the events the filter shows; without a start, from the day of the first of them. */
 export function useLogHistogram(f: LogFilter, live = false) {
   return useQuery({
     queryKey: logKeys.histogram(f),
-    refetchInterval: live ? 10_000 : 60_000,
+    // Without a start the server counts everything it has: ask less often.
+    refetchInterval: (live ? 10_000 : 60_000) * (f.range || f.from ? 1 : 6),
     retry,
     queryFn: async (): Promise<LogHistogram> => {
-      const r = await get<Partial<LogHistogram>>(`/api/v1/logs/histogram${params(chartFilter(f))}`);
+      const r = await get<Partial<LogHistogram>>(`/api/v1/logs/histogram${params(f)}`);
       return {
         from: r?.from ?? 0,
         to: r?.to ?? 0,

@@ -5,7 +5,7 @@
 // exception, the properties and "= filter", and a live tail. The filter lives
 // in the URL.
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleOff, KeyRound, Loader2, SearchX } from "lucide-react";
+import { CircleOff, KeyRound, Loader2, RotateCcw, SearchX } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 
 import { analyticsUnavailable, analyticsWorkerMissing } from "../api/analytics";
@@ -82,6 +82,8 @@ export function Logs() {
   const zoom = useUnzoomed<Pick<LogFilter, "range" | "from" | "to">>(!!filter.from && !!filter.to);
   const [around, setAround] = useState<LogEvent>();
   const [wantLive, setLive] = useState(false);
+  /** Counts the resets: each gives the search box a fresh start, unsent text included. */
+  const [resets, setResets] = useState(0);
   // A window that ended has no new events.
   const live = wantLive && !filter.to;
   const apps = useServices();
@@ -122,6 +124,13 @@ export function Logs() {
   const mistake = events.error ? searchError(errorText(events.error)) : undefined;
   const timed = !!(filter.range || filter.from || filter.to);
   const keepTime = { range: filter.range, from: filter.from, to: filter.to };
+  const reset = () => {
+    zoom.forget();
+    setLive(false);
+    setAround(undefined);
+    setResets((n) => n + 1);
+    setFilter({});
+  };
 
   const add = (condition: string) => setFilter({ ...filter, q: addCondition(filter.q, condition) });
   const tools: RowTools = {
@@ -199,13 +208,17 @@ export function Logs() {
                 />
               </div>
               <SourcePop filter={filter} onChange={setFilter} servers={servers.data} seen={rows.map((r) => r.e)} />
+              <button type="button" className="fbtn" title="Clear the time range, services, source, levels and search" onClick={reset}>
+                <RotateCcw className="i" aria-hidden />
+                <span>Reset</span>
+              </button>
               <button type="button" className={`fbtn live ${live ? "on" : ""}`} aria-pressed={live} disabled={!!liveWhy && !live} title={liveWhy ?? (live ? "Stop following new events" : "Follow new events as they arrive")} onClick={() => setLive(!live)}>
                 <span className="ldot" />
                 <span>Live</span>
               </button>
               <ExportMenu filter={filter} disabled={mistake ? "The search could not be read" : !rows.length ? "No events to export" : undefined} />
             </div>
-            <SearchEditor value={filter.q ?? ""} filter={filter} builtinValues={builtinValues} loading={events.isFetching} error={mistake} onRun={run} />
+            <SearchEditor key={resets} value={filter.q ?? ""} filter={filter} builtinValues={builtinValues} loading={events.isFetching} error={mistake} onRun={run} />
             <LogSignals filter={filter} onApply={(f) => setFilter({ ...f, ...keepTime })} />
           </div>
           <div className="seq-hist" hidden={!!mistake}>

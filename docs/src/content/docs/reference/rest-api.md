@@ -4055,7 +4055,7 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 | `name` | string, at most 200 characters | required | `/logs/values` only: a property (`Customer`, `User.Name`), or a built-in name such as `@Service`, `@Level` or `@MessageTemplate`. As in a search, a name without `@` is the event's own property first |
 | `format` | `csv` or `ndjson` | `csv` | `/logs/export` only |
 | `utc_offset` | integer, minutes | `0` | How far the caller's clock is ahead of UTC, for dates in `q` without an offset (`120` for UTC+2) |
-| `from`, `to` | epoch ms | none (`/logs`); the last 24 hours (`/logs/histogram`) | Time window on the event time `ts` |
+| `from`, `to` | epoch ms | none | Time window on the event time `ts` |
 | `before` | cursor | none | Older events than this cursor: the `next` of a previous page. `before` and `after` are read by `/logs` only |
 | `after` | cursor | none | Newer events than this cursor: the `newest` of a previous page (live tail). Not with `before` |
 | `limit` | integer | `100` | `/logs`: events per page, clamped to 1 to 500. `/logs/values`: values, 1 to 100, `10` by default. `/logs/export`: events, up to 100,000, which is the default |
@@ -4063,9 +4063,11 @@ property bag is larger than 32 KiB, values longer than 1 KiB are cut to
 `/logs` returns events newest first. `next` is `null` at the end of the log.
 With `after`, an empty page keeps `newest` equal to the cursor passed.
 
-The histogram window may be at most 31 days. Its step is the smallest of
-1 s, 5 s, 10 s, 30 s, 1 min, 5 min, 10 min, 30 min, 1 h, 3 h, 6 h, 12 h,
-1 day and 7 days that gives at most about 60 buckets. Each bucket is
+The histogram counts the events that `/logs` pages through. Without `from` it
+starts on the day (UTC) of the first one, and without `to` it ends now; events
+with a later time count in the last bucket. Its step is the smallest of 1 s,
+5 s, 10 s, 30 s, 1 min, 5 min, 10 min, 30 min, 1 h, 3 h, 6 h, 12 h, 1 day and
+whole weeks that gives at most about 60 buckets. Each bucket is
 `{t, counts}`, where `counts` maps a level to a number; empty buckets are
 included.
 
