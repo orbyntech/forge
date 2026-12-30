@@ -43,7 +43,7 @@ pub async fn retry(
         return Err(e);
     }
 
-    if visible(&caller, vec![old.clone()]).await.is_empty() {
+    if visible(&state, &caller, vec![old.clone()]).await?.is_empty() {
         caller.audit_denied(audit_actions::NOTIFICATION_DELIVERY_RETRY, &target, Some(ws), "view").await;
 
         return Err(ApiError::not_found(MISSING));

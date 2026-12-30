@@ -5,9 +5,10 @@ use std::path::Path;
 
 use forge_catalog::SiteSpec;
 use forge_catalog::ingress::{
-    CATCH_ALL_CONF, NginxSettings, PROFILE_SETTINGS, catch_all, other_sites, rejects_handshakes, with_profile,
+    CATCH_ALL_CONF, NginxSettings, PROFILE_SETTINGS, catch_all, default_elsewhere, other_sites, rejects_handshakes,
+    with_profile,
 };
-use forge_catalog::sites::{CUSTOM_DIR, SITES_DIR};
+use forge_catalog::sites::{CUSTOM_DIR, SITES_DIR, Tls};
 
 use super::nginx::{dump, nginx_bin, run, swap};
 use crate::fabric::error::{FabricError, FabricResult};
@@ -84,6 +85,24 @@ pub(super) fn make_room(spec: &SiteSpec, removing: bool) -> Option<Change> {
     let in_the_way = (spec.default_site && !removing) || now.contains(&spec.cert_files().0);
 
     in_the_way.then(|| (CATCH_ALL_CONF.to_owned(), None))
+}
+
+/// Refuses `spec` when it shall answer unknown names and a site of this node
+/// already does. `nginx -t` would refuse it too, without naming that site.
+pub(super) async fn check_default(spec: &SiteSpec) -> FabricResult<()> {
+    if !spec.default_site {
+        return Ok(());
+    }
+
+    // What cannot be read here is for `nginx -t` to judge.
+    let Ok(text) = dump(nginx_bin()?).await else { return Ok(()) };
+    let https = (spec.tls != Tls::Off).then_some(spec.https_port);
+    let ports: Vec<u16> = std::iter::once(spec.http_port).chain(https).collect();
+
+    match default_elsewhere(&text, &spec.site_path(), &ports) {
+        Ok(Some(file)) => Err(FabricError::DefaultTaken { file }),
+        Ok(None) | Err(_) => Ok(()),
+    }
 }
 
 /// Brings the blocks that refuse unknown names up to date after a change of

@@ -40,7 +40,10 @@ export function ServiceStatusStrip({ a, nodes, health, latest, onLogKeys }: { a:
 
   // Replicas: placements that serve traffic, how many run, how many are healthy.
   const active = instances.filter((i) => i.role !== "standby");
-  const running = active.filter((i) => isUp(liveState(servingInstance(i, a.slots), byId.get(i.server_id)))).length;
+  const states = active.map((i) => liveState(servingInstance(i, a.slots), byId.get(i.server_id)));
+  const running = states.filter(isUp).length;
+  // A one-off task that is done does not run any more.
+  const word = states.length > 0 && states.every((s) => s.kind === "completed") ? "completed" : "running";
   const healthy = health ? active.filter((i) => health.find((h) => h.server_id === i.server_id)?.status === "healthy").length : undefined;
   const standbys = instances.length - active.length;
   const runTone: Tone = active.length === 0 ? "muted" : running === active.length && (healthy === undefined || healthy === active.length) ? "ok" : running === 0 ? "bad" : "warn";
@@ -74,13 +77,13 @@ export function ServiceStatusStrip({ a, nodes, health, latest, onLogKeys }: { a:
 
   return (
     <div className="mb-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
-      <Cell label="Replicas" title={`${running} of ${active.length} replicas running${healthy !== undefined ? `, ${healthy} healthy` : ""}${standbys ? `; ${standbys} standby` : ""}`}>
+      <Cell label="Replicas" title={`${running} of ${active.length} replicas ${word}${healthy !== undefined ? `, ${healthy} healthy` : ""}${standbys ? `; ${standbys} standby` : ""}`}>
         <Dot tone={runTone} />
         <span className={`font-mono text-xs tabular-nums ${TEXT[runTone]}`}>
           {active.length ? `${running}/${active.length}` : "—"}
         </span>
         <span className="min-w-0 truncate text-muted">
-          {active.length ? "running" : "no replicas"}
+          {active.length ? word : "no replicas"}
           {healthy !== undefined && active.length > 0 && ` · ${healthy === active.length ? "healthy" : `${healthy} healthy`}`}
           {standbys > 0 && ` · +${standbys} standby`}
         </span>

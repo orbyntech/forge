@@ -587,6 +587,8 @@ the host; those lines carry the same label and are stored with
 Docker boundary: the helper reads Docker as root, but the agent drives it
 only through the closed, unsigned `container_telemetry` request, which reads
 and whose settings (`enabled`, `exclude`) can only make collection smaller.
+The same kind of request, `edge_traffic`, returns sums of the last minute
+from an edge's traffic log, which the agent may not read itself (D-356).
 The agent writes the helper's batch to its analytics spool and
 acknowledges it to the helper only after the lines are sealed on disk, so
 only lines on disk move the helper's per-container cursor. The worker

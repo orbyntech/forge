@@ -6,7 +6,8 @@
 //! * `edges` — per edge node, with per-endpoint figures (`sites`);
 //! * `nodes` — per backend node: what the edges send to it and receive back,
 //!   matched from the upstream address Nginx connected to;
-//! * `unmatched` — upstreams that are not a Forge node (external addresses).
+//! * `unmatched` — upstreams that are not a Forge node (external addresses);
+//! * `unread` — edges that could not read their traffic, with the reason.
 //!
 //! Only nodes the caller may view are included.
 
@@ -62,6 +63,8 @@ pub struct Traffic {
     pub edges: BTreeMap<ServerId, EdgeFlow>,
     pub nodes: BTreeMap<ServerId, NodeFlow>,
     pub unmatched: BTreeMap<String, NodeFlow>,
+    /// Edges that could not read their traffic, with the reason.
+    pub unread: BTreeMap<ServerId, String>,
 }
 
 fn ip_of(addr: &str) -> Option<IpAddr> {
@@ -97,14 +100,19 @@ pub async fn get(State(state): State<IngressState>, caller: Caller, Query(q): Qu
     let mut out = Traffic { window_secs: 60, ..Traffic::default() };
     let visible_ids: Vec<ServerId> = visible.iter().map(|s| s.id).collect();
 
-    for (edge, sites) in state.telemetry.traffic(now - FRESH_MS) {
+    for (edge, report) in state.telemetry.traffic(now - FRESH_MS) {
         if !visible_ids.contains(&edge) {
+            continue;
+        }
+
+        if !report.error.is_empty() {
+            out.unread.insert(edge, report.error);
             continue;
         }
 
         let e = out.edges.entry(edge).or_default();
 
-        for site in sites {
+        for site in report.sites {
             e.flow.requests += site.requests;
             e.flow.in_bps += site.in_bytes_per_sec;
             e.flow.out_bps += site.out_bytes_per_sec;

@@ -10,7 +10,9 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::{AlarmId, AlertRuleId, DomainResult, EntityRef, Principal, ServerId, ServiceId, Timestamp, WorkspaceId};
+use crate::{
+    AlarmId, AlertRuleId, DomainResult, EntityKind, EntityRef, Principal, ServerId, ServiceId, Timestamp, WorkspaceId,
+};
 
 /// Longest rule name, in characters.
 pub const MAX_RULE_NAME: usize = 120;
@@ -198,6 +200,27 @@ pub struct Alarm {
     /// The previous episode of the same series, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous: Option<AlarmId>,
+}
+
+/// What access to an alarm about `resource` is checked on. Installations and
+/// certificates are no Cedar entities (D-118): an installation's alarm is for
+/// whoever may see its node (`server`), a certificate's for whoever may see
+/// its workspace, as the certificate list is.
+#[must_use]
+pub fn seen_through(resource: &EntityRef, server: Option<ServerId>, workspace: WorkspaceId) -> EntityRef {
+    match resource.kind {
+        EntityKind::Installation => server.map_or_else(|| EntityRef::workspace(workspace), EntityRef::server),
+        EntityKind::Certificate => EntityRef::workspace(workspace),
+        _ => resource.clone(),
+    }
+}
+
+impl Alarm {
+    /// What access to this alarm is checked on (see [`seen_through`]).
+    #[must_use]
+    pub fn seen_through(&self) -> EntityRef {
+        seen_through(&self.resource, self.server, self.workspace_id)
+    }
 }
 
 /// One line of an alarm's timeline.

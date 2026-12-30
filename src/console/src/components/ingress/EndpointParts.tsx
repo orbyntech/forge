@@ -7,6 +7,15 @@ import { CERT_SOON_DAYS, endpointCertificate } from "../../lib/certificates";
 import { Badge, Select } from "../ui";
 import type { usePlacementOptions } from "./endpointForm";
 
+/** Whether the access log of `site` holds whole URLs, with the tokens in them. */
+export const logsWholeUrls = (site: Site) => (site.config.spec.access_log_query ?? "full") === "full";
+
+export const WholeUrlsBadge = () => (
+  <span className="badge" title={'The access log keeps whole URLs, also tokens in them. To hide those, set "Query strings in the access log" to Masked in the endpoint editor and apply.'}>
+    full URLs in log
+  </span>
+);
+
 /** Shown while an endpoint answers everybody with its maintenance page. */
 export const MaintenanceBadge = () => (
   <span className="shrink-0" title="Every request gets 503 with the maintenance page. Health checks and monitors of this endpoint fail while it is on.">

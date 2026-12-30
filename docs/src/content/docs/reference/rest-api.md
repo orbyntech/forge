@@ -2457,7 +2457,7 @@ rm -f report-header
 | PUT | `/installations/{id}/update-notice` | `{action: "skip", build}`, `{action: "remind_later", days}` (1–90) or `{action: "show"}` — `server.manage` |
 | PUT | `/installations/{id}/policy` | `{update_policy}`: `notify` or `auto_patch` — `package.manage` (MFA). Automatic patches run as the person who last set `auto_patch`, with their current roles |
 | GET | `/package-updates` | Tracked installations with installed, candidate and running builds, update kind and vendor release line (`view`). `held`: kept at this build outside Forge; `quiet`: skipped (`skipped`) or put off (`snoozed_until`); `previous`: the build a rollback installs; `needs_migration`: the update needs `accept_major` |
-| GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node) |
+| GET | `/traffic?cluster_id=` | Route throughput through the edges, last minute: total, per edge and endpoint, per backend node (`view` per node). `unread` maps an edge that could not read its traffic to the reason |
 | GET | `/package-releases` | Vendor release lines per product: latest, LTS, EOL (any signed-in user) |
 | POST | `/package-updates/check` | Ask every node you manage for fresh build facts (`server.manage` per node) |
 

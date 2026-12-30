@@ -33,7 +33,7 @@ import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
 import { Drawer, Input, Select } from "../ui";
 import { Hint, InfoTip } from "../ui/forge";
-import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, hstsSwitch, isProxyKind, lines, newKey, toBody, useTargetContext } from "./endpointForm";
+import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, hstsSwitch, isProxyKind, lines, newKey, toBody, useClusterHsts, useTargetContext } from "./endpointForm";
 import { appPort } from "./TargetEditor";
 import { shortId } from "../../lib/shortId";
 
@@ -124,7 +124,7 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
   const name = site ? site.name : slugFromDomain(f.spec.domains[0] ?? "");
   const problems = [...formProblems(f), ...(!site && !NAME_RE.test(name) ? ["The first hostname must start with a letter (it names the endpoint)."] : [])];
   const cards = [-1, ...f.rules.map((_, i) => i)];
-  const hsts = hstsSwitch(f.spec);
+  const hsts = hstsSwitch(f.spec, useClusterHsts(f.placement));
   const set = (i: number, p: CardPatch) => setF((cur) => patchCard(cur, i, p));
 
   const pickTarget = (t: Target, v: string): Target => {

@@ -40,6 +40,17 @@ export const appPort = (a?: Service) => {
   return published || env || 80;
 };
 
+/**
+ * What is wrong with `port` of a Service target: with published ports, any
+ * other one does not answer on the node's address. Then something else may, even
+ * the edge itself.
+ */
+export const portProblem = (a: Pick<Service, "spec"> | undefined, port: number): string | undefined => {
+  const published = (a?.spec.ports ?? []).map((p) => hostPort(String(p))).filter((p) => p > 0);
+  if (!port || !published.length || published.includes(port)) return undefined;
+  return `not published; use ${published.slice(0, 3).join(" or ")}`;
+};
+
 const KINDS = {
   app: { label: "Service", icon: Layers, tone: "text-accent bg-accent-soft" },
   node: { label: "Node", icon: Server, tone: "text-muted bg-panel-2" },
@@ -197,8 +208,9 @@ export function TargetEditor({
         <div className="divide-y divide-line rounded-md border border-line">
           {value.map((t, i) => {
             const K = KINDS[t.kind];
-            const r = resolves(t);
-            const warn = r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
+            const wrongPort = t.kind === "app" ? portProblem(apps.find((a) => a.id === t.service_id), t.port) : undefined;
+            const r = wrongPort ?? resolves(t);
+            const warn = !!wrongPort || r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
             return (
               <div key={rowKeys.keys[i]} className="flex flex-wrap items-center gap-2 px-2 py-1.5 sm:flex-nowrap">
                 <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium ${K.tone}`}>
