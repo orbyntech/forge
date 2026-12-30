@@ -723,7 +723,15 @@ function NewKeyDialog({
 
 // ------------------------------------------------------------ service accounts
 
-export function ServiceAccountsPanel() {
+/** What Team & access adds to each account: its roles and what to do with them. */
+export interface AccountAccess {
+  roles: (a: ServiceAccount) => React.ReactNode;
+  actions: (a: ServiceAccount) => RowAction[];
+  dialogs: React.ReactNode;
+}
+
+/** Service accounts and their tokens; with `access`, their roles too. */
+export function ServiceAccountsPanel({ access }: { access?: AccountAccess }) {
   const q = useServiceAccounts();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
@@ -747,6 +755,7 @@ export function ServiceAccountsPanel() {
   const list = q.data ?? [];
   const actions = (a: ServiceAccount): RowAction[] => [
     { label: "Tokens", icon: ListChecks, onSelect: () => setOpen(a) },
+    ...(access?.actions(a) ?? []),
     { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(a) },
   ];
 
@@ -778,7 +787,7 @@ export function ServiceAccountsPanel() {
           when people leave.
         </Empty>
       ) : (
-        <Table head={["Name", "Owner", "Tokens", "Last used", ""]}>
+        <Table head={["Name", ...(access ? ["Roles"] : []), "Owner", "Tokens", "Last used", ""]}>
           {list.map((a) => (
             <tr
               key={a.id}
@@ -799,6 +808,7 @@ export function ServiceAccountsPanel() {
                   {a.disabled && <Badge tone="muted">disabled</Badge>}
                 </button>
               </Td>
+              {access && <Td>{access.roles(a)}</Td>}
               <Td className="max-w-[10rem] text-xs">
                 <span
                   className={`block truncate ${a.owner_inactive ? "text-warn" : "text-muted"}`}
@@ -827,6 +837,7 @@ export function ServiceAccountsPanel() {
         </Table>
       )}
       {rm.menu}
+      {access?.dialogs}
 
       <Modal
         open={creating}
