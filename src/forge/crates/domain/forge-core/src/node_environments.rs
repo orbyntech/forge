@@ -13,4 +13,7 @@ pub trait NodeEnvironments: Send + Sync + std::fmt::Debug {
     /// name. On a node of a Swarm cluster also those of everything in the
     /// cluster: Swarm may start it there.
     async fn environments_on(&self, server: ServerId) -> DomainResult<Vec<Environment>>;
+
+    /// The nodes that belong to a protected environment, by the same rule.
+    async fn protected_nodes(&self) -> DomainResult<Vec<ServerId>>;
 }

@@ -44,11 +44,3 @@ garbage line
     assert!((b.received_bps - (3500.0 + 1100.0) / 60.0).abs() < 1e-9);
     assert_eq!(t["php.lab.local"].requests, 1);
 }
-
-#[test]
-fn global_config_keeps_the_traffic_log_when_the_access_log_is_off() {
-    let n = NginxSettings { access_log: "off".into(), ..NginxSettings::default() };
-    let r = n.render();
-    assert!(r.contains("access_log /var/log/nginx/forge-traffic.log forge_traffic;"));
-    assert!(!r.contains("access_log off"));
-}

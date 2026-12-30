@@ -36,7 +36,7 @@ async fn add_node(h: &Harness, hostname: &str, status: AgentStatus) -> Server {
 }
 
 /// Enrolls TOTP for `c` and steps its session up to MFA.
-async fn step_up(c: &mut Client) {
+pub(crate) async fn step_up(c: &mut Client) {
     use forge_identity::totp;
     let (_, t) = c.post("/api/v1/auth/totp", json!({})).await;
     let secret = totp::base32_decode(t["secret"].as_str().unwrap()).unwrap();

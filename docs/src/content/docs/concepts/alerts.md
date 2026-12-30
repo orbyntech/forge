@@ -128,6 +128,12 @@ A resource without data usually is one of these:
   an alarm. A systemd service you stop in Forge counts as `inactive`, not
   `failed`, and raises only the liveness alarm. Before planned work, create a
   [silence](/docs/guides/silence-alarms/).
+- **A container stops by itself.** With the default restart policy, Forge
+  [starts it again](/docs/guides/services/#keep-services-running), usually
+  within half a minute. A rule that waits longer, such as **Instance failed**
+  with its 60 seconds, then raises no alarm. It does when the container keeps
+  stopping, when its restart policy is `no`, and for adopted containers and
+  compose services, which Forge does not start again.
 - **A one-off task ends.** A compose service with `restart: "no"` or
   `on-failure`, or one that another service waits for with
   `service_completed_successfully`, counts as `completed` once it ended without
@@ -168,7 +174,8 @@ that never fires.
 | `package.status` | `pending`, `installing`, `installed`, `updating`, `starting`, `stopping`, `restarting`, `removing`, `checking`, `failed` | databases and packages | Control plane: the lifecycle status of each installation. `failed` after a failed install, upgrade or other package job |
 | `package.update` | `none`, `revision`, `patch`, `minor`, `major` | databases and packages | Control plane: the size of the update a node offers for each installation. `none` when it is up to date, or the update is [skipped or put off](/docs/guides/app-store/#6-keep-it-updated) |
 | `app.tag_watch.failures` | number, checks | services | Control plane: registry checks of a service's [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves) that failed in a row; `0` after a good check. One series per watched service |
-| `tls.cert.expires_in_days` | number, days (negative once expired) | certificates | Control plane: days until an uploaded ingress certificate expires. Let's Encrypt certificates renew themselves and are not covered |
+| `tls.cert.expires_in_days` | number, days (negative once expired) | certificates | Control plane: days until an ingress certificate expires, uploaded or from Let's Encrypt. A Let's Encrypt certificate has one series per endpoint and edge |
+| `tls.cert.state` | `ok`, `renewal-failed`, `incomplete`, `expired` | certificates | Control plane: whether an ingress certificate does its job. `renewal-failed` after Let's Encrypt refused a renewal, until one works; `incomplete` when it does not cover every domain of its endpoint. An uploaded one is `ok` or `expired` |
 | `health.readiness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.liveness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.startup.<check>` | `waiting`, `succeeded`, `exhausted` | services | Health probes, per instance |
@@ -355,9 +362,10 @@ The format is fixed and versioned (`schema_version` `1`). In Slack-style
 text, Forge makes names and values inert: markup is escaped, `@` mentions
 are broken, and line breaks are removed, so a rule name or a state reported
 by a node cannot page a whole chat channel or fake a second alert. An email
-carries the same facts; its subject, such as
-`[FIRING][critical] Node offline — lab-b`, sorts and filters well, and the
-same cleaning keeps a name from adding a header or a line.
+says in plain words what happened and what to do, with a subject such as
+`[FIRING] Forge lost contact with lab-b`. It also shows facts around the alarm,
+such as the other copies of a service. The same cleaning keeps a name from adding
+a header or a line.
 
 ### Why channels are stricter than policies
 

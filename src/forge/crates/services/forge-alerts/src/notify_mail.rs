@@ -12,15 +12,15 @@
 //! never as the server's text: it can quote the user name.
 //!
 //! A message with an HTML part (D-119) is `multipart/alternative`: the plain
-//! text first, then `multipart/related` with the HTML and the brand mark as
-//! an inline PNG (`Content-ID: <forge-mark@orbyn-forge>`). The mark is
-//! compiled in, or the administrator's own logo (D-305); nothing is fetched
-//! from elsewhere.
+//! text first, then `multipart/related` with the HTML, the brand mark as an
+//! inline PNG (`Content-ID: <forge-mark@orbyn-forge>`) and the icons the HTML
+//! shows (D-354). They are compiled in, but for the administrator's own logo
+//! (D-305); nothing is fetched from elsewhere.
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
 
-use crate::notify::email::MARK_CID;
+use crate::notify::email::{Icon, MARK_CID};
 use crate::notify::target::{TargetRules, address_allowed};
 use crate::notify::{MailTransport, OutboundMail, SendOutcome};
 use async_trait::async_trait;
@@ -109,7 +109,7 @@ impl SmtpMailer {
 
         match &m.html {
             None => b.header(ContentType::TEXT_PLAIN).body(m.body.clone()),
-            Some(html) => b.multipart(alternative(&m.body, html, &m.mark)),
+            Some(html) => b.multipart(alternative(&m.body, html, &m.mark, &m.icons)),
         }
     }
 
@@ -171,23 +171,25 @@ impl SmtpMailer {
     }
 }
 
-/// Plain text and HTML with its inline brand mark, if there is one.
-fn alternative(text: &str, html: &str, mark: &MailMark) -> MultiPart {
+/// Plain text and HTML with its icons and brand mark, if there is one.
+fn alternative(text: &str, html: &str, mark: &MailMark, icons: &[Icon]) -> MultiPart {
     let related = MultiPart::related().singlepart(SinglePart::html(html.to_owned()));
 
     let related = match mark {
-        MailMark::Forge => related.singlepart(inline("image/png", MARK_PNG.to_vec())),
-        MailMark::Own(logo) => related.singlepart(inline(logo.mime, logo.bytes.clone())),
+        MailMark::Forge => related.singlepart(inline(MARK_CID, "image/png", MARK_PNG.to_vec())),
+        MailMark::Own(logo) => related.singlepart(inline(MARK_CID, logo.mime, logo.bytes.clone())),
         MailMark::None => related,
     };
+
+    let related = icons.iter().fold(related, |r, i| r.singlepart(inline(&i.cid(), "image/png", i.png().to_vec())));
 
     MultiPart::alternative().singlepart(SinglePart::plain(text.to_owned())).multipart(related)
 }
 
-fn inline(mime: &str, bytes: Vec<u8>) -> SinglePart {
+fn inline(cid: &str, mime: &str, bytes: Vec<u8>) -> SinglePart {
     let mime = ContentType::parse(mime).unwrap_or(ContentType::TEXT_PLAIN);
 
-    Attachment::new_inline(MARK_CID.to_owned()).body(bytes, mime)
+    Attachment::new_inline(cid.to_owned()).body(bytes, mime)
 }
 
 /// The outcome of a failed send: the SMTP reply code when the server
@@ -242,6 +244,7 @@ mod tests {
             subject: "[TEST] Test notification from Orbyn Forge".into(),
             body: "hello\n".into(),
             html: None,
+            icons: Vec::new(),
             mark: MailMark::Forge,
             delivery_id: DeliveryId::new(),
             at: Timestamp(1_763_285_400_000),
@@ -275,6 +278,7 @@ mod tests {
         let m = SmtpMailer::new(TargetRules::default(), "https://forge.example.com");
         let mut out = mail("smtp.example.com", 587, SmtpTls::Starttls);
         out.html = Some(format!("<p>hi</p><img src=\"cid:{MARK_CID}\">"));
+        out.icons = vec![Icon::CheckWhite];
         let text = String::from_utf8(m.message(&out).unwrap().formatted()).unwrap();
         let alt = text.find("Content-Type: multipart/alternative").unwrap();
         let plain = text.find("Content-Type: text/plain").unwrap();
@@ -284,6 +288,8 @@ mod tests {
         assert!(alt < plain && plain < related && related < html && html < png, "{text}");
         assert!(text.contains(&format!("Content-ID: <{MARK_CID}>")), "{text}");
         assert!(text.contains("Content-Disposition: inline"), "{text}");
+        assert_eq!(text.matches("Content-Type: image/png").count(), 2, "the mark and the icon the mail uses");
+        assert!(text.contains(&format!("Content-ID: <{}>", Icon::CheckWhite.cid())), "{text}");
         assert!(text.contains("hello"), "{text}");
 
         // Plain text only when there is no HTML.

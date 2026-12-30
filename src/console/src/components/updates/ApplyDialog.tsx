@@ -166,6 +166,7 @@ export function ApplyDialog({
                 <li>
                   Then update agents on {linuxCount} Linux node{linuxCount === 1 ? "" : "s"} in batches of {batch}, canary first. A node that doesn't reconnect rolls back and stops the
                   rollout.
+                  {!!status?.protected_nodes.length && <b className="text-warn"> Protected environments are included: {status.protected_nodes.join(", ")}.</b>}
                 </li>
               ) : (
                 <li>Agents are not touched.</li>

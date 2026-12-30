@@ -17,7 +17,7 @@ import { PrincipalName } from "../PrincipalName";
 import { DataTable, type Column, type GroupLevel } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge, type FTone } from "../ui/forge";
 import { PodDots, PodsCell } from "./Pods";
-import { replicasOf, svcStatus } from "./status";
+import { needsAttention, replicasOf, svcStatus } from "./status";
 
 /** A project's letter tile in its colour. */
 export function ProjectTile({ project, letter, className = "" }: { project: { name?: string; color?: string | null } | null | undefined; letter?: string; className?: string }) {
@@ -67,8 +67,6 @@ export function ModeBadge({ cluster }: { cluster: Pick<Cluster, "mode"> | null |
 
 /** Who places replicas in a cluster. */
 export const schedulerOf = (c: Pick<Cluster, "mode"> | null | undefined) => (c?.mode === "swarm" ? "Docker Swarm scheduler" : "Forge scheduler");
-
-const needsAttention = (s: TreeService) => ["failed", "degraded"].includes(svcStatus(s));
 
 /** A segmented bar with a legend: how a total breaks down. */
 export function SegBar({ parts }: { parts: { label: string; value: number; color: string }[] }) {

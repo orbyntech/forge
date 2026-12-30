@@ -102,11 +102,13 @@ impl DeployJob {
         // Next to a copy that serves, the instance keeps that copy's state.
         let beside = self.serves_beside(r.app.id, &row).await?;
         let state = out.get("state").and_then(Value::as_str).map(str::to_owned).filter(|_| !beside);
+        let at = self.clock.now();
         self.set_instance(r.app.id, server, |i| {
             i.status = InstanceStatus::Deployed;
 
             if state.is_some() {
                 i.state = state;
+                i.observed_at = Some(at);
             }
 
             if row.weight > 0 {

@@ -325,8 +325,10 @@ member.
 
 In the console, open **Team & access → Service accounts**: **New service
 account** creates one, **Tokens** in its row menu issues and revokes
-tokens, and **Delete** removes the account after you type its name. Disabling and enabling an account is CLI and API only
-(`PATCH /api/v1/service-accounts/{id}`).
+tokens, **Grant role** gives it a built-in role, **Show access** lists what it
+can reach, and **Delete** removes the account after you type its name.
+**Disable** deletes all its tokens at once, so an account you enable again needs
+new ones.
 
 :::caution
 A token acts as the service account until it expires or you revoke it.

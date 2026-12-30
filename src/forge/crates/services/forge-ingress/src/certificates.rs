@@ -1,6 +1,7 @@
 //! Uploaded TLS certificates for ingress endpoints: checking an upload and
 //! matching names against it. The private key is sealed by the caller.
 
+pub use forge_catalog::sites::covers;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
@@ -85,16 +86,6 @@ pub fn parse(chain_pem: &str, key_pem: &str, now_ms: i64) -> Result<Parsed, Stri
     let chain_pem = certs.iter().map(|c| b64(c.as_ref())).collect::<String>();
 
     Ok(Parsed { domains, issuer, not_before, not_after, fingerprint, chain_pem })
-}
-
-/// Whether `cert_domains` covers `name` (exact, or one-label wildcard).
-#[must_use]
-pub fn covers(cert_domains: &[String], name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    cert_domains.iter().any(|d| {
-        d == &name
-            || d.strip_prefix("*.").is_some_and(|base| name.split_once('.').is_some_and(|(_, rest)| rest == base))
-    })
 }
 
 #[cfg(test)]

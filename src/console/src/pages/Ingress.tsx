@@ -22,6 +22,7 @@ import { ClusterWizard } from "../components/setup/ClusterWizard";
 import { bytesRate } from "../components/Traffic";
 import { ErrorNote, Select, Skeleton } from "../components/ui";
 import { FEmpty, Hint, Kpi, PageHead, Pop, StatusBadge, type TabDef, TabBar } from "../components/ui/forge";
+import { CERT_SOON_DAYS, needsSomeone, siteCertificates } from "../lib/certificates";
 import { shortId } from "../lib/shortId";
 
 type Tab = "routes" | "upstreams" | "settings" | "health" | "certs" | "config";
@@ -132,7 +133,7 @@ export function Ingress() {
   const counting = clustersQ.isLoading || profiles.some((p) => p.isLoading);
   const rules = sites.reduce((a, s) => a + 1 + (s.config.spec.rules?.length ?? 0), 0);
   const tlsSites = sites.filter((s) => s.config.spec.tls !== "off");
-  const soon = certs.filter((c) => c.days_left <= 14).length;
+  const troubled = certs.filter((c) => c.days_left <= CERT_SOON_DAYS).length + siteCertificates(sites, host).filter((c) => needsSomeone(c.state)).length;
   const totalRps = traffic && traffic.total.requests > 0 ? traffic.total.requests / (traffic.window_secs || 60) : undefined;
 
   const newRoute = () => setDrawer({});
@@ -185,10 +186,10 @@ export function Ingress() {
         <Kpi
           icon={<Lock className="i" />}
           label="TLS"
-          tone={soon ? "warn" : undefined}
+          tone={troubled ? "warn" : undefined}
           value={sitesQ.isLoading ? "—" : <>{tlsSites.length}<span className="faint text-sm">/{sites.length}</span></>}
-          sub={soon ? `${soon} uploaded certificate${soon === 1 ? "" : "s"} expire within 14 days` : `${tlsSites.filter((s) => s.config.spec.tls === "acme").length} via Let's Encrypt`}
-          art={certs.length ? <MiniBars points={certs.map((c) => ({ v: Math.max(0, c.days_left), label: c.name, color: c.days_left <= 14 ? "warn" : "ok" }))} unit=" days left" caption="Days left per uploaded certificate" /> : undefined}
+          sub={troubled ? `${troubled} certificate${troubled === 1 ? " needs" : "s need"} attention` : `${tlsSites.filter((s) => s.config.spec.tls === "acme").length} via Let's Encrypt`}
+          art={certs.length ? <MiniBars points={certs.map((c) => ({ v: Math.max(0, c.days_left), label: c.name, color: c.days_left <= CERT_SOON_DAYS ? "warn" : "ok" }))} unit=" days left" caption="Days left per uploaded certificate" /> : undefined}
         />
         <Kpi
           icon={<Activity className="i" />}
@@ -237,7 +238,7 @@ export function Ingress() {
           </aside>
 
           <section className="ing-main">
-            <Head ctl={cur} host={host} focus={focus} onFocus={(id) => select(id ? edgeKey(id) : cur.key)} liveFetching={live.isFetching} onRefresh={() => void live.refetch()} onSettings={clusterCur ? () => setTab("settings") : undefined} />
+            <Head ctl={cur} host={host} focus={focus} onFocus={(id) => select(id ? edgeKey(id) : cur.key)} outdated={shown === "settings" ? [] : Object.entries(live.data?.edges ?? {}).flatMap(([id, e]) => (e.state?.outdated ? [host(id)] : []))} liveFetching={live.isFetching} onRefresh={() => void live.refetch()} onSettings={clusterCur ? () => setTab("settings") : undefined} />
             <div>
               <TabBar tabs={tabs} value={shown} onChange={setTab} label="Ingress sections" />
               {shown === "routes" ? (
@@ -251,7 +252,7 @@ export function Ingress() {
               ) : !clusterCur.profile ? (
                 <Skeleton />
               ) : shown === "settings" ? (
-                <ProfileEditor key={clusterCur.cluster.id} clusterId={clusterCur.cluster.id} data={clusterCur.profile} />
+                <ProfileEditor key={clusterCur.cluster.id} clusterId={clusterCur.cluster.id} data={clusterCur.profile} live={live.data} />
               ) : shown === "upstreams" ? (
                 <Routing clusterId={clusterCur.cluster.id} live={live.data} />
               ) : (
@@ -357,7 +358,7 @@ function RailGroup({ title, icon, items, cur, host, traffic, onPick }: { title: 
 }
 
 /** Header card of the selected controller: name, status and facts (where, edges, VIPs, TLS). */
-function Head({ ctl, host, focus, onFocus, liveFetching, onRefresh, onSettings }: { ctl: Controller; host: (id: string) => string; focus?: string; onFocus: (node?: string) => void; liveFetching: boolean; onRefresh: () => void; onSettings?: () => void }) {
+function Head({ ctl, host, focus, onFocus, outdated, liveFetching, onRefresh, onSettings }: { ctl: Controller; /** Edges where settings of an older version still act; the settings tab says so itself. */ outdated: string[]; host: (id: string) => string; focus?: string; onFocus: (node?: string) => void; liveFetching: boolean; onRefresh: () => void; onSettings?: () => void }) {
   const st = ctlStatus(ctl);
   const ing = ctl.kind === "cluster" ? ctl.profile?.profile?.ingress : undefined;
   const mode = MODES.find((m) => m.id === ing?.mode);
@@ -434,6 +435,15 @@ function Head({ ctl, host, focus, onFocus, liveFetching, onRefresh, onSettings }
       </div>
       {ctl.kind === "cluster" && !ctl.loading && !ing && !ctl.error && <Hint>This cluster has no ingress yet. Choose its edge nodes and layout in Settings, then apply.</Hint>}
       {ctl.kind === "cluster" && <PinnedNote ctl={ctl} host={host} focus={focus} onFocus={onFocus} />}
+      {outdated.length > 0 && (
+        <Hint tone="warn">
+          On {outdated.join(", ")}, the settings of an older version still act on every site of the node. Apply the profile again under{" "}
+          <button type="button" className="text-accent hover:underline" onClick={onSettings}>
+            Settings
+          </button>
+          .
+        </Hint>
+      )}
       {failed.length > 0 && (
         <Hint tone="bad">
           Applying the profile failed on {failed.map(([id]) => host(id)).join(", ")}: {failed[0]?.[1].error ?? "see Health"}

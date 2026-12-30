@@ -33,7 +33,8 @@ release. To bring the agents on your nodes up to that version afterwards, see
 4. Check what the update touches: this server, the agent downloads and the
    agents on your nodes. To leave the agents alone, turn off **Update agents
    after the server**. Otherwise set the **Batch size**, from 1 to 100; the
-   first batch is the test.
+   first batch is the test. When nodes of a protected environment are among
+   them, the card and the confirmation name them.
 5. Select **Update to x.y.z**, type the version to confirm, and select
    **Update now**. Enter your MFA code if Forge asks for it.
 6. Wait while the server restarts. The page reloads on the new version.
@@ -50,7 +51,9 @@ forge system apply --version <version>   # update, then roll the agents
 
 By default the agents follow: once the new server serves, it rolls every
 outdated Linux agent to the new version in canary batches. Add
-`--agents none` to skip that. See
+`--agents none` to skip that. When this reaches nodes of a protected
+environment, the command names them before it starts, and a script that passes
+`--yes` must also pass `--agents rollout` or `--agents none`. See
 [`forge system apply`](/docs/reference/cli/system/#forge-system-apply).
 
 ## Update with the installer

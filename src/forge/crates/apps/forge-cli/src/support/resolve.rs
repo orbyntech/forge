@@ -42,12 +42,17 @@ pub(crate) async fn resolve_environment(api: &mut Api, ns: &str) -> Result<Strin
     }
 }
 
+/// The text of a file, or of stdin for `-`. `@file` works as well, as in the
+/// flags that take a value or a file.
 pub(crate) fn read_text(spec: &str) -> Result<String> {
     if spec == "-" {
         return Ok(std::io::read_to_string(std::io::stdin())?);
     }
 
-    std::fs::read_to_string(spec).map_err(|e| CliError::usage(format!("{spec}: {e}")))
+    // A file whose own name begins with `@` still opens.
+    let path = spec.strip_prefix('@').filter(|_| !std::path::Path::new(spec).exists()).unwrap_or(spec);
+
+    std::fs::read_to_string(path).map_err(|e| CliError::usage(format!("{spec}: {e}")))
 }
 
 pub(crate) fn read_env(path: Option<&std::path::Path>) -> Result<Option<String>> {

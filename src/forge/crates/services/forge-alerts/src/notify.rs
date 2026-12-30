@@ -24,6 +24,7 @@
 //! Delivery is at least once: when a receiver accepts a message and the
 //! answer is lost, the retry sends it again with the same delivery id.
 
+pub mod background;
 pub mod direct;
 pub mod email;
 pub mod payload;

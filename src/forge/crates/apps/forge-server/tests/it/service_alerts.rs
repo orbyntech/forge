@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use forge_core::model::{Installation, InstallationStatus, Service, ServiceInstance, StackNodeStatus};
-use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository};
+use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository, SettingsRepository};
 use forge_core::stacks::{StackNode, StackRepository};
 use forge_core::{InstallationId, ServerId, ServiceId, StackId, Timestamp};
 use forge_proto::messages::HealthReport;
@@ -223,6 +223,7 @@ async fn set_up<'a>(h: &'a Harness, admin: &Client) -> Node<'a> {
         params: BTreeMap::new(),
         status: InstallationStatus::Installed,
         state: Some("running".into()),
+        observed_at: Some(Timestamp(0)),
         env: BTreeMap::new(),
         last_job_id: None,
         last_error: None,
@@ -306,5 +307,29 @@ async fn rules_see_every_kind_of_service_stop_and_start() {
     node.nginx_state = "running";
     node.report().await;
     expect_alarms(&admin, "nginx again", &[]).await;
+
+    // The node goes away. Marking its services stranded is no news of their
+    // state: they stay as old as the last report (D-353).
+    let id: ServiceId = node.ids["db"].parse().unwrap();
+    let seen = store.list_instances(id).await.unwrap().remove(0).observed_at;
+    store.put_setting(forge_server::reconcile::GRACE_KEY, "0", Timestamp(1)).await.unwrap();
+    store.set_status(node.server, forge_core::model::AgentStatus::Offline).await.unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+
+    loop {
+        h.app.state.reconciler.tick().await.unwrap();
+        let i = store.list_instances(id).await.unwrap().remove(0);
+
+        if i.status == forge_core::model::InstanceStatus::Stranded {
+            assert!(seen.is_some());
+            assert_eq!(i.observed_at, seen);
+
+            break;
+        }
+
+        assert!(std::time::Instant::now() < end, "{i:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
     h.app.stop().await;
 }

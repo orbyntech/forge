@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use forge_catalog::SiteSpec;
-use forge_catalog::sites::ACME_ROOT;
+use forge_catalog::sites::{ACME_ROOT, covers};
+
+use crate::fabric::error::{FabricError, FabricResult};
 
 /// Where certbot keeps one configuration per certificate.
 pub(super) const RENEWAL_DIR: &str = "/etc/letsencrypt/renewal";
@@ -23,6 +25,43 @@ fn webroots(conf: &str) -> Vec<(&str, &str)> {
         .filter_map(|l| l.split_once('='))
         .map(|(domain, root)| (domain.trim(), root.trim()))
         .collect()
+}
+
+/// Whether the certificate with renewal configuration `conf` is one Forge
+/// asked for: its challenges go to [`ACME_ROOT`].
+fn made_by_forge(conf: &str) -> bool {
+    let forges = |root: &str| root.trim_end_matches([',', '/']) == ACME_ROOT;
+    let roots = webroots(conf);
+
+    if !roots.is_empty() {
+        return roots.iter().all(|(_, root)| forges(root));
+    }
+
+    // Without a map, certbot uses this path for every name.
+    conf.lines()
+        .filter_map(|l| l.split_once('='))
+        .any(|(key, root)| key.trim() == "webroot_path" && forges(root.trim()))
+}
+
+/// Refuses to ask for a new certificate `cert` when the one there, for
+/// `covered`, was made outside Forge and also covers names `spec` does not
+/// have: certbot would drop them for whoever else uses it.
+pub(super) fn check_keeps_names(dir: &Path, cert: &str, covered: &[String], spec: &SiteSpec) -> FabricResult<()> {
+    let extra: Vec<&str> = covered.iter().filter(|d| !covers(&spec.domains, d)).map(String::as_str).collect();
+    let path = dir.join(format!("{cert}.conf"));
+
+    if extra.is_empty() {
+        return Ok(());
+    }
+
+    match std::fs::read_to_string(&path) {
+        Ok(conf) if made_by_forge(&conf) => Ok(()),
+        Ok(_) => Err(FabricError::WouldDropNames { cert: cert.to_owned(), names: extra.join(", ") }),
+
+        // Certbot does not know the certificate, so it leaves it alone.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(FabricError::file(path.display().to_string(), e)),
+    }
 }
 
 /// Whether a server named `name` (`*.` allowed) answers for `domain`.
@@ -134,6 +173,36 @@ mod tests {
         assert_eq!(wild.len(), 2, "a wildcard site answers for its subdomains: {wild:?}");
         assert!(outside_certificates(dir.path(), &site(&["shop.example.com"], 8080)).await.is_empty(), "not port 80");
         assert!(outside_certificates(&dir.path().join("none"), &site(&["shop.example.com"], 80)).await.is_empty());
+    }
+
+    #[test]
+    fn a_certificate_others_use_keeps_its_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str, text: String| std::fs::write(dir.path().join(name), text).unwrap();
+        let covered = ["shop.example.com".to_owned(), "mail.example.com".to_owned()];
+        let shop = site(&["shop.example.com", "new.example.com"], 80);
+        let check = |covered: &[String]| check_keeps_names(dir.path(), "shop.example.com", covered, &shop);
+        assert!(check(&covered).is_ok(), "certbot has no such certificate");
+
+        for outside in [
+            conf("/var/www/html", &["shop.example.com", "mail.example.com"]),
+            "[renewalparams]\nauthenticator = nginx\n".into(),
+            "[renewalparams]\nauthenticator = webroot\nwebroot_path = /var/www/html,\n".into(),
+        ] {
+            put("shop.example.com.conf", outside);
+            let e = check(&covered).unwrap_err().to_string();
+            assert!(e.contains("`shop.example.com`") && e.contains("also covers mail.example.com, which"), "{e}");
+            assert!(check(&covered[..1]).is_ok(), "no name is lost");
+        }
+
+        // A name taken off the endpoint leaves Forge's own certificate.
+        for own in [
+            conf(ACME_ROOT, &["shop.example.com", "mail.example.com"]),
+            format!("[renewalparams]\nauthenticator = webroot\nwebroot_path = {ACME_ROOT},\n"),
+        ] {
+            put("shop.example.com.conf", own);
+            assert!(check(&covered).is_ok());
+        }
     }
 
     #[test]

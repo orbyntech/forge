@@ -12,7 +12,7 @@
     "files_over_limit": 1,
     "json_macro": 3,
     "result_string": 1,
-    "unwrap_or_default": 4
+    "unwrap_or_default": 3
   },
   "forge-analytics": {
     "files_over_limit": 1,
@@ -54,7 +54,7 @@
     "json_macro": 289,
     "result_string": 3,
     "system_clock": 20,
-    "unwrap_or_default": 201
+    "unwrap_or_default": 202
   },
   "forge-core": {
     "allow_attributes": 5,
@@ -100,7 +100,7 @@
     "unwrap_or_default": 7
   },
   "forge-ingress": {
-    "json_macro": 39,
+    "json_macro": 38,
     "map_err_to_string": 1,
     "result_string": 2,
     "unwrap_or_default": 19
@@ -154,7 +154,7 @@
   "forge-server": {
     "allow_attributes": 10,
     "files_over_limit": 17,
-    "json_macro": 548,
+    "json_macro": 547,
     "json_value": 154,
     "map_err_to_string": 25,
     "result_string": 31,

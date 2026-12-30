@@ -8,7 +8,7 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
 use forge_core::ports::SettingsRepository;
-use forge_core::shown_time::{ShownTime, utc};
+use forge_core::shown_time::{ShortTime, ShownTime, utc};
 use forge_core::{DomainError, DomainResult, Timestamp};
 use jiff::tz::TimeZone;
 use serde::Serialize;
@@ -138,6 +138,19 @@ impl ShownTime for Timezone {
 
         format!("{local} {} (UTC{offset}) \u{b7} {utc}", name_of(Some(&zone)))
     }
+
+    fn short(&self, at: Timestamp) -> ShortTime {
+        let zoned = self.zone().zip(jiff::Timestamp::from_millisecond(at.0).ok()).map(|(z, t)| t.to_zoned(z));
+
+        match zoned {
+            Some(t) => ShortTime { day: t.strftime("%-d %b").to_string(), clock: t.strftime("%H:%M").to_string() },
+            None => ShortTime::utc(at),
+        }
+    }
+
+    fn zone_name(&self) -> String {
+        name_of(self.zone().as_ref()).to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +171,9 @@ mod tests {
         let v = tz.set(" asia/karachi ", AT).await.unwrap();
         assert_eq!(v.name, "Asia/Karachi", "the zone's own spelling is stored");
         assert_eq!(v.example, "2025-11-16 14:30:00 Asia/Karachi (UTC+05:00) \u{b7} 2025-11-16 09:30:00 UTC");
+
+        assert_eq!((tz.short(AT).day.as_str(), tz.short(AT).clock.as_str()), ("16 Nov", "14:30"));
+        assert_eq!(tz.zone_name(), "Asia/Karachi");
 
         // Daylight saving follows the date shown, not today's.
         tz.set("Europe/Amsterdam", AT).await.unwrap();

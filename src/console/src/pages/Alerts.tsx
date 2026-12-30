@@ -2,65 +2,52 @@
 // route alarms to channels; silences mute; delivery history shows every
 // message. KPIs come from `GET /alarms/stats`. The tab and the open alarm live
 // in the URL: `?alarm=<id>` is the link in notification messages.
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Activity, Bell, BellOff, Check, Clock, Link2, Pencil, Plus, Send, Siren, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Activity, Bell, BellOff, Clock, Link2, Pencil, Plus, Send, Siren, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 
 import {
   type Alarm,
-  type AlarmEvent,
   type AlarmState,
   type AlertRule,
   type Severity,
-  APPROVAL_NEEDED,
-  SESSION_UNRECORDED,
-  isAskedSubject,
   isTerminalSubject,
   subjectName,
   useAcknowledge,
-  useAddNote,
-  useAlarm,
   useAlarmStats,
   useAlarms,
   useAlertRules,
   useDeleteRule,
   useSaveRule,
 } from "../api/alerts";
-import { useMyCapabilities } from "../api/access";
 import { useServers } from "../api/hooks";
-import { useChannels, useDeliveries, usePolicies } from "../api/notifications";
+import { useChannels, usePolicies } from "../api/notifications";
 import { nodeName } from "../api/types";
 import { useCrumbs } from "../app/crumbs";
 import type { AlertTab } from "../app/router";
 import { errorText, useToast } from "../app/toast";
+import { AlarmDrawer } from "../components/alerts/AlarmDrawer";
+import { useCertificateNames } from "../components/alerts/certificateName";
 import { ChannelsTab } from "../components/alerts/ChannelsTab";
 import { DeliveriesTab } from "../components/alerts/DeliveriesTab";
 import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
-import { DeliveryBadge, POLICY_ROLE_HINT, eventLabel, lastResult, useNotificationRights } from "../components/alerts/parts";
-import { terminalRuleText, valueText } from "../components/alerts/terminalRule";
+import { SEV_FTONE, STATE_FTONE, SevBadge, subjectLabel, value } from "../components/alerts/alarmParts";
+import { POLICY_ROLE_HINT, useNotificationRights } from "../components/alerts/parts";
+import { terminalRuleText } from "../components/alerts/terminalRule";
 import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel } from "../components/charts/Mini";
-import { Confirm, Drawer, ErrorNote, Field, Mono, Skeleton, Switch, TextArea, ago, duration, short, time } from "../components/ui";
+import { Confirm, Mono, Switch, ago, duration, time } from "../components/ui";
 import { type Column, DataTable } from "../components/ui/datatable";
-import { FEmpty, type FTone, Kpi, PageHead, StatusBadge, TabBar } from "../components/ui/forge";
-import { PrincipalName } from "../components/PrincipalName";
+import { FEmpty, Kpi, PageHead, StatusBadge, TabBar } from "../components/ui/forge";
 import { shortId } from "../lib/shortId";
 
 const DAY = 86_400_000;
 const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, warning: 2, info: 3 };
-const SEV_FTONE: Record<Severity, FTone> = { critical: "bad", major: "or", warning: "warn", info: "acc" };
-const STATE_FTONE: Record<AlarmState, FTone> = { firing: "bad", resolved: "ok", ended: "" };
-const value = (a: Alarm) => (a.fired_value ? String(a.fired_value.value) : "—");
-/** Terminal subjects (D-325) by name, measured ones by id. */
-const subjectLabel = (subject: string) => (isTerminalSubject(subject) ? subjectName(subject) : subject);
-
-const SevBadge = ({ s }: { s: Severity }) => <StatusBadge status={s} tone={SEV_FTONE[s]} />;
-
 
 export function Alerts() {
   useCrumbs([{ label: "Alerts" }]);
-  const { tab: tabParam, alarm, silence } = useSearch({ from: "/alerts" });
+  const { tab: tabParam, alarm, silence, do: intent } = useSearch({ from: "/alerts" });
   const navigate = useNavigate();
   const tab = tabParam ?? "alarms";
   const go = (next: { tab: AlertTab; alarm?: string; silence?: string }) =>
@@ -187,7 +174,7 @@ export function Alerts() {
           <DeliveriesTab onOpenAlarm={openAlarm} onOpenSilence={openSilence} />
         )}
       </div>
-      {alarm && <AlarmDrawer key={alarm} id={alarm} onClose={() => go({ tab, silence })} onSilence={silenceAlarm} onOpenSilence={openSilence} />}
+      {alarm && <AlarmDrawer key={alarm} id={alarm} intent={intent} onClose={() => go({ tab, silence })} onSilence={silenceAlarm} onOpenSilence={openSilence} />}
       {silencing && <SilenceDialog prefill={silencing === "blank" ? undefined : silencing} onClose={() => setSilencing(null)} onCreated={openSilence} />}
       {newRule && <RuleDialog rule={null} onClose={() => setNewRule(false)} />}
     </>
@@ -200,13 +187,14 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
   const toast = useToast();
   const q = useAlarms(false);
   const nodes = useServers().data ?? [];
+  const certificate = useCertificateNames((q.data ?? []).some((a) => a.resource?.kind === "certificate"));
   const name = (a: Alarm) => {
     const id = a.server ?? a.resource?.id ?? "";
     const n = nodes.find((s) => s.id === id);
     const host = n ? nodeName(n) : shortId(id);
     // Installations and certificates (D-118) say what they are; a package is shown by its node.
     if (a.resource?.kind === "installation") return `package on ${host}`;
-    if (a.resource?.kind === "certificate") return `certificate ${shortId(a.resource.id ?? "")}`;
+    if (a.resource?.kind === "certificate") return certificate(a.resource.id ?? "");
     return host || "—";
   };
   const columns: Column<Alarm>[] = [
@@ -293,189 +281,6 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
         </FEmpty>
       }
     />
-  );
-}
-
-/** Messages sent for one alarm: event, channel and outcome, newest first. */
-function AlarmNotifications({ alarmId }: { alarmId: string }) {
-  const q = useDeliveries({ alarm: alarmId });
-  const list = q.data ?? [];
-  return (
-    <div>
-      <h3 className="mb mt">Notifications</h3>
-      {q.isLoading ? (
-        <Skeleton rows={2} />
-      ) : q.isError ? (
-        <ErrorNote error={q.error} />
-      ) : list.length === 0 ? (
-        <p className="sm muted">No message was sent for this alarm. A policy that matches an alarm sends one to its channels.</p>
-      ) : (
-        <div className="col" style={{ gap: 0 }}>
-          {list.map((d) => (
-            <div key={d.id} className="row" style={{ padding: "5px 0", gap: 8, minWidth: 0 }}>
-              <DeliveryBadge status={d.status} />
-              <span className="sm">{eventLabel(d)}</span>
-              <span className="grow trunc sm muted" title={`${d.channel_name ?? d.channel_id}${d.policy_name ? ` · ${d.policy_name}` : ""}`}>
-                → {d.channel_name ?? short(d.channel_id)}
-                {d.status === "cancelled" && d.detail ? ` · ${d.detail}` : d.status === "failed" ? ` · ${lastResult(d)}` : ""}
-              </span>
-              <span className="xs faint" title={time(d.created_at)}>
-                {ago(d.created_at)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const EVENT_TONE: Record<string, string> = { fired: "bad", matched: "warn", acknowledged: "warn", unacknowledged: "", resolved: "ok", ended: "", note: "" };
-
-/** An event's name; `matched` is another match of a terminal rule while its alarm fires. */
-const eventName = (kind: string) => (kind === "matched" ? "matched again" : kind);
-
-/** Where to look next: the commands of the terminal, or the requests to decide. */
-function TerminalLink({ alarm }: { alarm: { subject: string; events: AlarmEvent[] } }) {
-  const allowed = useMyCapabilities().data?.history_view;
-  const session = (Array.isArray(alarm.events) ? alarm.events : []).find((e) => e.detail?.session)?.detail.session;
-  // These alarms do not say which request or session they are about.
-  if (alarm.subject === SESSION_UNRECORDED)
-    return allowed ? (
-      <p className="sm mb">
-        <Link to="/audit" search={{ tab: "terminals" }} className="text-accent hover:underline">
-          Show the terminals
-        </Link>
-      </p>
-    ) : null;
-  if (isAskedSubject(alarm.subject)) {
-    const asked = alarm.subject === APPROVAL_NEEDED;
-    return (
-      <p className="sm mb">
-        <Link to="/approvals" search={{ tab: asked ? "nodes" : "break-glass" }} className="text-accent hover:underline">
-          {asked ? "Show the requests" : "Show the break-glass entries"}
-        </Link>
-      </p>
-    );
-  }
-  if (!allowed || !session || !isTerminalSubject(alarm.subject)) return null;
-  return (
-    <p className="sm mb">
-      <Link to="/audit" search={{ tab: "commands", session }} className="text-accent hover:underline">
-        Show the commands of this terminal
-      </Link>
-    </p>
-  );
-}
-
-function AlarmDrawer({ id, onClose, onSilence, onOpenSilence }: { id: string; onClose: () => void; onSilence: (a: Alarm) => void; onOpenSilence: (id: string) => void }) {
-  const can = useNotificationRights().policies;
-  const q = useAlarm(id);
-  const ack = useAcknowledge();
-  const note = useAddNote();
-  const toast = useToast();
-  const [text, setText] = useState("");
-  const a = q.data;
-  const run = (p: Promise<unknown>, done: string) =>
-    p.then(
-      () => {
-        toast(done);
-        setText("");
-      },
-      (e) => toast(errorText(e), "error"),
-    );
-  const footer =
-    a && a.state === "firing" ? (
-      <>
-        {!a.silence && (
-          <button type="button" className="btn" disabled={!can} title={can ? "Hold back this alarm's notifications for a while" : POLICY_ROLE_HINT} onClick={() => onSilence(a)}>
-            <BellOff className="i" />
-            Silence
-          </button>
-        )}
-        {a.acknowledged_at ? (
-          <button type="button" className="btn" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: "", undo: true }), "Acknowledgement removed")}>
-            Unacknowledge
-          </button>
-        ) : (
-          <button type="button" className="btn pri" disabled={ack.isPending} onClick={() => run(ack.mutateAsync({ id: a.id, note: text }), "Acknowledged")}>
-            <Check className="i" />
-            Acknowledge
-          </button>
-        )}
-      </>
-    ) : undefined;
-  return (
-    <Drawer open onOpenChange={(o) => !o && onClose()} title={a?.title ?? "Alarm"} sub="Alarm" footer={footer}>
-      {q.isError ? (
-        <ErrorNote error={q.error} />
-      ) : !a ? (
-        <Skeleton rows={4} />
-      ) : (
-        <div>
-          <div className="row wrap mb" style={{ gap: 6 }}>
-            <SevBadge s={a.severity} />
-            <StatusBadge status={a.state} tone={STATE_FTONE[a.state]} />
-            {a.acknowledged_at && <StatusBadge status="acknowledged" label={`acknowledged ${ago(a.acknowledged_at)}`} />}
-            {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
-          </div>
-          {a.silence?.reason && (
-            <p className="hint">
-              Notifications are held back until {time(a.silence.until)}: <b>{a.silence.reason}</b>
-            </p>
-          )}
-          <dl className="dl mb">
-            <dt>Subject</dt>
-            <dd className={isTerminalSubject(a.subject) ? undefined : "mono"}>{subjectLabel(a.subject)}</dd>
-            <dt>Value</dt>
-            <dd className="mono" style={{ overflowWrap: "anywhere" }}>{value(a)}</dd>
-            <dt>Fired</dt>
-            <dd title={time(a.fired_at)}>{ago(a.fired_at)}</dd>
-            {a.resolved_at && (
-              <>
-                <dt>{a.state === "ended" ? "Ended" : "Resolved"}</dt>
-                <dd title={time(a.resolved_at)}>
-                  {ago(a.resolved_at)}
-                  {a.end_reason && ` (${a.end_reason})`}
-                </dd>
-              </>
-            )}
-          </dl>
-          <TerminalLink alarm={a} />
-          <h3 className="mb">Timeline</h3>
-          <div className="timeline">
-            {(Array.isArray(a.events) ? a.events : []).map((e, i) => (
-              <div key={i} className={`ev2 ${EVENT_TONE[e.kind] ?? ""}`}>
-                <b>{eventName(e.kind)}</b>
-                <div className="sm muted">
-                  <span title={time(e.at)}>{ago(e.at)}</span>
-                  {e.actor && (
-                    <>
-                      {" · "}
-                      <PrincipalName value={e.actor} />
-                    </>
-                  )}
-                </div>
-                {e.kind === "matched" && valueText(e.detail?.value) && (
-                  <p className="mono xs select-text" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "2px 0 0" }}>
-                    {valueText(e.detail.value)}
-                  </p>
-                )}
-                {e.detail?.note && <p className="sm" style={{ whiteSpace: "pre-wrap", margin: "2px 0 0" }}>{e.detail.note}</p>}
-                {e.detail?.reason && <p className="sm muted" style={{ margin: "2px 0 0" }}>{e.detail.reason}</p>}
-              </div>
-            ))}
-          </div>
-          <Field label="Note">
-            <TextArea rows={3} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />
-          </Field>
-          <button type="button" className="btn sm mt" disabled={!text.trim() || note.isPending} onClick={() => run(note.mutateAsync({ id: a.id, note: text }), "Note added")}>
-            Add note
-          </button>
-          <AlarmNotifications alarmId={a.id} />
-        </div>
-      )}
-    </Drawer>
   );
 }
 

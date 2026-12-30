@@ -127,6 +127,7 @@ async fn env() -> Env {
                 role: InstanceRole::Active,
                 status: InstanceStatus::Deployed,
                 state: None,
+                observed_at: None,
                 last_job_id: None,
                 last_error: None,
                 updated_at: Timestamp(1),

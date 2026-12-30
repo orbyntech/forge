@@ -11,6 +11,71 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## An edge answers only for its own names
+
+When you apply an endpoint with an updated agent, Forge also closes connections
+for names that no endpoint serves, and for the bare IP address. See
+[What Nginx answers for other names](/docs/guides/ingress/#what-nginx-answers-for-other-names).
+
+- **Check what asks your edges by IP address**, such as a load balancer's health
+  check or a monitor. Have it send an endpoint's name, or turn on **Answer
+  unknown names** for the endpoint that should answer.
+- An edge where you set a `default_server` yourself does not change.
+- Forge's own check for DNS failover asks for a name of its own and keeps working.
+
+## A cluster's ingress settings stay inside Forge's endpoints
+
+The Nginx settings of a cluster's ingress profile used to apply to every site
+of the node. They now go into Forge's endpoints only.
+
+- **Update the agents on the edges, then apply each ingress profile once.**
+  Until then the old settings stay in force on the whole node.
+- Other sites on an edge lose the settings they got this way: HSTS, gzip,
+  timeouts, the body size limit (Nginx's own is 1 MB), trusted proxies and the
+  rate limit. Set what they need in their own files first.
+- **Worker connections** now take effect: Forge sets them in
+  `/etc/nginx/nginx.conf`.
+
+## New endpoints mask secrets in their access log
+
+An endpoint created without `access_log_query` now gets `masked`; it used to be
+`full`. Existing endpoints do not change, also when a script updates them
+without the field. To keep the whole URL, send `"access_log_query": "full"`.
+
+## Alert emails have new subjects
+
+Alert emails now say what happened in plain words. The subject changed from
+`[FIRING][critical] Node offline — lab-b` to
+`[FIRING] Forge lost contact with lab-b`.
+
+- **Check your mail filters.** The markers `[FIRING]`, `[REMINDER]`,
+  `[RESOLVED]`, `[ENDED]` and `[TEST]` and the channel's prefix stay the same.
+  The severity and the rule's name are no longer in the subject. They are in the
+  body, on the lines `Severity:` and `Alert rule:`.
+- Webhooks and Slack-compatible messages did not change.
+
+## A script chooses what happens to agents in production
+
+`forge system apply` updates the server, then the agents. When that reaches
+nodes of a [protected environment](/docs/guides/project-explorer/), the
+question before the start now names them.
+
+- **Scripts that pass `--yes` must choose.** Without `--agents`, the command
+  stops with `agents_not_chosen` and changes nothing. Add `--agents rollout` to
+  update every agent, or `--agents none` to leave them all.
+- An installation without protected environments needs no change.
+
+## A lost node's services stay among nodes of their kind
+
+When a node is lost, Forge moves a movable service only to an empty node or to
+one that serves the same kind of environments: protected or not protected. A
+service from a staging node no longer moves to a production node. If no such node
+is online, the service stays and raises the `service-stranded` alert.
+
+Adopted containers now turn `stranded` too when their node is lost. Forge still
+never starts, deploys or moves them, but rules about stranded services can start
+to fire for them.
+
 ## Alert rules see more services
 
 Rules about a service's state or its default health check used to have data only

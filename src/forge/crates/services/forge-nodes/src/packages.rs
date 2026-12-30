@@ -176,6 +176,7 @@ impl Packages {
                     params: BTreeMap::new(),
                     status: InstallationStatus::Pending,
                     state: None,
+                    observed_at: None,
                     env: BTreeMap::new(),
                     last_job_id: None,
                     last_error: None,

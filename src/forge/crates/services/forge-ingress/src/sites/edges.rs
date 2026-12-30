@@ -94,8 +94,7 @@ impl Sites {
             return Ok(());
         }
 
-        let edges: Vec<String> = serde_json::from_value(site.config["edges"].clone()).unwrap_or_default();
-        let r = Resolver::new(&self.routing).await?.for_edges(edges);
+        let r = Resolver::new(&self.routing).await?.for_edges(edges_of(site));
 
         r.resolve_spec(&self.routing, &mut spec, &targets, &standby).await?;
         spec.validate().map_err(IngressError::bad_request)?;

@@ -90,18 +90,23 @@ pub const ALLOW_PRIVATE: &str = "private";
 pub const PRIVATE_RANGES: [&str; 7] =
     ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::1", "fc00::/7"];
 
+/// Replaces the word `private` in `allow` with [`PRIVATE_RANGES`].
+pub(crate) fn expand_private(allow: &mut Vec<String>) {
+    if !allow.iter().any(|a| a == ALLOW_PRIVATE) {
+        return;
+    }
+
+    allow.retain(|a| a != ALLOW_PRIVATE && !PRIVATE_RANGES.contains(&a.as_str()));
+    allow.extend(PRIVATE_RANGES.map(str::to_owned));
+}
+
 impl AccessSpec {
     /// Replaces the word `private` in the allow list with
     /// [`PRIVATE_RANGES`]. The control plane does this when an endpoint is
     /// saved, so what is stored, shown and sent to the edges is addresses
     /// only and agents of any version enforce it.
     pub fn expand_private(&mut self) {
-        if !self.allow.iter().any(|a| a == ALLOW_PRIVATE) {
-            return;
-        }
-
-        self.allow.retain(|a| a != ALLOW_PRIVATE && !PRIVATE_RANGES.contains(&a.as_str()));
-        self.allow.extend(PRIVATE_RANGES.map(str::to_owned));
+        expand_private(&mut self.allow);
     }
 
     /// Whether every option has its default value.

@@ -21,9 +21,11 @@ import {
   type SiteSpec,
   type Target,
   defaultProxy,
+  storedProxy,
   useClusterProfile,
   useClusterProfiles,
 } from "../../api/ingress";
+import { optionProblems, optionsBody, proxyBody, ruleLimits } from "./endpointOptions";
 
 let seq = 0;
 /** A key for a new row of an editable list. */
@@ -64,6 +66,8 @@ export const blankSpec = (): SiteSpec => ({
   max_body_mb: 25,
   rate_limit: 0,
   custom: "",
+  // A new endpoint keeps secrets in URLs out of its log.
+  access_log_query: "masked",
 });
 
 /**
@@ -107,6 +111,9 @@ export function formFromSite(site: Site): EndpointForm {
       name: site.name,
       kind,
       hsts: raw.hsts ?? true,
+      proxy: isProxyKind(kind) ? (raw.proxy ?? storedProxy()) : raw.proxy,
+      // The server leaves `full` out, and keeps what it has when the body does.
+      access_log_query: raw.access_log_query ?? "full",
       access: raw.access
         ? {
             ...raw.access,
@@ -122,6 +129,7 @@ export function formFromSite(site: Site): EndpointForm {
     // saving the form does not drop them.
     rules: (rules ?? []).map((r) => ({
       ...r,
+      proxy: isProxyKind(r.kind) ? (r.proxy ?? storedProxy()) : r.proxy,
       targets: targetsOf(r.targets, r.upstreams ?? []),
       standby_targets: targetsOf(r.standby_targets, r.standby ?? []),
       _k: newKey(),
@@ -154,7 +162,8 @@ function ruleBody({ _k, ...r }: FormRule): RouteRule {
     standby: [],
     balance: kind === "balancer" ? r.balance : "round_robin",
     websockets: r.websockets,
-    ...(isProxyKind(kind) && r.proxy ? { proxy: r.proxy } : {}),
+    ...(isProxyKind(kind) && r.proxy ? { proxy: proxyBody(r.proxy) } : {}),
+    ...ruleLimits({ ...r, kind }),
     ...(kind === "redirect"
       ? { redirect: r.redirect ?? { to: "", code: 301, keep_path: true } }
       : {}),
@@ -183,7 +192,7 @@ export function toBody(f: EndpointForm): SiteBody {
     upstreams: [],
     standby: [],
     balance: kind === "balancer" ? s.balance : "round_robin",
-    proxy: proxy ? (s.proxy ?? defaultProxy()) : undefined,
+    proxy: proxy ? proxyBody(s.proxy ?? defaultProxy()) : undefined,
     redirect:
       kind === "redirect"
         ? (s.redirect ?? { to: "", code: 301, keep_path: true })
@@ -198,6 +207,7 @@ export function toBody(f: EndpointForm): SiteBody {
       from: r.from.trim(),
       to: r.to.trim(),
     })),
+    ...optionsBody(s),
     cert_id: s.tls === "uploaded" ? s.cert_id : undefined,
     access: s.access
       ? {
@@ -256,6 +266,7 @@ export function formProblems(f: EndpointForm): string[] {
     out.push("Choose the node(s) with Nginx that serve this endpoint.");
   if (f.placement.kind === "cluster" && !f.placement.cluster_id)
     out.push("Choose the cluster whose edge group serves this endpoint.");
+  out.push(...optionProblems(f.spec, f.rules));
   return out;
 }
 

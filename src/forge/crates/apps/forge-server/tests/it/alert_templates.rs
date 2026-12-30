@@ -137,6 +137,7 @@ async fn the_database_stopped_template_fires_on_a_stopped_installation() {
         params: BTreeMap::new(),
         status: forge_core::model::InstallationStatus::Installed,
         state: Some(state.into()),
+        observed_at: Some(h.app.state.clock.now()),
         env: BTreeMap::new(),
         last_job_id: None,
         last_error: None,

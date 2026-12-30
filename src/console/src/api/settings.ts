@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { acKeys, apiKeyList, serviceAccountTokensKey } from "./accessControl";
 import { ApiError, api, get, post } from "./client";
+import { useAction } from "./hooks";
 import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
 import { shortId } from "../lib/shortId";
@@ -143,6 +144,10 @@ export function useCreateServiceAccount(cb?: MutationCallbacks<{ name: string; d
     onError: (e, b) => cb?.onError?.(e, b),
   });
 }
+
+/** Disables or enables a service account; disabling deletes its tokens. */
+export const useSetServiceAccountDisabled = () =>
+  useAction(({ id, disabled }: { id: string; disabled: boolean }) => api<unknown>("PATCH", `/api/v1/service-accounts/${enc(id)}`, { disabled }), [settingsKeys.serviceAccounts, keys.users]);
 
 /** Deletes a service account with its tokens and access; the list refreshes after the caller's `onSuccess`. */
 export function useDeleteServiceAccount(cb?: MutationCallbacks<ServiceAccount>) {

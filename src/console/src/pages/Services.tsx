@@ -11,6 +11,7 @@ import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
 import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
 import { ServicesTable } from "../components/workloads/bits";
 import { svcStatus } from "../components/workloads/status";
+import { serviceState } from "../lib/overview";
 import { shortId } from "../lib/shortId";
 
 // The kinds the server runs (ServiceRuntime). The mockup's fourth KPI,
@@ -88,7 +89,7 @@ export function Services() {
               value={w.isLoading || w.error ? "—" : of.length}
               sub={w.error ? "Services unavailable" : of.length ? `${down} not running` : "none yet"}
               icon={k.icon}
-              tone={of.some((r) => svcStatus(r.s) === "failed") ? "bad" : undefined}
+              tone={of.some((r) => serviceState(r.s) === "down") ? "bad" : undefined}
               art={
                 !of.length ? undefined : feed.isError ? (
                   <span className="xs faint">Deploy history unavailable</span>

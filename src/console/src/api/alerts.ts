@@ -60,7 +60,7 @@ export interface TerminalSpec {
   quiet_minutes: number;
 }
 
-/** What a rule watches: nodes, services, package installations (databases included) or ingress certificates (D-118). No ids: every one of that kind. */
+/** What a rule watches: nodes, services, package installations (databases included) or ingress certificates, uploaded and from Let's Encrypt (D-118). No ids: every one of that kind. */
 export type RuleScopeKind = "servers" | "services" | "installations" | "certificates";
 export type RuleScope = { kind: RuleScopeKind; ids?: string[] };
 
@@ -258,6 +258,7 @@ const SUBJECT_NAMES: Record<string, string> = {
   "app.deploy.status": "Deployment status",
   "app.tag_watch.failures": "Failed image tag checks",
   "tls.cert.expires_in_days": "TLS certificate expiry",
+  "tls.cert.state": "TLS certificate state",
   [TERMINAL_OPEN]: "Terminal opened",
   [TERMINAL_COMMAND]: "Command run in a terminal",
   [APPROVAL_NEEDED]: "Approval needed",

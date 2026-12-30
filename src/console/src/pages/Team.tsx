@@ -8,12 +8,13 @@ import { useState } from "react";
 
 import { useMyCapabilities } from "../api/access";
 import { useUsers } from "../api/hooks";
-import { loginOf } from "../api/users";
+import { loginOf, signInOf } from "../api/users";
 import type { TeamTab } from "../app/router";
 import { useCrumbs } from "../app/crumbs";
 import { AccessDashboard, type AccessView } from "../components/access/Dashboard";
 import { CommandRulesTab } from "../components/rules/CommandRulesTab";
 import { ServiceAccountsPanel } from "../components/settings/SettingsSections";
+import { useAccountAccess } from "../components/team/accountAccess";
 import { MembersTab } from "../components/team/MembersTab";
 import { NodeLoginsTab } from "../components/team/NodeLoginsTab";
 import { RolesTab } from "../components/team/RolesTab";
@@ -39,6 +40,11 @@ export function Team() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   useCrumbs([{ label: "Team & access" }]);
 
+  const grant = (login: string) => setDialog({ kind: "grant", login });
+  const showAccess = (id: string) => go({ tab: "access", view: "users", id });
+  const accountAccess = useAccountAccess({ onGrant: grant, onAccess: showAccess });
+  const people = users.data?.filter((u) => signInOf(u) !== "token").length;
+
   const logins = (users.data ?? []).map(loginOf);
   const addUser = canUsers ? () => setDialog({ kind: "add" }) : undefined;
 
@@ -50,12 +56,12 @@ export function Team() {
         info={
           <>
             <p>
-              <b>Members</b> sign in with a password or single sign-on; service accounts are listed too and use API tokens only. A <b>role</b> grants a set of actions on a scope and everything below it.
+              <b>Members</b> are people, who sign in with a password or single sign-on. <b>Service accounts</b> are for CI and scripts and use API tokens only. A <b>role</b> grants a set of actions on a scope and everything below it.
             </p>
             <p>
               <b>Node logins</b> say which accounts on the nodes a person or group may use, on top of a role that includes terminals. <b>Command rules</b> ask for a reason or an approval before a command or shell starts there, or block it.
             </p>
-            <p>Built-in roles are granted from Members and shown, read-only, under Access next to custom roles and groups. Every change is checked by Cedar on the server and audited.</p>
+            <p>Built-in roles are granted from Members and Service accounts, and shown, read-only, under Access next to custom roles and groups. Every change is checked by Cedar on the server and audited.</p>
           </>
         }
         actions={
@@ -79,7 +85,7 @@ export function Team() {
         value={tab}
         onChange={(t) => go({ tab: t })}
         tabs={[
-          ...(canUsers || capsLoading ? [{ id: "members" as const, label: "Members", icon: <Users className="i" />, count: users.data?.length }] : []),
+          ...(canUsers || capsLoading ? [{ id: "members" as const, label: "Members", icon: <Users className="i" />, count: people }] : []),
           { id: "access", label: "Access", icon: <ShieldCheck className="i" /> },
           { id: "roles", label: "Roles", icon: <Shield className="i" /> },
           ...(canUsers || capsLoading
@@ -93,7 +99,7 @@ export function Team() {
       />
 
       {tab === "members" && capsLoading && <Skeleton rows={6} />}
-      {tab === "members" && canUsers && <MembersTab canManage onAdd={addUser} onGrant={(login) => setDialog({ kind: "grant", login })} onAccess={(id) => go({ tab: "access", view: "users", id })} />}
+      {tab === "members" && canUsers && <MembersTab canManage onAdd={addUser} onGrant={(login) => setDialog({ kind: "grant", login })} onAccess={showAccess} />}
       {tab === "access" && <AccessDashboard view={search.view ?? "users"} id={search.id} onSelect={(view, id) => go({ tab: "access", view, id })} onAddUser={addUser} />}
       {tab === "roles" && <RolesTab />}
       {tab === "logins" && (canUsers ? <NodeLoginsTab /> : <Skeleton rows={6} />)}
@@ -107,7 +113,7 @@ export function Team() {
             </Link>
             .
           </Hint>
-          <ServiceAccountsPanel />
+          <ServiceAccountsPanel access={accountAccess} />
         </div>
       )}
 

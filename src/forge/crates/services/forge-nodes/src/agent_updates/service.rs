@@ -1,7 +1,10 @@
 //! The agent-updates service and the ports it holds.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use forge_core::model::{AgentStatus, Server};
+use forge_core::node_environments::NodeEnvironments;
 use forge_core::ports::{
     AuditRecorder, Authorizer, JobRepository, ServerRepository, SettingsRepository, UserRepository,
 };
@@ -17,6 +20,8 @@ pub struct AgentUpdates {
     /// Every node's agent version and what an update would do.
     pub overview: Arc<AgentUpdateOverview>,
     pub servers: Arc<dyn ServerRepository>,
+    /// Which nodes serve a protected environment.
+    pub environments: Arc<dyn NodeEnvironments>,
     /// The automatic update setting.
     pub settings: Arc<dyn SettingsRepository>,
     /// The person automatic rollouts run as must still be enabled.
@@ -47,6 +52,25 @@ impl AgentUpdates {
     /// update themselves (or not saying; see [`crate::agent_update_policy`]).
     pub async fn outdated_ids(&self) -> NodesResult<Vec<ServerId>> {
         Ok(self.overview.eligible_ids().await?)
+    }
+
+    /// The names of the nodes in protected environments whose agent follows a
+    /// server update: online Linux nodes, sorted (D-353).
+    pub async fn protected_names(&self) -> NodesResult<Vec<String>> {
+        let protected: HashSet<ServerId> = self.environments.protected_nodes().await?.into_iter().collect();
+        let follows = |s: &Server| s.status == AgentStatus::Online && s.os.eq_ignore_ascii_case("linux");
+        let mut names: Vec<String> = self
+            .overview
+            .nodes()
+            .await?
+            .into_iter()
+            .map(|n| n.server)
+            .filter(|s| protected.contains(&s.id) && follows(s))
+            .map(|s| s.display_name.unwrap_or(s.hostname))
+            .collect();
+        names.sort();
+
+        Ok(names)
     }
 
     /// Records a `system:forge` event; a failed write is logged.

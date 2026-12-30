@@ -18,6 +18,18 @@ pub(crate) fn valid_domain(d: &str) -> bool {
         })
 }
 
+/// Whether a certificate for `cert_domains` covers `name` (exact, or a
+/// wildcard for one label).
+#[must_use]
+pub fn covers(cert_domains: &[String], name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+
+    cert_domains.iter().any(|d| {
+        d == &name
+            || d.strip_prefix("*.").is_some_and(|base| name.split_once('.').is_some_and(|(_, rest)| rest == base))
+    })
+}
+
 pub(crate) fn valid_upstream(u: &str) -> bool {
     let Some((host, port)) = u.rsplit_once(':') else { return false };
     let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -129,6 +141,21 @@ pub(crate) struct Route<'a> {
     pub(crate) websockets: bool,
     pub(crate) redirect: Option<&'a RedirectTo>,
     pub(crate) static_root: Option<&'a StaticRoot>,
+    pub(crate) access: Option<&'a PathAccess>,
+    pub(crate) limit: Option<Limit>,
+}
+
+/// The rate limit of one `location`.
+pub(crate) struct Limit {
+    pub(crate) zone: String,
+    pub(crate) burst: u32,
+}
+
+impl Limit {
+    /// `None` for a rate of 0: unlimited.
+    pub(crate) fn new(zone: String, rate: u32, burst: u32) -> Option<Self> {
+        (rate > 0).then(|| Self { zone, burst: if burst > 0 { burst } else { rate.saturating_mul(2) } })
+    }
 }
 
 impl ProxyOptions {
