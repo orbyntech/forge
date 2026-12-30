@@ -44,6 +44,7 @@ pub mod node_commands;
 pub mod node_environments;
 pub mod node_jobs;
 pub mod node_logs;
+pub mod node_volumes;
 pub mod notifications;
 pub mod observation;
 pub mod package_versions;

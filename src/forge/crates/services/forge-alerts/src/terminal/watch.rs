@@ -10,6 +10,7 @@ use forge_rules::Value;
 use serde::{Deserialize, Serialize};
 
 use super::{TERMINAL_COMMAND, TERMINAL_OPEN, TerminalRule, is_terminal};
+use crate::end_reason;
 
 /// Matches added to one alarm's timeline; the command log has them all.
 const MAX_MATCHES: u32 = 50;
@@ -199,17 +200,17 @@ impl TerminalRules {
         seen: Option<&Seen>,
         now: Timestamp,
     ) -> DomainResult<Option<(AlarmState, &'static str)>> {
-        let Some(rule) = rule else { return Ok(Some((AlarmState::Ended, "the rule was deleted"))) };
+        let Some(rule) = rule else { return Ok(Some((AlarmState::Ended, end_reason::RULE_DELETED))) };
         if !rule.enabled {
-            return Ok(Some((AlarmState::Ended, "the rule was disabled")));
+            return Ok(Some((AlarmState::Ended, end_reason::RULE_DISABLED)));
         }
 
         if rule.revision != revision {
-            return Ok(Some((AlarmState::Ended, "the rule changed")));
+            return Ok(Some((AlarmState::Ended, end_reason::RULE_CHANGED)));
         }
 
         let (Some(seen), Ok(spec)) = (seen, TerminalRule::parse(&rule.subject, &rule.spec)) else {
-            return Ok(Some((AlarmState::Ended, "the rule changed")));
+            return Ok(Some((AlarmState::Ended, end_reason::RULE_CHANGED)));
         };
 
         if rule.subject == TERMINAL_OPEN {

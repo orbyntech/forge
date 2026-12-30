@@ -778,7 +778,17 @@ impl Services {
             names: Arc::new(forge_alerts::notifying::StoreNames {
                 servers: Arc::new(store.clone()),
                 apps: Arc::new(store.clone()),
+                packages: Arc::new(store.clone()),
+                certificates: Arc::new(store.clone()),
             }),
+            sources: forge_alerts::notify::background::Sources {
+                servers: Arc::new(store.clone()),
+                services: Arc::new(store.clone()),
+                environments: Arc::new(store.clone()),
+                projects: Arc::new(store.clone()),
+                clusters: Arc::new(store.clone()),
+                volumes: telemetry.clone(),
+            },
             clock: clock.clone(),
             config: config.alerts.notify_config(public_address.clone(), forge_alerts::notifying::LEASE),
             pauses: forge_alerts::notify::ChannelPauses::default(),

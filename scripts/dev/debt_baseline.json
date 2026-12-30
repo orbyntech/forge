@@ -12,7 +12,7 @@
     "files_over_limit": 1,
     "json_macro": 3,
     "result_string": 1,
-    "unwrap_or_default": 4
+    "unwrap_or_default": 3
   },
   "forge-analytics": {
     "files_over_limit": 1,

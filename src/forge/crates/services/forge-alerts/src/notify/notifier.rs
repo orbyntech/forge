@@ -8,6 +8,7 @@ use forge_core::mail_brand::MailBranding;
 use forge_core::notifications::NotificationRepository;
 use forge_core::shown_time::ShownTime;
 
+use self::background::Sources;
 use self::people::People;
 use crate::silence::Silences;
 
@@ -23,6 +24,8 @@ pub struct Notifier {
     pub mail: Arc<dyn MailTransport>,
     pub secrets: Arc<dyn ChannelSecrets>,
     pub names: Arc<dyn ResourceNames>,
+    /// What an alert email says around the alarm (D-354).
+    pub sources: Sources,
     pub clock: Arc<dyn Clock>,
     /// Writes the times in emails (D-304).
     pub times: Arc<dyn ShownTime>,

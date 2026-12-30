@@ -1,61 +1,68 @@
-//! The HTML part of an alert email (D-119): a branded, table-laid-out page
+//! The HTML part of an alert email (D-119, D-354): one table-laid-out page
 //! with inline styles only, so Gmail, Outlook and Apple Mail show it the
-//! same way. It says the same facts as the plain-text part, adds a
-//! plain-language explanation and what to check, and links back to the
-//! console.
+//! same way. Pictures are table cells and attached PNG icons; every gradient
+//! has a plain colour under it.
 //!
-//! Every dynamic value goes through [`mail_plain`] (one line, bounded,
-//! nothing invisible, no bare `scheme://`) and then [`escape`] on the way
-//! out; the only `href` is the console's own URL. There are no remote
-//! images, no scripts and no tracking: the brand mark is an inline image
-//! the transport attaches under [`MARK_CID`].
+//! Every text goes through [`e`] (one line, nothing invisible, no bare
+//! `scheme://`, HTML-escaped) on the way out; the only `href`s are the
+//! console's own. There are no remote images, no scripts and no tracking:
+//! the transport attaches the brand mark under [`MARK_CID`] and the icons
+//! under their own ids.
 
-mod explain;
 mod letter;
+mod parts;
+mod pictures;
 
 use std::fmt::Write as _;
 
-use forge_core::alerts::{AlarmState, Severity};
-use forge_core::mail_brand::{FORGE_NAME, MailBrand, MailMark};
-use forge_core::notifications::DeliveryEvent;
-use forge_core::shown_time::ShownTime;
+use forge_core::mail_brand::{MailBrand, MailMark};
 
 pub use self::letter::letter;
 
-use self::explain::explain;
-use super::super::payload::{AlarmView, Payload};
-use super::{mail_plain, observed, test_message};
+use self::parts::{actions, facts, note, small_print, todo};
+use self::pictures::picture;
+use super::icons::Icon;
+use super::story::{Story, Tone};
+use super::words::{Bit, Text, line, name};
 
 /// The `Content-ID` of the brand mark the transport attaches; the HTML
 /// shows it as `cid:` + this.
 pub const MARK_CID: &str = "forge-mark@orbyn-forge";
 
-/// Who the message is for: names of the policy and channel that sent it,
-/// as they were when the delivery was planned. And how it writes times and
-/// whose name it carries.
-#[derive(Debug, Clone, Copy)]
-pub struct Why<'a> {
-    pub policy: &'a str,
-    pub channel: &'a str,
-    pub times: &'a dyn ShownTime,
-    pub brand: &'a MailBrand,
-}
-
-// Brand and state colours, from `src/console/src/styles.css` and the brand mark.
-const NAVY: &str = "#10314b";
 const FG: &str = "#172b45";
 const MUTED: &str = "#5f7590";
-const LINE: &str = "#d6e4ee";
-const PAGE: &str = "#eef5f9";
+const LINE: &str = "#dfe8ef";
+const PAGE: &str = "#eaf1f6";
+const PANEL: &str = "#f7fafc";
 const ACCENT: &str = "#1f6fc4";
-const ACCENT_2: &str = "#3bb8d6";
-const RED: &str = "#c63d4f";
-const ORANGE: &str = "#d9622b";
-const AMBER: &str = "#b06d10";
-const GREEN: &str = "#16865f";
-const GREY: &str = "#5f7590";
-const VIOLET: &str = "#7048c8";
 const FONT: &str = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+/// Attributes of every layout table.
+const T: &str = "role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"";
+
+/// The shades of a [`Tone`].
+struct Shades {
+    /// White text on it is readable (4.5:1).
+    main: &'static str,
+    dark: &'static str,
+    /// Behind dark text.
+    tint: &'static str,
+    /// Text on `main` that stays in the background.
+    soft: &'static str,
+}
+
+const fn shades(t: Tone) -> Shades {
+    let (main, dark, tint, soft) = match t {
+        Tone::Red => ("#c63d4f", "#8e2140", "#fdeef0", "#ffd9de"),
+        Tone::Orange => ("#b84a14", "#7a2c08", "#fdf0e8", "#ffe0cf"),
+        Tone::Amber => ("#a1620b", "#7d4708", "#fcf3e3", "#ffe6bf"),
+        Tone::Blue => ("#1f6fc4", "#134a87", "#e8f1fb", "#d3e6fb"),
+        Tone::Green => ("#137a56", "#0c5b52", "#e6f5ef", "#c9f0e0"),
+        Tone::Grey => ("#4d6079", "#2c3b50", "#eef2f6", "#d5deea"),
+        Tone::Violet => ("#6a45c4", "#3f2a8c", "#f1ecfb", "#ded2ff"),
+    };
+
+    Shades { main, dark, tint, soft }
+}
 
 /// Escapes text for HTML element content and quoted attribute values.
 #[must_use]
@@ -76,350 +83,166 @@ pub fn escape(value: &str) -> String {
     out
 }
 
-/// A dynamic value, made safe for plain text and then for HTML.
-fn v(value: &str) -> String {
-    escape(&mail_plain(value))
+/// Any text, made safe for plain text and then for HTML.
+fn e(value: &str) -> String {
+    escape(&line(value))
 }
 
-fn severity_colour(s: Severity) -> &'static str {
-    match s {
-        Severity::Critical => RED,
-        Severity::Major => ORANGE,
-        Severity::Warning => AMBER,
-        Severity::Info => ACCENT,
-    }
+/// A text with its bold and code parts.
+fn rich(t: &Text) -> String {
+    t.0.iter()
+        .map(|b| match b {
+            Bit::Plain(s) => e(s),
+            Bit::Bold(s) => format!("<b>{}</b>", e(s)),
+            Bit::Code(s) => format!(
+                "<span style=\"font-family:Consolas,Menlo,monospace;font-size:13px;background:#eef3f7;border-radius:4px;padding:1px 5px;\">{}</span>",
+                e(s)
+            ),
+        })
+        .collect()
 }
 
-/// The banner: its colour and its words.
-fn banner(p: &Payload) -> (&'static str, &'static str) {
-    let sev = p.alarm.as_ref().map_or(Severity::Info, |a| a.severity);
-
-    match p.event.kind {
-        DeliveryEvent::Fired => (severity_colour(sev), "FIRING"),
-        DeliveryEvent::Reminder => (severity_colour(sev), "REMINDER \u{b7} STILL FIRING"),
-        DeliveryEvent::Resolved => (GREEN, "RESOLVED"),
-        DeliveryEvent::Ended => (GREY, "ENDED \u{b7} NO RECOVERY SEEN"),
-        DeliveryEvent::Test => (VIOLET, "TEST"),
-    }
+fn icon(i: Icon, size: u8) -> String {
+    format!(
+        "<img src=\"cid:{}\" width=\"{size}\" height=\"{size}\" alt=\"\" style=\"display:inline-block;border:0;vertical-align:middle;\">",
+        i.cid()
+    )
 }
 
-/// A duration in ms as `2 minutes`, `1 hour 5 minutes` or `3 days 4 hours`.
-fn span(ms: i64) -> String {
-    let mins = ms.max(0) / 60_000;
-    let unit = |n: i64, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
-    let (d, h, m) = (mins / 1440, mins % 1440 / 60, mins % 60);
-    match (d, h, m) {
-        (0, 0, 0) => "less than a minute".to_owned(),
-        (0, 0, m) => unit(m, "minute"),
-        (0, h, 0) => unit(h, "hour"),
-        (0, h, m) => format!("{} {}", unit(h, "hour"), unit(m, "minute")),
-        (d, 0, _) => unit(d, "day"),
-        (d, h, _) => format!("{} {}", unit(d, "day"), unit(h, "hour")),
-    }
+fn link(href: &str, label: &str) -> String {
+    format!("<a href=\"{}\" style=\"color:{ACCENT};text-decoration:underline;\">{}</a>", escape(href), e(label))
 }
 
-/// The observed value as a reader reads it, with `%` for percentages.
-fn value_text(p: &Payload) -> Option<String> {
-    let o = p.observation.as_ref()?;
-    let val = observed(&o.value)?;
-
-    Some(if o.subject.ends_with("percent") { format!("{val}%") } else { val })
-}
-
-/// The console link, when it is an absolute `http(s)` URL (the console has
-/// a public URL). Escaped for an attribute.
-fn console_link(p: &Payload) -> Option<&str> {
-    let l = p.links.as_ref()?.alarm.as_str();
-    (l.starts_with("https://") || l.starts_with("http://")).then_some(l)
-}
-
-fn row(out: &mut String, label: &str, value_html: &str) {
-    let _ = write!(
-        out,
-        "<tr><td style=\"padding:8px 12px 8px 0;border-bottom:1px solid {LINE};color:{MUTED};font-size:13px;width:130px;vertical-align:top;\">{label}</td>\
-         <td style=\"padding:8px 0;border-bottom:1px solid {LINE};color:{FG};font-size:14px;vertical-align:top;word-break:break-word;\">{value_html}</td></tr>"
-    );
-}
-
-fn details(out: &mut String, p: &Payload, a: &AlarmView, times: &dyn ShownTime) {
-    out.push_str("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse;\">");
-    let sev = a.severity.as_str();
-    row(
-        out,
-        "Severity",
-        &format!(
-            "<span style=\"display:inline-block;padding:2px 8px;border-radius:10px;background:{};color:#ffffff;font-size:12px;font-weight:600;\">{sev}</span>",
-            severity_colour(a.severity)
-        ),
-    );
-
-    let state = match a.state {
-        AlarmState::Firing => "Firing",
-        AlarmState::Resolved => "Resolved",
-        AlarmState::Ended => "Ended (tracking stopped)",
+fn heading(title: &str, hint: &str) -> String {
+    let hint = if hint.is_empty() {
+        String::new()
+    } else {
+        format!(" <span style=\"font-weight:400;font-size:12.5px;color:{MUTED};\">{}</span>", e(hint))
     };
 
-    let ack = if a.acknowledged { " \u{b7} acknowledged" } else { " \u{b7} not acknowledged" };
-    row(out, "State", &format!("{state}{}", if a.state == AlarmState::Firing { ack } else { "" }));
-
-    if let Some(r) = &p.resource {
-        row(
-            out,
-            "Resource",
-            &format!(
-                "<strong>{}</strong> <span style=\"color:{MUTED};\">({})</span>",
-                v(r.name.as_deref().unwrap_or(&r.id)),
-                v(&r.kind)
-            ),
-        );
-
-        if let Some(node) = r.server_id.filter(|n| n.to_string() != r.id) {
-            row(out, "Node", &v(&node.to_string()));
-        }
-    }
-
-    if let Some(o) = &p.observation {
-        let val = value_text(p).map(|x| format!(" = <strong>{}</strong>", escape(&x))).unwrap_or_default();
-        row(
-            out,
-            "Observed",
-            &format!(
-                "<code style=\"font-family:Consolas,Menlo,monospace;font-size:13px;\">{}</code>{val}",
-                v(&o.subject)
-            ),
-        );
-    }
-
-    if let Some(rule) = &p.rule {
-        row(
-            out,
-            "Rule",
-            &format!("{} <span style=\"color:{MUTED};\">(revision {})</span>", v(&rule.id.to_string()), rule.revision),
-        );
-    }
-
-    let now = p.event.at.0;
-    row(
-        out,
-        "Fired at",
-        &format!(
-            "{} <span style=\"color:{MUTED};\">({} ago)</span>",
-            v(&times.show(a.fired_at)),
-            span(now - a.fired_at.0)
-        ),
-    );
-
-    if let Some(at) = a.resolved_at {
-        row(
-            out,
-            "Closed at",
-            &format!(
-                "{} <span style=\"color:{MUTED};\">(after {})</span>",
-                v(&times.show(at)),
-                span(at.0 - a.fired_at.0)
-            ),
-        );
-    }
-
-    out.push_str("</table>");
+    format!(
+        "<div style=\"margin:0 0 10px;font-size:15px;line-height:21px;font-weight:700;color:{FG};\">{}{hint}</div>",
+        e(title)
+    )
 }
 
 /// The picture and the name at the top.
 fn masthead(brand: &MailBrand) -> String {
     let img = |style: &str| {
         format!(
-            "<td style=\"vertical-align:middle;padding-right:10px;\"><img src=\"cid:{MARK_CID}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;{style}\"></td>"
+            "<td width=\"32\" style=\"vertical-align:middle;\"><img src=\"cid:{MARK_CID}\" width=\"22\" height=\"22\" alt=\"\" style=\"display:block;border:0;border-radius:6px;{style}\"></td>"
         )
     };
 
     let mark = match &brand.mark {
         MailMark::Forge => img(""),
-        // On white: a logo made for a light page may not show on the bar.
-        MailMark::Own(_) => img("background:#ffffff;border-radius:6px;padding:3px;object-fit:contain;"),
+        // On white: a logo made for a light page may not show on the colour.
+        MailMark::Own(_) => img("background:#ffffff;padding:2px;object-fit:contain;"),
         MailMark::None => String::new(),
     };
 
-    let name = if brand.name == FORGE_NAME {
-        format!("Orbyn <span style=\"color:{ACCENT_2};\">Forge</span>")
-    } else {
-        v(&brand.name)
-    };
-
     format!(
-        "{mark}<td style=\"vertical-align:middle;font-family:{FONT};font-size:18px;font-weight:600;color:#ffffff;letter-spacing:0.2px;\">{name}</td>"
+        "{mark}<td style=\"vertical-align:middle;font-size:13px;font-weight:600;color:#ffffff;\">{}</td>",
+        e(&name(&brand.name))
     )
 }
 
-fn head(out: &mut String, title: &str, preheader: &str, brand: &MailBrand) {
-    let bar = masthead(brand);
+/// What a page shows at the top.
+struct Hero<'a> {
+    tone: Tone,
+    pill: &'a str,
+    icon: Option<Icon>,
+    headline: &'a str,
+    sub: &'a str,
+}
 
-    let _ = write!(
-        out,
+/// A whole page: the coloured top, the `body` and the `foot`.
+fn page(hero: &Hero<'_>, preheader: &str, body: &str, foot: &str, brand: &MailBrand) -> String {
+    let c = shades(hero.tone);
+    let title = e(hero.headline);
+
+    let pill = if hero.pill.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<td align=\"right\" style=\"vertical-align:middle;\"><span style=\"display:inline-block;padding:3px 11px;border-radius:12px;background:#ffffff;color:{};font-size:12px;line-height:18px;font-weight:800;\">{}</span></td>",
+            c.main,
+            e(hero.pill)
+        )
+    };
+
+    let round = hero.icon.map_or_else(String::new, |i| {
+        format!(
+            "<td width=\"60\" style=\"vertical-align:top;padding-right:16px;\"><table {T}><tr><td align=\"center\" width=\"56\" height=\"56\" style=\"width:56px;height:56px;border-radius:30px;background:{};border:2px solid {};\">{}</td></tr></table></td>",
+            c.dark,
+            c.soft,
+            icon(i, 28)
+        )
+    });
+
+    let sub = if hero.sub.is_empty() {
+        String::new()
+    } else {
+        format!("<div style=\"margin-top:5px;font-size:14px;line-height:20px;color:{};\">{}</div>", c.soft, e(hero.sub))
+    };
+
+    format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\">\
          <title>{title}</title></head>\
          <body style=\"margin:0;padding:0;background:{PAGE};\">\
          <div style=\"display:none;max-height:0;overflow:hidden;opacity:0;\">{preheader}</div>\
-         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:{PAGE};\"><tr><td align=\"center\" style=\"padding:24px 12px;\">\
-         <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:600px;background:#ffffff;border:1px solid {LINE};border-radius:8px;font-family:{FONT};color:{FG};\">\
-         <tr><td style=\"background:{NAVY};padding:16px 24px;border-radius:8px 8px 0 0;\">\
-         <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
-         {bar}\
-         </tr></table></td></tr>"
-    );
+         <table {T} width=\"100%\" style=\"background:{PAGE};\"><tr><td align=\"center\" style=\"padding:24px 10px;\">\
+         <table {T} width=\"600\" style=\"width:100%;max-width:600px;background:#ffffff;border-radius:16px;font-family:{FONT};color:{FG};\">\
+         <tr><td style=\"background:{main};background-image:linear-gradient(135deg,{main},{dark});border-radius:16px 16px 0 0;padding:18px 26px 24px;\">\
+         <table {T} width=\"100%\"><tr>{mast}{pill}</tr></table>\
+         <table {T} width=\"100%\" style=\"margin-top:20px;\"><tr>{round}\
+         <td style=\"vertical-align:middle;\"><div style=\"font-size:23px;line-height:29px;font-weight:800;color:#ffffff;word-break:break-word;\">{title}</div>{sub}</td></tr></table></td></tr>\
+         <tr><td style=\"padding:22px 26px 24px;\">{body}</td></tr>\
+         <tr><td style=\"padding:14px 26px 18px;border-top:1px solid {LINE};font-size:12px;line-height:18px;color:{MUTED};\">{foot}</td></tr>\
+         </table></td></tr></table></body></html>",
+        preheader = e(preheader),
+        main = c.main,
+        dark = c.dark,
+        mast = masthead(brand),
+    )
 }
 
-fn state_banner(out: &mut String, colour: &str, words: &str, note: Option<&str>) {
-    let _ = write!(
-        out,
-        "<tr><td style=\"background:{colour};padding:10px 24px;color:#ffffff;font-family:{FONT};font-size:13px;font-weight:700;letter-spacing:1px;\">{words}"
-    );
-
-    if let Some(n) = note {
-        let _ = write!(out, "<span style=\"font-weight:400;letter-spacing:0;\"> \u{b7} {n}</span>");
-    }
-
-    out.push_str("</td></tr>");
-}
-
-fn button(out: &mut String, href: &str, label: &str) {
-    let _ = write!(
-        out,
-        "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:24px 0 8px;\"><tr>\
-         <td style=\"background:{ACCENT};border-radius:6px;\"><a href=\"{}\" style=\"display:inline-block;padding:12px 22px;font-family:{FONT};font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;\">{label}</a></td>\
-         </tr></table>",
-        escape(href)
-    );
-}
-
-fn foot(out: &mut String, p: &Payload, why: Why<'_>, alarm: Option<&AlarmView>) {
-    let brand = v(&why.brand.name);
-    let mut reason = String::from("You get this email because ");
-
-    match (why.policy.trim(), why.channel.trim()) {
-        ("", "") => {
-            let _ = write!(reason, "a notification channel of {brand} sends to this address.");
-        }
-        ("", c) => {
-            let _ = write!(reason, "the notification channel \u{201c}{}\u{201d} sends to this address.", v(c));
-        }
-        (pol, "") => {
-            let _ = write!(reason, "the notification policy \u{201c}{}\u{201d} includes you.", v(pol));
-        }
-        (pol, c) => {
-            let _ = write!(
-                reason,
-                "the notification policy \u{201c}{}\u{201d} sends alarms like this one through the channel \u{201c}{}\u{201d}.",
-                v(pol),
-                v(c)
-            );
-        }
-    }
-
-    reason
-        .push_str(" To change who gets these messages, edit the policy in <strong>Alerts \u{2192} Policies</strong>.");
-
-    let ids = match alarm {
-        Some(a) => format!("Alarm {} \u{b7} delivery {}", v(&a.id.to_string()), v(&p.delivery_id.to_string())),
-        None => format!("Delivery {}", v(&p.delivery_id.to_string())),
-    };
-
-    let _ = write!(
-        out,
-        "<tr><td style=\"padding:16px 24px 20px;border-top:1px solid {LINE};font-family:{FONT};font-size:12px;line-height:18px;color:{MUTED};\">\
-         <p style=\"margin:0 0 8px;\">{reason}</p>\
-         <p style=\"margin:0;\"><strong style=\"color:{FG};\">{brand}</strong> \u{b7} {ids}</p>\
-         </td></tr></table></td></tr></table></body></html>"
-    );
-}
-
-/// The HTML body.
+/// The HTML body of an alert email.
 #[must_use]
-pub fn html(p: &Payload, why: Why<'_>) -> String {
-    let mut out = String::with_capacity(8 * 1024);
-    let (colour, words) = banner(p);
-    let note = p.after_silence.is_some().then_some("sent after a silence ended");
+pub fn html(s: &Story, brand: &MailBrand) -> String {
+    let c = shades(s.tone);
+    let mut body =
+        format!("<p style=\"margin:0 0 18px;font-size:15px;line-height:23px;color:{FG};\">{}</p>", rich(&s.meaning));
 
-    let Some(a) = &p.alarm else {
-        let msg = v(&test_message(p, why.brand));
-        let brand = v(&why.brand.name);
-        head(&mut out, &format!("Test notification from {brand}"), &msg, why.brand);
-        state_banner(&mut out, colour, words, None);
+    if let Some(n) = &s.note {
+        body.push_str(&note(n));
+    }
+
+    for p in &s.pictures {
         let _ = write!(
-            out,
-            "<tr><td style=\"padding:24px;font-family:{FONT};\">\
-             <h1 style=\"margin:0 0 12px;font-size:20px;line-height:26px;color:{FG};\">Test notification</h1>\
-             <p style=\"margin:0;font-size:15px;line-height:22px;color:{FG};\">{msg} This channel can deliver {brand} alarm notifications, and this is how they look.</p>\
-             <p style=\"margin:12px 0 0;font-size:13px;line-height:20px;color:{MUTED};\">Sent at {}</p>\
-             </td></tr>",
-            v(&why.times.show(p.event.at)),
-        );
-        foot(&mut out, p, why, None);
-
-        return out;
-    };
-
-    let (explanation, checks) = explain(p, a, why.brand.short());
-    let title = v(&a.title);
-    head(&mut out, &title, &escape(&explanation), why.brand);
-    state_banner(&mut out, colour, words, note);
-    let _ = write!(
-        out,
-        "<tr><td style=\"padding:24px 24px 8px;font-family:{FONT};\">\
-         <h1 style=\"margin:0 0 12px;font-size:21px;line-height:28px;color:{FG};\">{title}</h1>\
-         <p style=\"margin:0 0 16px;font-size:15px;line-height:22px;color:{FG};\">{}</p>",
-        escape(&explanation)
-    );
-
-    if p.event.kind == DeliveryEvent::Reminder && !a.acknowledged {
-        let _ = write!(
-            out,
-            "<p style=\"margin:0 0 16px;padding:10px 12px;background:#fbf1df;border-left:3px solid {AMBER};font-size:14px;color:{FG};\">Nobody has acknowledged this alarm yet.</p>"
+            body,
+            "{}<table {T} width=\"100%\" style=\"margin:0 0 22px;background:{PANEL};border:1px solid {LINE};border-radius:12px;\"><tr><td style=\"padding:16px;\">{}</td></tr></table>",
+            heading(&p.title, &p.hint),
+            picture(&p.shape, s.tone, brand.short())
         );
     }
 
-    if p.after_silence.is_some() {
-        let _ = write!(
-            out,
-            "<p style=\"margin:0 0 16px;padding:10px 12px;background:{PAGE};border-left:3px solid {ACCENT};font-size:14px;color:{FG};\">A silence held this message back. It is sent now because that silence has ended.</p>"
-        );
+    body.push_str(&facts(&s.facts));
+
+    if !s.todo.is_empty() {
+        body.push_str(&heading("What to do now", ""));
+        body.push_str(&todo(&s.todo, c.main));
     }
 
-    let _ = write!(
-        out,
-        "<h2 style=\"margin:8px 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:0.6px;color:{MUTED};\">What to check</h2>\
-         <ul style=\"margin:0 0 20px;padding-left:20px;font-size:14px;line-height:21px;color:{FG};\">"
-    );
-
-    for c in checks {
-        let _ = write!(out, "<li style=\"margin:0 0 4px;\">{}</li>", escape(&c.replace("Forge", why.brand.short())));
+    if let Some(l) = &s.links {
+        body.push_str(&actions(l));
     }
 
-    out.push_str("</ul>");
-    details(&mut out, p, a, why.times);
+    let hero = Hero { tone: s.tone, pill: s.pill, icon: Some(s.icon), headline: &s.headline, sub: &s.sub };
 
-    if let Some(link) = console_link(p) {
-        button(&mut out, link, &format!("Open alarm in {}", v(why.brand.short())));
-        let silences = link.split_once("/alerts?").map(|(base, _)| format!("{base}/alerts?tab=silences"));
-        let _ = write!(
-            out,
-            "<p style=\"margin:0 0 8px;font-size:13px;line-height:20px;color:{MUTED};\">On the alarm page you can <a href=\"{}\" style=\"color:{ACCENT};\">acknowledge it</a> so your team knows someone is on it, or <a href=\"{}\" style=\"color:{ACCENT};\">silence it</a> while you work.",
-            escape(link),
-            escape(link)
-        );
-
-        if let Some(s) = silences {
-            let _ = write!(out, " <a href=\"{}\" style=\"color:{ACCENT};\">See all silences</a>.", escape(&s));
-        }
-
-        out.push_str("</p>");
-    }
-
-    out.push_str("</td></tr>");
-    foot(&mut out, p, why, Some(a));
-
-    out
+    page(&hero, &s.meaning.words(), &body, &small_print(s), brand)
 }
 
 #[cfg(test)]

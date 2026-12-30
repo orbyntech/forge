@@ -121,9 +121,9 @@ fields you do not know. Times are epoch milliseconds.
 | `alarm.acknowledged_at` | integer, epoch ms | When acknowledged | When it was acknowledged |
 | `rule.id` | id | Alarm events | The alert rule |
 | `rule.revision` | integer | Alarm events | The rule revision that fired the alarm |
-| `resource.kind` | string | Alarm events | `server` or `service` |
+| `resource.kind` | string | Alarm events | `server`, `service`, `installation` (a package on a node) or `certificate` |
 | `resource.id` | id | Alarm events | The resource |
-| `resource.name` | string | When Forge can read the resource | A node's display name or host name; a service's name |
+| `resource.name` | string | When Forge can read the resource | A node's display name or host name, or the name of the service, package or certificate |
 | `resource.server_id` | id | Service instances | The node the service instance runs on |
 | `observation.subject` | string | Alarm events | The rule's subject, such as `node.agent.status` |
 | `observation.value` | object | Alarm events | The value that fired the alarm: `{"type": "state", "value": "<state>"}` or `{"type": "num", "value": <number>}` |
@@ -263,104 +263,114 @@ tree:
       - label: "`multipart/related`"
         children:
           - { label: "`text/html; charset=utf-8`", note: the designed message }
-          - { label: "`image/png`", note: "the Orbyn Forge mark, inline · `Content-ID: <forge-mark@orbyn-forge>` · `Content-Disposition: inline`" }
+          - { label: "`image/png`", note: "the Orbyn Forge mark, inline · `Content-ID: <forge-mark@orbyn-forge>`" }
+          - { label: "`image/png`, one for each icon", note: "inline · `Content-ID: <icon-NAME@orbyn-forge>`" }
 ```
 
 | Part | Content |
 | --- | --- |
 | `text/plain` | The [body](#body). A mail client that shows no HTML, or a filter that reads text, uses this part. Long lines are sent quoted-printable |
 | `text/html` | The same facts, laid out for reading. See [HTML part](#html-part) |
-| `image/png` | The brand mark, 128 × 128 pixels (about 5 KB), shown at 32 pixels in the header. It is built into the server, so the message loads no remote image |
+| `image/png` | The brand mark, 128 × 128 pixels (about 5 KB), and the icons the message shows, 64 × 64 pixels (about 1.5 KB each). They are built into the server, so the message loads no remote image |
 
 
 ### Subject
 
 ```text
-[prod] [FIRING][critical] Node offline — lab-b
+[prod] [FIRING] shop-web has stopped on lab-a
 ```
 
-`<subject_prefix> [<marker>][<severity>] <alarm title> — <resource name>`.
-Without a prefix the subject starts at `[`. A message after a silence ends
-in ` (after silence)`. A test message's subject is
-`[TEST] Test notification from Orbyn Forge`, after the prefix.
+`<subject_prefix> [<marker>] <what happened>`. Without a prefix the subject
+starts at `[`. A message after a silence ends in ` (after silence)`.
 
-| Event | `<marker>` |
-| --- | --- |
-| `fired` | `FIRING` |
-| `reminder` | `REMINDER` |
-| `resolved` | `RESOLVED` |
-| `ended` | `ENDED` |
-| `test` | `TEST` |
+| Event | `<marker>` | For example |
+| --- | --- | --- |
+| `fired` | `FIRING` | `[FIRING] The disk of lab-a is 91% full` |
+| `reminder` | `REMINDER` | `[REMINDER] shop-web has been stopped for 1 hour` |
+| `resolved` | `RESOLVED` | `[RESOLVED] shop-web is back after 2 minutes` |
+| `ended` | `ENDED` | `[ENDED] Forge no longer watches shop-web (the problem may remain)` |
+| `test` | `TEST` | `[TEST] Test mail from Orbyn Forge` |
+
+The severity is not in the subject. To sort mail by severity, give each severity
+its own policy and channel with a different `subject_prefix`, or filter on the
+`Severity:` line of the body.
 
 ### Body
 
-The body holds the same facts as the [Slack-compatible text](#slack-compatible-text):
+The plain-text body says the same as the [HTML part](#html-part):
 
 ```text
-An alarm is firing.
+shop-web has stopped on lab-a
+Since 09:30 · 4 minutes
 
-Alarm:    Node offline
-Severity: critical
-State:    firing
-Resource: server lab-b
-Observed: node.agent.status = offline
-Fired at: 2026-11-16T09:30:00Z
+The program ended and nobody stopped it through Forge. One copy still works, so visitors may only notice that it is slower.
+
+Its 2 copies:
+  lab-a: stopped
+  lab-b: runs
+
+The last 24 hours:
+  this problem was there in 1 hour
+
+Belongs to: shop / production
+
+What to do now:
+  1. Read the last log lines: They usually say why. Open the service, then Logs.
+  2. Check what changed: Did somebody deploy or change something around that time?
+  3. Start it again: Press Start on the service page.
 
 Open the alarm: https://forge.example.com/alerts?alarm=<alarm-id>
+I'm on it: https://forge.example.com/alerts?alarm=<alarm-id>&do=take
+Silence this alarm: https://forge.example.com/alerts?alarm=<alarm-id>&do=silence
 
+Alert rule: Instance failed
+Severity: critical
+State: exited
+Began: 2026-11-16 09:30:00 UTC
+You get this mail through the policy “On-call” and the channel “Ops mail”.
 Alarm <alarm-id>, delivery <delivery-id>
 ```
 
-| Line | Content |
-| --- | --- |
-| 1 | `An alarm is firing.`, `An alarm is still firing.` (`reminder`), `An alarm recovered.` (`resolved`) or `Tracking of an alarm ended without recovery.` (`ended`) |
-| `Alarm`, `Severity`, `State` | The alarm's title, severity and state |
-| `Resource` | `<kind> <name>`. The resource's id when Forge has no name |
-| `Observed` | `<subject> = <value>` |
-| `Fired at`, `Closed at` | UTC, RFC 3339. `Closed at` only once the alarm resolved or ended |
-| Some events | `reminder`, not acknowledged: `Nobody has acknowledged this alarm.` `ended`: `Tracking ended without recovery: <reason>`. After a silence: `Sent now because a silence that held this back has ended.` |
-| `Open the alarm` | The link to the alarm in the console. Uses the [public address](/docs/reference/configuration/#public-address). Left out when there is none |
-| Last | The alarm's and the delivery's ids |
-
-A test message's body says `Test notification from Orbyn Forge. No alarm
-fired.` and names the delivery.
+The wording is written for people and can change between versions. A program that
+reads alarms uses a [webhook](#webhook-payload), whose format is versioned.
 
 ### HTML part
 
-The HTML part uses tables and inline styles only, at most 600 pixels wide,
-with no external style sheet, font, script or remote image. It shows, from
-top to bottom:
+The HTML part uses tables and inline styles only, at most 600 pixels wide, with
+no external style sheet, font, script or remote image. It shows, from top to
+bottom:
 
 | Section | Content |
 | --- | --- |
-| Header | The Orbyn Forge mark and name on dark blue |
-| State banner | The event in capitals, coloured as in the table below. A message after a silence adds `sent after a silence ended` |
-| Title | The alarm's title |
-| Explanation | One paragraph in plain words, chosen by the observation subject (see below) |
-| Notes | `reminder`, not acknowledged: `Nobody has acknowledged this alarm yet.` After a silence: a note that a silence held the message back |
-| What to check | Two to four short checks for the subject family |
-| Details | **Severity**, **State** (with acknowledged or not while firing), **Resource** (name and kind), **Node** (when the resource runs on a node), **Observed** (`subject = value`, `%` for percentages), **Rule** (id and revision), **Fired at** and **Closed at** (UTC, with how long ago or how long it lasted) |
-| Links | **Open alarm in Forge**, and links to acknowledge or silence it from the alarm page and to the **Silences** tab. Only when the [public address](/docs/reference/configuration/#public-address) is an absolute `http` or `https` URL |
-| Footer | The policy and the channel that sent the message, the alarm's and the delivery's ids |
+| Top | The brand, a label (the severity, **Still open**, **Solved**, **Not watched** or **Test**), what happened, and since when |
+| Meaning | One or two sentences about what this means. A `reminder` that nobody acknowledged adds **Nobody is working on this yet** |
+| Pictures | One to three of the pictures below |
+| Facts | What is known of: project and environment, last contact, the node and its cluster, other services on the node, and earlier alarms in the last 7 days |
+| What to do now | Up to three steps. None when the alarm is solved |
+| Buttons | **Open the alarm**, **I'm on it** and **Silence this alarm**. Only when the [public address](/docs/reference/configuration/#public-address) is an absolute `http` or `https` URL; the last two only while the alarm fires |
+| Small print | The alert rule, the severity, the value that opened the alarm, the full times (in the [server's time zone](/docs/guides/settings-and-api-keys/#time-zone-of-emails) and in UTC), and the policy and channel |
 
-| Event | Banner | Colour |
-| --- | --- | --- |
-| `fired` | `FIRING` | By severity: `critical` red, `major` orange, `warning` amber, `info` blue |
-| `reminder` | `REMINDER · STILL FIRING` | By severity, as `fired` |
-| `resolved` | `RESOLVED` | Green |
-| `ended` | `ENDED · NO RECOVERY SEEN` | Grey |
-| `test` | `TEST` | Violet |
-
-| Observation subject | Explanation, for example |
+| Picture | Shown for |
 | --- | --- |
-| `node.agent.status` | `Node lab-b has not reported to Forge for 2 minutes. Its agent status is offline, so Forge cannot see or manage it.` |
-| `node.cpu.percent`, `node.mem.used_percent`, `node.disk.used_percent` | `Node lab-b is reporting high CPU use: 97.5%. This started 4 minutes ago.` |
-| Other `node.*` | `Node lab-b is reporting <subject>: <value>.` |
-| `health.*` | `The health check "web" on node lab-b is failing (observed: failing).` |
-| `app.*`, `package.*`, `tls.*` | A sentence about the service, the packages or the certificate, with the subject and value |
-| Anything else | `A rule's condition is met on <resource> (<subject> = <value>).` |
-| Any subject, `resolved` | `<Resource> is back to normal. The alarm "<title>" recovered after <duration>.` |
-| Any subject, `ended` | Forge stopped tracking the alarm without seeing it recover, with the reason |
+| Forge, the node and the service, with the broken connection between them | A node that is offline, a service that is `stranded` |
+| Every copy of the service: runs, stopped or unknown (up to 6) | A service with more than one copy |
+| A meter with the value and the rule's limit, and the free space of a disk | CPU, memory, swap and disk |
+| The last 24 hours, one block for each hour | States: a service, a health check, a package or a node that is up or not |
+| A timeline | `reminder`, `resolved`, `ended`, and a message after a silence |
+
+| Event | Colour |
+| --- | --- |
+| `fired`, `reminder` | By severity: `critical` red, `major` orange, `warning` amber, `info` blue |
+| `resolved` | Green |
+| `ended` | Grey |
+| `test` | Violet |
+
+`do=take` and `do=silence` in a link open the alarm with a question. They change
+nothing by themselves, because mail scanners open the links of a message.
+
+The facts are read when the message is sent. One that cannot be read is left out,
+and the message is sent without it. They are part of emails only; the webhook
+payload holds the alarm's own fields.
 
 Every name and value in the HTML part is first made inert as in the
 plain-text part, then HTML-escaped, so `<`, `>`, `&` and quotes show as

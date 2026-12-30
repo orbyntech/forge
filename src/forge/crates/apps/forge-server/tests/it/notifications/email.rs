@@ -151,13 +151,15 @@ async fn a_fired_alarm_sends_exactly_one_email_and_a_test_message_goes_out() {
     assert_eq!(mails.len(), 1, "exactly one email for one firing: {mails:?}");
     let m = &mails[0];
     assert_eq!(m.rcpts, ["<ops@example.com>", "<oncall@example.com>"]);
-    assert_eq!(subject(&m.data), "[lab] [FIRING][major] Disk almost full \u{2014} lab-b", "{}", m.data);
-    assert!(m.data.contains("Resource: server lab-b"), "{}", m.data);
+    assert_eq!(subject(&m.data), "[lab] [FIRING] Disk almost full: lab-b", "{}", m.data);
+    assert!(m.data.contains("Severity: major"), "{}", m.data);
     assert!(m.data.contains(&format!("Message-ID: <{}@", sent["id"].as_str().unwrap())), "{}", m.data);
     assert!(m.data.contains("Auto-Submitted: auto-generated"), "{}", m.data);
 
+    // What the rule measured, and links that ask before they change anything.
     // The body is quoted-printable: `=` is written `=3D`.
-    assert!(m.data.contains("Observed: node.disk.root.percent =3D 97.5"), "{}", m.data);
+    assert!(m.data.contains("97.5"), "{}", m.data);
+    assert!(m.data.contains("&do=3Dtake"), "{}", m.data);
 
     // Plain text and a designed HTML part with the brand mark inline (D-119).
     assert!(m.data.contains("Content-Type: multipart/alternative"), "{}", m.data);
@@ -171,7 +173,7 @@ async fn a_fired_alarm_sends_exactly_one_email_and_a_test_message_goes_out() {
     assert_eq!((s, view["status"].as_str()), (StatusCode::OK, Some("sent")), "{view}");
     let mails = smtp.mails();
     assert_eq!(mails.len(), 2);
-    assert_eq!(subject(&mails[1].data), "[lab] [TEST] Test notification from Orbyn Forge", "{}", mails[1].data);
+    assert_eq!(subject(&mails[1].data), "[lab] [TEST] Test mail from Orbyn Forge", "{}", mails[1].data);
     h.app.stop().await;
 }
 
