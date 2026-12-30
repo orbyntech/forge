@@ -157,9 +157,10 @@ async fn a_fired_alarm_sends_exactly_one_email_and_a_test_message_goes_out() {
     assert!(m.data.contains("Auto-Submitted: auto-generated"), "{}", m.data);
 
     // What the rule measured, and links that ask before they change anything.
-    // The body is quoted-printable: `=` is written `=3D`.
-    assert!(m.data.contains("97.5"), "{}", m.data);
-    assert!(m.data.contains("&do=3Dtake"), "{}", m.data);
+    // The body is quoted-printable: `=` is written `=3D` and long lines break.
+    let body = m.data.replace("=\r\n", "");
+    assert!(body.contains("Value: 98%"), "{}", m.data);
+    assert!(body.contains("&do=3Dtake"), "{}", m.data);
 
     // Plain text and a designed HTML part with the brand mark inline (D-119).
     assert!(m.data.contains("Content-Type: multipart/alternative"), "{}", m.data);
