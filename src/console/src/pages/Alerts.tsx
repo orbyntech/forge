@@ -33,7 +33,7 @@ import { DeliveriesTab } from "../components/alerts/DeliveriesTab";
 import { PoliciesTab } from "../components/alerts/PoliciesTab";
 import { RuleDialog } from "../components/alerts/RuleDialog";
 import { SilenceDialog, type SilencePrefill, SilencedMarker, SilencesTab, prefillFromAlarm } from "../components/alerts/SilencesTab";
-import { SEV_FTONE, STATE_FTONE, SevBadge, subjectLabel, value } from "../components/alerts/alarmParts";
+import { AlarmStateBadge, SEV_FTONE, STATE_FTONE, SevBadge, subjectLabel, value } from "../components/alerts/alarmParts";
 import { POLICY_ROLE_HINT, useNotificationRights } from "../components/alerts/parts";
 import { terminalRuleText } from "../components/alerts/terminalRule";
 import { MiniArea, MiniBars, type MiniPoint, SegBar, dayLabel } from "../components/charts/Mini";
@@ -228,7 +228,7 @@ function AlarmsTab({ onOpen, onSilence, onOpenSilence }: { onOpen: (id: string) 
       sort: (a) => a.state,
       cell: (a) => (
         <span className="row wrap" style={{ gap: 4 }}>
-          <StatusBadge status={a.state} tone={STATE_FTONE[a.state]} />
+          <AlarmStateBadge a={a} />
           {a.acknowledged_at && a.state === "firing" && <StatusBadge status="acknowledged" />}
           {a.silence && <SilencedMarker until={a.silence.until} reason={a.silence.reason} onOpen={() => onOpenSilence(a.silence?.silence_id ?? "")} />}
         </span>

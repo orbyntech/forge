@@ -13,7 +13,6 @@ pub const PROFILE_SETTINGS: &str = "/etc/nginx/forge/profile.json";
 
 const BEGIN: &str = "    # Cluster ingress profile (begin)";
 const END: &str = "    # Cluster ingress profile (end)";
-const HSTS: &str = "Strict-Transport-Security";
 
 /// The directives directly inside a rendered `server` block: Forge writes
 /// them with four spaces.
@@ -28,9 +27,9 @@ fn own_directives(block: &[&str]) -> BTreeSet<String> {
 }
 
 impl NginxSettings {
-    /// `(directive, line)` for a `server` block; `hsts` where the header is
-    /// wanted and missing.
-    fn server_lines(&self, hsts: bool) -> Vec<(&'static str, String)> {
+    /// `(directive, line)` for a `server` block. HSTS is not among them: each
+    /// endpoint decides that itself.
+    fn server_lines(&self) -> Vec<(&'static str, String)> {
         let on = |b: bool| if b { "on" } else { "off" };
         let mut out = vec![
             ("keepalive_timeout", format!("keepalive_timeout {}s;", self.keepalive_timeout_s)),
@@ -47,12 +46,6 @@ impl NginxSettings {
                     "gzip_types text/css application/javascript application/json image/svg+xml text/plain;".to_owned(),
                 ),
             ]);
-        }
-
-        if hsts {
-            // The app's own header would come on top of this one.
-            out.push(("", format!("proxy_hide_header {HSTS};")));
-            out.push(("", format!("add_header {HSTS} \"max-age=31536000\" always;")));
         }
 
         if !self.real_ip_from.is_empty() {
@@ -88,7 +81,6 @@ pub fn with_profile(conf: &str, custom: &str, profile: Option<&NginxSettings>) -
             !inside && !marker
         })
         .collect();
-    let custom_hsts = custom.to_ascii_lowercase().contains(&HSTS.to_ascii_lowercase());
     let custom = crate::sites::custom_directives(custom);
     let mut out = String::with_capacity(conf.len() + 512);
     let mut added = false;
@@ -109,13 +101,11 @@ pub fn with_profile(conf: &str, custom: &str, profile: Option<&NginxSettings>) -
         let block = &lines[start..end];
         let mut own = own_directives(block);
         own.extend(custom.iter().cloned());
-        let tls = block.iter().any(|l| l.trim_start().starts_with("listen ") && l.contains(" ssl"));
-        let hsts = profile.hsts && tls && !custom_hsts && !block.iter().any(|l| l.contains(HSTS));
 
         out.push_str(BEGIN);
         out.push('\n');
 
-        for (_, text) in profile.server_lines(hsts).iter().filter(|(name, _)| !own.contains(*name)) {
+        for (_, text) in profile.server_lines().iter().filter(|(name, _)| !own.contains(*name)) {
             out.push_str(&format!("    {text}\n"));
         }
 

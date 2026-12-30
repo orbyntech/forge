@@ -2485,7 +2485,14 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 
 ## D-356 A check asks about something the access rules know
 
-**Status.** In force. Extends D-117, D-118, D-353 and D-355.
+**Status.** Amended by D-357. Extends D-117, D-118, D-353 and D-355.
 **Decision.** Access to an alarm, its deliveries, its emails and its live event is checked on `seen_through`: the node of an installation, the workspace of a certificate, otherwise the resource itself. The helper answers one more unsigned request, `edge_traffic`: sums of the last minute from the fixed traffic log. A stack deploy waits for its one-off tasks to end, for a limited time when only the restart policy says that they are tasks.
 **Why.** Installations and certificates are no Cedar entities, so every such check refused everybody and policies emailed nobody. The agent may not read Nginx's logs and reported no traffic instead of an error, which also left the gates of canary releases without data. A failed migration looked like a good release.
 **Notes.** A cluster's HSTS setting still applies to all of its endpoints; the editor says so.
+
+## D-357 The endpoint decides about HSTS, and an alarm says that it recovers
+
+**Status.** In force. Amends D-355 and D-356.
+**Decision.** `hsts` of an endpoint always decides. The cluster's setting is the default for new endpoints, settled by the server when a request leaves it out. `GET /alarms` adds `recovering` (`since`, `until`) to a firing alarm whose problem is over while the recovery hold runs; its state stays `firing`. An email delivery shows its `Message-ID`.
+**Why.** A switch in the endpoint that did nothing misled people. A node that was back for minutes still looked offline. A mail server that accepts a message says nothing about the mailbox, so people need something to search for.
+**Notes.** `recovering` is read from the evaluator's stored state, not kept with the alarm.

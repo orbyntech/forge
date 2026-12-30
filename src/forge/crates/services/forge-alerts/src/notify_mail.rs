@@ -26,7 +26,7 @@ use crate::notify::{MailTransport, OutboundMail, SendOutcome};
 use async_trait::async_trait;
 use forge_core::mail_brand::MailMark;
 use forge_core::notifications::{FailureClass, SmtpTls};
-use forge_core::{DomainError, DomainResult};
+use forge_core::{DeliveryId, DomainError, DomainResult};
 use lettre::message::header::{ContentType, Header, HeaderName, HeaderValue};
 use lettre::message::{Attachment, Mailbox, Message, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
@@ -94,7 +94,7 @@ impl SmtpMailer {
         let mut b = Message::builder()
             .from(m.from.parse::<Mailbox>().map_err(|_| lettre::error::Error::MissingFrom)?)
             .subject(m.subject.clone())
-            .message_id(Some(format!("<{}@{}>", m.delivery_id, self.id_domain)))
+            .message_id(Some(self.message_id(m.delivery_id)))
             .date(SystemTime::UNIX_EPOCH + Duration::from_millis(u64::try_from(m.at.0).unwrap_or(0)))
             .header(AutoSubmitted);
 
@@ -216,6 +216,10 @@ impl MailTransport for SmtpMailer {
         raw.parse::<Mailbox>().map(|m| m.to_string()).map_err(|_| DomainError::Invalid("not an email address".into()))
     }
 
+    fn message_id(&self, delivery: DeliveryId) -> String {
+        format!("<{delivery}@{}>", self.id_domain)
+    }
+
     async fn send(&self, mail: &OutboundMail) -> SendOutcome {
         tokio::time::timeout(SEND_TIMEOUT, self.deliver(mail))
             .await
@@ -225,7 +229,7 @@ impl MailTransport for SmtpMailer {
 
 #[cfg(test)]
 mod tests {
-    use forge_core::{DeliveryId, Timestamp};
+    use forge_core::Timestamp;
 
     use super::*;
 

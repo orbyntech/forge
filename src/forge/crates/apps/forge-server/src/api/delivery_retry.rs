@@ -19,7 +19,8 @@ use forge_core::notifications::Delivery;
 use forge_core::{Action, DeliveryId, EntityRef, audit_actions};
 use serde_json::Value;
 
-use super::notifications::{authorize_found, or_not_found, shown, visible};
+use super::deliveries::{shown, visible};
+use super::notifications::{authorize_found, or_not_found};
 use crate::api::areas::HealthState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};

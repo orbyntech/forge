@@ -233,6 +233,33 @@ fn state_rules_fire_and_recover() {
     assert!(!spec.trigger.holds(&Value::Num(1.0)));
 }
 
+/// While the hold runs, the condition still fires but is known to be over.
+#[test]
+fn a_firing_condition_says_since_when_it_recovers() {
+    let spec = cpu_sustained();
+    let mut t = Tracker::new();
+    feed(&mut t, &spec, 0, &[90.0; 31]);
+    assert_eq!(t.recovering_since(&spec, 30 * MIN), None, "still too high");
+    feed(&mut t, &spec, 31, &[80.0]);
+    assert_eq!(t.recovering_since(&spec, 31 * MIN), None, "not below the recovery threshold");
+
+    feed(&mut t, &spec, 32, &[50.0; 3]);
+    assert_eq!(t.recovering_since(&spec, 34 * MIN), Some(32 * MIN));
+    assert_eq!(t.recovering_since(&spec, 40 * MIN), None, "nobody knows any more");
+    feed(&mut t, &spec, 35, &[90.0]);
+    assert_eq!(t.recovering_since(&spec, 35 * MIN), None, "it came back");
+
+    assert!(resolved(&feed(&mut t, &spec, 36, &[50.0; 6])));
+    assert_eq!(t.recovering_since(&spec, 41 * MIN), None, "it no longer fires");
+
+    // A window that still holds a breach is not over, however low it is now.
+    let spec = RuleSpec { mode: Mode::AnyInWindow { window_ms: 5 * MIN }, recovery: Recovery::default(), ..spec };
+    let mut t = Tracker::new();
+    feed(&mut t, &spec, 0, &[90.0, 50.0, 50.0]);
+    assert!(matches!(t.phase, Phase::Firing { .. }));
+    assert_eq!(t.recovering_since(&spec, 2 * MIN), None);
+}
+
 #[test]
 fn immediate_fires_on_the_first_matching_sample() {
     let spec = RuleSpec {

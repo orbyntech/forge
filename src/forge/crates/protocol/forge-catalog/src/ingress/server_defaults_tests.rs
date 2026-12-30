@@ -24,7 +24,7 @@ fn every_server_block_gets_the_settings_once() {
     assert_eq!(c.matches("    server_tokens off;\n").count(), 2);
     assert_eq!(c.matches("    limit_req zone=forge_global burst=40 nodelay;\n").count(), 2);
     assert_eq!(c.matches("    set_real_ip_from 192.0.2.0/24;\n").count(), 2);
-    assert_eq!(c.matches("add_header Strict-Transport-Security").count(), 1, "HTTPS only: {c}");
+    assert!(!c.contains("Strict-Transport-Security"), "the endpoint turned it off: {c}");
 
     assert_eq!(with_profile(&c, "", Some(&profile())), c, "a second time changes nothing");
     assert_eq!(with_profile(&c, "", None), s.render(true), "and it can be taken out again");

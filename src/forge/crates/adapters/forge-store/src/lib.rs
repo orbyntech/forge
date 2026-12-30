@@ -8,6 +8,7 @@
 //! placeholders, `TEXT`/`BIGINT` columns, `ON CONFLICT`, and `RETURNING`.
 
 mod activity;
+mod alert_state;
 mod alert_stats;
 mod alerts;
 mod analytics_queries;

@@ -111,7 +111,10 @@ describe("hstsSwitch", () => {
   });
 
   it("is on for every endpoint of a cluster that turns it on", () => {
-    expect(hstsSwitch({ tls: "acme", hsts: false }, true)).toMatchObject({ on: true, disabled: true });
-    expect(hstsSwitch({ tls: "off", hsts: false }, true).on).toBe(false);
+    expect(hstsSwitch({ tls: "acme" }, false)).toEqual({ on: false, disabled: false });
+    expect(hstsSwitch({ tls: "acme", hsts: false }, true)).toEqual({ on: false, disabled: false });
+    expect(hstsSwitch({ tls: "acme", hsts: true }, false)).toEqual({ on: true, disabled: false });
+    // Left out, so that the server settles it the same way.
+    expect(blankSpec().hsts).toBeUndefined();
   });
 });

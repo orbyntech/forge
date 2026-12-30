@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use forge_core::alerts::{AlarmFilter, AlertRule, Severity};
 use forge_core::model::{AgentStatus, Environment, NodeRole, Server, Workspace};
 use forge_core::ports::{ServerRepository, TenancyRepository};
-use forge_core::{EnvironmentId, Principal, UserId};
+use forge_core::{EnvironmentId, ManualClock, Principal, UserId};
 use forge_rules::Value;
 use forge_store::Store;
 
@@ -154,6 +154,31 @@ async fn a_sustained_breach_opens_one_alarm_and_recovery_resolves_it() {
     assert_eq!(all.len(), 2);
     assert_eq!(all[0].previous, Some(all[1].id));
     assert_eq!(all[1].state, AlarmState::Resolved);
+}
+
+/// Back below the threshold, the alarm fires on for the hold time and says
+/// until when.
+#[tokio::test]
+async fn a_firing_alarm_says_when_its_recovery_ends() {
+    let e = env().await;
+    e.store.create_rule(&cpu_rule(e.ws)).await.unwrap();
+    let clock = Arc::new(ManualClock::default());
+    let list = alarms::Alarms { alerts: e.store.clone(), state: e.store.clone(), clock: clock.clone() };
+    let recovering = async |minute: i64| {
+        clock.set(Timestamp(minute * MIN));
+        list.recovering(&alarms(&e).await).await.unwrap()
+    };
+
+    run(&e, 0, &[90.0; 7]).await;
+    assert_eq!(recovering(6).await, [None], "the problem is still there");
+    run(&e, 7, &[50.0]).await;
+    let left = alarms::Recovering { since: Timestamp(7 * MIN), until: Timestamp(9 * MIN) };
+    assert_eq!(recovering(7).await, [Some(left)]);
+    run(&e, 8, &[95.0]).await;
+    assert_eq!(recovering(8).await, [None], "it came back");
+    run(&e, 9, &[50.0; 3]).await;
+    assert_eq!(alarms(&e).await[0].state, AlarmState::Resolved);
+    assert_eq!(recovering(11).await, [None]);
 }
 
 #[tokio::test]

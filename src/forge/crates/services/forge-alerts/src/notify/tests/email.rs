@@ -165,6 +165,10 @@ async fn a_fired_alarm_sends_one_email_with_the_facts() {
     assert!(!m.body.contains(PASSWORD) && !format!("{m:?}").contains(PASSWORD));
     let d = e.only().await;
     assert_eq!((d.status, d.last_http_status, m.delivery_id), (DeliveryStatus::Sent, Some(250), d.id));
+    let id = format!("<{}@forge.example.com>", d.id);
+    assert_eq!(e.n.message_id(&d).await.unwrap(), Some(id), "what to search a mailbox for");
+    let untried = Delivery { attempts: 0, ..d };
+    assert_eq!(e.n.message_id(&untried).await.unwrap(), None);
 
     e.resolve(&a).await;
     e.n.plan().await.unwrap();

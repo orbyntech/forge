@@ -11,6 +11,17 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Each endpoint decides about HSTS
+
+A cluster whose ingress settings turn HSTS on used to send the header for
+every endpoint, also for one with HSTS turned off. Now the endpoint decides,
+and the cluster's setting is the default for new endpoints.
+
+- **An endpoint with HSTS off stops sending it** the next time you apply the
+  endpoint or the cluster's ingress settings. If you relied on the cluster's
+  setting, turn **HSTS** on in the endpoint.
+- Edges need the updated agent for this.
+
 ## Canary gates see the traffic of the edges
 
 On most systems the agent was not allowed to read the edges' traffic log. The

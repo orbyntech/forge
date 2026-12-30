@@ -926,6 +926,7 @@ impl Services {
             },
             alarms: Arc::new(forge_alerts::alarms::Alarms {
                 alerts: Arc::new(platform.store.clone()),
+                state: Arc::new(platform.store.clone()),
                 clock: platform.clock.clone(),
             }),
             stats: Arc::new(forge_alerts::stats::AlertStats {

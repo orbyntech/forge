@@ -931,7 +931,7 @@ answers `400` and names the node to update.
 | `acme_email` | string | `""` | Contact email for Let's Encrypt. Required with `tls: "acme"` |
 | `cert_id` | id | `""` | Uploaded certificate id. Required with `tls: "uploaded"`; it must cover every domain and must not have expired |
 | `force_https` | boolean | `true` | Redirect HTTP to HTTPS when TLS is on |
-| `hsts` | boolean | `true` | Send `Strict-Transport-Security` on HTTPS |
+| `hsts` | boolean | The cluster's `ingress.nginx.hsts`, else `true` | Send `Strict-Transport-Security` on HTTPS. Left out for an existing site, it keeps what it has |
 | `websockets` | boolean | `true` | Pass WebSocket upgrades |
 | `max_body_mb` | integer, MB | `25` | Largest request body, `1` to `10240` |
 | `ignore_invalid_headers` | boolean | `true` | Drop request headers whose names have characters such as a dot. Set `false` for object storage |

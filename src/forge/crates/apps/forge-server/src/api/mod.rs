@@ -3,6 +3,7 @@
 mod access;
 pub(crate) mod agent_updates;
 mod alarm_stats;
+mod alarms;
 mod alerts;
 pub mod analytics_export;
 pub mod analytics_queries;
@@ -22,6 +23,7 @@ pub(crate) mod connectors;
 mod console;
 mod container_telemetry;
 pub(crate) mod containers;
+mod deliveries;
 mod delivery_retry;
 mod deployment_feed;
 pub mod deployments;
@@ -290,12 +292,12 @@ pub fn router(state: AppState) -> Router {
         .route("/alert-rules/{id}", get(alerts::get_rule).put(alerts::update_rule).delete(alerts::delete_rule))
         .route("/alert-subjects", get(alerts::list_subjects))
         .route("/alert-rule-templates", get(alerts::list_templates))
-        .route("/alarms", get(alerts::list_alarms))
+        .route("/alarms", get(alarms::list_alarms))
         .route("/alarms/stats", get(alarm_stats::stats))
-        .route("/alarms/{id}", get(alerts::get_alarm))
-        .route("/alarms/{id}/acknowledge", post(alerts::acknowledge))
-        .route("/alarms/{id}/unacknowledge", post(alerts::unacknowledge))
-        .route("/alarms/{id}/notes", post(alerts::add_note))
+        .route("/alarms/{id}", get(alarms::get_alarm))
+        .route("/alarms/{id}/acknowledge", post(alarms::acknowledge))
+        .route("/alarms/{id}/unacknowledge", post(alarms::unacknowledge))
+        .route("/alarms/{id}/notes", post(alarms::add_note))
         .route("/notification-channels", get(notifications::list_channels).post(notifications::create_channel))
         .route(
             "/notification-channels/{id}",
@@ -307,8 +309,8 @@ pub fn router(state: AppState) -> Router {
             "/notification-policies/{id}",
             get(notifications::get_policy).put(notifications::update_policy).delete(notifications::delete_policy),
         )
-        .route("/notification-deliveries", get(notifications::list_deliveries))
-        .route("/notification-deliveries/{id}", get(notifications::get_delivery))
+        .route("/notification-deliveries", get(deliveries::list_deliveries))
+        .route("/notification-deliveries/{id}", get(deliveries::get_delivery))
         .route("/notification-deliveries/{id}/retry", post(delivery_retry::retry))
         .route("/silences", get(silences::list_silences).post(silences::create_silence))
         .route("/silences/{id}", get(silences::get_silence))

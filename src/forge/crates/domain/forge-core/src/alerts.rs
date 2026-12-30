@@ -303,6 +303,8 @@ pub trait AlertRepository: Send + Sync + std::fmt::Debug {
 pub trait AlertStateRepository: Send + Sync + std::fmt::Debug {
     /// Every stored tracker: fingerprint, rule revision, tracker JSON.
     async fn trackers(&self) -> DomainResult<Vec<(String, i64, serde_json::Value)>>;
+    /// The stored trackers of these fingerprints, in no particular order.
+    async fn trackers_of(&self, fingerprints: &[String]) -> DomainResult<Vec<(String, i64, serde_json::Value)>>;
     /// Saves trackers in one transaction.
     async fn save_trackers(
         &self,

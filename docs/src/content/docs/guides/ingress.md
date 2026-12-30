@@ -124,7 +124,7 @@ Skip this section when you serve endpoints from single nodes.
      one LAN.
 5. Optionally open **Nginx tuning** for worker connections, keep-alive,
    upstream timeout, rate limit, the access log format, gzip,
-   HSTS and **Show Nginx version**. Under **Advanced** are trusted proxies
+   **HSTS for new endpoints** and **Show Nginx version**. Under **Advanced** are trusted proxies
    and custom `http {}` directives. See
    [What a profile changes on a node](#what-a-profile-changes-on-a-node). If an edge lacks Nginx, or the DNS node
    lacks PowerDNS, a **Missing** bar offers **Install**.
@@ -156,7 +156,8 @@ them alone:
 
 | Setting | Applies to |
 | --- | --- |
-| Keep-alive, upstream timeout, gzip, HSTS, rate limit, trusted proxies, access log format, **Show Nginx version** | Forge's endpoints on the edge |
+| Keep-alive, upstream timeout, gzip, rate limit, trusted proxies, access log format, **Show Nginx version** | Forge's endpoints on the edge |
+| **HSTS for new endpoints** | Nothing that exists: a new endpoint starts with it, and you can change it there |
 | Worker connections | The whole Nginx of the edge: Forge sets it in the `events` block of `/etc/nginx/nginx.conf` |
 | Custom `http {}` directives | The whole Nginx of the edge, other sites included |
 
@@ -221,9 +222,8 @@ edge.
 7. Under **Site options**, set **compress**, **HSTS**, **Max request body**
    and **Rate limit per client IP** if you need them. **HSTS** needs TLS:
    with **Off (HTTP only)** it is off and disabled, and your choice comes
-   back when you turn TLS on. When the cluster's ingress settings turn HSTS
-   on, every endpoint of the cluster sends it, and you cannot turn it off for
-   one of them.
+   back when you turn TLS on. A new route starts with the cluster's setting;
+   after that, only the route decides.
 8. Select **Save & reload**. Forge saves the route and applies it to the
    controller's edges: Nginx checks the configuration with `nginx -t`, then
    reloads without dropping connections. If applying fails on an edge, the
@@ -668,7 +668,8 @@ full editor's **SSL** section:
   in use cannot be deleted.
 
 With a certificate, **Force HTTPS** (on by default) redirects HTTP to HTTPS
-and **HSTS** (on by default) sends `Strict-Transport-Security`.
+and **HSTS** (on by default) sends `Strict-Transport-Security`. When you turn
+HSTS off, browsers that saw the header still insist on HTTPS for up to a year.
 **Disable SSL** serves HTTP only after the next save and apply.
 
 The **Certificates** tab on **Ingress** lists the Let's Encrypt

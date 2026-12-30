@@ -246,4 +246,17 @@ impl Notifier {
 
         Ok((d, attempts))
     }
+
+    /// The `Message-ID` of the email a delivery was tried with, to look for
+    /// in a mailbox or a mail server's log. `None` when it is no email, was
+    /// not tried yet, or its channel is gone.
+    pub async fn message_id(&self, d: &Delivery) -> DomainResult<Option<String>> {
+        if d.attempts == 0 {
+            return Ok(None);
+        }
+
+        let channel = self.store.get_channel(d.channel_id).await?.filter(|c| c.kind == ChannelKind::Email);
+
+        Ok(channel.map(|_| self.mail.message_id(d.id)))
+    }
 }

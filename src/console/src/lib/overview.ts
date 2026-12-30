@@ -139,7 +139,7 @@ export function attention({ alarms, nodes, tree, certificates, siteCertificates,
           id: worst.id,
           tone: worst.severity === "critical" || worst.severity === "major" ? "bad" : "warn",
           title: worst.title,
-          detail: about(worst),
+          detail: [about(worst), worst.recovering && "recovering"].filter(Boolean).join(" · "),
           since: Math.min(worst.fired_at, ...rest.map((a) => a.fired_at)),
           ...(rest.length ? { also: rest.map((a) => a.title) } : {}),
         }
