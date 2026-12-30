@@ -7,7 +7,7 @@ import { capAllowed } from "../app/nav";
 const TABS = [
   { to: "/settings", label: "Server", icon: Server, cap: "platform_settings" },
   { to: "/settings/branding", label: "Branding", icon: Palette, cap: "platform_settings" },
-  { to: "/settings/datastore", label: "Data store", icon: Database, cap: "platform_settings" },
+  { to: "/settings/datastore", label: "Data store", icon: Database, cap: "data_store" },
   { to: "/settings/analytics", label: "Analytics", icon: BarChart3, cap: ["platform_settings", "analytics_query"] },
   { to: "/admin/updates", label: "Updates", icon: CircleArrowUp, cap: "forge_updates" },
   { to: "/plugins", label: "Plugins", icon: PlugZap, cap: "plugins" },

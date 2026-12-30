@@ -1,52 +1,59 @@
-import type { StoreArea, StoreAreaView, StoreHistory } from "../../api/datastore";
+import type { DataStoreView, StoreArea, StoreAreaView, StoreHistory } from "../../api/datastore";
 
-interface AreaText {
-  label: string;
-  /** What the tables hold. */
-  about: string;
-}
-
-export const AREAS: Record<StoreArea, AreaText> = {
-  configuration: { label: "Configuration", about: "Accounts, nodes, services, sites, secrets and settings" },
-  jobs: { label: "Jobs", about: "Jobs and their steps" },
-  deployments: { label: "Deployments", about: "Release rollouts and their events" },
-  alarms: { label: "Alarms", about: "Alarms and what happened to them" },
-  notifications: { label: "Notifications", about: "Alert messages and each attempt to send them" },
-  activity: { label: "Live events", about: "The lines of the Live events panel" },
-  health_history: { label: "Health history", about: "Past health values of nodes and services" },
-  command_log: { label: "Terminal commands", about: "Sessions and the commands typed in them" },
-  audit_log: { label: "Audit log", about: "The signed record of every change" },
+export const LABEL: Record<StoreArea, string> = {
+  jobs: "Jobs",
+  health_history: "Health history",
+  deployments: "Deployments",
+  activity: "Live events",
+  alarms: "Alarms",
+  notifications: "Notifications",
+  audit_log: "Audit log",
+  command_log: "Terminal commands",
+  configuration: "Configuration",
 };
 
-/** What clearing deletes, and what it leaves. */
-export const CLEARING: Record<StoreHistory, { noun: string; stays: string }> = {
+/** The order of the bar: what can be cleared in colour, then the rest in greys (`--ds-1` to `--ds-9`). */
+const ORDER = Object.keys(LABEL) as StoreArea[];
+
+/** The colour follows the data, never its size. */
+export const colorOf = (a: StoreArea) => `var(--ds-${ORDER.indexOf(a) + 1})`;
+
+/** The areas in the order of the bar. */
+export const inOrder = (v: Pick<DataStoreView, "areas">) => [...v.areas].sort((a, b) => ORDER.indexOf(a.area) - ORDER.indexOf(b.area));
+
+type Clearable = StoreAreaView & { area: StoreHistory; clear_min_days: number };
+
+export const isClearable = (a: StoreAreaView): a is Clearable => a.clear_min_days !== null;
+
+/** What clearing deletes, one and many of them, and what it leaves. */
+export const CLEARING: Record<StoreHistory, { one: string; many: string; stays: string; table: string }> = {
   jobs: {
-    noun: "finished jobs",
-    stays: "Queued and running jobs stay. So does the last job of every service, stack and package, and any job a kept deployment or a privileged approval refers to.",
+    one: "finished job",
+    many: "finished jobs",
+    stays: "The last job of each service, stack and package stays, and so do jobs that Forge still refers to.",
+    table: "jobs",
   },
+  health_history: { one: "past health value", many: "past health values", stays: "The current values stay.", table: "observation_history" },
   deployments: {
-    noun: "finished deployments",
-    stays: "The 10 newest deployments and the last successful one of each service stay. Releases are not touched, so you can still roll back.",
+    one: "finished deployment",
+    many: "finished deployments",
+    stays: "The 10 newest and the last successful one of each service stay. You can still roll back.",
+    table: "deployments",
   },
-  alarms: { noun: "alarms that are over", stays: "Firing alarms stay, and so do alarms with a message still to send. Older alert statistics no longer count the deleted ones." },
-  notifications: { noun: "sent, failed and cancelled messages", stays: "Messages waiting to be sent or held back by a silence stay." },
-  activity: { noun: "live events", stays: "Newer events stay." },
-  health_history: { noun: "past health values", stays: "The current values stay." },
+  activity: { one: "live event", many: "live events", stays: "Newer events stay.", table: "activity" },
+  alarms: { one: "alarm that is over", many: "alarms that are over", stays: "Firing alarms stay, and those with a message still to send.", table: "alarms" },
+  notifications: { one: "settled message", many: "settled messages", stays: "Messages waiting to be sent stay.", table: "notification_deliveries" },
 };
 
-const AGES = [1, 7, 30, 90, 180, 365];
+/** "1 finished job", "12,840 finished jobs". */
+export const entriesText = (what: StoreHistory, n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? CLEARING[what].one : CLEARING[what].many}`;
 
-/** The ages to offer, in days, and the one to start with. */
-export function ages(min: number): { options: number[]; start: number } {
-  const options = AGES.filter((d) => d >= min);
-  return { options, start: min < 7 ? min : 90 };
+/** About how much room `entries` of an area take: their share of its main table, applied to all its tables. */
+export function roomOf(a: StoreAreaView & { area: StoreHistory }, entries: number): number {
+  const rows = a.tables.find((t) => t.name === CLEARING[a.area].table)?.rows ?? 0;
+  return rows > 0 ? Math.round(a.bytes * Math.min(1, entries / rows)) : 0;
 }
 
-export const daysText = (n: number) => (n === 1 ? "1 day" : `${n} days`);
-
-/** What happens to old entries without anybody clearing them. */
-export function keptText(a: Pick<StoreAreaView, "area" | "keep_days">): string {
-  if (a.keep_days !== null) return daysText(a.keep_days);
-  if (a.area === "configuration") return "In use";
-  return a.area === "audit_log" ? "Always" : "Until cleared";
-}
+/** Why there is nothing to clear at this age. */
+export const nothingText = (a: Pick<StoreAreaView, "keep_days">, days: number) =>
+  a.keep_days !== null && a.keep_days <= days ? `Forge already deletes these after ${a.keep_days} days` : "Nothing is that old";

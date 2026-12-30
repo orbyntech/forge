@@ -1,7 +1,7 @@
 // The main data store (D-358): what the database behind Forge holds, and
-// clearing finished history from it. Read: platform-scope roles; change:
-// `system.update` on the platform with an MFA-verified session.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+// clearing finished history from it. Platform administrators only; changes
+// need an MFA-verified session.
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
@@ -78,13 +78,16 @@ export function useRefreshDataStore() {
   return () => void qc.invalidateQueries({ queryKey: KEY });
 }
 
-/** How many entries clearing would delete. */
-export const useHistoryCount = (what: StoreHistory, days: number) =>
-  useQuery({
-    queryKey: [...KEY, "count", what, days],
-    queryFn: () => get<{ entries: number }>(`${BASE}/history?what=${what}&older_than_days=${days}`),
-    retry: false,
-    staleTime: 0,
+/** How many entries clearing would delete, for each of `kinds`. */
+export const useHistoryCounts = (kinds: StoreHistory[], days: number) =>
+  useQueries({
+    queries: kinds.map((what) => ({
+      queryKey: [...KEY, "count", what, days],
+      queryFn: () => get<{ entries: number }>(`${BASE}/history?what=${what}&older_than_days=${days}`),
+      retry: false,
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    })),
   });
 
 export const useClearHistory = () =>

@@ -102,6 +102,8 @@ pub struct ConsoleCapabilities {
     pub plugins: bool,
     /// `view` on the platform: server Settings.
     pub platform_settings: bool,
+    /// A `platform_admin` binding on the platform: Settings, Data store.
+    pub data_store: bool,
 }
 
 /// Computes [`ConsoleCapabilities`] from ports.
@@ -440,6 +442,8 @@ impl ConsoleAccess<'_> {
             analytics_query: at(10),
             plugins: at(8),
             platform_settings: at(8),
+            // The data store endpoints check for this binding too.
+            data_store: bindings.iter().any(|b| b.role == Role::PlatformAdmin && b.scope == EntityRef::platform()),
         })
     }
 }

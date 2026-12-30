@@ -2500,6 +2500,6 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 ## D-358 Administrators see the main data store and clear finished history
 
 **Status.** In force.
-**Decision.** **Settings → Data store** shows the engine, its size and the tables by area. Clearing takes a kind of history and an age, never a table or SQL. It keeps what is still referred to: last jobs, the job behind a privileged approval, the current release's deployment, alarms with unsent messages. The audit log, the terminal command log and configuration have no clear action in any API. A running Forge compacts at most 200 MiB; `forge-server db compact` does the rest offline.
+**Decision.** **Settings → Data store** shows the engine, its size and the tables by area. Clearing takes a kind of history and an age, never a table or SQL. It keeps what is still referred to: last jobs, the job behind a privileged approval, the current release's deployment, alarms with unsent messages. The audit log, the terminal command log and configuration have no clear action in any API. All of it, reading included, takes the platform administrator role itself; an access profile cannot grant it. A running Forge compacts at most 200 MiB; `forge-server db compact` does the rest offline.
 **Why.** Jobs, deployments and alarms were kept for ever. Reconciling runs as the principal of a resource's last job, so deleting by age alone would stop it.
 **Notes.** `VACUUM` took 1.7 s for 100 MB and 12 s for 500 MB; writers give up after 5 s.

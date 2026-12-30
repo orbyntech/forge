@@ -9,8 +9,8 @@
 //! * `POST /api/v1/server/datastore/compact`: gives free room inside a
 //!   SQLite file back to the disk.
 //!
-//! Reading needs `view` on the platform, the writes what every server
-//! setting needs.
+//! All of it is for platform administrators only: an access profile cannot
+//! grant it. The writes also need an MFA-verified session.
 
 use axum::Json;
 use axum::extract::{Query, State};
@@ -20,7 +20,7 @@ use forge_datastore::{AUDIT_CLEAR, AUDIT_COMPACT, Cleared, Compacted, DataStoreE
 use serde::{Deserialize, Serialize};
 
 use crate::api::areas::AdminState;
-use crate::api::server_settings::guard;
+use crate::api::server_settings::{admin_guard, is_platform_admin};
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
@@ -34,6 +34,21 @@ impl From<DataStoreError> for ApiError {
             DataStoreError::Store(d) => d.into(),
         }
     }
+}
+
+/// The refusal for anybody but a platform administrator.
+const ADMINS_ONLY: &str = "the data store is for platform administrators";
+
+/// What reading needs: `view` on the platform, which also holds an API key
+/// to its scope, and the platform administrator role.
+async fn read_guard(state: &AdminState, caller: &Caller) -> ApiResult<()> {
+    caller.authorize(Action::View, EntityRef::platform()).await?;
+
+    if !is_platform_admin(state, caller).await? {
+        return Err(ApiError::forbidden(ADMINS_ONLY));
+    }
+
+    Ok(())
 }
 
 /// Which history, and from which age on.
@@ -55,7 +70,7 @@ pub struct HistoryCount {
 
 /// `GET /api/v1/server/datastore`
 pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<DataStoreView>> {
-    caller.authorize(Action::View, EntityRef::platform()).await?;
+    read_guard(&state, &caller).await?;
 
     Ok(Json(state.datastore.view().await?))
 }
@@ -66,7 +81,7 @@ pub async fn history(
     caller: Caller,
     Query(q): Query<HistoryRequest>,
 ) -> ApiResult<Json<HistoryCount>> {
-    caller.authorize(Action::View, EntityRef::platform()).await?;
+    read_guard(&state, &caller).await?;
 
     Ok(Json(HistoryCount { entries: state.datastore.count(q.what, q.older_than_days).await? }))
 }
@@ -92,7 +107,7 @@ pub async fn clear(
     caller: Caller,
     Json(req): Json<HistoryRequest>,
 ) -> ApiResult<Json<Cleared>> {
-    guard(&caller, AUDIT_CLEAR).await?;
+    admin_guard(&state, &caller, AUDIT_CLEAR, ADMINS_ONLY).await?;
 
     // In a task of its own: a client that goes away must not leave deleted
     // history without its audit record.
@@ -108,7 +123,7 @@ pub async fn clear(
 
 /// `POST /api/v1/server/datastore/compact`
 pub async fn compact(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<Compacted>> {
-    guard(&caller, AUDIT_COMPACT).await?;
+    admin_guard(&state, &caller, AUDIT_COMPACT, ADMINS_ONLY).await?;
 
     let work = tokio::spawn(async move {
         let done = state.datastore.compact().await;

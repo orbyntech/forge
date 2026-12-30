@@ -50,6 +50,8 @@ export interface ConsoleCapabilities {
   analytics_query: boolean;
   plugins: boolean;
   platform_settings: boolean;
+  /** The main data store: platform administrators only. */
+  data_store: boolean;
 }
 
 export type Capability = keyof ConsoleCapabilities;
@@ -83,6 +85,7 @@ const FIELDS: Capability[] = [
   "analytics_query",
   "plugins",
   "platform_settings",
+  "data_store",
 ];
 
 /** Nothing allowed: the state before the answer arrives. */
@@ -115,6 +118,7 @@ export const NONE = (): ConsoleCapabilities => ({
   analytics_query: false,
   plugins: false,
   platform_settings: false,
+  data_store: false,
 });
 
 /** Query keys. Under `["me"]`, so signing in, stepping up or a profile change refreshes them too. */

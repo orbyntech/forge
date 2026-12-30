@@ -1,183 +1,92 @@
-import { Database, HardDrive, Loader2, PackageOpen, RefreshCw, Rows3 } from "lucide-react";
+import { ChevronRight, Lock } from "lucide-react";
 import { useState } from "react";
 
-import { type DataStoreView, type StoreAreaView, type StoreHistory, useCompactDataStore, useRefreshDataStore } from "../../api/datastore";
-import { errorText, useToast } from "../../app/toast";
-import { ago, bytes, Confirm, IconButton, Meter } from "../ui";
-import { type Column, DataTable } from "../ui/datatable";
-import { Kpi } from "../ui/forge";
-import { AREAS, keptText } from "./areas";
-import { ClearHistoryDialog } from "./ClearHistoryDialog";
+import type { DataStoreView, StoreAreaView } from "../../api/datastore";
+import { bytes } from "../ui";
+import { colorOf, inOrder, isClearable, LABEL } from "./areas";
+import { CleanUp } from "./CleanUp";
+import { StorageBar } from "./StorageBar";
 
-const MIB = 1024 * 1024;
+const KEPT: Partial<Record<StoreAreaView["area"], string>> = {
+  audit_log: "The signed record of every change",
+  configuration: "Accounts, nodes, services, sites, secrets and settings",
+};
 
-interface TableRow {
-  name: string;
-  area: string;
-  rows: number;
-  bytes: number;
-}
-
-function SizeCell({ size, total, of }: { size: number; total: number; of: string }) {
+/** What Forge never offers to clear. */
+function AlwaysKept({ areas }: { areas: StoreAreaView[] }) {
   return (
-    <span className="flex items-center gap-2 font-mono text-2xs whitespace-nowrap tabular-nums">
-      <span className="min-w-14">{bytes(size)}</span>
-      <Meter value={total ? (size / total) * 100 : 0} className="hidden h-1 w-16 lg:block" role="img" aria-label={`${of}: share of the data`} />
-    </span>
-  );
-}
-
-const Count = ({ n, about }: { n: number; about: boolean }) => (
-  <span className="font-mono text-2xs tabular-nums">
-    {about && n > 0 ? "≈ " : ""}
-    {n.toLocaleString()}
-  </span>
-);
-
-/** Asks before the free room inside the file goes back to the disk. */
-function Compact({ view }: { view: DataStoreView }) {
-  const [open, setOpen] = useState(false);
-  const compact = useCompactDataStore();
-  const toast = useToast();
-  const free = view.free_bytes ?? 0;
-  const why = !view.can_compact
-    ? "Too large to compact while Forge runs: stop Forge and run `forge-server db compact`"
-    : free < MIB
-      ? "Less than 1 MiB is free inside the file"
-      : undefined;
-  return (
-    <>
-      <button type="button" className="btn sm" disabled={!!why} title={why} onClick={() => setOpen(true)}>
-        <PackageOpen className="i" />
-        Compact…
-      </button>
-      <Confirm
-        open={open}
-        onOpenChange={(o) => !compact.isPending && setOpen(o)}
-        title="Compact the database?"
-        body={`About ${bytes(free)} goes back to the disk. Forge writes the file anew, which takes a few seconds; changes wait until it is done. The disk needs room for two more copies of the data meanwhile.`}
-        confirmLabel="Compact"
-        confirmVariant="primary"
-        busy={compact.isPending}
-        onConfirm={() =>
-          compact.mutate(undefined, {
-            onSuccess: (r) => {
-              toast(`Compacted from ${bytes(r.before_bytes)} to ${bytes(r.after_bytes)}`);
-              setOpen(false);
-            },
-            onError: (e) => toast(errorText(e), "error"),
-          })
-        }
-      />
-    </>
-  );
-}
-
-/** The engine, its size, and what the tables hold; `canEdit` adds clearing and compacting. */
-export function DataStorePanel({ view, canEdit, refreshing }: { view: DataStoreView; canEdit: boolean; refreshing: boolean }) {
-  const [clearing, setClearing] = useState<StoreAreaView | null>(null);
-  const refresh = useRefreshDataStore();
-  const sqlite = view.engine === "sqlite";
-  const rows = view.areas.reduce((n, a) => n + a.rows, 0);
-  const total = view.areas.reduce((n, a) => n + a.bytes, 0);
-  const tables = view.areas.flatMap((a) => a.tables.map((t): TableRow => ({ ...t, area: AREAS[a.area].label })));
-
-  const areaColumns: Column<StoreAreaView>[] = [
-    {
-      id: "data",
-      header: "Data",
-      sort: (a) => AREAS[a.area].label,
-      cell: (a) => (
-        <span className="flex min-w-0 flex-col">
-          <span className="font-medium">{AREAS[a.area].label}</span>
-          <span className="text-2xs text-muted">{AREAS[a.area].about}</span>
-        </span>
-      ),
-    },
-    { id: "rows", header: "Rows", right: true, desc: true, sort: (a) => a.rows, cell: (a) => <Count n={a.rows} about={view.rows_estimated} /> },
-    { id: "size", header: "Size", right: true, desc: true, sort: (a) => a.bytes, cell: (a) => <SizeCell size={a.bytes} total={total} of={AREAS[a.area].label} /> },
-    {
-      id: "kept",
-      header: "Kept",
-      cell: (a) => (
-        <span className="whitespace-nowrap text-muted" title={a.keep_days === null ? undefined : "Forge deletes older entries by itself"}>
-          {keptText(a)}
-        </span>
-      ),
-    },
-    {
-      id: "actions",
-      header: "",
-      label: "Clear",
-      right: true,
-      cell: (a) =>
-        canEdit && a.clear_min_days !== null ? (
-          <button type="button" className="btn sm" onClick={() => setClearing(a)} disabled={a.rows === 0}>
-            Clear…
-          </button>
-        ) : null,
-    },
-  ];
-
-  const tableColumns: Column<TableRow>[] = [
-    { id: "table", header: "Table", sort: (t) => t.name, cell: (t) => <span className="font-mono text-2xs">{t.name}</span> },
-    { id: "area", header: "Data", sort: (t) => t.area, cell: (t) => <span className="text-muted">{t.area}</span> },
-    { id: "rows", header: "Rows", right: true, desc: true, sort: (t) => t.rows, cell: (t) => <Count n={t.rows} about={view.rows_estimated} /> },
-    { id: "size", header: "Size", right: true, desc: true, sort: (t) => t.bytes, cell: (t) => <SizeCell size={t.bytes} total={total} of={t.name} /> },
-  ];
-
-  return (
-    <>
-      <div className="grid g4 mb">
-        <Kpi label="Engine" value={sqlite ? "SQLite" : "PostgreSQL"} sub={`version ${view.version}`} icon={<Database className="i" />} />
-        <Kpi
-          label="Size"
-          value={bytes(view.size_bytes)}
-          sub={view.wal_bytes === null ? "the whole database" : `and ${bytes(view.wal_bytes)} write-ahead log`}
-          icon={<HardDrive className="i" />}
-        />
-        <Kpi label="Rows" value={`${view.rows_estimated ? "≈ " : ""}${rows.toLocaleString()}`} sub={`in ${tables.length} tables`} icon={<Rows3 className="i" />} />
-        {view.free_bytes !== null ? (
-          <Kpi label="Free room" value={bytes(view.free_bytes)} sub="in the file; new data fills it first" icon={<PackageOpen className="i" />} />
-        ) : (
-          <Kpi label="Free room" value="Automatic" sub="PostgreSQL reuses it by itself" icon={<PackageOpen className="i" />} />
-        )}
-      </div>
-      <div className="space-y-4">
-        <DataTable
-          title="What it holds"
-          sub={`Read ${ago(view.read_at)}. Logs and metrics are in the analytics store, not here.`}
-          aside={
-            <span className="flex items-center gap-2">
-              {canEdit && sqlite && <Compact view={view} />}
-              <IconButton label="Read the figures again" onClick={refresh} disabled={refreshing}>
-                {refreshing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-              </IconButton>
+    <section className="card p-5" aria-label="Not cleared here">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Lock className="size-4 text-muted" />
+        Not cleared here
+      </h2>
+      <ul className="mt-3 space-y-3">
+        {areas.map((a) => (
+          <li key={a.area} className="flex items-start gap-2.5">
+            <span aria-hidden className="mt-1 size-2.5 shrink-0 rounded-[3px]" style={{ background: colorOf(a.area) }} />
+            <span className="min-w-0 grow">
+              <span className="block font-medium">{LABEL[a.area]}</span>
+              <span className="block text-xs text-muted">{a.keep_days === null ? KEPT[a.area] : `Kept as evidence for ${a.keep_days} days`}</span>
             </span>
-          }
-          rows={view.areas}
-          rowKey={(a) => a.area}
-          columns={areaColumns}
-          noun="kinds of data"
-          storageKey="datastore-areas"
-        />
-        <DataTable
-          title="Tables"
-          sub="Sizes include the indexes."
-          rows={tables}
-          rowKey={(t) => t.name}
-          columns={tableColumns}
-          text={(t) => `${t.name} ${t.area}`}
-          placeholder="Search tables…"
-          facets={[{ label: "Data", get: (t) => t.area }]}
-          noun="tables"
-          dense
-          storageKey="datastore-tables"
-        />
-      </div>
-      {clearing && clearing.clear_min_days !== null && (
-        <ClearHistoryDialog what={clearing.area as StoreHistory} minDays={clearing.clear_min_days} sqlite={sqlite} onClose={() => setClearing(null)} />
+            <span className="shrink-0 tabular-nums">{bytes(a.bytes)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Every table with its rows and size, closed until somebody wants to know. */
+function Tables({ view }: { view: DataStoreView }) {
+  const [open, setOpen] = useState(false);
+  const tables = view.areas.flatMap((a) => a.tables.map((t) => ({ ...t, area: a.area }))).sort((a, b) => b.bytes - a.bytes);
+  return (
+    <section className="card overflow-hidden">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-5 py-3 text-left font-medium hover:bg-panel-2">
+        <ChevronRight className={`size-4 text-muted transition ${open ? "rotate-90" : ""}`} />
+        {tables.length} tables
+      </button>
+      {open && (
+        <div className="max-h-[420px] overflow-auto border-t border-line">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-panel-2 text-left text-muted">
+              <tr>
+                <th className="px-5 py-1.5 font-medium">Table</th>
+                <th className="hidden px-3 py-1.5 font-medium sm:table-cell">Data</th>
+                <th className="px-3 py-1.5 text-right font-medium">Rows</th>
+                <th className="px-5 py-1.5 text-right font-medium">Size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tables.map((t) => (
+                <tr key={t.name} className="border-t border-line">
+                  <td className="px-5 py-1.5 font-mono break-all">{t.name}</td>
+                  <td className="hidden px-3 py-1.5 text-muted sm:table-cell">{LABEL[t.area]}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">
+                    {view.rows_estimated && t.rows > 0 ? "≈ " : ""}
+                    {t.rows.toLocaleString("en-US")}
+                  </td>
+                  <td className="px-5 py-1.5 text-right whitespace-nowrap tabular-nums">{bytes(t.bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </>
+    </section>
+  );
+}
+
+/** What fills the database, and clearing old history from it. */
+export function DataStorePanel({ view, refreshing }: { view: DataStoreView; refreshing: boolean }) {
+  return (
+    <div className="ds space-y-4">
+      <StorageBar view={view} refreshing={refreshing} />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <CleanUp view={view} />
+        <AlwaysKept areas={inOrder(view).filter((a) => !isClearable(a))} />
+      </div>
+      <Tables view={view} />
+    </div>
   );
 }

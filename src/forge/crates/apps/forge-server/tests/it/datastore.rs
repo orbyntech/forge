@@ -75,11 +75,32 @@ async fn old_history_is_cleared_with_mfa_and_audited() {
 }
 
 #[tokio::test]
-async fn workspace_roles_do_not_see_the_data_store() {
+async fn only_platform_admins_reach_the_data_store() {
     let h = start().await;
     let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
-    let op = user_with_role(&h, &admin, "op@example.com", "operator", &format!("workspace:{}", h.default_org)).await;
+    let ws = format!("workspace:{}", h.default_org);
 
-    assert_eq!(op.get(PATH).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(op.get(&format!("{PATH}/history?what=jobs&older_than_days=30")).await.0, StatusCode::FORBIDDEN);
+    // The platform auditor reads the server settings, but not this.
+    for (email, role, scope) in [
+        ("op@example.com", "operator", ws.as_str()),
+        ("wsa@example.com", "workspace_admin", &ws),
+        ("aud@example.com", "auditor", "platform:root"),
+    ] {
+        let mut c = user_with_role(&h, &admin, email, role, scope).await;
+        assert_eq!(c.get("/api/v1/me/capabilities").await.1["data_store"], false, "{role}");
+        step_up(&mut c).await;
+
+        for path in [PATH.to_owned(), format!("{PATH}/history?what=jobs&older_than_days=30")] {
+            assert_eq!(c.get(&path).await.0, StatusCode::FORBIDDEN, "{role} {path}");
+        }
+
+        for (path, body) in [("clear", json!({ "what": "jobs", "older_than_days": 30 })), ("compact", json!({}))] {
+            assert_eq!(c.post(&format!("{PATH}/{path}"), body).await.0, StatusCode::FORBIDDEN, "{role} {path}");
+        }
+
+        let settings = c.get("/api/v1/server/settings").await.0;
+        assert_eq!(settings == StatusCode::OK, role == "auditor", "{role}");
+    }
+
+    assert_eq!(admin.get("/api/v1/me/capabilities").await.1["data_store"], true);
 }

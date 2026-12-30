@@ -1641,3 +1641,7 @@ select.input[data-enh] { position: absolute !important; opacity: 0; pointer-even
   .ov-nodes > a > [data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--color-faint); }
 }
 @media (prefers-reduced-motion: reduce) { .s-busy > i { animation: none; } }
+
+/* ---- main data store: one colour per kind of data. The first six can be cleared, the greys cannot. */
+.ds { --ds-1: #257de0; --ds-2: #f47230; --ds-3: #00b894; --ds-4: #f2a600; --ds-5: #ee7fac; --ds-6: #008a17; --ds-7: #7d8da3; --ds-8: #a3b0c1; --ds-9: #c3cdd9; --ds-free: repeating-linear-gradient(135deg, var(--color-panel-2) 0 5px, var(--color-line) 5px 6px); }
+:root[data-theme="dark"] .ds { --ds-1: #338ced; --ds-2: #e76624; --ds-3: #00a888; --ds-4: #d28e05; --ds-5: #e24d8b; --ds-6: #0aac23; --ds-7: #7b7b85; --ds-8: #5c5c65; --ds-9: #46464d; }
