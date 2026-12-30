@@ -14,6 +14,7 @@ pub mod allowed_hosts;
 pub mod analytics;
 pub mod analytics_sql;
 pub mod audit_actions;
+mod automatic_jobs;
 pub mod backoff;
 pub mod catalog;
 pub mod client_address;

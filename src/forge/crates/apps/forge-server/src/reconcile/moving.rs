@@ -23,13 +23,16 @@ pub fn movable(spec: &Value, runtime: &str) -> bool {
 }
 
 /// The service's node failure policy: its own `on_node_failure`, else move
-/// when movable and alert otherwise. A systemd service is never moved.
+/// when movable and alert otherwise. A systemd service is never moved, nor is
+/// an adopted one: Forge did not deploy it.
 #[must_use]
 pub fn policy(app: &Service) -> NodeFailurePolicy {
     let chosen = app.spec.get("on_node_failure").and_then(|v| serde_json::from_value(v.clone()).ok());
 
     match chosen {
-        _ if app.runtime != forge_core::model::Runtime::Container => NodeFailurePolicy::Alert,
+        _ if app.runtime != forge_core::model::Runtime::Container || app.adopted_from.is_some() => {
+            NodeFailurePolicy::Alert
+        }
         Some(p) => p,
         None if movable(&app.spec, app.runtime.as_str()) => NodeFailurePolicy::Move,
         None => NodeFailurePolicy::Alert,
@@ -61,7 +64,57 @@ pub fn pick_target(
         .map(|s| s.id)
 }
 
+/// Whose services a node runs, for [`may_replace`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hosts {
+    Nothing,
+    /// Only environments that are not protected.
+    Open,
+    /// Something of a protected environment.
+    Protected,
+}
+
+/// Whether a service may leave a node of kind `old` for one of kind `new`: a
+/// staging service must not land next to production by itself, nor the other
+/// way round (D-353).
+#[must_use]
+pub fn may_replace(old: Hosts, new: Hosts) -> bool {
+    new == Hosts::Nothing || (old == Hosts::Protected) == (new == Hosts::Protected)
+}
+
 impl ServiceReconciler {
+    async fn hosts(&self, node: ServerId) -> DomainResult<Hosts> {
+        let on = self.environments.environments_on(node).await?;
+
+        Ok(match on.iter().any(|e| e.protected) {
+            true => Hosts::Protected,
+            false if on.is_empty() => Hosts::Nothing,
+            false => Hosts::Open,
+        })
+    }
+
+    /// The best node [`pick_target`] finds that [`may_replace`] the old one.
+    async fn target(
+        &self,
+        fleet: &Fleet,
+        siblings: &[&ServiceInstance],
+        node: &Server,
+    ) -> DomainResult<Option<ServerId>> {
+        let servers: Vec<Server> = fleet.servers.values().cloned().collect();
+        let mut ruled_out: HashSet<ServerId> = siblings.iter().map(|s| s.server_id).collect();
+        let old = self.hosts(node.id).await?;
+
+        while let Some(found) = pick_target(node, &servers, &ruled_out, &fleet.load) {
+            if may_replace(old, self.hosts(found).await?) {
+                return Ok(Some(found));
+            }
+
+            ruled_out.insert(found);
+        }
+
+        Ok(None)
+    }
+
     /// Deploys the service on another node, then marks the old instance
     /// stranded. Not atomic: the new placement and its job come first, so a
     /// crash in between leaves a pending placement (shown, deployable by
@@ -75,10 +128,7 @@ impl ServiceReconciler {
         i: &ServiceInstance,
         node: &Server,
     ) -> DomainResult<()> {
-        let servers: Vec<Server> = fleet.servers.values().cloned().collect();
-        let hosting: HashSet<ServerId> = siblings.iter().map(|s| s.server_id).collect();
-
-        let Some(target) = pick_target(node, &servers, &hosting, &fleet.load) else {
+        let Some(target) = self.target(fleet, siblings, node).await? else {
             return self.strand_only(app, i, node, Some("no other eligible node")).await;
         };
 
@@ -92,6 +142,7 @@ impl ServiceReconciler {
             role: i.role,
             status: forge_core::model::InstanceStatus::Pending,
             state: None,
+            observed_at: None,
             last_job_id: None,
             last_error: None,
             updated_at: now,
@@ -103,18 +154,21 @@ impl ServiceReconciler {
 
         let submitted = self
             .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: target,
-                action: "deploy",
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &mounts,
-                principal: principal.clone(),
-                context,
-                idempotency_key: Some(format!("reconcile:{}:{}:move:{target}", app.id, i.server_id)),
-                pinned_digest: None,
-            }))
+            .submit(
+                app_action_job(AppActionRequest {
+                    app,
+                    server: target,
+                    action: "deploy",
+                    tail: 0,
+                    cursor: "",
+                    privileged_mounts: &mounts,
+                    principal: principal.clone(),
+                    context,
+                    idempotency_key: Some(format!("reconcile:{}:{}:move:{target}", app.id, i.server_id)),
+                    pinned_digest: None,
+                })
+                .automatic(),
+            )
             .await;
 
         let job = match submitted {
@@ -188,6 +242,10 @@ mod tests {
         app.spec["on_node_failure"] = json!("move");
         assert_eq!(policy(&app), NodeFailurePolicy::Move, "an explicit choice wins");
 
+        app.adopted_from = Some("old-web".into());
+        assert_eq!(policy(&app), NodeFailurePolicy::Alert, "not Forge's container yet");
+        app.adopted_from = None;
+
         app.runtime = forge_core::model::Runtime::Systemd.into();
         assert_eq!(policy(&app), NodeFailurePolicy::Alert);
     }
@@ -215,5 +273,21 @@ mod tests {
         assert_eq!(pick_target(&old, &all, &HashSet::new(), &load), Some(idle.id));
         assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id]), &load), Some(busy.id));
         assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id, busy.id]), &load), None);
+    }
+
+    #[test]
+    fn a_service_stays_among_nodes_of_its_kind() {
+        use Hosts::{Nothing, Open, Protected};
+
+        for (old, new, may) in [
+            (Open, Open, true),
+            (Open, Nothing, true),
+            (Open, Protected, false),
+            (Protected, Protected, true),
+            (Protected, Nothing, true),
+            (Protected, Open, false),
+        ] {
+            assert_eq!(may_replace(old, new), may, "{old:?} to {new:?}");
+        }
     }
 }

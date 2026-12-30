@@ -16,6 +16,7 @@ fn installation(server: ServerId) -> Installation {
         params: BTreeMap::new(),
         status: InstallationStatus::Installed,
         state: None,
+        observed_at: None,
         env: BTreeMap::new(),
         last_job_id: None,
         last_error: None,

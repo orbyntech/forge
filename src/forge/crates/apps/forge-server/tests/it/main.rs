@@ -109,6 +109,7 @@ mod service_spec;
 mod sftp;
 mod silences;
 mod stack_apply;
+mod stack_deploys;
 mod stack_versions;
 mod stacks;
 mod swarm;

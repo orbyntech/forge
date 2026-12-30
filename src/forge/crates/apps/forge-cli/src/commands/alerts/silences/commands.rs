@@ -41,8 +41,8 @@ pub struct ScopeFlags {
     /// Alarms on this environment's services and nodes (environment id).
     #[arg(long, value_name = "ENVIRONMENT")]
     pub environment: Option<String>,
-    /// Alarms on this node and the services on it (id, host name or
-    /// name); repeat for up to 100.
+    /// Alarms on this node itself and its packages, not on the services that
+    /// run there (id, host name or name); repeat for up to 100.
     #[arg(long = "node", value_name = "NODE")]
     pub nodes: Vec<String>,
     /// Alarms on this service (id); repeat for up to 100.

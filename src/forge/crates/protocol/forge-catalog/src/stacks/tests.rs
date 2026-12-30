@@ -770,3 +770,20 @@ fn labels_that_mark_forge_containers_are_reserved() {
         assert!(blocked(&svc(json!({ "labels": labels }))).is_empty(), "{labels}");
     }
 }
+
+#[test]
+fn a_task_is_told_from_a_service_that_ended() {
+    let tree = json!({ "services": {
+        "web": { "depends_on": {
+            "migrate": { "condition": "service_completed_successfully" }, "db": { "condition": "service_started" },
+        } },
+        "migrate": {},
+        "db": {},
+        "seed": { "restart": "no" },
+        "sync": { "restart": "on-failure:3" },
+        "old": { "depends_on": ["db"], "restart": "always" },
+    }});
+    let tasks: Vec<&str> =
+        ["web", "migrate", "db", "seed", "sync", "old"].into_iter().filter(|s| is_one_off(&tree, s)).collect();
+    assert_eq!(tasks, ["migrate", "seed", "sync"]);
+}

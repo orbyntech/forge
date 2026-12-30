@@ -14,6 +14,8 @@
 //!   deployed on another eligible node first; a service with local data is
 //!   only marked, which raises the `service-stranded` alert. When the node
 //!   returns, a moved instance is removed and an unmoved one recovers.
+//! * An adopted service is only marked, and never started, deployed or moved
+//!   before its first deploy (D-180, D-353).
 //!
 //! Every action is an `app.action` job submitted as the principal of the
 //! instance's last job (the person who last deployed or ran it), so the job
@@ -34,6 +36,7 @@ use forge_core::files::FileRepository;
 use forge_core::model::{
     AgentStatus, AuditEvent, AuditOutcome, InstanceDesired, NodeFailurePolicy, Server, Service, ServiceInstance,
 };
+use forge_core::node_environments::NodeEnvironments;
 use forge_core::ports::{
     AuditRecorder, JobRepository, ServerRepository, ServiceRepository, SettingsRepository, StatusSwap, UserRepository,
 };
@@ -45,7 +48,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use self::acting::Acting;
-pub use self::moving::{movable, pick_target, policy};
+pub use self::moving::{Hosts, may_replace, movable, pick_target, policy};
 pub use self::observing::{AppStateRow, Observed, adopted_row, observe, observe_adopted};
 pub use self::restarts::{Restarts, restarts};
 use crate::service_jobs::{AppActionRequest, app_action_job};
@@ -222,6 +225,8 @@ pub struct ServiceReconciler {
     /// Approved file roots per node: which volumes need `stack.privileged`.
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
+    /// Which nodes run something of a protected environment.
+    pub environments: Arc<dyn NodeEnvironments>,
     pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -245,6 +250,7 @@ impl ServiceReconciler {
             mfa_policy: ports.mfa_policy,
             files: ports.files,
             facts: ports.facts,
+            environments: ports.environments,
             audit: ports.audit,
             clock: ports.clock,
             jobs: ports.jobs,
@@ -291,9 +297,7 @@ impl ServiceReconciler {
 
         for app in self.services.get_services(&ids).await? {
             // A service removed from its services file is only taken off.
-            // An adopted service is left alone until its first deploy (D-180).
             if swarm_managed(&app)
-                || app.adopted_from.is_some()
                 || app.source == crate::service_files::REMOVING_SOURCE
                 || self.deploys.active_deployment(app.id).await?.is_some()
             {
@@ -410,23 +414,26 @@ impl ServiceReconciler {
         let Some(Acting { principal, context, mounts, .. }) = acting else { return Ok(()) };
         let job = self
             .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: i.server_id,
-                action,
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &mounts,
-                principal: principal.clone(),
-                context,
-                pinned_digest: None,
-                idempotency_key: Some(format!(
-                    "reconcile:{}:{}:{action}:{}",
-                    app.id,
-                    i.server_id,
-                    now.0 / RETRY_GAP_MS
-                )),
-            }))
+            .submit(
+                app_action_job(AppActionRequest {
+                    app,
+                    server: i.server_id,
+                    action,
+                    tail: 0,
+                    cursor: "",
+                    privileged_mounts: &mounts,
+                    principal: principal.clone(),
+                    context,
+                    pinned_digest: None,
+                    idempotency_key: Some(format!(
+                        "reconcile:{}:{}:{action}:{}",
+                        app.id,
+                        i.server_id,
+                        now.0 / RETRY_GAP_MS
+                    )),
+                })
+                .automatic(),
+            )
             .await?;
 
         {
@@ -510,18 +517,26 @@ impl ServiceReconciler {
         let now = self.clock.now();
         let job = self
             .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: i.server_id,
-                action: "remove",
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &[],
-                principal: principal.clone(),
-                context,
-                idempotency_key: Some(format!("reconcile:{}:{}:remove:{}", app.id, i.server_id, now.0 / RETRY_GAP_MS)),
-                pinned_digest: None,
-            }))
+            .submit(
+                app_action_job(AppActionRequest {
+                    app,
+                    server: i.server_id,
+                    action: "remove",
+                    tail: 0,
+                    cursor: "",
+                    privileged_mounts: &[],
+                    principal: principal.clone(),
+                    context,
+                    idempotency_key: Some(format!(
+                        "reconcile:{}:{}:remove:{}",
+                        app.id,
+                        i.server_id,
+                        now.0 / RETRY_GAP_MS
+                    )),
+                    pinned_digest: None,
+                })
+                .automatic(),
+            )
             .await?;
 
         let details = json!({
@@ -572,6 +587,8 @@ pub struct ReconcilerPorts {
     pub mfa_policy: MfaPolicy,
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
+    /// Which nodes run something of a protected environment.
+    pub environments: Arc<dyn NodeEnvironments>,
     pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -622,6 +639,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
+            observed_at: Some(Timestamp(0)),
             last_job_id: None,
             last_error: None,
             updated_at: Timestamp(0),

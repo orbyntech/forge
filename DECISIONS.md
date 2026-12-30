@@ -2461,3 +2461,10 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** Agents repeat their lists of containers, systemd units and package services every minute. `app.instance.state` and `package.state` count for 5 minutes after a report, then they are unknown. Compose services follow the same lists, and the default health check of adopted containers and compose services is derived from them on the server. A rule shows how many of its resources have current data; saving one with gaps warns and does not refuse.
 **Why.** Rules read the state of the last deploy as if it were current, so they stayed silent about services that were down. Deriving the check needs no redeploy and no new right for the helper.
 **Notes.** A finished one-off compose task is `completed`, not `exited`. Swarm services are not covered. Forge cannot report the failure of its own host.
+
+## D-353 Only a node's report makes a state fresh
+
+**Status.** In force. Extends D-177 and D-352, amends the move rule of D-177.
+**Decision.** The time a node last reported a state is stored apart from the time the record changed. What a failed stack deploy left running is registered. Adopted containers turn `stranded` with their node, but Forge never starts or moves them. A service leaves a lost node only for an empty node or one of the same kind, protected or not. `forge system apply` names the nodes of protected environments, and a script must choose with `--agents`.
+**Why.** Marking a service stranded made its old state look new, so alarms ended by themselves. A staging service could move to production, and one command changed production agents unasked.
+**Notes.** A silence on a node does not cover the services there: they can belong to an environment its author has no role on.

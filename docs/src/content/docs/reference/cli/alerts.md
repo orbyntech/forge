@@ -1672,9 +1672,9 @@ forge alerts silences create (--workspace-wide | --cluster <CLUSTER> | --environ
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--workspace-wide` | flag | off | one scope | Every alarm of the workspace. Needs `alert.manage` on the workspace | `--workspace-wide` |
-| `--cluster <CLUSTER>` | cluster id | — | one scope | Alarms on the cluster's nodes and the services on them | `--cluster <cluster-id>` |
+| `--cluster <CLUSTER>` | cluster id | — | one scope | Alarms on the cluster's nodes and on services of environments in the cluster | `--cluster <cluster-id>` |
 | `--environment <ENVIRONMENT>` | environment id | — | one scope | Alarms on the environment's services and nodes | `--environment <environment-id>` |
-| `--node <NODE>` | node id, host name or name; repeatable, up to 100 | — | one scope | Alarms on the node and the services on it | `--node web-01 --node web-02` |
+| `--node <NODE>` | node id, host name or name; repeatable, up to 100 | — | one scope | Alarms on the node and its packages. Services that run on it still notify: silence them with `--service` or `--environment` | `--node web-01 --node web-02` |
 | `--service <SERVICE>` | service id; repeatable, up to 100 | — | one scope | Alarms on the service | `--service <service-id>` |
 | `--duration <DURATION>` | duration, 1m–30d | — | one end | Length from the start | `--duration 2h` |
 | `--ends-at <TIME>` | time | — | one end | Exclusive end | `--ends-at 2026-12-02T02:00:00Z` |

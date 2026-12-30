@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use forge_catalog::stacks::is_one_off;
 use forge_core::model::{Service, ServiceRuntime};
 use forge_core::ports::{InstanceObservation, ServiceRepository, TenancyRepository};
 use forge_core::service_copies::{ServiceCopies, ServiceCopy};
@@ -163,7 +164,7 @@ pub async fn copies(
     // Only a service that ended without an error can be a finished task, so
     // the compose file is read only then.
     if out.iter().any(|(_, s)| s.state().0 == "exited" && s.state().1.unwrap_or(0) == 0)
-        && let Some(revision) = stacks.get_revision(stack.id, stack.deployed_revision).await?
+        && let Some(revision) = stacks.get_revision(stack.id, running_revision(stack)).await?
         && let Ok(tree) = crate::stacks::parse_compose(&revision.content)
     {
         for (name, seen) in &mut out {
@@ -172,6 +173,12 @@ pub async fn copies(
     }
 
     Ok(out.into_iter().map(|(_, s)| s).collect())
+}
+
+/// The revision whose containers run. After a first deploy that failed there
+/// is no deployed one, and its containers are of the latest.
+const fn running_revision(stack: &Stack) -> i64 {
+    if stack.deployed_revision > 0 { stack.deployed_revision } else { stack.revision }
 }
 
 fn copy(row: &Value) -> Option<ServiceCopy> {
@@ -187,23 +194,6 @@ fn copy(row: &Value) -> Option<ServiceCopy> {
         exit_code: row["exit_code"].as_i64().filter(|_| state != "running"),
         health: text("health"),
     })
-}
-
-/// Whether the compose service `name` is a task that ends: Compose is told
-/// not to start it again after a clean end, or another service waits for it
-/// to complete.
-fn is_one_off(tree: &Value, name: &str) -> bool {
-    let restart = tree["services"][name]["restart"].as_str();
-
-    if restart.is_some_and(|r| r == "no" || r.starts_with("on-failure")) {
-        return true;
-    }
-
-    tree["services"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .any(|(_, s)| s["depends_on"][name]["condition"].as_str() == Some("service_completed_successfully"))
 }
 
 #[cfg(test)]
@@ -245,15 +235,5 @@ mod tests {
         assert_eq!(m[0]["state"], "exited");
         assert!(m[0].get("status").is_none() && m[0].get("started_at").is_none(), "{m}");
         assert_eq!(m[1]["started_at"], 2_000);
-    }
-
-    #[test]
-    fn a_task_is_told_from_a_service_that_ended() {
-        let tree = crate::stacks::parse_compose(
-            "services:\n  web:\n    image: a\n    depends_on:\n      migrate: { condition: service_completed_successfully }\n      db: { condition: service_started }\n  migrate: { image: a }\n  db: { image: b }\n  seed: { image: c, restart: \"no\" }\n",
-        )
-        .unwrap();
-        let tasks: Vec<&str> = ["web", "migrate", "db", "seed"].into_iter().filter(|s| is_one_off(&tree, s)).collect();
-        assert_eq!(tasks, ["migrate", "seed"]);
     }
 }

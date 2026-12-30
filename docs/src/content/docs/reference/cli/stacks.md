@@ -375,7 +375,7 @@ forge stacks create [OPTIONS] --environment <ENVIRONMENT> --node <NODE> --compos
 | `<name>` | string: `a-z`, `0-9`, `-`, `_`, up to 63 characters | — | yes | Stack name, unique in the environment | `docs-demo` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | yes | Environment of the stack | `--environment lab` |
 | `--node <NODE>` | node id, hostname or display name | — | yes | Node the stack is created on. Services without placement run here | `--node web-01` |
-| `-f`, `--compose <COMPOSE>` | path, or `-` for stdin | — | yes | Compose file | `-f compose.yaml` |
+| `-f`, `--compose <COMPOSE>` | path, `@path`, or `-` for stdin | — | yes | Compose file | `-f compose.yaml` |
 | `--env-file <ENV_FILE>` | path | none | no | `.env` file for the stack | `--env-file .env` |
 | `--dir <DIR>` | absolute path without `..` | Forge's stack folder | no | Folder on the node for the compose project | `--dir /srv/app` |
 | `--note <NOTE>` | string | none | no | Note saved with revision 1. Ignored with `--dry-run` | `--note "first version"` |
@@ -487,7 +487,7 @@ forge stacks update [OPTIONS] <STACK>
 | --- | --- | --- | --- | --- | --- |
 | `<stack>` | stack id or name | — | yes | The stack | `docs-demo` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `-f`, `--compose <COMPOSE>` | path, or `-` for stdin | keep the current file | one of `-f` or `--env-file` | New compose file | `-f compose.yaml` |
+| `-f`, `--compose <COMPOSE>` | path, `@path`, or `-` for stdin | keep the current file | one of `-f` or `--env-file` | New compose file | `-f compose.yaml` |
 | `--env-file <ENV_FILE>` | path | keep the stored variables | one of `-f` or `--env-file` | New `.env` file. It replaces all stored variables | `--env-file .env` |
 | `--note <NOTE>` | string | none | no | Note saved with the new revision | `--note "$CI_COMMIT_SHA"` |
 

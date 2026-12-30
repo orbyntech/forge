@@ -219,6 +219,8 @@ impl PackageJob {
             _ => None,
         };
 
+        let at = self.clock.now();
+
         self.update(&p, ctx, |i| {
             if versions.is_some() {
                 i.versions = versions;
@@ -231,6 +233,7 @@ impl PackageJob {
             };
 
             i.state = state.clone();
+            i.observed_at = Some(at);
 
             if !env.is_empty() {
                 i.env = env;

@@ -9,6 +9,7 @@
 //! Steps: dispatch → await_result → record (status, services registered as
 //! services).
 
+mod failed;
 mod services;
 
 use std::collections::BTreeSet;
@@ -37,6 +38,8 @@ use crate::stacks::{Deps, node_part, ns_slug, open_env, parse_compose, plan, sta
 pub const KIND: &str = "stack.action";
 
 const COMMAND_TTL: Duration = Duration::from_secs(120);
+/// How long a node may take for a short operation.
+const READ_WAIT: Duration = Duration::from_secs(150);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Payload {
@@ -243,31 +246,6 @@ impl StackJob {
         self.stacks.put_node(&n).await.map_err(retry)
     }
 
-    /// A deploy the node rejected: Compose may have created some containers
-    /// (an image pull or a health check failed later), so the node keeps the
-    /// planned service names. Logs, start/stop, refresh and down then work on
-    /// what is there; the deployed revision and the services stay as they were.
-    async fn deploy_failed(&self, p: &Payload, ctx: &StepContext, error: &str) -> Result<(), StepError> {
-        self.set_status(p, ctx, Some(StackNodeStatus::Failed), Some(error.to_owned())).await?;
-        let planned: Vec<String> =
-            ctx.state_value("services").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-        let Some(mut n) = self.node(p).await? else { return Ok(()) };
-        let mut changed = false;
-
-        for s in planned {
-            if !n.services.contains(&s) {
-                n.services.push(s);
-                changed = true;
-            }
-        }
-
-        if changed {
-            self.stacks.put_node(&n).await.map_err(retry)?;
-        }
-
-        Ok(())
-    }
-
     /// The operation for the node, the services of its part and (for a
     /// deploy) the resolved images it runs.
     async fn build_op(&self, p: &Payload) -> Result<(StackOp, Vec<String>, Vec<String>), StepError> {
@@ -386,7 +364,19 @@ impl StackJob {
             ctx.set_state("images", json!(images));
         }
 
-        let op_json = serde_json::to_string(&op).map_err(fatal)?;
+        let operation = self.send(&p, ctx, &op)?;
+        ctx.set_state("operation_id", json!(operation));
+
+        if let Some(b) = busy(&p) {
+            self.set_status(&p, ctx, Some(b), None).await?;
+        }
+
+        Ok(())
+    }
+
+    /// Signs `op` and queues it for the node; returns its operation id.
+    fn send(&self, p: &Payload, ctx: &StepContext, op: &StackOp) -> Result<String, StepError> {
+        let op_json = serde_json::to_string(op).map_err(fatal)?;
         let (body, signed) = self.signer.issue(
             &p.server_id.to_string(),
             &ctx.job.principal.to_string(),
@@ -394,16 +384,9 @@ impl StackJob {
             self.clock.now(),
             COMMAND_TTL,
         );
-        self.hub
-            .enqueue(p.server_id, &body.operation_id, signed.into())
-            .map_err(|e| StepError::Retryable(e.to_string()))?;
-        ctx.set_state("operation_id", json!(body.operation_id));
+        self.hub.enqueue(p.server_id, &body.operation_id, signed.into()).map_err(retry)?;
 
-        if let Some(b) = busy(&p) {
-            self.set_status(&p, ctx, Some(b), None).await?;
-        }
-
-        Ok(())
+        Ok(body.operation_id)
     }
 
     async fn await_result(&self, ctx: &mut StepContext) -> Result<(), StepError> {
@@ -420,7 +403,7 @@ impl StackJob {
         let wait = match p.op {
             StackJobOp::Deploy | StackJobOp::Down => Duration::from_secs(35 * 60),
             StackJobOp::Service if p.action == StackServiceAction::Pull => Duration::from_secs(35 * 60),
-            _ => Duration::from_secs(150),
+            _ => READ_WAIT,
         };
 
         let result = self.hub.wait(&op, wait).await.ok_or_else(|| retry("the node did not report a result in time"))?;

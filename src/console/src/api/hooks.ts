@@ -1239,6 +1239,8 @@ export interface ForgeUpdateStatus {
   /** Release platform updates are downloaded for; older servers report only `target`, which was this. */
   asset_target: string;
   feed_url: string | null;
+  /** Nodes of protected environments whose agent a rollout changes too, by name; an older server names none. */
+  protected_nodes: string[];
   /** HTTP status when the request failed (403: no permission, 404: older server). */
   error_status: number | null;
   error: string | null;
@@ -1277,6 +1279,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     target: asStr(r.target),
     asset_target: asStr(r.asset_target) || asStr(r.target),
     feed_url: asOptStr(r.feed_url),
+    protected_nodes: Array.isArray(r.protected_nodes) ? r.protected_nodes.filter((n): n is string => typeof n === "string") : [],
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
     error: err ? errorText(err) : null,
   };

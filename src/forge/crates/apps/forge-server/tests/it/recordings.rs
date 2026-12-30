@@ -285,6 +285,7 @@ async fn a_protected_service_on_the_node_is_enough_for_rules_and_recordings() {
         role: InstanceRole::Active,
         status: InstanceStatus::Deployed,
         state: Some("running".into()),
+        observed_at: Some(Timestamp(1)),
         last_job_id: None,
         last_error: None,
         updated_at: Timestamp(1),

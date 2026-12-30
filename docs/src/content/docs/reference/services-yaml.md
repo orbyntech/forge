@@ -131,7 +131,7 @@ the service already runs on come before others.
 | --- | --- | --- | --- | --- |
 | `runtime` | `container` or `systemd` | `container` | `runtime: systemd` | A native service: needs `command`, no `image` |
 | `listen_port` | integer | — | `listen_port: 9000` | Native service port for the default health check |
-| `on_node_failure` | `move` or `alert` | by movability | `on_node_failure: alert` | What the reconciler does when the node is lost |
+| `on_node_failure` | `move` or `alert` | by movability | `on_node_failure: alert` | What the reconciler does when the node is lost. `move` picks an empty node or one of the same kind: nodes of protected environments and other nodes do not take over each other's services |
 | `mesh` | boolean | `true` | `mesh: false` | Join the cluster container network |
 | `console` | mapping | — | `console: { port: 9001, path: /, scheme: http }` | The service's web console, for **Open console** on the service page. See below |
 | `strategy`, `health`, `ingress`, `nodes`, `artifact` | — | — | — | Refused: use [`forge.deploy.yaml`](/docs/reference/deployment-yaml/) or the console |

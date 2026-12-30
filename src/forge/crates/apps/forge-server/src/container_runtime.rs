@@ -159,6 +159,7 @@ mod tests {
             params: std::collections::BTreeMap::new(),
             status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
+            observed_at: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,
             last_error: None,

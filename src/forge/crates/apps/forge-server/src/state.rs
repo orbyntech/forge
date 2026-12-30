@@ -666,6 +666,7 @@ impl Services {
             mfa_policy: mfa_policy.clone(),
             files: Arc::new(store.clone()),
             facts: Arc::new(store.clone()),
+            environments: Arc::new(store.clone()),
             audit: audit.clone(),
             clock: clock.clone(),
             jobs: jobs.clone(),
@@ -1121,6 +1122,7 @@ impl Services {
             agent_updates: Arc::new(forge_nodes::agent_updates::AgentUpdates {
                 overview: agent_updates,
                 servers: Arc::new(platform.store.clone()),
+                environments: Arc::new(platform.store.clone()),
                 settings: Arc::new(platform.store.clone()),
                 users: Arc::new(platform.store.clone()),
                 job_records: Arc::new(platform.store.clone()),

@@ -117,6 +117,12 @@ Forge runs one `stack.action` job per node and follows each job on the page.
 Select **Open stack** to go to the stack. Each service appears with its state
 and health, and is listed as a service of the environment.
 
+The deploy is done when every service runs and those with a health check are
+healthy. A one-off task, such as a database migration, only has to end without an
+error. If the deploy fails after some containers have started, the stack is
+`failed`, and the services that do run are listed with the error, so that alert
+rules see them.
+
 The deploy appears in the deployments feed with the source **Stack**: on
 **Overview** under **Recent deployments**, on the project's **Activity** tab
 and on the environment's **Deployments** tab. Select it to open **Deploy of

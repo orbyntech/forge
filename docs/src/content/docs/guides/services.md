@@ -856,7 +856,9 @@ port**, see [Configure health checks](/docs/guides/health-checks/).
 Forge's service reconciler checks every instance every 15 seconds and acts
 as the person who ran its last job (deploy, start or restart). It skips a
 service while a deployment of it runs. Each action is a job under
-**Observe → Jobs** and is audited as `system:reconciler`.
+**Observe → Jobs** and is audited as `system:reconciler`. The audit entries of the
+job itself name that person, because the job has their rights, and carry
+`automatic: true` in the details, because Forge started it.
 
 - **Exited container.** On an online node, an instance that should run
   (you did not stop it) and whose container exited is started again; a
@@ -873,12 +875,16 @@ service while a deployment of it runs. Each action is a job under
   `services.node_grace_secs` (default 300), or drained, its instances turn
   `stranded`. A container with no volumes, devices or env files is first
   deployed on another online, undrained Linux node of the same cluster that
-  does not run it yet, the one with the fewest services first. When the old
+  does not run it yet, the one with the fewest services first. Nodes that serve
+  a protected environment and nodes that do not never take over each other's
+  services; an empty node takes both. When the old
   node answers again, Forge removes the old instance. Anything else stays
   and raises the `service-stranded` alert; it counts as deployed again when
   its node is back and not drained. Set `on_node_failure` to `move` or
   `alert` in the service spec to choose (see
   [service spec fields](/docs/reference/cli/services/)).
+- **Adopted container.** Forge marks it `stranded` when its node is lost and
+  `deployed` when the node is back. It never starts, deploys or moves one.
 - **Drain.** On a node's page select **Drain** (or run
   `forge nodes drain <node-name>`; needs `node.drain`, **Operator** or
   higher). New placements skip the node and movable services leave it.

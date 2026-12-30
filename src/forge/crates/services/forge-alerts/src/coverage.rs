@@ -143,8 +143,8 @@ fn count(scope: &RuleScope, targets: Vec<Target>, samples: &[SeriesSample], now:
             resource: t.resource.clone(),
             name: t.name.clone(),
             server_id: s.server.or(t.server_id),
-            reason: if s.sample.value.is_none() { MissingReason::NoData } else { MissingReason::Stale },
-            last_at: s.sample.value.as_ref().map(|_| Timestamp(s.sample.at)),
+            reason: if s.sample.valid_until <= now.0 { MissingReason::Stale } else { MissingReason::NoData },
+            last_at: (s.sample.valid_until <= now.0).then_some(Timestamp(s.sample.at)),
         }));
 
         if series.is_empty() {
@@ -264,20 +264,23 @@ mod tests {
             sample("api", a, fresh, Some("running")),
             sample("api", b, NOW.0, Some("running")),
             sample("db", a, fresh, None),
+            // The node went offline: its last result was cleared then.
+            sample("shop", b, NOW.0, None),
         ];
-        let targets = ["web", "api", "db", "cron"].map(target).to_vec();
+        let targets = ["web", "api", "db", "shop", "cron"].map(target).to_vec();
         let c = count(&every(), targets, &samples, NOW);
-        assert_eq!((c.total, c.reporting), (4, 1));
+        assert_eq!((c.total, c.reporting), (5, 1));
         let why: Vec<_> = c.missing.iter().map(|m| (m.name.as_str(), m.server_id, m.reason, m.last_at)).collect();
         assert_eq!(
             why,
             [
                 ("API", Some(b), MissingReason::Stale, Some(Timestamp(5))),
                 ("DB", Some(a), MissingReason::NoData, None),
+                ("SHOP", Some(b), MissingReason::Stale, Some(Timestamp(5))),
                 ("CRON", None, MissingReason::NoData, None),
             ]
         );
-        assert!(c.warning.unwrap().starts_with("1 of 4 services report this now."));
+        assert!(c.warning.unwrap().starts_with("1 of 5 services report this now."));
     }
 
     #[test]

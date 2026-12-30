@@ -94,6 +94,10 @@ In the console: the service's **Health Checks** tab, **Add alert**, or
 | `service-stranded` | Service stranded | critical | `app.deploy.status` | state in `stranded` | immediate | trigger no longer holds, hold `0` |
 | `service-tag-watch-failing` | Watched tag cannot be checked | major | `app.tag_watch.failures` | `ge` `3` | immediate | trigger no longer holds, hold `0` |
 
+**Instance failed** waits 60 seconds. A container that Forge starts again within
+that time raises no alarm; see
+[services that end or are stopped](/docs/concepts/alerts/#services-that-end-or-are-stopped-on-purpose).
+
 `app.instance.state` counts a systemd service that is `inactive` or
 `not_found` as `failed` while Forge wants it running, for example after
 `systemctl stop` on the node. One you stopped from Forge stays `inactive`.
