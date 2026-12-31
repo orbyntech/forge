@@ -38,7 +38,7 @@ export function RegistriesTab() {
   const runTest = (r: Registry) => {
     setTesting(r.id);
     test.mutate(r.id, {
-      onSuccess: (t) => toast(t.ok ? `${r.host}: login succeeded` : `${r.host}: ${t.message || "login failed"}`, t.ok ? undefined : "error"),
+      onSuccess: (t) => toast(t.message || `${r.host}: ${t.ok ? "login succeeded" : "login failed"}`, t.ok ? undefined : "error"),
       onError: (e) => toast(e instanceof ApiError && e.status === 404 ? "This Forge server cannot test registries yet. Update Forge." : errorText(e), "error"),
       onSettled: () => setTesting(null),
     });

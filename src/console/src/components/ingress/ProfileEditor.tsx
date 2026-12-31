@@ -9,6 +9,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Badge, Button, Confirm, Input, Select, UnsavedBar } from "../ui";
 import { type ClusterProfile, defaultNginx, type IngressMode, type IngressSpec, type LiveResponse, MODES, type Member, type NginxSettings, type ProfileResponse } from "./types";
 import { CodeField } from "../CodeField";
+import { HstsOff } from "./HstsOff";
 import { ProfileNotes } from "./ProfileNotes";
 import { othersTouched } from "./othersTouched";
 import { shortId } from "../../lib/shortId";
@@ -358,6 +359,7 @@ export function ProfileEditor({ clusterId, data, live }: { clusterId: string; da
             <Toggle checked={ingress.nginx.hsts} onChange={(v) => setNginx({ hsts: v })} title="Each endpoint can change it. Existing endpoints keep what they have.">HSTS for new endpoints</Toggle>
             <Toggle checked={ingress.nginx.server_tokens} onChange={(v) => setNginx({ server_tokens: v })}>Show Nginx version</Toggle>
           </div>
+          {ingress.nginx.hsts && <HstsOff clusterId={clusterId} />}
           <details className="rounded-md border border-line">
             <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted">Advanced</summary>
             <div className="space-y-3 border-t border-line p-2.5">

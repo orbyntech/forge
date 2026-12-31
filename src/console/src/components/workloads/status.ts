@@ -2,14 +2,24 @@
 import type { TreeService } from "../../lib/explorerTree";
 import { serviceState } from "../../lib/overview";
 
-/** One status word for a service: rollout first (deploying, failed), then how its active nodes run. */
+/** Whether every active copy is a one-off task that ended well: nothing runs any more. */
+function done(s: TreeService): boolean {
+  const active = s.placements.filter((p) => p.instance.role === "active");
+  return active.length > 0 && active.every((p) => p.live.kind === "completed");
+}
+
+/**
+ * One status word for a service: rollout first (deploying, failed), then how
+ * its active nodes run. When the last deploy failed but every copy is up, as
+ * for the healthy services of a stack that failed, it is `deploy failed`.
+ */
 export function svcStatus(s: TreeService): string {
   if (s.rollout === "deploying") return "deploying";
-  if (s.rollout === "failed") return "failed";
+  if (s.rollout === "failed") return s.health === "ok" ? "deploy failed" : "failed";
   if (s.pods.length && s.pods.every((p) => p.pending)) return "not deployed";
   switch (s.health) {
     case "ok":
-      return "running";
+      return done(s) ? "completed" : "running";
     case "warn":
       return "degraded";
     case "bad":
@@ -20,6 +30,9 @@ export function svcStatus(s: TreeService): string {
       return s.swarm ? "swarm" : s.placements.length ? "unknown" : "not placed";
   }
 }
+
+/** Whether a service does what it should: it runs, or it is a task that is done. */
+export const isFine = (status: string): boolean => status === "running" || status === "completed";
 
 /** Whether someone should look at a service: the ones Overview counts as down or degraded. */
 export const needsAttention = (s: TreeService): boolean => ["down", "degraded"].includes(serviceState(s));

@@ -7,10 +7,10 @@
 // dropping connections). Everything else (access rules, cache, redirects,
 // custom config, DNS) stays in the full editor, linked from the footer.
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Check, Link2, Loader2, Plus, Settings2, Trash2, X } from "lucide-react";
+import { Check, Link2, Loader2, Plus, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { useAllEnvironments, useServers } from "../../api/hooks";
+import { useServers } from "../../api/hooks";
 import {
   type Balance,
   BALANCE_LABELS,
@@ -34,6 +34,7 @@ import { errorText, useToast } from "../../app/toast";
 import { Drawer, Input, Select } from "../ui";
 import { Hint, InfoTip } from "../ui/forge";
 import { type EndpointForm, type FormRule, blankSpec, formFromSite, formProblems, hstsSwitch, isProxyKind, lines, newKey, toBody, useClusterHsts, useTargetContext } from "./endpointForm";
+import { RouteTarget } from "./RouteTarget";
 import { appPort } from "./TargetEditor";
 import { shortId } from "../../lib/shortId";
 
@@ -96,14 +97,11 @@ const newRule = (t: Target[]): FormRule => ({
   proxy: defaultProxy(),
 });
 
-const targetValue = (t: Target) => (t.kind === "app" ? `app:${t.service_id}` : t.kind === "node" ? `node:${t.server_id}` : t.kind === "swarm" ? `swarm:${t.cluster_id}` : "ext");
-
 /** Route drawer: `site` to edit, or none for a new route served by `placement`. */
 export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; placement: Placement; where: string; onClose: () => void }) {
   const [f, setF] = useState<EndpointForm>(() => (site ? formFromSite(site) : blankForm(placement)));
   const [tried, setTried] = useState(false);
   const { members, apps } = useTargetContext(f.placement);
-  const envs = useAllEnvironments().data ?? [];
   const nodes = useServers().data ?? [];
   const certs = useCertificates().data ?? [];
   const create = useCreateSite();
@@ -117,23 +115,12 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
     const n = nodes.find((x) => x.id === id);
     return n ? nodeName(n) : shortId(id);
   };
-  const envName = (id: string) => envs.find((e) => e.id === id)?.name ?? "";
-  const byEnv = new Map<string, typeof apps>();
-  for (const a of apps) byEnv.set(a.environment_id, [...(byEnv.get(a.environment_id) ?? []), a]);
-
   const name = site ? site.name : slugFromDomain(f.spec.domains[0] ?? "");
   const problems = [...formProblems(f), ...(!site && !NAME_RE.test(name) ? ["The first hostname must start with a letter (it names the endpoint)."] : [])];
   const cards = [-1, ...f.rules.map((_, i) => i)];
   const hsts = hstsSwitch(f.spec, useClusterHsts(f.placement));
   const set = (i: number, p: CardPatch) => setF((cur) => patchCard(cur, i, p));
 
-  const pickTarget = (t: Target, v: string): Target => {
-    if (v === "ext") return { kind: "external", address: t.kind === "external" ? t.address : "" };
-    const [kind, id = ""] = v.split(":");
-    if (kind === "app") return { kind: "app", service_id: id, port: appPort(apps.find((a) => a.id === id)) };
-    if (kind === "node") return { kind: "node", server_id: id, port: "port" in t && t.port ? t.port : 8080 };
-    return t;
-  };
   const firstTarget = (): Target[] => (apps[0] ? [{ kind: "app", service_id: apps[0].id, port: appPort(apps[0]) }] : []);
 
   const save = () => {
@@ -316,65 +303,21 @@ export function RouteDrawer({ site, placement, where, onClose }: { site?: Site; 
                   <div className="pc-l">
                     Endpoints <span className="faint">· traffic is shared by the load-balancing method</span>
                   </div>
-                  <div className="uphead" style={{ gridTemplateColumns: "14px minmax(0,1fr) minmax(84px,.7fr) 28px" }}>
+                  <div className="uphead">
                     <span />
                     <span>Target</span>
                     <span>Port / address</span>
                     <span />
                   </div>
                   {c.targets.map((t, k) => (
-                    <div key={k} className="uprow" style={{ gridTemplateColumns: "14px minmax(0,1fr) minmax(84px,.7fr) 28px" }}>
-                      <ArrowRight className="faint" />
-                      {t.kind === "swarm" ? (
-                        <span className="badge b-vio trunc" title="Swarm routing-mesh target; change it in the advanced editor">
-                          swarm {t.service ?? ""}
-                        </span>
-                      ) : (
-                        <Select aria-label="Target" value={targetValue(t)} onChange={(e) => set(i, { targets: c.targets.map((x, m) => (m === k ? pickTarget(x, e.target.value) : x)) })}>
-                          {!apps.some((a) => t.kind === "app" && a.id === t.service_id) && t.kind === "app" && <option value={targetValue(t)}>Unknown service</option>}
-                          {[...byEnv.entries()].map(([env, list]) => (
-                            <optgroup key={env} label={envName(env) || "Services"}>
-                              {list.map((a) => (
-                                <option key={a.id} value={`app:${a.id}`}>
-                                  {a.name}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ))}
-                          <optgroup label="Nodes">
-                            {members.map((m) => (
-                              <option key={m.id} value={`node:${m.id}`}>
-                                {m.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <option value="ext">Raw endpoint (ip:port)…</option>
-                        </Select>
-                      )}
-                      {t.kind === "external" ? (
-                        <input className="input mono" aria-label="Address (ip:port)" placeholder="192.0.2.10:8080" value={t.address} onChange={(e) => set(i, { targets: c.targets.map((x, m) => (m === k ? { kind: "external", address: e.target.value.trim() } : x)) })} />
-                      ) : (
-                        <input
-                          className="input mono"
-                          type="number"
-                          min={1}
-                          max={65535}
-                          aria-label="Port"
-                          value={t.port || ""}
-                          onChange={(e) => set(i, { targets: c.targets.map((x, m) => (m === k && x.kind !== "external" ? { ...x, port: Number(e.target.value) } : x)) })}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className="vbtn del"
-                        aria-label="Remove endpoint"
-                        title={c.targets.length < 2 ? "A path rule needs at least one endpoint" : "Remove endpoint"}
-                        disabled={c.targets.length < 2}
-                        onClick={() => set(i, { targets: c.targets.filter((_, m) => m !== k) })}
-                      >
-                        <X className="i" />
-                      </button>
-                    </div>
+                    <RouteTarget
+                      key={k}
+                      t={t}
+                      apps={apps}
+                      members={members}
+                      onChange={(n) => set(i, { targets: c.targets.map((x, m) => (m === k ? n : x)) })}
+                      onRemove={c.targets.length < 2 ? undefined : () => set(i, { targets: c.targets.filter((_, m) => m !== k) })}
+                    />
                   ))}
                   <button type="button" className="pc-add" onClick={() => set(i, { targets: [...c.targets, ...(firstTarget().length ? firstTarget() : [{ kind: "external", address: "" } as Target])] })}>
                     <Plus className="i" />
