@@ -190,7 +190,7 @@ const DEFS: &[Def] = &[
         APP_DEPLOY_STATUS,
         &["pending", "deploying", "deployed", "failed", "drifted", "stranded"],
         ScopeKind::Services,
-        "A service instance's deployment status, per node.",
+        "How the last deployment stands: one status per node, and one for the service itself when it is deployed as releases. A release that fails is `failed` for the service, also while the one before it goes on serving.",
     ),
     state(
         PACKAGE_STATE,
@@ -691,7 +691,7 @@ fn build() -> Vec<AlertTemplate> {
             "service-deploy-failed",
             Service,
             "Deployment failed",
-            "A deployment to an instance failed.",
+            "The last deployment failed, also when the version before it still serves.",
             Major,
             APP_DEPLOY_STATUS,
             Services,

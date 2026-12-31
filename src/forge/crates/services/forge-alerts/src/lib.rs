@@ -22,6 +22,7 @@ pub mod end_reason;
 pub mod notify;
 pub mod notify_mail;
 pub mod notifying;
+mod rollouts;
 pub mod rules;
 pub mod silence;
 pub mod stats;

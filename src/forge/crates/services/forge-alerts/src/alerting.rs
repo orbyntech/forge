@@ -4,7 +4,8 @@
 //! some subjects itself on every pass (D-118): each node's agent status
 //! (`node.agent.status`) and agent certificate (`node.cert.expires_in_days`),
 //! each service instance's state and deployment status
-//! (`app.instance.state`, `app.deploy.status`), each package installation's
+//! (`app.instance.state`, `app.deploy.status`, the latter also for each
+//! service's newest release rollout), each package installation's
 //! state, status and offered update (`package.state`, `package.status`,
 //! `package.update`) and each ingress
 //! certificate's expiry and state (`tls.cert.*`). Every other subject
@@ -24,10 +25,10 @@ use crate::catalog::{
     SERVICE_INSTANCE_STATE, TAG_WATCH_FAILURES, TLS_CERT_EXPIRES, TLS_CERT_STATE,
 };
 use crate::certificates::{Watched, WatchedCertificates};
-use crate::{Evaluator, SeriesSample, SeriesSource};
+use crate::{Evaluator, SeriesSample, SeriesSource, rollouts};
 use async_trait::async_trait;
 use forge_catalog::versions::UpdateKind;
-use forge_core::alerts::TagWatchFailures;
+use forge_core::alerts::{NewestRollouts, TagWatchFailures};
 use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, Service, ServiceInstance};
 use forge_core::observation::ObservationQuery;
 use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
@@ -50,6 +51,7 @@ pub struct ControlPlaneSource {
     pub certificates: WatchedCertificates,
     pub observations: Arc<dyn ObservationQuery>,
     pub tag_watch: Arc<dyn TagWatchFailures>,
+    pub rollouts: Arc<dyn NewestRollouts>,
     pub clock: Arc<dyn Clock>,
     /// Time between two evaluation passes.
     pub interval: Duration,
@@ -57,13 +59,23 @@ pub struct ControlPlaneSource {
 
 /// One pass's time and how long its evidence counts.
 #[derive(Debug, Clone, Copy)]
-struct Pass {
+pub(crate) struct Pass {
     now: i64,
     valid_ms: i64,
 }
 
 impl Pass {
-    fn sample(self, resource: EntityRef, server: Option<forge_core::ServerId>, value: Option<Value>) -> SeriesSample {
+    #[cfg(test)]
+    pub(crate) const fn at(now: i64) -> Self {
+        Self { now, valid_ms: 30_000 }
+    }
+
+    pub(crate) fn sample(
+        self,
+        resource: EntityRef,
+        server: Option<forge_core::ServerId>,
+        value: Option<Value>,
+    ) -> SeriesSample {
         SeriesSample { resource, server, sample: Sample { at: self.now, valid_until: self.now + self.valid_ms, value } }
     }
 
@@ -95,7 +107,7 @@ impl Pass {
 }
 
 /// A recorded state as evidence: missing or empty is unknown.
-fn state_value(s: Option<&str>) -> Option<Value> {
+pub(crate) fn state_value(s: Option<&str>) -> Option<Value> {
     s.filter(|s| !s.is_empty()).map(|s| Value::State(s.to_owned()))
 }
 
@@ -143,17 +155,6 @@ fn instance_samples(instances: &[ServiceInstance], tasks: &HashSet<ServiceId>, p
         .map(|i| {
             let resource = EntityRef::new(EntityKind::Service, i.service_id);
             p.reported(resource, i.server_id, i.observed_at, state_value(instance_state(i, tasks)))
-        })
-        .collect()
-}
-
-/// `app.deploy.status`: Forge's own record of each instance.
-fn deploy_samples(instances: &[ServiceInstance], p: Pass) -> Vec<SeriesSample> {
-    instances
-        .iter()
-        .map(|i| {
-            let resource = EntityRef::new(EntityKind::Service, i.service_id);
-            p.sample(resource, Some(i.server_id), state_value(Some(i.status.as_str())))
         })
         .collect()
 }
@@ -242,7 +243,11 @@ impl SeriesSource for ControlPlaneSource {
                 Ok(server_samples(&self.servers.list_servers(None).await?, subject, p))
             }
             SERVICE_INSTANCE_STATE => self.instance_states(p).await,
-            APP_DEPLOY_STATUS => Ok(deploy_samples(&self.services.list_all_instances(None).await?, p)),
+            APP_DEPLOY_STATUS => Ok(rollouts::deploy_samples(
+                &self.services.list_all_instances(None).await?,
+                &self.rollouts.newest_rollouts().await?,
+                p,
+            )),
             PACKAGE_STATE | PACKAGE_STATUS => {
                 Ok(installation_samples(&self.installations.list_installations(None).await?, subject, p))
             }
@@ -343,7 +348,7 @@ mod tests {
 
     use super::*;
 
-    const P: Pass = Pass { now: 1_000_000, valid_ms: 30_000 };
+    const P: Pass = Pass::at(1_000_000);
 
     fn node(status: AgentStatus, cert: Option<i64>) -> Server {
         Server {
@@ -406,7 +411,7 @@ mod tests {
         assert_eq!(values(&st), vec![None], "no reported state is unknown");
         assert_eq!(st[0].resource, EntityRef::new(EntityKind::Service, i.service_id));
         assert_eq!(st[0].server, Some(i.server_id));
-        let dep = deploy_samples(&[i], P);
+        let dep = rollouts::deploy_samples(&[i], &[], P);
         assert_eq!(values(&dep), vec![Some(Value::State("failed".into()))]);
     }
 

@@ -19,10 +19,12 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use forge_core::registries::{DOCKER_HUB, RegistryCheckStatus, RegistryLogin};
+use forge_core::registries::{DOCKER_HUB, PullCheck, RegistryCheckStatus, RegistryLogin, RegistryLoginSecret};
 use reqwest::StatusCode;
 
 use forge_registry::token_url;
+
+mod pull;
 
 /// How long one sign-in check may take, request by request.
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -156,6 +158,27 @@ fn unreachable(host: &str, e: &reqwest::Error) -> (RegistryCheckStatus, String) 
     (RegistryCheckStatus::Unreachable, format!("{host} could not be reached"))
 }
 
+/// Asks the token service `realm` that `host` named, as `username`. It gets
+/// its own client, pinned to its own checked address.
+async fn ask_token(host: &str, realm: &str, username: &str, secret: &str) -> Result<reqwest::Response, Stop> {
+    if !realm_trusted(host, realm) {
+        return Err((
+            RegistryCheckStatus::Error,
+            format!("{host} names a token service on another domain; the credential was not sent there"),
+        ));
+    }
+
+    let Some((name, port)) =
+        url::Url::parse(realm).ok().and_then(|u| Some((u.host_str()?.to_owned(), u.port_or_known_default()?)))
+    else {
+        return Err((RegistryCheckStatus::Error, format!("{host} named a token service Forge cannot read")));
+    };
+
+    let http = pinned(&name, port).await?;
+
+    http.get(realm).basic_auth(username, Some(secret)).send().await.map_err(|e| unreachable(host, &e))
+}
+
 #[async_trait::async_trait]
 impl RegistryLogin for HttpRegistryLogin {
     async fn login(&self, host: &str, username: &str, secret: &str) -> (RegistryCheckStatus, String) {
@@ -195,30 +218,14 @@ impl RegistryLogin for HttpRegistryLogin {
             return (RegistryCheckStatus::Error, format!("{host} asked for credentials it did not describe"));
         };
 
-        if !realm_trusted(host, &realm) {
-            return (
-                RegistryCheckStatus::Error,
-                format!("{host} names a token service on another domain; the credential was not sent there"),
-            );
-        }
-
-        // The token service gets its own client, pinned to its own checked
-        // address.
-        let Some((realm_name, realm_port)) =
-            url::Url::parse(&realm).ok().and_then(|u| Some((u.host_str()?.to_owned(), u.port_or_known_default()?)))
-        else {
-            return (RegistryCheckStatus::Error, format!("{host} named a token service Forge cannot read"));
-        };
-
-        let realm_http = match pinned(&realm_name, realm_port).await {
-            Ok(c) => c,
-            Err(stop) => return stop,
-        };
-
-        match realm_http.get(&realm).basic_auth(username, Some(secret)).send().await {
+        match ask_token(host, &realm, username, secret).await {
             Ok(r) => verdict(r.status(), host),
-            Err(e) => unreachable(host, &e),
+            Err(stop) => stop,
         }
+    }
+
+    async fn pull(&self, image: &str, login: &RegistryLoginSecret) -> PullCheck {
+        pull::check(image, login).await
     }
 }
 

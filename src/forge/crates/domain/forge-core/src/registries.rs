@@ -136,6 +136,19 @@ pub struct RegistryCheck {
 pub trait RegistryLogin: Send + Sync + std::fmt::Debug {
     /// The status and a short, secret-free message.
     async fn login(&self, host: &str, username: &str, secret: &str) -> (RegistryCheckStatus, String);
+    /// Whether `login` may pull `image`: asks for its manifest, as the start
+    /// of a pull does, and downloads nothing.
+    async fn pull(&self, image: &str, login: &RegistryLoginSecret) -> PullCheck;
+}
+
+/// Whether a credential may pull an image. The texts never carry the secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullCheck {
+    Allowed,
+    /// The registry knows the credential and refuses this image: the answer.
+    Refused(String),
+    /// Nothing was found out: why, in a few words.
+    Unknown(String),
 }
 
 /// The registry host of an image reference: the first path part when it

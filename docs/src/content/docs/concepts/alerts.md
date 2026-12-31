@@ -122,6 +122,21 @@ A resource without data usually is one of these:
 - a service of a Swarm stack: Docker Swarm runs its containers, and Forge
   records only the deploy.
 
+## Failed deployments
+
+A rule on `app.deploy.status`, such as the template **Deployment failed**,
+raises one alarm for each deployment that fails:
+
+- **A release** (blue-green, canary, rolling and the other
+  [strategies](/docs/concepts/deployments/#strategies)) fails for the service, so the alarm
+  names no node. It fires also when the version before it keeps serving and
+  when Forge has rolled back, because the new version is not live. The email
+  says how many copies of the service run.
+- **A deployment in place** fails on a node, and the alarm names that node.
+
+The alarm resolves when the next deployment starts, or when you roll the
+service back yourself. A deployment that somebody stops raises no alarm.
+
 ## Services that end or are stopped on purpose
 
 - **You stop a service in Forge.** A stopped container still counts as
@@ -170,7 +185,7 @@ that never fires.
 | `node.uptime.seconds` | number, seconds | nodes | Heartbeat: time since the node booted. A drop means it rebooted |
 | `node.cert.expires_in_days` | number, days | nodes | Control plane: days until the agent's client certificate expires. The agent renews it before then; a low value means renewal is failing |
 | `app.instance.state` | `active`, `inactive`, `failed` (native services), `running`, `exited`, `completed` (containers) | services | Reported: the state of the service on each node, whether Forge deployed it, adopted it or runs it as part of a compose stack. `exited` includes a container that is gone. One series per node |
-| `app.deploy.status` | `pending`, `deploying`, `deployed`, `failed`, `drifted`, `stranded` | services | Control plane: the deployment status of each instance. One series per node |
+| `app.deploy.status` | `pending`, `deploying`, `deployed`, `failed`, `drifted`, `stranded` | services | Control plane: how the last deployment stands. One series per node, and one for the service itself when it is deployed as [releases](#failed-deployments) |
 | `package.state` | `running`, `stopped`, `not-installed` | databases and packages | Reported: whether the package's service runs, per installation. It does not say whether a database answers queries |
 | `package.status` | `pending`, `installing`, `installed`, `updating`, `starting`, `stopping`, `restarting`, `removing`, `checking`, `failed` | databases and packages | Control plane: the lifecycle status of each installation. `failed` after a failed install, upgrade or other package job |
 | `package.update` | `none`, `revision`, `patch`, `minor`, `major` | databases and packages | Control plane: the size of the update a node offers for each installation. `none` when it is up to date, or the update is [skipped or put off](/docs/guides/app-store/#6-keep-it-updated) |

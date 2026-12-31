@@ -7,11 +7,15 @@ use std::sync::Arc;
 
 use forge_catalog::swarm::RegistryAuth;
 use forge_core::registries::{
-    Registry, RegistryAccess, RegistryAuthHeader, RegistryCheck, RegistryKind, RegistryLogin, RegistryLoginSecret,
-    RegistryRepository, image_host, normalize_host,
+    Registry, RegistryAccess, RegistryAuthHeader, RegistryCheck, RegistryCheckStatus, RegistryKind, RegistryLogin,
+    RegistryLoginSecret, RegistryRepository, image_host, normalize_host,
 };
 use forge_core::{Clock, DomainError, DomainResult, Principal, RegistryId, WorkspaceId};
 use forge_secrets::Envelope;
+
+mod pulls;
+
+pub use pulls::ImagesInUse;
 
 /// What a registry is created or changed with.
 #[derive(Debug, Clone)]
@@ -34,6 +38,8 @@ pub struct RegistryService {
     pub clock: Arc<dyn Clock>,
     /// Signs in to a registry for `test`.
     pub login: Arc<dyn RegistryLogin>,
+    /// The images `test` tries to pull.
+    pub in_use: ImagesInUse,
     /// One sign-in check per registry per [`TEST_COOLDOWN`], in memory.
     pub test_cooldown: forge_identity::once_per_window::OncePerWindow,
 }
@@ -148,18 +154,24 @@ impl RegistryService {
         self.test_cooldown.first(&id.to_string(), self.clock.now())
     }
 
-    /// Signs in to registry `id` with its stored credential from the server
-    /// and records the outcome on the registry. The secret is opened for the
+    /// Signs in to registry `id` with its stored credential from the server,
+    /// asks whether it may pull images in use from there (D-361), and records the outcome on the registry. The secret is opened for the
     /// check only and never returned.
     pub async fn test(&self, id: RegistryId) -> DomainResult<RegistryCheck> {
         let r = self.get(id).await?;
         let secret = self.envelope.open(&r.secret_sealed, &aad(&r)).map_err(DomainError::internal)?;
         let secret = String::from_utf8(secret).map_err(DomainError::internal)?;
-        let (status, message) = self.login.login(&r.host, &r.username, &secret).await;
+        let (mut status, mut message) = self.login.login(&r.host, &r.username, &secret).await;
+
+        if status == RegistryCheckStatus::Ok {
+            let login = RegistryLoginSecret { username: r.username.clone(), secret };
+            (status, message) = self.in_use.check(self.login.as_ref(), &r, &login, &message).await?;
+        }
+
         let checked_at = self.clock.now();
         self.repo.record_registry_check(id, status, checked_at).await?;
 
-        Ok(RegistryCheck { ok: status == forge_core::registries::RegistryCheckStatus::Ok, status, message, checked_at })
+        Ok(RegistryCheck { ok: status == RegistryCheckStatus::Ok, status, message, checked_at })
     }
 
     pub async fn delete(&self, id: RegistryId) -> DomainResult<()> {

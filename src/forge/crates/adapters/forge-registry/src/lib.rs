@@ -14,7 +14,7 @@ mod token;
 #[cfg(test)]
 mod tests;
 
-pub use client::{Credentials, Registry, remote_digest};
+pub use client::{Credentials, MANIFEST_TYPES, Registry, remote_digest};
 pub use error::RegistryError;
 pub use image_ref::{ImageRef, registry_allowed};
 pub use token::token_url;

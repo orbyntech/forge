@@ -109,3 +109,39 @@ async fn feed_counts_group_by_bucket_and_state() {
     let buckets = fill(&w, &s.store.feed_counts(&prod, &w).await.unwrap());
     assert_eq!(buckets.iter().map(|b| b.total).sum::<i64>(), 4);
 }
+
+/// D-360: alert rules read how each service's last rollout ended.
+#[tokio::test]
+async fn the_newest_rollout_of_each_service_is_found() {
+    use forge_core::alerts::NewestRollouts;
+
+    let s = seed().await;
+    let newest = || async {
+        let mut all = s.store.newest_rollouts().await.unwrap();
+        all.sort_by_key(|r| r.service != s.web);
+
+        all.into_iter().map(|r| (r.service, r.state, r.replaced)).collect::<Vec<_>>()
+    };
+    let web = (s.web, DeploymentState::Succeeded, false);
+    assert_eq!(newest().await, [web, (s.api, DeploymentState::RolledBack, false)], "not the deleted service's");
+
+    // The rollback Forge started does not hide what failed.
+    let insert = |id: &str, kind: &str, at: i64| {
+        format!(
+            "INSERT INTO deployments (id, service_id, workspace_id, release_id, release_number, from_release, kind, strategy, state, plan, step, created_by, created_at, updated_at, finished_at) VALUES ('{id}', '{}', '{}', 'r', 1, 0, '{kind}', 'rolling', 'succeeded', '{{}}', 0, 'user:x', {at}, {at}, {at})",
+            s.api, s.ws
+        )
+    };
+    let mut conn = s.store.pool().acquire().await.unwrap();
+    exec(&mut conn, "PRAGMA foreign_keys = OFF").await;
+    exec(&mut conn, &insert(&DeploymentId::new().to_string(), "auto_rollback", 2 * HOUR)).await;
+    assert_eq!(newest().await[1], (s.api, DeploymentState::RolledBack, false));
+
+    // A deploy in place after it does.
+    exec(&mut conn, &format!("INSERT INTO deploy_runs (id, workspace_id, source, service_id, stack_id, created_by, created_at) VALUES ('{}', '{}', 'manual', '{}', NULL, 'user:x', {})", DeploymentId::new(), s.ws, s.api, 3 * HOUR)).await;
+    assert_eq!(newest().await[1], (s.api, DeploymentState::RolledBack, true));
+
+    // So does a rollback somebody asked for.
+    exec(&mut conn, &insert(&DeploymentId::new().to_string(), "rollback", 4 * HOUR)).await;
+    assert_eq!(newest().await[1], (s.api, DeploymentState::Succeeded, false));
+}
