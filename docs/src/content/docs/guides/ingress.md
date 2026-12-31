@@ -157,7 +157,7 @@ them alone:
 | Setting | Applies to |
 | --- | --- |
 | Keep-alive, upstream timeout, gzip, rate limit, trusted proxies, access log format, **Show Nginx version** | Forge's endpoints on the edge |
-| **HSTS for new endpoints** | Nothing that exists: a new endpoint starts with it, and you can change it there |
+| **HSTS for new endpoints** | Nothing that exists: a new endpoint starts with it, and you can change it there. Under the switch, Forge names the endpoints that have HSTS off |
 | Worker connections | The whole Nginx of the edge: Forge sets it in the `events` block of `/etc/nginx/nginx.conf` |
 | Custom `http {}` directives | The whole Nginx of the edge, other sites included |
 
@@ -211,7 +211,7 @@ edge.
 
    | Type | What you set |
    | --- | --- |
-   | **Proxy** | One or more **Endpoints**, each a **Target** and a **Port / address**. With several, pick the **Load balancing** method |
+   | **Proxy** | One or more **Endpoints**, each a **Target** and a **Port / address**. With several, pick the **Load balancing** method. A warning appears when the service does not publish the port |
    | **Redirect** | **Redirect to**, a URL, the **Status** (301 by default) and **keep path** |
    | **Static files** | **Directory on the edge** and **Index file**; **single-page app** serves the index for unknown paths. The directory must be inside an approved file root on every edge (see [Serve static files](#serve-static-files)) |
 

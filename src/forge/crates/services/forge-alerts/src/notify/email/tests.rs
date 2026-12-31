@@ -386,3 +386,26 @@ fn values_cannot_add_lines_links_or_markup() {
 
     assert_eq!(mail_plain(&"y".repeat(500)).chars().count(), 200);
 }
+
+/// D-360: a release fails for the service while the one before it serves on.
+#[test]
+fn a_failed_release_says_whether_the_service_still_runs() {
+    let copy = |node: &str, up| ServiceCopy { node: node.into(), here: false, up: Some(up) };
+    let mail = |copies: Vec<ServiceCopy>| {
+        let service = Some(ServiceFacts { copies, ..ServiceFacts::default() });
+        let bg = Background { node: None, service, ..Background::default() };
+
+        written(&payload(DeliveryEvent::Fired, "app.deploy.status", state("failed")), &bg)
+    };
+
+    let one = mail(vec![copy("lab-a", true)]);
+    assert_eq!(one.subject, "[FIRING] The last deployment of shop-web failed on lab-a");
+    assert!(one.body.contains("did not go live as planned. The service itself still runs"), "{}", one.body);
+
+    let some = mail(vec![copy("lab-a", true), copy("lab-b", false)]);
+    assert_eq!(some.subject, "[FIRING] The last deployment of shop-web failed");
+    assert!(some.body.contains("1 of its 2 copies run"), "{}", some.body);
+
+    let none = mail(vec![copy("lab-a", false), copy("lab-b", false)]);
+    assert!(none.body.contains("No copy of the service is known to run"), "{}", none.body);
+}

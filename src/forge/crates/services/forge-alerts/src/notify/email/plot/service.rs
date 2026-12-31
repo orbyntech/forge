@@ -187,7 +187,7 @@ fn stranded(c: &Case<'_>) -> Plot {
 
 fn deploy_failed(c: &Case<'_>) -> Plot {
     let who = c.who();
-    let on = c.on_node();
+    let on = failed_on(c);
 
     Plot {
         icon: Some(Icon::RocketWhite),
@@ -199,7 +199,7 @@ fn deploy_failed(c: &Case<'_>) -> Plot {
         back: format!("{who} is deployed"),
         watched: format!("deployments of {who}"),
         happened: Text::default().bold(format!("The deployment of {who} failed")).plain(on),
-        meaning: format!("The new version is not running as it should.{}", others(c)).into(),
+        meaning: after_failure(c).into(),
         pictures: copies(c),
         facts: place(c),
         todo: vec![
@@ -210,6 +210,34 @@ fn deploy_failed(c: &Case<'_>) -> Plot {
         label: "deployment",
         ..Plot::default()
     }
+}
+
+/// Where the deployment failed. A release fails for the service, not for a
+/// node; with one copy there is only one node it can be.
+fn failed_on(c: &Case<'_>) -> String {
+    match c.service().map(|s| s.copies.as_slice()) {
+        Some([only]) if c.node().is_none() => format!(" on {}", name(&only.node)),
+        _ => c.on_node(),
+    }
+}
+
+/// What a failed deployment means for the people who use the service.
+fn after_failure(c: &Case<'_>) -> String {
+    if c.node().is_some() {
+        return format!("The new version is not running as it should.{}", others(c));
+    }
+
+    let copies = c.service().map_or(&[][..], |s| s.copies.as_slice());
+    let up = copies.iter().filter(|x| x.up == Some(true)).count();
+
+    let now = match copies.len() {
+        0 => return "The new version did not go live as planned.".to_owned(),
+        all if up == all => "The service itself still runs, so visitors should not notice anything.".to_owned(),
+        _ if up == 0 => "No copy of the service is known to run, so it may not work at all right now.".to_owned(),
+        all => format!("{up} of its {all} copies run, so visitors may notice that it is slower."),
+    };
+
+    format!("The new version did not go live as planned. {now}")
 }
 
 fn drifted(c: &Case<'_>) -> Plot {

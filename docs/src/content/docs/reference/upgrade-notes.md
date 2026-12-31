@@ -11,6 +11,17 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Failed releases raise an alarm
+
+A rule on `app.deploy.status`, such as **Deployment failed**, did not fire when
+a release failed while the version before it kept serving. Now it does.
+
+- **You may get alarms right after the update**, one for each service whose
+  last release failed and was never followed by one that worked. Deploy the
+  service again, or acknowledge the alarm.
+- The alarm of a failed release is about the service and names no node. One
+  that is open for a node during the update resolves with the next deployment.
+
 ## Each endpoint decides about HSTS
 
 A cluster whose ingress settings turn HSTS on used to send the header for

@@ -10,6 +10,7 @@ use sqlx::any::AnyRow;
 use crate::row::*;
 use crate::{Store, db_err};
 
+mod newest;
 mod releases;
 
 fn deployment_row(r: &AnyRow) -> DomainResult<Deployment> {

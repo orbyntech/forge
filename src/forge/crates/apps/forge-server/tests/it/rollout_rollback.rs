@@ -21,7 +21,7 @@ struct Worker {
 
 /// A service without ports that releases with `recreate`, live as release 1.
 async fn worker() -> Worker {
-    let h = start().await;
+    let h = start_with(|c| c.alerts.evaluate_interval_ms = 100).await;
     let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
     step_up(&mut admin).await;
     let server = crate::app_deploy::node(&h, "lab-a").await;
@@ -166,4 +166,43 @@ async fn a_document_can_turn_the_way_back_off_for_good() {
     assert_eq!(failed["state"], "failed", "{failed}");
     assert!(Worker::says(&failed, "automatic rollback is off for this release"), "{failed}");
     assert_eq!(w.deployments().await.len(), 3);
+}
+
+/// D-360: the copy that serves stays `deployed` when a release cannot start
+/// next to it, so the failure is the service's.
+#[tokio::test]
+async fn a_failed_release_raises_an_alarm_while_the_old_copy_serves() {
+    let w = worker().await;
+    let rule = json!({
+        "name": "Deployment failed", "severity": "major", "scope": { "kind": "services" }, "subject": "app.deploy.status",
+        "spec": { "trigger": { "kind": "state_in", "states": ["failed"] }, "mode": { "mode": "immediate" },
+                  "recovery": { "hold_ms": 0 } },
+    });
+    let (s, rule) = w.admin.post("/api/v1/alert-rules", rule).await;
+    assert_eq!(s, StatusCode::CREATED, "{rule}");
+    let firing = async |want: usize| {
+        let end = std::time::Instant::now() + Duration::from_secs(30);
+
+        loop {
+            let (_, v) = w.admin.get("/api/v1/alarms?active=true").await;
+            let list = v.as_array().unwrap().clone();
+            if list.len() == want {
+                return list;
+            }
+
+            assert!(std::time::Instant::now() < end, "not {want}: {v}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+
+    w.edit_image("shop/worker:missing").await;
+    w.node.broken.store(true, Ordering::SeqCst);
+    assert_eq!(w.deploy().await["state"], "failed");
+    assert_eq!(w.view().await["instances"][0]["status"], "deployed");
+    let alarm = firing(1).await.remove(0);
+    assert_eq!((&alarm["resource"]["id"], &alarm["subject"]), (&json!(w.app), &json!("app.deploy.status")), "{alarm}");
+
+    w.node.broken.store(false, Ordering::SeqCst);
+    assert_eq!(w.deploy().await["state"], "succeeded");
+    firing(0).await;
 }

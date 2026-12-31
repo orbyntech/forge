@@ -107,11 +107,12 @@ forge registries update <registry> --allow-push false
 
 ### forge registries test
 
-Signs in to a registry from the server with its stored credentials and
+Signs in to a registry from the server with its stored credentials, asks
+whether they may pull images your services and stacks use from it, and
 records the outcome, which `forge registries list` then shows under
 `LAST CHECK` and `CHECKED`. The secret never leaves the server. Uses
 `POST /api/v1/registries/{id}/test`. Needs `registry.manage` (MFA). Audited as `registry.test`. The CLI prints
-the outcome either way and exits `1` when the sign-in failed, so a script can
+the outcome either way and exits `1` when the sign-in failed or a pull was refused, so a script can
 use it as a check.
 
 **Synopsis**
@@ -141,7 +142,7 @@ forge registries test internal >/dev/null || echo "registry credentials need rot
 ```text
 $ forge registries test ghcr
 checked_at  2026-12-13 10:02:41
-message     signed in
+message     ghcr.io accepted the credential, and it may pull ghcr.io/<org>/app:1
 ok          true
 status      ok
 ```

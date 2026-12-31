@@ -27,6 +27,7 @@ pub(crate) fn source(p: &Platform) -> ControlPlaneSource {
         update_notices: store.clone(),
         certificates: certificates(&p.store),
         observations: store.clone(),
+        rollouts: store.clone(),
         tag_watch: Arc::new(crate::tag_watch::TagWatchEvidence { settings: store }),
         clock: p.clock.clone(),
         interval: Duration::from_millis(p.config.alerts.evaluate_interval_ms),

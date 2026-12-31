@@ -407,6 +407,10 @@ impl Services {
             envelope: envelope.clone(),
             clock: clock.clone(),
             login: Arc::new(crate::registry_login::HttpRegistryLogin::new()),
+            in_use: crate::registries::ImagesInUse {
+                services: Arc::new(store.clone()),
+                stacks: Arc::new(store.clone()),
+            },
             test_cooldown: forge_identity::once_per_window::OncePerWindow::new(crate::registries::TEST_COOLDOWN),
         });
         let rollout_effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>> =

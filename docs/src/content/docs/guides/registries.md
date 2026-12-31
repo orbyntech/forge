@@ -70,8 +70,10 @@ printf '%s' "$GHCR_TOKEN" | forge registries add "Company GHCR" \
 
 Select **Test** on the registry's row (or **Test login** in its row menu).
 Forge logs in to the registry from the server with the stored token, so the
-token never reaches your browser. A toast says `<host>: login succeeded`, or
-the registry's reason. The row shows the result in **Status** and the time in
+token never reaches your browser. A token can be good for signing in and still
+not be allowed to read an image, so Forge then asks the registry for up to
+three images that your services and stacks use from it. It downloads nothing.
+A toast says what Forge found, or the registry's reason. The row shows the result in **Status** and the time in
 **Checked**. The test is audited.
 
 ```sh
@@ -80,14 +82,18 @@ forge registries test "Company GHCR"
 
 ```text
 checked_at  2026-11-16 10:31:05 UTC
-message     ghcr.io accepted the credential
+message     ghcr.io accepted the credential, and it may pull ghcr.io/<org>/app:1
 ok          yes
 status      ok
 ```
 
-`status` is `ok`, `unauthorized` (the registry refused the user or token),
+`status` is `ok`, `unauthorized` (the registry refused the user or token, or
+does not let it pull an image you use; the message names the image),
 `unreachable` (DNS, TCP, TLS or a timeout) or `error`. A failed test exits
 `1` with the code `registry_check_failed`, so you can use it in a script.
+When no service or stack uses an image from the registry yet, or the registry
+does not find the image, the status is `ok` and the message says that pulling
+was not tested.
 
 ```sh
 forge registries list

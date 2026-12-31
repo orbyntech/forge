@@ -2510,3 +2510,16 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Decision.** The worker logs a request or export that takes 1 s or during which its memory grows by 64 MiB, a DuckDB job that takes 1 s, and a jump of 64 MiB between two usage samples. The lines name the kind of work and figures, never search text, SQL or an engine's message. The installer's unit has `MemoryHigh=75%`, which slows and never kills.
 **Why.** A memory burst on a server could not be explained afterwards. The unit had no limit at all.
 **Notes.** The limit is a share because the embedded engine runs in the same unit with a budget of its own. `rows` are those found; DuckDB does not tell how many it read. Existing units change only when the installer runs again.
+
+## D-360 A failed release is the service's failure, once
+
+**Status.** In force. Extends D-118.
+**Decision.** `app.deploy.status` has a series for each service that is deployed as releases: how its newest rollout ended, leaving out rollbacks Forge started itself. Failed and rolled back both read `failed`; a deploy in place that came later ends it. An instance that failed in that rollout is left out, so one failed release is one alarm. It names the service and no node.
+**Why.** A new copy that fails next to one that serves leaves the instance `deployed`, which the reconciler needs, so "Deployment failed" stayed silent.
+**Notes.** A subject of its own would have left every existing rule silent.
+
+## D-361 The registry check tries to pull
+
+**Status.** In force. Extends D-158.
+**Decision.** After signing in, the check asks for the manifests of up to three images in use from that registry, each from another repository. A refusal is `unauthorized` and names the image. "Not found", or no image to ask for, keeps `ok` and says that pulling was not tested. It uses the pinned connections of the sign-in.
+**Why.** A token without the right to read packages signs in like a good one, and the next deploy failed.
