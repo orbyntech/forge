@@ -193,8 +193,10 @@ and system secrets that must not reach a model provider. See
 
 With `[mcp] preview_tools = true`, connections also see these read-only
 tools. They are off by default; a call to one while the setting is off answers
-"unknown tool". A [scoped](#scopes) connection does not get them. Each runs in every mode,
-with the signed-in person's permissions, like the other reads.
+"unknown tool". A [scoped](#scopes) connection gets only
+`forge_list_projects`, `forge_list_releases` and `forge_get_release`. Each
+runs in every mode, with the signed-in person's permissions, like the other
+reads.
 
 | Tool | Wraps | Result keeps |
 | --- | --- | --- |
@@ -392,7 +394,7 @@ A scoped connection:
 
 | | |
 | --- | --- |
-| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`), `forge_approval_status`, and the lists `forge_list_environments`, `forge_list_stacks`, `forge_list_services` and (with `preview_tools`) `forge_list_projects` |
+| Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, with `preview_tools` `forge_list_releases` and `forge_get_release`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`), `forge_approval_status`, and the lists `forge_list_environments`, `forge_list_stacks`, `forge_list_services` and (with `preview_tools`) `forge_list_projects` |
 | List results | Cut to the scope after the person's permissions: environments, stacks and services in a covered environment; projects named by the scope or holding a named environment |
 | Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
 | Calls a stack or service outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |

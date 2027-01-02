@@ -223,6 +223,11 @@ fn scoped_connections_get_only_tools_forge_can_place() {
     assert!(scoped.contains(&"forge_refresh_stack") && scoped.contains(&"forge_approval_status"), "{scoped:?}");
     assert!(!scoped.contains(&"forge_list_nodes") && !scoped.contains(&"forge_read_file"), "{scoped:?}");
     assert!(!scoped.contains(&"forge_cancel_job"), "a job has no environment: {scoped:?}");
+
+    // A scoped agent can find the release number a rollout needs; the other
+    // preview tools reach across projects.
+    let preview: Vec<&str> = PREVIEW_TOOLS.iter().map(|t| t.name).filter(|n| scoped_tool(n)).collect();
+    assert_eq!(preview, ["forge_list_projects", "forge_list_releases", "forge_get_release"]);
 }
 
 #[test]

@@ -11,7 +11,11 @@ const LOG_FILTERS: [Arg; 9] = [
     q("stack", "string", "Stack name (<environment>/<stack>, or a compose project)"),
     q("source", "string", "ingest, container, journal, file, syslog or gelf"),
     q("levels", "string", "Comma-separated levels, such as error,fatal; omitted: every level"),
-    q("q", "string", "Free text plus Name=\"value\" property filters"),
+    q(
+        "q",
+        "string",
+        "Words to find, and conditions such as Customer = 'acme' AND StatusCode >= 500; up to 4000 characters",
+    ),
     q("from", "integer", "Window start, epoch milliseconds"),
     q("to", "integer", "Window end, epoch milliseconds"),
 ];
