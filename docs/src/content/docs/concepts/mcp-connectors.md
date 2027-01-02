@@ -60,11 +60,14 @@ sequence:
    document names Forge as the authorization server, and Forge's
    authorization server metadata names the authorize, token and registration
    endpoints.
-2. **Registration.** The agent registers itself with dynamic client
-   registration and gets a `client_id`. Registration is anonymous, so it
-   grants nothing: it only lets the client ask a person. Forge accepts public
-   clients only (no client secret), checks every redirect URI, and caps
-   registrations per hour across all callers.
+2. **Registration.** The agent gets a `client_id` in one of two ways. It
+   can register itself with dynamic client registration. Or, as newer
+   clients such as ChatGPT prefer, it can use the URL of a metadata document
+   it publishes, such as `https://chatgpt.com/oauth/client.json`, as its
+   `client_id` (CIMD). Either way the step grants nothing: it only lets the
+   client ask a person. Forge accepts public clients only (no client
+   secret), checks every redirect URI, and caps new clients per hour across
+   all callers.
 3. **Consent.** The agent opens Forge's authorize endpoint in the browser.
    The person signs in the usual way, with MFA, passkeys or SSO, and Forge
    shows the consent page: the name the app gave itself, where the browser
@@ -76,6 +79,28 @@ sequence:
    one-time code. The agent exchanges it, with its PKCE verifier, for an
    access token and a refresh token. Both are bound to the connection and to
    the resource `https://<forge-host>/mcp` (RFC 8707 resource indicators).
+
+### Why a metadata document is read only for a signed-in person
+
+A metadata document `client_id` is a URL that Forge itself fetches, so a
+stranger could try to point it at something only Forge can reach, such as
+a database's admin page or a cloud metadata service. Forge therefore reads
+a document only after a person has signed in, and treats the URL as
+untrusted. Every address the name resolves to must be public, redirects
+are not followed, and the time and size of the fetch are bounded. These are
+the same rules Forge's alert webhooks follow.
+
+The document is read again on every sign-in, and a failed read refuses the
+sign-in instead of falling back to an older copy. Revoking the client
+blocks its URL for good. A document proves that its host published it,
+and the consent page shows that host. It does not prove the app is
+who it claims to be: the name is still the app's own choice, and the
+redirect host still tells you where your browser goes.
+
+Apps that run on your own computer, such as Gemini CLI, receive the code on
+a loopback address and pick a free port each time. Forge accepts any port
+for a loopback redirect URI, as the standard for native apps (RFC 8252)
+requires, but scheme, host, path and query must match.
 
 ### Audience-bound tokens
 
@@ -252,6 +277,12 @@ a log line and hope an agent follows them. Forge reduces the effect:
   so in their description.
 - Consent and the mode live in the console, never in the conversation. An
   agent cannot raise its own mode or approve a connection.
+- A person can limit a connection to chosen projects and environments when
+  they approve it. A limited connection gets only tools Forge can place in
+  one environment, and only inside that scope.
+- In `auto` mode a change runs directly only in an environment Forge knows
+  is not protected. Changes to protected environments, and changes whose
+  environment Forge cannot name, wait for a person.
 - Destructive and MFA-guarded actions wait for a person to approve them in
   the console, and in **Ask** mode every change does. The **Approvals** page
   shows the request as data from an AI agent.
@@ -301,6 +332,28 @@ Forge protects itself and the nodes from runaway agents:
 
 Rate limits are counted in memory per server process. Approvals are stored
 in the database and survive a restart.
+
+## Where your data goes
+
+The AI app connects straight to your Forge. Orbyn runs no relay, broker or
+registry in between and never sees connector tokens or tool results.
+
+- **Opt-in.** The endpoint is off until an administrator turns it on, and
+  each connection needs a person's consent with a chosen mode and scope.
+- **What leaves Forge.** Tool results go to the AI provider whose app you
+  connected. They are handled under your agreement with that provider,
+  not under Forge's control.
+- **What Forge keeps.** The audit log records each grant, change, denial
+  and, with `audit_reads` on, each read. It does not record result
+  contents.
+- **Revocation.** Revoking stops further access at once. It does not
+  delete data the provider already received.
+
+### Why Forge is not in AI app directories
+
+Directories such as Claude's and ChatGPT's list one endpoint that the
+publisher runs. Every Forge is self-hosted at its own address, so you add
+it to your AI app as a custom connector instead.
 
 ## What is not supported yet
 

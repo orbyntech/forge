@@ -13,13 +13,41 @@ import { errorText } from "../lib/errors";
 
 const enc = encodeURIComponent;
 
-export type ApprovalStatus = "pending" | "approved" | "executed" | "failed" | "denied" | "expired";
+/** `unknown`: approved, but Forge stopped before it recorded the outcome (D-366). Never run again. */
+export type ApprovalStatus = "pending" | "approved" | "executed" | "failed" | "denied" | "expired" | "cancelled" | "unknown";
 
 export interface ApprovalRequest {
   method: string;
   uri: string;
   body: unknown;
   arguments: unknown;
+  /** Where Forge placed the change, from its own records (D-364). */
+  target: ApprovalTarget | null;
+  /** The names behind the ids, from Forge's own records. Empty on an older server. */
+  facts: ApprovalFacts;
+}
+
+export interface ReleaseFact {
+  number: number;
+  description: string;
+  artifact: string | null;
+}
+
+export interface ApprovalFacts {
+  service: string | null;
+  stack: string | null;
+  environment: string | null;
+  project: string | null;
+  node: string | null;
+  /** The release the change rolls out, and the one serving when it was asked for. */
+  release: ReleaseFact | null;
+  serving: ReleaseFact | null;
+}
+
+/** `unknown`: Forge cannot name one environment; treated like production. */
+export interface ApprovalTarget {
+  class: "unprotected" | "protected" | "unknown" | string;
+  environment: string | null;
 }
 
 export interface Approval {
@@ -42,6 +70,8 @@ export interface Approval {
   result: unknown;
   error: string | null;
   user_id: string;
+  /** The agent's name for this change; a retry with it never runs it twice (D-366). */
+  operation_key: string | null;
 }
 
 /** `ok`, endpoint missing (`off`, older server), not allowed (`forbidden`), or another error. */
@@ -71,7 +101,7 @@ export function toApproval(v: unknown): Approval | null {
     requester: s(o.requester) || "Unnamed connector",
     connection_id: opt(o.connection_id),
     action: s(o.action),
-    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null },
+    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null, target: toTarget(r.target), facts: toFacts(r.facts) },
     summary: s(o.summary),
     mfa_required: o.mfa_required === true,
     created_at: ms(o.created_at),
@@ -81,6 +111,31 @@ export function toApproval(v: unknown): Approval | null {
     result: o.result ?? null,
     error: opt(o.error),
     user_id: s(o.user_id),
+    operation_key: opt(o.operation_key),
+  };
+}
+
+function toTarget(v: unknown): ApprovalTarget | null {
+  const o = obj(v);
+  const c = s(o.class);
+  return c ? { class: c, environment: opt(o.environment) } : null;
+}
+
+function toRelease(v: unknown): ReleaseFact | null {
+  const o = obj(v);
+  return typeof o.number === "number" ? { number: o.number, description: s(o.description), artifact: opt(o.artifact) } : null;
+}
+
+function toFacts(v: unknown): ApprovalFacts {
+  const o = obj(v);
+  return {
+    service: opt(o.service),
+    stack: opt(o.stack),
+    environment: opt(o.environment),
+    project: opt(o.project),
+    node: opt(o.node),
+    release: toRelease(o.release),
+    serving: toRelease(o.serving),
   };
 }
 

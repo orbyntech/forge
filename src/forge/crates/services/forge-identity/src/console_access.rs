@@ -368,7 +368,7 @@ impl ConsoleAccess<'_> {
 
         let connected = self.connectors.list_connections(Some(user)).await?.iter().any(|c| c.revoked_at.is_none());
 
-        Ok(connected || !self.approvals.list_approvals(Some(user), 1).await?.is_empty())
+        Ok(connected || !self.approvals.list_approvals(Some(user), None, 1).await?.is_empty())
     }
 
     /// The capabilities of `user` in the deployment's workspace `ws` at

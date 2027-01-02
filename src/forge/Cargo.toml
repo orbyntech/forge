@@ -43,6 +43,7 @@ forge-remote = { path = "crates/services/forge-remote" }
 forge-remote-policy = { path = "crates/services/forge-remote-policy" }
 forge-ingress = { path = "crates/services/forge-ingress" }
 forge-stacks = { path = "crates/services/forge-stacks" }
+forge-agents = { path = "crates/services/forge-agents" }
 forge-plugin-host = { path = "crates/services/forge-plugin-host" }
 forge-sdk = { path = "crates/protocol/forge-sdk" }
 forge-api-types = { path = "crates/protocol/forge-api-types" }

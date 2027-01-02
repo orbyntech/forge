@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-use super::mcp::{McpRouter, explain};
+use super::mcp::{McpRouter, agent_view, explain, failed_inside, target_ref};
 use crate::api::areas::AdminState;
 use crate::auth::{ApprovalExec, CSRF_HEADER, Caller};
 use crate::error::{ApiError, ApiResult};
@@ -32,6 +32,7 @@ fn view(a: &Approval, now: i64) -> Value {
         "action": a.action, "request": a.request, "summary": a.summary, "mfa_required": a.mfa_required,
         "created_at": a.created_at, "expires_at": a.expires_at, "decided_by": a.decided_by,
         "decided_at": a.decided_at, "result": a.result, "error": a.error, "user_id": a.user_id,
+        "operation_key": a.operation_key,
     })
 }
 
@@ -40,7 +41,8 @@ pub struct ListQuery {
     /// Everyone's (`user.manage`).
     #[serde(default)]
     pub all: bool,
-    /// Only this status (`pending`, `executed`, `denied`, `failed`, `expired`, `cancelled`).
+    /// Only this status (`pending`, `approved`, `executed`, `denied`, `failed`, `expired`, `cancelled`,
+    /// `unknown`).
     #[serde(default)]
     pub status: Option<String>,
 }
@@ -62,10 +64,15 @@ pub async fn list(
         Some(caller.session.user.id)
     };
 
+    // Settle claims that never finished, so the list never shows a stopped
+    // run as still running (D-366).
+    state.agents.sweep().await?;
+
     let now = state.clock.now().0;
+    let wanted = q.status.clone().map(ApprovalStatus::from);
     let items: Vec<Value> = state
         .store
-        .list_approvals(user, 200)
+        .list_approvals(user, wanted, 200)
         .await?
         .iter()
         .map(|a| view(a, now))
@@ -76,6 +83,8 @@ pub async fn list(
 }
 
 async fn load(state: &AdminState, caller: &Caller, id: &str) -> ApiResult<Approval> {
+    state.agents.sweep().await?;
+
     let a = state.store.get_approval(id).await?.ok_or_else(|| ApiError::not_found("approval not found"))?;
     let own = a.user_id == caller.session.user.id
         && caller.session.connection.as_ref().is_none_or(|c| a.connection_id.as_deref() == Some(c.id.as_str()));
@@ -95,7 +104,17 @@ async fn load(state: &AdminState, caller: &Caller, id: &str) -> ApiResult<Approv
 /// `forge_approval_status` reads for the agent that asked.
 pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
-    Ok(Json(view(&a, state.clock.now().0)))
+    let mut v = view(&a, state.clock.now().0);
+
+    // The names are for the person who decides. An agent gets what its own
+    // read tools show it, which can be less (D-369).
+    if caller.session.connection.is_some()
+        && let Some(request) = v["request"].as_object_mut()
+    {
+        request.remove("facts");
+    }
+
+    Ok(Json(v))
 }
 
 /// Only the owner, in their own console session, decides.
@@ -160,8 +179,27 @@ async fn still_permitted(state: &AdminState, a: &Approval) -> ApiResult<()> {
         return Err(gone());
     }
 
+    if super::mcp::lifecycle_tool(&a.action) && !state.config.mcp.lifecycle_tools {
+        return Err(ApiError::conflict("release and service tools are turned off on this Forge"));
+    }
+
     if !super::mcp::still_allowed(&a.action, c.mode.min(state.config.mcp.max_mode)) {
         return Err(ApiError::conflict("the connector's mode no longer allows this change"));
+    }
+
+    // The target is read again from Forge's records (D-364, D-365).
+    let (kind, target_id) = target_ref(&a.action, &a.request["arguments"]);
+
+    if let Some(scope) = &c.scope {
+        let target = state.agents.resolve(kind, target_id).await?;
+
+        if !state.agents.in_scope(scope, &target).await? {
+            return Err(ApiError::conflict("the change is outside the connector's scope"));
+        }
+    }
+
+    if state.agents.target_changed(a, kind, target_id).await? {
+        return Err(ApiError::conflict("the change's target changed since it was asked for: ask the agent again"));
     }
 
     Ok(())
@@ -227,9 +265,14 @@ pub async fn approve(
         )
         .await;
 
+    // The stored outcome is what the agent reads back, so it passes the same
+    // redaction as a direct call's result (D-367).
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => (ApprovalStatus::Executed, Some(v), None),
-        Err(e) => (ApprovalStatus::Failed, None, Some(e)),
+        Ok(v) => match failed_inside(&a.action, &v) {
+            Some(why) => (ApprovalStatus::Failed, None, Some(why)),
+            None => (ApprovalStatus::Executed, Some(agent_view(&a.action, v)), None),
+        },
+        Err(e) => (ApprovalStatus::Failed, None, Some(forge_agents::redact::redact_text(&e))),
     };
 
     state.store.finish_approval(&id, status, result.as_ref(), error.as_deref()).await?;

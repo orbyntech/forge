@@ -214,6 +214,8 @@ pub const IDEMPOTENCY_REPLAY: &str = "idempotency.replay";
 pub const INGRESS_DNS_FAILOVER: &str = "ingress.dns.failover";
 /// `job.retry`.
 pub const JOB_RETRY: &str = "job.retry";
+/// An AI connector became known, or its metadata document changed.
+pub const OAUTH_CLIENT_REGISTER: &str = "oauth.client.register";
 /// `mcp.approval.cancel`.
 pub const MCP_APPROVAL_CANCEL: &str = "mcp.approval.cancel";
 /// `mcp.approval.decide`.
@@ -222,6 +224,9 @@ pub const MCP_APPROVAL_DECIDE: &str = "mcp.approval.decide";
 pub const MCP_APPROVAL_REQUEST: &str = "mcp.approval.request";
 /// `mcp.tool.denied`.
 pub const MCP_TOOL_DENIED: &str = "mcp.tool.denied";
+/// `mcp.tool.read`: an agent read file contents, logs or the audit log
+/// (D-367). Records the tool, node, status and size, never the contents.
+pub const MCP_TOOL_READ: &str = "mcp.tool.read";
 /// `names.suffix.update`.
 pub const NAMES_SUFFIX_UPDATE: &str = "names.suffix.update";
 /// `network.tunnel.close`.

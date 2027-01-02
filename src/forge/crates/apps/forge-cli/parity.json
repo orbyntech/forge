@@ -429,6 +429,7 @@
     "POST /api/v1/servers/{id}/containers": "forge docker inspect (op inspect); other ops through `forge api call`"
   },
   "api": {
+    "GET /api/v1/mcp/status": "Profile → Tokens & API keys → AI integrations; `forge api call` for scripts",
     "POST /api/v1/sites/{id}/cache/clear": "the endpoint editor (Performance → Clear cache); `forge api call` for scripts",
     "GET /api/v1/environments/{id}/image-versions": "the version list of a container service's image field; `forge api call` for scripts",
     "PUT /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts set` on the host; `forge api call` for scripts",
