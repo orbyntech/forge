@@ -598,7 +598,7 @@ export function SilenceDialog({ prefill, onClose, onCreated }: { prefill?: Silen
             </Select>
           </Field>
           {form.scope === "cluster" && (
-            <Field label="Cluster" hint="Alarms on its nodes and on services that run on them.">
+            <Field label="Cluster" hint="Alarms on its nodes, and on services of environments in this cluster.">
               {clusters.isError ? (
                 <FormError>Could not load clusters: {actionError(clusters.error)}</FormError>
               ) : (
@@ -630,7 +630,7 @@ export function SilenceDialog({ prefill, onClose, onCreated }: { prefill?: Silen
             </Field>
           )}
           {form.scope === "servers" && (
-            <Group label="Nodes" hint="Alarms on these nodes and on services that run on them.">
+            <Group label="Nodes" hint="Alarms on these nodes and the packages on them. Services that run there still notify: silence them or their environment as well.">
               <PickList items={(nodes.data ?? []).map((n) => ({ id: n.id, label: nodeName(n) }))} ids={form.servers} onChange={(ids) => set({ servers: ids })} loading={nodes.isLoading} error={nodes.error} empty="No nodes yet." />
             </Group>
           )}

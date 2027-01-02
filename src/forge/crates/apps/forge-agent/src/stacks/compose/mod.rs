@@ -22,6 +22,7 @@ mod command;
 mod deploy;
 mod paths;
 mod status;
+mod wait;
 
 pub(crate) use command::*;
 pub use deploy::*;

@@ -113,6 +113,7 @@ pub async fn table(routing: &Routing, id: ClusterId) -> IngressResult<Value> {
                         "server_id": u.server_id,
                         "node": u.server_id.as_ref().and_then(|s| servers.get(s)),
                         "state": u.state,
+                        "taken_out": u.held,
                     })).collect::<Vec<_>>(),
                 }));
             }

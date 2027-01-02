@@ -54,11 +54,15 @@ pub enum AccessCmd {
     Effective {
         /// Username, email or id.
         user: String,
-        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id>` or `service:<id>`.
+        /// `workspace:<id>`, `cluster:<id|name>`, `project:<id>`, `environment:<id>`, `server:<id|name>` or `service:<id>`.
         scope: String,
         /// List only the allowed actions.
         #[arg(long)]
         allowed: bool,
+        /// The access at this time, with the windows that are open then:
+        /// `2027-01-31T01:00:00Z` or epoch milliseconds. Default: now.
+        #[arg(long)]
+        at: Option<String>,
     },
 }
 
@@ -116,12 +120,7 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
         }
         AccessCmd::Grant { user, role, scope, yes } => {
             let role = role_id(&role);
-
-            let scope = match scope.split_once(':') {
-                Some(("cluster", c)) => format!("cluster:{}", cluster_id(&mut api, c).await?),
-                _ => scope,
-            };
-
+            let scope = super::lookups::scope(&mut api, scope).await?;
             confirm(g, yes, &format!("Give {user} the role {role} on {scope} at {}?", t.server))?;
             let v = api.post("/api/v1/role-bindings", &grant_body(&user, &role, &scope)?).await?;
             show(g, &v, None)
@@ -138,8 +137,8 @@ pub async fn access(g: &Global, cmd: AccessCmd) -> Result<()> {
         AccessCmd::Profiles(c) => crate::commands::access::profiles(g, &mut api, c).await,
         AccessCmd::Assignments(c) => crate::commands::access::assignments(g, &mut api, c).await,
         AccessCmd::Groups(c) => crate::commands::access::groups(g, &mut api, c).await,
-        AccessCmd::Effective { user, scope, allowed } => {
-            crate::commands::access::effective(g, &mut api, &user, scope, allowed).await
+        AccessCmd::Effective { user, scope, allowed, at } => {
+            crate::commands::access::effective(g, &mut api, super::EffectiveArgs { user, scope, allowed, at }).await
         }
     }
 }

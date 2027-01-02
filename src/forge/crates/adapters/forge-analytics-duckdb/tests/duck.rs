@@ -13,7 +13,7 @@ use std::sync::Arc;
 use forge_analytics_duckdb::parts::{DAY_MS, Family, HOUR_MS, Part};
 use forge_analytics_duckdb::{DuckDb, DuckDbConfig, Limits};
 use forge_core::analytics::{AnalyticsStore, FileWrite, NodeMinute, Resolution, Retention, SpoolFileWriter, SpoolRows};
-use forge_core::logs::{IngestContext, LogEvent, LogFilter, LogPage, LogQuery, SearchLimits, parse_batch};
+use forge_core::logs::{IngestContext, LogEvent, LogPage, LogQuery, SearchLimits, parse_batch};
 use forge_core::{ManualClock, ServerId, ServiceId, Timestamp};
 
 /// 2026-11-22T10:00:00Z
@@ -26,6 +26,26 @@ fn open(dir: &std::path::Path, clock: &Arc<ManualClock>) -> Arc<DuckDb> {
     let cfg =
         DuckDbConfig { dir: dir.to_path_buf(), limits: Limits { memory_mb: 128, threads: 1 }, batch_rows: 10_000 };
     DuckDb::open(&cfg, clock.clone()).unwrap()
+}
+
+/// Waits until a dropped store has let go of its files. Its writer thread ends
+/// a moment later, and closing the last connection removes the write-ahead logs.
+/// Forge opens a store once per process, so only a test can be too early.
+async fn closed(dir: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+
+    while has_wal(dir) {
+        assert!(std::time::Instant::now() < deadline, "the dropped store still has its files open");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Whether a write-ahead log is left in `dir` or below.
+fn has_wal(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .any(|p| if p.is_dir() { has_wal(&p) } else { p.extension().is_some_and(|x| x == "wal") })
 }
 
 fn logs(service: ServiceId, node: ServerId, ts: i64, n: usize, now: i64) -> Vec<LogEvent> {
@@ -77,7 +97,7 @@ fn query(service: ServiceId) -> LogQuery {
         stack: None,
         source: None,
         levels: vec![],
-        filter: LogFilter::default(),
+        filter: None,
         from: None,
         to: None,
         page: LogPage::Older(None),
@@ -174,8 +194,10 @@ async fn a_file_sent_again_is_stored_once_even_after_a_restart() {
         // A crash between families: only the logs of file 2 were committed.
         let part = file(node, &id(2), logs(svc, node, T0 + 100, 3, T0), vec![]);
         assert_eq!(s.write_spool_file(part).await.unwrap(), FileWrite::Stored);
+        assert!(has_wal(dir.path()), "what `closed` waits for");
     }
 
+    closed(dir.path()).await;
     let s = open(dir.path(), &clock);
     assert_eq!(s.write_spool_file(full).await.unwrap(), FileWrite::AlreadyStored, "remembered across a restart");
 

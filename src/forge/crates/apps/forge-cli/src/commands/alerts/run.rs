@@ -4,7 +4,7 @@ use clap::Subcommand;
 use forge_api_types::alert::NoteInput;
 use serde_json::{Value, json};
 
-use super::{notify, silences, templates};
+use super::{coverage, notify, silences, templates};
 use crate::encode::enc;
 use crate::error::Result;
 use crate::out::{self, Col};
@@ -29,11 +29,10 @@ pub enum AlertsCmd {
         #[arg(long)]
         workspace: Option<String>,
         /// Only alarms fired since: a duration back from now (`30m`, `12h`,
-        /// `7d`) or epoch milliseconds.
+        /// `7d`), a time such as `2026-11-20T02:00Z`, or epoch milliseconds.
         #[arg(long)]
         since: Option<String>,
-        /// Only alarms fired before: a duration back from now or epoch
-        /// milliseconds.
+        /// Only alarms fired before: like `--since`.
         #[arg(long)]
         until: Option<String>,
         /// Cursor: `<fired_at ms>:<alarm id>` of the last row you have.
@@ -45,8 +44,8 @@ pub enum AlertsCmd {
     /// Alarm statistics: alarms fired and resolved per day, the rules that
     /// fire most, the mean time to resolve and how notifications fared.
     Stats {
-        /// Start of the window: a duration back from now (`7d`, `48h`) or
-        /// epoch milliseconds (default: 30 days back).
+        /// Start of the window: a duration back from now (`7d`, `48h`), a time
+        /// such as `2026-11-20T02:00Z`, or epoch milliseconds (default: 30 days back).
         #[arg(long)]
         since: Option<String>,
         /// The workspace (id; default: the server's).
@@ -127,13 +126,19 @@ pub enum AlertsCmd {
 
 const ALARM_COLS: &[Col] = &[
     ("ID", "/id"),
-    ("STATE", "/state"),
+    ("STATE", "/shown_state"),
     ("SEVERITY", "/severity"),
     ("TITLE", "/title"),
     ("NODE", "/node"),
     ("FIRED (UTC)", "/fired"),
     ("ACKNOWLEDGED", "/acknowledged"),
 ];
+
+/// The state of an alarm, with `recovering` for one that still fires although
+/// its problem is over.
+fn shown_state(alarm: &Value) -> &str {
+    if alarm["recovering"].is_object() { "recovering" } else { alarm["state"].as_str().unwrap_or("-") }
+}
 
 /// `2026-11-14 18:20:25` (UTC) from epoch milliseconds.
 fn when(ms: Option<i64>) -> String {
@@ -332,6 +337,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
                     .and_then(|n| n["display_name"].as_str().or(n["hostname"].as_str()))
                     .map_or_else(|| id.chars().take(8).collect(), str::to_owned);
                 a["node"] = json!(name);
+                a["shown_state"] = Value::from(shown_state(a));
                 a["fired"] = json!(when(a["fired_at"].as_i64()));
                 a["acknowledged"] = json!(if a["acknowledged_at"].is_number() { "yes" } else { "no" });
             }
@@ -394,7 +400,7 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
         }
         AlertsCmd::Rule { id } => {
             let v = api.get(&format!("/api/v1/alert-rules/{}", enc(&id))).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::Subjects { workspace } => {
             let path = match workspace {
@@ -447,12 +453,12 @@ pub async fn run(g: &Global, cmd: AlertsCmd) -> Result<()> {
             };
 
             let v = api.post("/api/v1/alert-rules", &body).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::UpdateRule { id, file } => {
             let body = read_json(&file)?;
             let v = api.call(reqwest::Method::PUT, &format!("/api/v1/alert-rules/{}", enc(&id)), Some(&body)).await?;
-            show(g, &v, None)
+            coverage::show_rule(g, &mut api, v).await
         }
         AlertsCmd::DeleteRule { id, yes } => {
             confirm_delete(
@@ -557,6 +563,13 @@ mod tests {
         assert!(matches!(parse(&["templates"]).unwrap(), AlertsCmd::Templates { place: None, workspace: None }));
         assert!(parse(&["templates", "--place", "moon"]).is_err());
         assert!(matches!(parse(&["subjects"]).unwrap(), AlertsCmd::Subjects { workspace: None }));
+    }
+
+    #[test]
+    fn an_alarm_in_its_recovery_time_says_so() {
+        assert_eq!(shown_state(&json!({ "state": "firing" })), "firing");
+        let over = json!({ "state": "firing", "recovering": { "since": 1, "until": 2 } });
+        assert_eq!(shown_state(&over), "recovering");
     }
 
     #[test]

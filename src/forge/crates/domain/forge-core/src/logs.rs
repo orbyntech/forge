@@ -12,7 +12,11 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::log_filter::LogExpr;
+use crate::log_level;
 use crate::{LogKeyId, ServerId, ServiceId, Timestamp, UserId};
+
+pub use crate::log_level::LogLevel;
 
 /// The stored spec key of a service's "collect logs" setting.
 pub const COLLECT_LOGS: &str = "collect_logs";
@@ -21,68 +25,6 @@ pub const COLLECT_LOGS: &str = "collect_logs";
 #[must_use]
 pub fn collects_logs(app: &crate::model::Service) -> bool {
     app.spec.get(COLLECT_LOGS).and_then(Value::as_bool) == Some(true)
-}
-
-/// Severity, Serilog's names. Ordered from least to most severe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum LogLevel {
-    Verbose,
-    Debug,
-    Information,
-    Warning,
-    Error,
-    Fatal,
-}
-
-impl LogLevel {
-    pub const ALL: [LogLevel; 6] = [
-        LogLevel::Verbose,
-        LogLevel::Debug,
-        LogLevel::Information,
-        LogLevel::Warning,
-        LogLevel::Error,
-        LogLevel::Fatal,
-    ];
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            LogLevel::Verbose => "Verbose",
-            LogLevel::Debug => "Debug",
-            LogLevel::Information => "Information",
-            LogLevel::Warning => "Warning",
-            LogLevel::Error => "Error",
-            LogLevel::Fatal => "Fatal",
-        }
-    }
-
-    /// Accepts the names used by Serilog, NLog, MEL, log4net, Python and
-    /// syslog, in any case. Unknown names are `None`.
-    #[must_use]
-    pub fn parse_lenient(s: &str) -> Option<Self> {
-        Some(match s.trim().to_ascii_lowercase().as_str() {
-            "verbose" | "trace" | "vrb" | "trc" => LogLevel::Verbose,
-            "debug" | "dbg" => LogLevel::Debug,
-            "information" | "info" | "inf" | "notice" => LogLevel::Information,
-            "warning" | "warn" | "wrn" => LogLevel::Warning,
-            "error" | "err" | "eror" | "fail" => LogLevel::Error,
-            "fatal" | "critical" | "crit" | "ftl" | "alert" | "emergency" | "emerg" => LogLevel::Fatal,
-            _ => return None,
-        })
-    }
-}
-
-impl fmt::Display for LogLevel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for LogLevel {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_lenient(s).ok_or_else(|| format!("unknown log level `{s}`"))
-    }
 }
 
 /// An event's id (UUIDv7).
@@ -260,7 +202,8 @@ pub struct LogQuery {
     pub source: Option<LogSource>,
     /// Empty: every level.
     pub levels: Vec<LogLevel>,
-    pub filter: LogFilter,
+    /// The parsed search text; `None` keeps every event.
+    pub filter: Option<LogExpr>,
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
     pub page: LogPage,
@@ -277,6 +220,9 @@ impl LogQuery {
         self.services.is_empty() && self.instances.is_empty() && self.open_nodes.is_empty()
     }
 }
+
+/// Most events an engine returns for one page.
+pub const MAX_PAGE_EVENTS: u32 = 5_000;
 
 /// Per-search resource limits passed to the analytics engine. `0` leaves
 /// the engine's own default.
@@ -302,108 +248,6 @@ pub struct LogBucket {
     pub t: i64,
     pub level: LogLevel,
     pub count: u64,
-}
-
-/// The console's search box: `Name="value"` / `Name=value` tokens filter on
-/// a property; the rest is free text matched against message and exception,
-/// case-insensitively.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogFilter {
-    pub text: Option<String>,
-    pub properties: Vec<(String, String)>,
-}
-
-/// Longest free text and number of property filters accepted.
-pub const MAX_FILTER_TEXT: usize = 500;
-pub const MAX_PROPERTY_FILTERS: usize = 8;
-
-fn is_prop_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
-}
-
-impl LogFilter {
-    /// Parses the search box. Never fails: what is not a property filter is text.
-    /// Lenient by design: the input is what a person types.
-    #[must_use]
-    pub fn parse(input: &str) -> Self {
-        let mut props = Vec::new();
-        let mut text: Vec<String> = Vec::new();
-        let chars: Vec<char> = input.chars().collect();
-        let mut i = 0;
-
-        while i < chars.len() {
-            if chars[i].is_whitespace() {
-                i += 1;
-                continue;
-            }
-
-            // Read one token, honouring a double-quoted value after `=`.
-            let start = i;
-            let mut name_end = None;
-            let mut value = String::new();
-            let mut quoted = false;
-
-            while i < chars.len() && !chars[i].is_whitespace() {
-                if chars[i] == '=' && name_end.is_none() {
-                    name_end = Some(i);
-                    i += 1;
-
-                    if i < chars.len() && chars[i] == '"' {
-                        quoted = true;
-                        i += 1;
-
-                        while i < chars.len() && chars[i] != '"' {
-                            if chars[i] == '\\' && i + 1 < chars.len() {
-                                i += 1;
-                            }
-
-                            value.push(chars[i]);
-                            i += 1;
-                        }
-
-                        i += 1; // closing quote
-
-                        break;
-                    }
-
-                    continue;
-                }
-
-                if name_end.is_some() {
-                    value.push(chars[i]);
-                }
-
-                i += 1;
-            }
-
-            let token: String = chars[start..i.min(chars.len())].iter().collect();
-
-            match name_end {
-                Some(e) if props.len() < MAX_PROPERTY_FILTERS => {
-                    let name: String = chars[start..e].iter().collect();
-                    if is_prop_name(&name) && (quoted || !value.is_empty()) {
-                        props.push((name, value));
-                    } else {
-                        text.push(token);
-                    }
-                }
-                _ => text.push(token),
-            }
-        }
-
-        let mut text = text.join(" ");
-        if text.len() > MAX_FILTER_TEXT {
-            let mut cut = MAX_FILTER_TEXT;
-
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-
-            text.truncate(cut);
-        }
-
-        Self { text: (!text.is_empty()).then_some(text), properties: props }
-    }
 }
 
 /// An ingest key: lets an app write events for one service. Only a
@@ -705,11 +549,12 @@ pub(crate) struct Parts {
 pub(crate) fn finish(cx: Base, p: Parts) -> LogEvent {
     let Parts { ts, level, template, message, exception, event_id, trace_id, span_id, props } = p;
 
-    // Lenient by design: these lines come from other applications' loggers.
-    let level = level.as_deref().and_then(LogLevel::parse_lenient).unwrap_or(LogLevel::Information);
     let template = template.or_else(|| message.clone()).unwrap_or_default();
     let message = message.unwrap_or_else(|| render_template(&template, &props));
     let mut props = props;
+
+    // Lenient by design: these lines come from other applications' loggers.
+    let level = level.and_then(|l| log_level::sent(&l, &mut props)).unwrap_or(LogLevel::Information);
 
     // Keep the bag bounded: drop the largest values until it fits.
     if Value::Object(props.clone()).to_string().len() > MAX_FIELD_BYTES {
@@ -928,10 +773,8 @@ pub(crate) fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, V
     let mut props = Map::new();
 
     if let Some(mut f) = crate::log_text::logfmt(line) {
-        let level = ["level", "lvl", "severity"]
-            .iter()
-            .find_map(|k| f.remove(*k))
-            .and_then(|v| v.as_str().and_then(LogLevel::parse_lenient));
+        let level = ["level", "lvl", "severity"].iter().find_map(|k| take_str(&mut f, k));
+        let level = level.and_then(|l| log_level::sent(&l, &mut f));
         let message =
             ["msg", "message"].iter().find_map(|k| take_str(&mut f, k)).unwrap_or_else(|| line.trim().to_owned());
 
@@ -944,6 +787,7 @@ pub(crate) fn plain_line(line: &str) -> (Option<LogLevel>, String, Map<String, V
     let prefix = trimmed[..trimmed.len() - rest.len()].trim_end();
 
     if !prefix.is_empty() {
+        log_level::keep_prefix_name(prefix, &mut props);
         props.insert("prefix".into(), Value::String(prefix.to_owned()));
     }
 
@@ -997,17 +841,21 @@ pub fn container_event(cx: &ContainerContext, stream: LogStream, ts_ms: i64, lin
             e
         }
         Some(mut o) => {
-            let level = JSON_LEVEL_KEYS.iter().find_map(|k| match o.get(*k) {
-                Some(Value::String(s)) => LogLevel::parse_lenient(s),
-                _ => None,
-            });
+            let text = |k: &&str| o.get(*k).and_then(Value::as_str);
+            let known = |k: &&str| text(k).is_some_and(|l| LogLevel::parse_lenient(l).is_some());
+            let key = JSON_LEVEL_KEYS
+                .iter()
+                .find(|k| known(k))
+                .or_else(|| JSON_LEVEL_KEYS.iter().find(|k| text(k).is_some()));
+            let name = key.and_then(|k| text(k).map(str::to_owned));
 
-            for k in JSON_LEVEL_KEYS {
-                if level.is_some() {
+            if name.is_some() {
+                for k in JSON_LEVEL_KEYS {
                     o.remove(k);
                 }
             }
 
+            let level = name.and_then(|l| log_level::sent(&l, &mut o));
             let message =
                 JSON_MESSAGE_KEYS.iter().find_map(|k| take_str(&mut o, k)).unwrap_or_else(|| trimmed.to_owned());
             let mut e = finish(
@@ -1243,14 +1091,6 @@ mod tests {
         let e = parse_batch(body, cx()).unwrap();
         assert_eq!(e[0].message, "Failed 5");
         assert_eq!(e[0].level, LogLevel::Error);
-    }
-
-    #[test]
-    fn parses_filters() {
-        let f = LogFilter::parse(r#"timeout RequestPath="/api/x y" Status=500 a=  more"#);
-        assert_eq!(f.text.as_deref(), Some("timeout a= more"));
-        assert_eq!(f.properties, vec![("RequestPath".into(), "/api/x y".into()), ("Status".into(), "500".into())]);
-        assert_eq!(LogFilter::parse("   "), LogFilter::default());
     }
 
     #[test]

@@ -4,14 +4,21 @@
 # C++ (D-166). Used by release.yml and duckdb-prebuilt.yml; run from the
 # repository root on a Linux runner whose architecture matches <target>.
 #
-#   scripts/ci/alpine.sh build   <target> [--no-cli|--cli-only]  # release cargo builds
-#   scripts/ci/alpine.sh ref     <target>             # print the GHCR reference
+#   scripts/ci/alpine.sh build   <target> [server|services|cli]  # release cargo builds (default: all)
+#   scripts/ci/alpine.sh deps    <target>             # compile the dependencies only
+#   scripts/ci/alpine.sh ref     <target>             # GHCR reference for these exact dependencies
+#   scripts/ci/alpine.sh latest  <target>             # GHCR reference of the newest artifact
 #   scripts/ci/alpine.sh restore <target>             # pull + unpack; never fails
 #   scripts/ci/alpine.sh pack    <target> <file>      # tar the reusable outputs
 #
 # Both workflows build with the same image, the same in-container paths
-# (/work, /cargo, /work/src/forge/target/alpine) and the same first cargo command, so
+# (/work, /cargo, /work/src/forge/target/alpine) and the same package selection, so
 # Cargo's fingerprints for libduckdb-sys match and it is not rebuilt.
+#
+# `ref` ends in a hash of everything that decides how the dependencies are
+# built (deps_hash). A version bump keeps it; a new dependency or feature
+# changes it. `restore` takes the exact artifact, or else the newest one, from
+# which Cargo reuses every dependency that did not change (D-318).
 #
 # Env: FORGE_CI_BUILD_JOBS (default 4), FORGE_CI_CONTAINER_OPTS (docker run
 # options, e.g. a memory cap), FORGE_BUILD_SHA / FORGE_BUILD_VERSION (passed
@@ -23,8 +30,10 @@ set -euo pipefail
 IMAGE="rust:1.100.0-alpine3.22@sha256:f8ddfd4b265d9a9e7fd7c36821af4a55771aee2ac3894294687a66c709319be9"
 REPO="${FORGE_DUCKDB_REPO:-ghcr.io/orbyntech/forge-duckdb}"
 SERVER_PKGS=(-p forge-server -p forge-agent -p forge-plugin-runner -p forge-analytics-worker -p forge-dns)
+# `build <target> services`: every binary of SERVER_PKGS except forge-server.
+SERVICE_BINS=(--bin forge-agent --bin forge-agent-helper --bin forge-plugin-runner --bin forge-analytics-worker --bin forge-dns)
 
-cmd=${1:?usage: alpine.sh build|ref|restore|pack <target> ...}
+cmd=${1:?usage: alpine.sh build|deps|ref|latest|restore|pack <target> ...}
 target=${2:?usage: alpine.sh $cmd <target>}
 case "$target" in x86_64-unknown-linux-musl|aarch64-unknown-linux-musl) ;; *)
   echo "::error::alpine.sh: unsupported target $target"; exit 2 ;; esac
@@ -52,39 +61,68 @@ duckdb_version() {
 
 rustc_version() { docker run --rm "$IMAGE" sh -c 'RUSTUP_TOOLCHAIN="$RUST_VERSION" rustc -V'; }
 
-ref() {
+# What decides how Cargo builds the dependencies: the locked external
+# packages, every manifest (features, profiles) without the workspace version,
+# Cargo's configuration, the image and the package selection.
+deps_hash() {
+  {
+    awk 'BEGIN { RS = ""; ORS = "\n\n" } /\nsource = /' src/forge/Cargo.lock
+    sed '/^version = "/d' src/forge/Cargo.toml
+    cat src/forge/crates/*/*/Cargo.toml src/forge/.cargo/config.toml
+    echo "$IMAGE" "${SERVER_PKGS[@]}"
+  } | sha256sum | cut -c1-12
+}
+
+latest() {
   local d r
   d=$(duckdb_version); [ -n "$d" ] || { echo "::error::libduckdb-sys not found in Cargo.lock"; exit 1; }
   r=$(rustc_version | awk '{print $2}')
   echo "$REPO:$d-$r-$target"
 }
 
+ref() {
+  local base
+  base=$(latest) || return 1
+  echo "$base-$(deps_hash)"
+}
+
+# Runs in the container before every cargo command.
+PREPARE='
+  trap "chown -R \"$OWNER\" /work/src/forge/target/alpine /cargo" EXIT
+  apk add -q --no-cache build-base g++ perl linux-headers
+  rustc -vV
+  cargo fetch --locked --target "$T"
+  # Crate sources get fresh mtimes on every extraction; build scripts
+  # with rerun-if-changed would then rerun (DuckDB too). Their content
+  # is checksum-pinned by Cargo.lock, so an old mtime is truthful.
+  find /cargo/registry/src -exec touch -h -d "2000-01-01 00:00:00" {} +
+'
+
 case "$cmd" in
   build)
-    # --no-cli: server, agent and services only. --cli-only: the CLI only.
-    # Either way each cargo command is the same as in a full build, so the
-    # prebuilt artifact's fingerprints match and feature unification is
-    # unchanged (refactor plan B2).
-    cli=true; server=true
-    case "${3:-}" in --no-cli) cli=false ;; --cli-only) server=false ;; "") ;; *)
-      echo "::error::alpine.sh build: unknown option ${3}"; exit 2 ;; esac
-    in_container '
-      trap "chown -R \"$OWNER\" /work/src/forge/target/alpine /cargo" EXIT
-      apk add -q --no-cache build-base g++ perl linux-headers
-      rustc -vV
-      cargo fetch --locked --target "$T"
-      # Crate sources get fresh mtimes on every extraction; build scripts
-      # with rerun-if-changed would then rerun (DuckDB too). Their content
-      # is checksum-pinned by Cargo.lock, so an old mtime is truthful.
-      find /cargo/registry/src -exec touch -h -d "2000-01-01 00:00:00" {} +
-      if [ '"$server"' = true ]; then
-        cargo build -j "$JOBS" --locked --release --target "$T" '"${SERVER_PKGS[*]}"'
-      fi
-      if [ '"$cli"' = true ]; then
-        # The CLI separately: its keyring features stay out of the server.
-        cargo build -j "$JOBS" --locked --release --target "$T" -p forge-cli
-      fi'
+    # Every group selects the same packages as `deps`, and `--bin` only picks
+    # what to link: features unify as in one command for all of them (D-318).
+    # The CLI is separate, so its keyring features stay out of the server.
+    server="cargo build -j \"\$JOBS\" --locked --release --timings --target \"\$T\" ${SERVER_PKGS[*]}"
+    cli="cargo build -j \"\$JOBS\" --locked --release --timings --target \"\$T\" -p forge-cli"
+    case "${3:-all}" in
+      server) run="$server --bin forge-server" ;;
+      services) run="$server ${SERVICE_BINS[*]}" ;;
+      cli) run="$cli" ;;
+      all) run="$server
+$cli" ;;
+      *) echo "::error::alpine.sh build: unknown group ${3}"; exit 2 ;;
+    esac
+    in_container "$PREPARE$run"
     ;;
+  deps)
+    # Leaves no usable forge-* outputs behind: only for `pack`.
+    in_container "$PREPARE"'
+      export RUSTC_WORKSPACE_WRAPPER=/work/scripts/ci/deps-only-rustc.sh
+      cargo build -j "$JOBS" --locked --release --target "$T" '"${SERVER_PKGS[*]}"'
+      cargo build -j "$JOBS" --locked --release --target "$T" -p forge-cli'
+    ;;
+  latest) latest ;;
   ref) ref ;;
   pack)
     out=${3:?usage: alpine.sh pack <target> <file>}
@@ -104,13 +142,18 @@ case "$cmd" in
   restore)
     # Never fails the build: without the artifact, cargo compiles DuckDB.
     restore() {
-      local r dir cid want
+      local r newest dir cid want
       r=$(ref) || return 1
+      newest=$(latest) || return 1
       dir="${RUNNER_TEMP:-/tmp}/duckdb-prebuilt"
       rm -rf "$dir"; mkdir -p "$dir" "$host_target"
       if ! docker pull -q "$r" >/dev/null 2>&1; then
-        echo "::notice::prebuilt DuckDB not found ($r) - compiling DuckDB. Run the duckdb-prebuilt workflow to publish it."
-        return 0
+        if ! docker pull -q "$newest" >/dev/null 2>&1; then
+          echo "::notice::prebuilt DuckDB not found ($r) - compiling DuckDB. Run the duckdb-prebuilt workflow to publish it."
+          return 0
+        fi
+        echo "::notice::no prebuilt dependencies for this exact Cargo.lock and features ($r) - using the newest; what changed is compiled"
+        r=$newest
       fi
       cid=$(docker create "$r" /none) || return 1
       docker cp "$cid:/prebuilt.tar.zst" "$dir/" || { docker rm "$cid" >/dev/null; return 1; }
@@ -128,5 +171,5 @@ case "$cmd" in
     }
     restore || echo "::warning::restoring the prebuilt DuckDB failed - compiling DuckDB"
     ;;
-  *) echo "usage: alpine.sh build|ref|restore|pack <target>" >&2; exit 2 ;;
+  *) echo "usage: alpine.sh build|deps|ref|latest|restore|pack <target>" >&2; exit 2 ;;
 esac

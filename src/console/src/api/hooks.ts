@@ -26,9 +26,6 @@ import type {
   ContainerMount,
   ContainerPort,
   Installation,
-  PackageRelease,
-  UpdatePolicy,
-  UpdateRow,
   Cluster,
   Environment,
   ProjectBase,
@@ -57,9 +54,15 @@ import type {
   Tunnel,
   TunnelGrant,
   TunnelTarget,
+  DeployStrategy,
+  DeployStrategyInput,
+  NodeGap,
+  ServiceTraffic,
 } from "./types";
 import { errorText } from "../lib/errors";
+import { busyStatus, rolling } from "../lib/pods";
 import { keys } from "./keys";
+import { normSlots } from "./slots";
 
 const enc = encodeURIComponent;
 
@@ -125,9 +128,10 @@ function toEnvironment(x: unknown): Environment[] {
  * Every environment the caller can view, across all clusters and projects.
  * Always an array of normalized items.
  */
-export const useAllEnvironments = () =>
+export const useAllEnvironments = (enabled = true) =>
   useQuery({
     queryKey: fleetKeys.environments,
+    enabled,
     queryFn: async (): Promise<Environment[]> => {
       const r = await get<unknown>(`/api/v1/environments`);
       return Array.isArray(r) ? r.flatMap(toEnvironment) : [];
@@ -218,8 +222,8 @@ function toCluster(x: unknown): Cluster[] {
 }
 
 /** Every cluster, normalized (always an array of complete rows). */
-export const useClusters = () =>
-  useQuery({ queryKey: keys.clusters, queryFn: () => get<unknown>(`/api/v1/clusters`).then((r) => (Array.isArray(r) ? r.flatMap(toCluster) : [])) });
+export const useClusters = (enabled = true) =>
+  useQuery({ queryKey: keys.clusters, enabled, queryFn: () => get<unknown>(`/api/v1/clusters`).then((r) => (Array.isArray(r) ? r.flatMap(toCluster) : [])) });
 
 export const useServers = (enabled = true) =>
   useQuery({ queryKey: keys.servers, enabled, queryFn: () => get<Server[]>(`/api/v1/servers`) });
@@ -258,6 +262,24 @@ export const useJobs = (enabled = true) =>
     },
     // Live events invalidate on every change; this only backs them up.
     refetchInterval: (q) => ((q.state.data ?? []).some(jobActive) ? 5_000 : false),
+  });
+
+/**
+ * The jobs that run or wait, for counters: two short lists instead of the
+ * newest 100 jobs, and older jobs that still run are counted too.
+ */
+export const useActiveJobs = (enabled = true) =>
+  useQuery({
+    queryKey: keys.jobsActive,
+    enabled,
+    queryFn: async () => {
+      const lists = await Promise.all(["running", "queued"].map((status) => get<Job[]>(`/api/v1/jobs?status=${status}`)));
+      const jobs = lists.flatMap((l) => (Array.isArray(l) ? l.filter((j) => j && typeof j.id === "string") : []));
+      // A job that starts between the two requests is in both.
+      return [...new Map(jobs.map((j) => [j.id, j])).values()];
+    },
+    // Live events invalidate on every change; this only backs them up.
+    refetchInterval: (q) => (q.state.data?.length ? 5_000 : 30_000),
   });
 
 export const useJob = (id?: string) =>
@@ -493,6 +515,10 @@ export const useDrainServer = () =>
 export const useRenameServer = () =>
   useAction((b: { id: string; name: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/name`, { name: b.name }), [keys.servers, keys.serverAll]);
 
+/** Makes the hostname a node reports the one Forge uses (D-293). `409` when it changed again. */
+export const useAcceptHostname = () =>
+  useAction((b: { id: string; hostname: string }) => api<Server>("PUT", `/api/v1/servers/${b.id}/hostname`, { hostname: b.hostname }), [keys.servers, keys.serverAll]);
+
 /** Local names of nodes and services (D-084). */
 export const useLocalNames = (enabled = true) =>
   useQuery({ queryKey: keys.names, enabled, queryFn: () => get<LocalNames>(`/api/v1/names`), refetchInterval: enabled ? 15_000 : false });
@@ -641,32 +667,11 @@ export const usePackageAction = () =>
     [keys.installationsAll, keys.jobs],
   );
 
-export const usePackageUpdates = (enabled = true) =>
-  useQuery({
-    queryKey: keys.installationUpdates,
-    enabled,
-    queryFn: () => get<UpdateRow[]>("/api/v1/package-updates"),
-    refetchInterval: (q) => ((q.state.data ?? []).some((r) => r.status.endsWith("ing")) ? 3000 : 60_000),
-  });
-
-export const usePackageReleases = () =>
-  useQuery({ queryKey: keys.packageReleases, queryFn: () => get<PackageRelease[]>("/api/v1/package-releases"), staleTime: 60 * 60_000 });
-
-export const useCheckUpdates = () => useAction(() => post<{ checks: number }>("/api/v1/package-updates/check", {}), [keys.jobs]);
-
-export const useApplyUpdate = () =>
-  useAction(({ id, build }: { id: string; build: string }) => post<Job>(`/api/v1/installations/${id}/update`, { build }), [keys.installationsAll, keys.jobs]);
-
-export const useUpdatePolicy = () =>
-  useAction(
-    ({ id, update_policy }: { id: string; update_policy: UpdatePolicy }) => api<Installation>("PUT", `/api/v1/installations/${id}/policy`, { update_policy }),
-    [keys.installationsAll],
-  );
-
 // ------------------------------------------------------------------ containers
 
 export interface ContainerResult<T> {
-  job_id: string;
+  /** `null` for a read: it is answered in the call, without a job. */
+  job_id: string | null;
   status: "succeeded" | "failed" | "running";
   result?: T;
   error?: string;
@@ -823,7 +828,12 @@ export const useContainerInspect = (server: string, id: string, opts: { reveal?:
     retry: false,
     staleTime: opts.reveal ? 0 : 10_000,
     gcTime: opts.reveal ? 0 : undefined,
-    refetchInterval: opts.reveal ? false : 15_000,
+    // Each look asks the node. One that failed (no such container, node
+    // away) is repeated more slowly, so an open page does not hammer it.
+    refetchInterval: (q) => {
+      if (opts.reveal) return false;
+      return q.state.status === "error" || q.state.data?.status === "failed" ? 60_000 : 15_000;
+    },
   });
 
 /** Live CPU and memory of one container; `undefined` fields when the agent cannot tell. Never throws. */
@@ -925,9 +935,13 @@ function normService(x: Service): Service {
     env: Array.isArray(x.env) ? x.env : [],
     adopted_from: typeof x.adopted_from === "string" && x.adopted_from ? x.adopted_from : null,
     instances: Array.isArray(x.instances) ? x.instances.filter((i) => i && typeof i.server_id === "string").map((i) => ({ ...i, status: typeof i.status === "string" ? i.status : "" })) : [],
+    slots: normSlots(x.slots),
   };
 }
 const isService = (x: unknown): x is Service => !!x && typeof x === "object" && typeof (x as Service).id === "string" && typeof (x as Service).name === "string";
+
+/** A job works on one of its nodes, or a rollout runs two copies: worth looking again soon. */
+const changing = (a: Service) => a.instances.some((i) => busyStatus(i.status)) || rolling(a.slots);
 
 /** Services, optionally only one environment's or one cluster's (prefer a filter: lists can be large). */
 export const useServices = (environment?: string, cluster?: string | null, enabled = true) =>
@@ -938,7 +952,7 @@ export const useServices = (environment?: string, cluster?: string | null, enabl
       get<unknown>(`/api/v1/services${environment ? `?environment_id=${enc(environment)}` : cluster ? `?cluster_id=${enc(cluster)}` : ""}`).then((r) =>
         (Array.isArray(r) ? r : []).filter(isService).map(normService),
       ),
-    refetchInterval: (q) => ((q.state.data ?? []).some((a) => a.instances.some((i) => i.status.endsWith("ing"))) ? 3000 : false),
+    refetchInterval: (q) => ((q.state.data ?? []).some(changing) ? 3000 : false),
   });
 
 export const useService = (id?: string) =>
@@ -946,7 +960,7 @@ export const useService = (id?: string) =>
     queryKey: fleetKeys.service(id),
     queryFn: () => get<Service>(`/api/v1/services/${enc(id ?? "")}`).then(normService),
     enabled: !!id,
-    refetchInterval: (q) => (q.state.data?.instances.some((i) => i.status.endsWith("ing")) ? 2500 : false),
+    refetchInterval: (q) => (q.state.data && changing(q.state.data) ? 2500 : false),
   });
 
 /**
@@ -989,12 +1003,20 @@ export const useServiceExport = (id?: string) =>
     enabled: !!id,
   });
 export const useDeployService = () => useAction((id: string) => post<Job[]>(`/api/v1/services/${enc(id)}/deploy`), serviceKeys);
+/** Whether ordinary deploys use the release strategy, which one and its timings. */
+export const useSetDeployStrategy = () =>
+  useAction(({ id, ...input }: DeployStrategyInput & { id: string }) => api<DeployStrategy>("PUT", `/api/v1/services/${enc(id)}/deploy-strategy`, input), serviceKeys);
+/** Whether a copy whose checks fail leaves the service's endpoints. */
+export const useSetServiceTraffic = () =>
+  useAction(({ id, ...input }: { id: string; take_out_unhealthy: boolean }) => api<ServiceTraffic>("PUT", `/api/v1/services/${enc(id)}/traffic`, input), serviceKeys);
+/** The Docker networks and addresses a service names and these nodes lack. */
+export const checkNodes = (id: string, servers: string[]) => post<NodeGap[]>(`/api/v1/services/${enc(id)}/node-check`, { server_ids: servers });
 /** One action on one placement. `run` no longer exists. */
 export type ServiceAction = "prepare" | "deploy" | "start" | "stop" | "restart" | "status" | "logs" | "follow" | "remove";
 export const useServiceAction = () =>
   useAction(
     ({ id, server, action, tail }: { id: string; server: string; action: ServiceAction; tail?: number }) =>
-      post<ContainerResult<{ state?: string; logs?: string | null }>>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
+      post<ContainerResult<{ state?: string; logs?: string | null }> & { job_id: string }>(`/api/v1/services/${enc(id)}/instances/${enc(server)}/actions`, { action, tail }),
     serviceKeys,
   );
 
@@ -1217,6 +1239,8 @@ export interface ForgeUpdateStatus {
   /** Release platform updates are downloaded for; older servers report only `target`, which was this. */
   asset_target: string;
   feed_url: string | null;
+  /** Nodes of protected environments whose agent a rollout changes too, by name; an older server names none. */
+  protected_nodes: string[];
   /** HTTP status when the request failed (403: no permission, 404: older server). */
   error_status: number | null;
   error: string | null;
@@ -1255,6 +1279,7 @@ export function normForgeUpdate(raw: unknown, err?: unknown): ForgeUpdateStatus 
     target: asStr(r.target),
     asset_target: asStr(r.asset_target) || asStr(r.target),
     feed_url: asOptStr(r.feed_url),
+    protected_nodes: Array.isArray(r.protected_nodes) ? r.protected_nodes.filter((n): n is string => typeof n === "string") : [],
     error_status: err instanceof ApiError ? err.status : err ? 0 : null,
     error: err ? errorText(err) : null,
   };
@@ -1266,7 +1291,12 @@ export const useForgeUpdate = (enabled = true) =>
     queryKey: FORGE_UPDATE_KEY,
     enabled,
     queryFn: () => get<unknown>("/api/v1/system/update").then((r) => normForgeUpdate(r), (e: unknown) => normForgeUpdate(null, e)),
-    refetchInterval: (q) => (FORGE_BUSY_STATES.includes(q.state.data?.state ?? "idle") ? 1500 : 10 * 60_000),
+    refetchInterval: (q) => {
+      const s = q.state.data;
+      // Unreachable or a gateway error: most likely restarting, so look again soon.
+      if (s && s.error_status !== null && (s.error_status === 0 || s.error_status >= 500)) return 3000;
+      return FORGE_BUSY_STATES.includes(s?.state ?? "idle") ? 1500 : 10 * 60_000;
+    },
     staleTime: 30_000,
     retry: false,
   });
@@ -1324,7 +1354,11 @@ export const useApplyForgeUpdate = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (b: ApplyForgeUpdate) => post<unknown>("/api/v1/system/update/apply", b.agents === "rollout" ? b : { version: b.version, agents: "none" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: FORGE_UPDATE_KEY }),
+    onSuccess: () => {
+      // The state of an earlier, failed update must not show for this one.
+      qc.setQueryData<ForgeUpdateStatus>(FORGE_UPDATE_KEY, (s) => s && { ...s, state: "downloading", message: null });
+      void qc.invalidateQueries({ queryKey: FORGE_UPDATE_KEY });
+    },
   });
 };
 
@@ -1484,6 +1518,9 @@ export function normServicePort(raw: unknown): ServicePort | null {
   if (port === null || !server_id) return null;
   return {
     kind: asStr(r.kind),
+    id: asStr(r.id),
+    stack: asOptStr(r.stack),
+    service: asOptStr(r.service),
     environment: asOptStr(r.environment),
     name: asStr(r.name),
     label: asStr(r.label) || asStr(r.name),
@@ -1501,17 +1538,22 @@ export interface ServicePorts {
   error: string | null;
 }
 
-/** Ports a service listens on, per node (`GET /api/v1/service-ports?service=…&kind=…`). Never throws. */
+/**
+ * Ports a service listens on, per node (`GET /api/v1/service-ports`). `service`
+ * is the service's id, the stack's id or the package's name. Never throws.
+ */
 export const useServicePorts = (service: string | undefined, kind: "app" | "stack" | "package", enabled = true) =>
   useQuery({
     queryKey: keys.servicePorts(kind, service),
     enabled: enabled && !!service,
     queryFn: (): Promise<ServicePorts> =>
-      get<unknown>(`/api/v1/service-ports?service=${enc(service ?? "")}&kind=${kind}`).then(
+      // The API finds one stack service by id, not a whole stack: that is picked here.
+      get<unknown>(`/api/v1/service-ports?kind=${kind}${kind === "stack" ? "" : `&service=${enc(service ?? "")}`}`).then(
         (raw) => {
           const r = asRec(raw);
           const list = Array.isArray(raw) ? raw : Array.isArray(r.entries) ? r.entries : Array.isArray(r.ports) ? r.ports : [];
-          return { entries: list.map(normServicePort).filter((p): p is ServicePort => !!p), supported: hasList(raw, "entries", "ports"), error: null };
+          const entries = list.map(normServicePort).filter((p): p is ServicePort => !!p && (kind !== "stack" || p.id.startsWith(`${service}/`)));
+          return { entries, supported: hasList(raw, "entries", "ports"), error: null };
         },
         (e: unknown) => ({ entries: [], supported: !missing(e), error: missing(e) ? null : errorText(e) }),
       ),

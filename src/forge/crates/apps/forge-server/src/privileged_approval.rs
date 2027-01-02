@@ -10,6 +10,14 @@
 //! runs with the approving deploy's principal and context, as the service
 //! reconciler already does for restarts (D-177). Any other change voids the
 //! approval, so the next deploy needs MFA again.
+//!
+//! While the server does not require MFA, every session may approve. Such an
+//! approval counts only for as long: once MFA is required, a second factor
+//! must have been verified for it (D-302). An operator may also let approvals
+//! expire for webhooks and tag watches (`[security] privileged_approval_days`,
+//! D-306).
+
+use std::time::Duration;
 
 use forge_core::model::{Job, JobStatus, Service};
 use forge_core::ports::{JobRepository, SettingsRepository};
@@ -21,10 +29,31 @@ use crate::service_jobs::APP_ACTION_KIND;
 
 /// Settings key prefix: `service.privileged_approval.<service>.<node>` holds
 /// a [`Record`].
-const KEY_PREFIX: &str = "service.privileged_approval.";
+const KEY_PREFIX: &str = forge_core::datastore::PRIVILEGED_APPROVAL_PREFIX;
 
 fn key(service: ServiceId, server: ServerId) -> String {
     format!("{KEY_PREFIX}{service}.{server}")
+}
+
+/// What showed that the approver had passed MFA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalProof {
+    /// The session verified a second factor.
+    Factor,
+    /// An elevated API key or service-account token, which the operator
+    /// allows in place of one (D-097). No person confirmed anything.
+    ElevatedToken,
+}
+
+/// Which approvals count now.
+#[derive(Debug, Clone, Copy)]
+pub struct ApprovalRules {
+    /// The server requires MFA: an approval needs [`Record::verified`].
+    pub mfa_required: bool,
+    /// How long one counts; `None`: no limit.
+    pub max_age: Option<Duration>,
+    pub now: Timestamp,
 }
 
 /// One node's recorded approval.
@@ -40,6 +69,37 @@ pub struct Record {
     pub by: Principal,
     #[schemars(with = "i64")]
     pub at: Timestamp,
+    /// A second factor was verified, or the token was one the operator
+    /// allows in its place. Approvals from before this was recorded: no.
+    #[serde(default)]
+    pub verified: bool,
+    /// What `verified` rests on. `null` when it is `false`, and for
+    /// approvals from before this was recorded.
+    #[serde(default)]
+    pub proof: Option<ApprovalProof>,
+}
+
+impl Record {
+    /// Whether it still counts under `rules`.
+    fn counts(&self, rules: &ApprovalRules) -> bool {
+        (self.verified || !rules.mfa_required) && self.expires_at(rules).is_none_or(|t| rules.now < t)
+    }
+
+    fn expires_at(&self, rules: &ApprovalRules) -> Option<Timestamp> {
+        rules.max_age.map(|age| self.at.plus(age))
+    }
+}
+
+/// Who approves a deploy's privileged settings now.
+#[derive(Debug, Clone)]
+pub struct Approver {
+    pub principal: Principal,
+    /// See [`Record::verified`].
+    pub verified: bool,
+    /// See [`Record::proof`].
+    pub proof: Option<ApprovalProof>,
+    /// When they approved: a move to another node keeps the first time.
+    pub at: Timestamp,
 }
 
 /// A node's approval, as `GET /services/{id}/privileged-approvals` lists it.
@@ -49,8 +109,13 @@ pub struct NodeApproval {
     pub server_id: ServerId,
     #[serde(flatten)]
     pub record: Record,
-    /// The definition still matches: a webhook or watched tag may deploy.
+    /// The approval still counts and the definition still matches: a webhook
+    /// or watched tag may deploy.
     pub current: bool,
+    /// When it stops counting for webhooks and tag watches, epoch ms
+    /// (`null`: the server sets no limit).
+    #[schemars(with = "Option<i64>")]
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Who answers for a deploy's privileged settings.
@@ -60,6 +125,7 @@ pub struct Approval {
     pub job: JobId,
     pub principal: Principal,
     pub context: AuthzContext,
+    pub record: Record,
 }
 
 /// `image` without its tag or digest: the repository stays in the
@@ -104,16 +170,17 @@ fn canonical(v: &Value) -> Value {
 
 /// Records `job` as the approval of `app`'s privileged settings on
 /// `server`, by `by`. Called after a deploy whose submitter held
-/// `stack.privileged` in an MFA-verified session.
+/// `stack.privileged` and passed the MFA policy.
 pub async fn record(
     settings: &dyn SettingsRepository,
     app: &Service,
     server: ServerId,
     job: JobId,
-    by: Principal,
+    by: Approver,
     now: Timestamp,
 ) -> DomainResult<()> {
-    let r = Record { job, fingerprint: fingerprint(app), by, at: now };
+    let Approver { principal, verified, proof, at } = by;
+    let r = Record { job, fingerprint: fingerprint(app), by: principal, at, verified, proof };
     let v = serde_json::to_string(&r).map_err(DomainError::internal)?;
 
     settings.put_setting(&key(app.id, server), &v, now).await
@@ -131,7 +198,11 @@ pub async fn forget(settings: &dyn SettingsRepository, service: ServiceId) -> Do
 }
 
 /// Every node's approval of `app`, and whether it still matches.
-pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainResult<Vec<NodeApproval>> {
+pub async fn list(
+    settings: &dyn SettingsRepository,
+    app: &Service,
+    rules: &ApprovalRules,
+) -> DomainResult<Vec<NodeApproval>> {
     let prefix = format!("{KEY_PREFIX}{}.", app.id);
     let now = fingerprint(app);
     let mut out = Vec::new();
@@ -144,7 +215,12 @@ pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainRes
             continue;
         };
 
-        out.push(NodeApproval { server_id: server, current: record.fingerprint == now, record });
+        out.push(NodeApproval {
+            server_id: server,
+            current: record.fingerprint == now && record.counts(rules),
+            expires_at: record.expires_at(rules),
+            record,
+        });
     }
 
     Ok(out)
@@ -152,20 +228,21 @@ pub async fn list(settings: &dyn SettingsRepository, app: &Service) -> DomainRes
 
 /// The recorded approval for `app` on `server` when the definition still
 /// has the approved fingerprint and the approving job covers every one of
-/// `needed`; `None` otherwise.
+/// `needed`; `None` otherwise, or when it does not count under `rules`.
 pub async fn covering(
     settings: &dyn SettingsRepository,
     jobs: &dyn JobRepository,
     app: &Service,
     server: ServerId,
     needed: &[String],
+    rules: &ApprovalRules,
 ) -> DomainResult<Option<Approval>> {
     let Some(v) = settings.get_setting(&key(app.id, server)).await? else { return Ok(None) };
 
     // A value this module did not write is no approval.
     let Ok(r) = serde_json::from_str::<Record>(&v) else { return Ok(None) };
 
-    if r.fingerprint != fingerprint(app) {
+    if r.fingerprint != fingerprint(app) || !r.counts(rules) {
         return Ok(None);
     }
 
@@ -176,6 +253,7 @@ pub async fn covering(
         job: job.id,
         principal: job.principal.clone(),
         context: job.context,
+        record: r,
     }))
 }
 
@@ -187,12 +265,19 @@ fn covers(job: &Job, service: ServiceId, server: ServerId, needed: &[String]) ->
     let approved: Vec<&str> =
         p["privileged_mounts"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
 
-    job.kind == APP_ACTION_KIND
+    let here = server.to_string();
+
+    let deployed_here = match job.kind.as_str() {
+        APP_ACTION_KIND => p["action"] == "deploy" && p["server_id"] == here,
+        // A rollout deploys to all its nodes.
+        crate::deploy::ROLLOUT_KIND => p["server_ids"].as_array().is_some_and(|nodes| nodes.iter().any(|n| *n == here)),
+        _ => false,
+    };
+
+    deployed_here
         && job.status == JobStatus::Succeeded
         && job.context.mfa
-        && p["action"] == "deploy"
         && p["service_id"] == service.to_string()
-        && p["server_id"] == server.to_string()
         && needed.iter().all(|n| approved.contains(&n.as_str()))
 }
 
@@ -257,6 +342,42 @@ mod tests {
             j.status = status;
             assert!(!covers(&j, svc, node, std::slice::from_ref(&certs)), "a {status:?} deploy approves nothing");
         }
+    }
+
+    #[test]
+    fn an_approval_from_before_the_flag_counts_only_without_mfa() {
+        let old = json!({
+            "job": JobId::new(), "fingerprint": "f", "by": Principal::User(UserId::new()), "at": Timestamp(1),
+        });
+        let old: Record = serde_json::from_value(old).unwrap();
+        assert!(old.counts(&rules(false, None)) && !old.counts(&rules(true, None)));
+        assert!(Record { verified: true, ..old }.counts(&rules(true, None)));
+    }
+
+    fn rules(mfa_required: bool, days: Option<u64>) -> ApprovalRules {
+        let day = Duration::from_secs(24 * 3600);
+        ApprovalRules {
+            mfa_required,
+            max_age: days.map(|d| day * u32::try_from(d).unwrap()),
+            now: Timestamp(0).plus(day * 30),
+        }
+    }
+
+    #[test]
+    fn an_approval_expires_only_where_a_limit_is_set() {
+        let r = Record {
+            job: JobId::new(),
+            fingerprint: "f".into(),
+            by: Principal::User(UserId::new()),
+            at: Timestamp(0),
+            verified: true,
+            proof: Some(ApprovalProof::ElevatedToken),
+        };
+        assert!(r.counts(&rules(true, None)), "no limit");
+        assert!(r.counts(&rules(true, Some(31))));
+        assert!(!r.counts(&rules(true, Some(30))), "at the limit it is over");
+        assert!(!r.counts(&rules(false, Some(1))), "also where MFA is not required");
+        assert_eq!(serde_json::to_value(&r).unwrap()["proof"], "elevated_token");
     }
 
     #[test]

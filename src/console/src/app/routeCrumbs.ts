@@ -2,6 +2,7 @@
 // (`useCrumbs`): the route's nav label and a readable label for the next
 // path segment. Pure; `Header` renders it.
 import type { Crumb } from "./crumbs";
+import { shortId } from "../lib/shortId";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,14 +27,14 @@ export function segmentLabel(segment: string, parentLabel: string): string {
   if (s === "new" || s === "add") return `${s === "new" ? "New" : "Add"} ${singular(parentLabel)}`;
   const m = /^(new|add)-(.+)$/.exec(s);
   if (m) return `${m[1] === "new" ? "New" : "Add"} ${m[2]!.replace(/-/g, " ")}`;
-  if (UUID_RE.test(s)) return s.slice(0, 8);
+  if (UUID_RE.test(s)) return shortId(s);
   return s;
 }
 
 /** The route's own crumbs when the page published none: its nav label, then the next segment. */
 export function routeCrumbs(path: string, items: readonly { to: string; label: string }[]): Crumb[] {
   const best = items.filter((i) => (i.to === "/" ? path === "/" : path === i.to || path.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0];
-  if (!best) return [{ label: "Orbyn Forge" }];
+  if (!best) return [{ label: "Home" }];
   if (path === best.to) return [{ label: best.label }];
   const segment = path.slice(best.to.length + 1).split("/")[0] ?? "";
   return [{ label: best.label, to: best.to }, { label: segmentLabel(segment, best.label) }];

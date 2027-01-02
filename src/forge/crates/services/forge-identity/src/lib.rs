@@ -10,12 +10,14 @@
 //!   in-house by [`webauthn`] with ring (see DECISIONS.md D-055).
 //! * Sign-in protection: [`throttle`], [`challenge`] (proof of work) and
 //!   [`captcha`]; [`password_recovery`] and the [`system_email`] it sends
-//!   through; [`mfa_config`], [`mfa_policy`], [`access`] and [`console_access`] (S5).
+//!   through; [`mfa_config`], [`mfa_policy`], [`mfa_methods`], [`access`] and [`console_access`] (S5).
 //! * [`accounts`] — person accounts as an administrator manages them.
 //! * [`webhook_run_as`] — the service accounts deploy webhooks run as.
 
 pub mod access;
 pub mod accounts;
+pub mod admin_mail;
+pub mod branding;
 pub mod captcha;
 pub mod cbor;
 pub mod challenge;
@@ -23,17 +25,20 @@ mod connectors;
 pub mod console_access;
 mod device;
 pub mod mfa_config;
+pub mod mfa_methods;
 pub mod mfa_policy;
 pub mod oidc;
 pub mod once_per_window;
 pub mod passkeys;
 pub mod password;
+mod password_login;
 pub mod password_recovery;
 pub mod pkce;
 mod service;
 pub mod session_activity;
 pub mod system_email;
 pub mod throttle;
+pub mod timezone;
 pub mod totp;
 pub mod webauthn;
 pub mod webhook_run_as;
@@ -43,6 +48,7 @@ pub use connectors::{
     validate_redirect_uri,
 };
 pub use device::device_code_hash;
+pub use password_login::FactorProof;
 pub use service::{
     AuthenticatedSession, IdentityConfig, IdentityError, IdentityService, LoginOutcome, OAuthClient, TokenPair,
     WebSessionTokens, same_resource, sign_in_names,

@@ -71,6 +71,8 @@ bounded buffer, so output waits in the container until your browser reads it.
 
 ## Security
 
+- `container.exec` needs an MFA-verified session. An API key needs to be
+  elevated for it.
 - `container.exec` on a node opens a shell in **any** container on that
   node, including containers Forge did not create. The SSH path behaves the
   same. Scope the permission by node, not by container.
@@ -83,6 +85,7 @@ bounded buffer, so output waits in the container until your browser reads it.
 - The agent never gets the Docker socket. Only the root helper uses it, and
   only for a command Forge signed for this node.
 - The token is single-use, travels in a header and never in a URL.
+- A shell opens only after its audit entry is stored.
 - Every shell is audited as `container.exec` when it opens and
   `container.exec_close` when it ends, with `path: agent`, the duration,
   bytes in each direction, the reason and the exit code.

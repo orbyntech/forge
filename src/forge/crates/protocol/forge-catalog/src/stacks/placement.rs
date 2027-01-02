@@ -89,6 +89,24 @@ pub fn with_dependencies(tree: &Value, selected: &[String]) -> BTreeSet<String> 
     out
 }
 
+/// Whether the compose service `name` is a task that ends: Compose is told
+/// not to start it again after a clean end, or another service waits for it
+/// to complete.
+#[must_use]
+pub fn is_one_off(tree: &Value, name: &str) -> bool {
+    let restart = tree["services"][name]["restart"].as_str();
+
+    if restart.is_some_and(|r| r == "no" || r.starts_with("on-failure")) {
+        return true;
+    }
+
+    tree["services"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .any(|(_, s)| s["depends_on"][name]["condition"].as_str() == Some("service_completed_successfully"))
+}
+
 pub(crate) fn named_volumes(svc: &Value) -> Vec<String> {
     let mut out = Vec::new();
 

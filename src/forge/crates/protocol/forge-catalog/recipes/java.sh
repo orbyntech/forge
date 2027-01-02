@@ -4,8 +4,7 @@ case "$(os_family)" in
   *) JHOME="/usr/lib/jvm/temurin-$VERSION-jdk-$ARCH" ;;
 esac
 pkg_running() { "$JHOME/bin/java" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1; }
-pkg_install() {
-  need_supported
+pkg_repo() {
   case "$(os_family)" in
     deb)
       apt_repo adoptium https://packages.adoptium.net/artifactory/api/gpg/key/public "https://packages.adoptium.net/artifactory/deb $CODENAME main"
@@ -15,6 +14,10 @@ pkg_install() {
         https://packages.adoptium.net/artifactory/api/gpg/key/public
       ;;
   esac
+}
+pkg_install() {
+  need_supported
+  pkg_repo
   os_install "$(pinned "$OS_PKG")"
   [ -x "$JHOME/bin/java" ] || JHOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
   pkg_env HOME "$JHOME"

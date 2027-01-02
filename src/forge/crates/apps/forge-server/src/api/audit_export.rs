@@ -145,7 +145,9 @@ pub async fn export(
             // Fused: a consumer that polls again after the end gets None.
             Body::from_stream(futures::StreamExt::fuse(stream))
         }
-        None if format == ExportFormat::Csv => Body::from(format!("{}\n", forge_audit::CSV_HEADER)),
+        None if format == ExportFormat::Csv => {
+            Body::from(format!("{}{}\n", forge_audit::BYTE_ORDER_MARK, forge_audit::CSV_HEADER))
+        }
         None => Body::empty(),
     };
 

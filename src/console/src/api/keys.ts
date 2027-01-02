@@ -7,6 +7,7 @@
 /** Shared query keys. A function builds a key for one item; a constant is the prefix of all of them. */
 export const keys = {
   jobs: ["jobs"] as const,
+  jobsActive: ["jobs", "active"] as const,
   jobAll: ["job"] as const,
   job: (id: string | undefined) => ["job", id] as const,
   stepsAll: ["steps"] as const,
@@ -46,7 +47,13 @@ export const keys = {
   sshAll: ["ssh"] as const,
   ssh: (serverId: string | undefined) => ["ssh", serverId] as const,
   catalog: ["catalog"] as const,
-  packageReleases: ["package-releases"] as const,
+  /** Every package's version lists; a finished `package.versions` job makes them stale. */
+  packageVersionsAll: ["package-versions"] as const,
+  packageVersions: (id: string) => ["package-versions", id] as const,
+  packageVersionPage: (id: string, nodes: string, q: string, prerelease: boolean) => ["package-versions", id, nodes, q, prerelease] as const,
+  imageVersions: (environment: string) => ["image-versions", environment] as const,
+  imageVersionPage: (environment: string, image: string, q: string, variant: string | undefined, prerelease: boolean) =>
+    ["image-versions", environment, image, q, variant ?? null, prerelease] as const,
   containers: (server: string) => ["containers", server] as const,
   containerQuery: (server: string, op: "info" | "list" | "images") => ["containers", server, op] as const,
   containerInspect: (server: string, id: string, reveal: boolean) => ["containers", server, "inspect", id, reveal ? "env" : "keys"] as const,
@@ -67,5 +74,6 @@ export const keys = {
   alarmAll: ["alarm"] as const,
   alarm: (id: string | null) => ["alarm", id] as const,
   alertRules: ["alert-rules"] as const,
+  alertRule: (id: string) => ["alert-rules", id] as const,
   serviceAccounts: ["service-accounts"] as const,
 };

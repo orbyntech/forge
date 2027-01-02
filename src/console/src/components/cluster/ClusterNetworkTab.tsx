@@ -10,6 +10,7 @@ import { blankFabric, FabricForm, type FabricResponse, type FabricSpec, type Lea
 import { meshNetworkName, validSubnet } from "../fabric/subnet";
 import { PAGE_SIZES, Pager, usePaged } from "../Pager";
 import { Badge, Button, Empty, Field, Input, Modal, SectionBar, Panel, RowMenu, type RowAction, SearchInput, Skeleton, Status, Table, Td, useRowMenu } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 /** A cluster's Forge network: subnet, mode, domain and the address plan. */
 export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
@@ -81,7 +82,7 @@ export function ClusterNetworkTab({ clusterId }: { clusterId: string }) {
   const memberNeedle = memberQ.trim().toLowerCase();
   const memberRows = (data?.members ?? []).filter((m) => `${m.name} ${m.address} ${m.status}`.toLowerCase().includes(memberNeedle));
   const memberPage = usePaged(memberRows, { reset: memberNeedle });
-  const memberName = (id: string) => data?.members.find((m) => m.id === id)?.name ?? id.slice(0, 8);
+  const memberName = (id: string) => data?.members.find((m) => m.id === id)?.name ?? shortId(id);
   const svc = (id: string) => data?.services.find((s) => s.id === id);
   const lease = (kind: Lease["kind"], owner: string) => leases.find((l) => l.kind === kind && l.owner === owner);
   const unpin = (l: Lease) => void save(pins.filter((p) => !(p.kind === l.kind && p.owner === l.owner)));

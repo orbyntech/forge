@@ -122,6 +122,21 @@ poll it until `status` is `succeeded` or `failed`:
 curl -fsS "https://<forge-host>/hooks/<token>/jobs/<job-id>"
 ```
 
+Poll every few seconds. Forge accepts 60 webhook requests a minute from one
+address, deliveries and status checks together, and answers `429` above that.
+
+When the service [uses its release
+strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy), a
+delivery changes only the image tag and keeps the rest of the definition. The
+`status_url` then follows the whole rollout: it stays `running` until the new
+version has all the traffic, and reports `failed` when the rollout fails or
+is rolled back. The delivery is refused, and nothing changes, when:
+
+| Status | Reason |
+| --- | --- |
+| `409` | A rollout of the service is still running, or [other services use the container name](/docs/concepts/deployments/#the-container-name-changes-once) that the first release takes away |
+| `422` | The strategy cannot run, for example because no endpoint routes to the service |
+
 ## Deploy a tag to a stack
 
 A stack has no single image, so a stack webhook writes the delivery's tag
@@ -163,10 +178,16 @@ service (not Swarm, not a stack) it can reuse an earlier approval:
    variable or privileged setting), or a new node, voids the approval.
    Until an administrator deploys again with MFA, the delivery answers
    `403`, and the message lists the service's privileged settings.
+4. Where the operator set [`[security]
+   privileged_approval_days`](/docs/reference/configuration/), an approval
+   also stops counting for deliveries after that many days. Deploy the
+   service again to renew it. By default approvals do not expire.
 
 To see whether an approval still holds, open
 `GET /api/v1/services/{id}/privileged-approvals`: `current` is `true` per
-node while the definition matches.
+node while the approval counts. `proof` says what it rests on: `factor` (a
+person verified a second factor) or `elevated_token` (an elevated API key,
+without a person), and `expires_at` when it ends.
 
 ```sh
 forge api get /api/v1/services/<service-id>/privileged-approvals

@@ -9,7 +9,7 @@ import { REGISTRY_KINDS, type Registry, type RegistryBody, type RegistryForm, ty
 import { errorText, useToast } from "../../app/toast";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, type FTone, Hint, StatusBadge } from "../ui/forge";
-import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, Switch, ago, time } from "../ui";
+import { Confirm, CopyIcon, Drawer, RowMenu, type RowAction, Switch, ago, time, SecretInput } from "../ui";
 
 /** Tone per test result the server records: `ok`, `unauthorized`, `unreachable` or `error`. */
 const REGISTRY_TONE: Partial<Record<string, FTone>> = { ok: "ok", unauthorized: "bad", unreachable: "warn", error: "bad" };
@@ -38,7 +38,7 @@ export function RegistriesTab() {
   const runTest = (r: Registry) => {
     setTesting(r.id);
     test.mutate(r.id, {
-      onSuccess: (t) => toast(t.ok ? `${r.host}: login succeeded` : `${r.host}: ${t.message || "login failed"}`, t.ok ? undefined : "error"),
+      onSuccess: (t) => toast(t.message || `${r.host}: ${t.ok ? "login succeeded" : "login failed"}`, t.ok ? undefined : "error"),
       onError: (e) => toast(e instanceof ApiError && e.status === 404 ? "This Forge server cannot test registries yet. Update Forge." : errorText(e), "error"),
       onSettled: () => setTesting(null),
     });
@@ -303,13 +303,11 @@ function RegistryDrawer({ existing, onClose }: { existing?: Registry; onClose: (
           </div>
           <div className="field">
             <label htmlFor="rg-secret">Password or token</label>
-            <input
+            <SecretInput
               id="rg-secret"
               className="input mono"
-              type="password"
               value={form.secret}
               onChange={(e) => set({ secret: e.target.value })}
-              autoComplete="new-password"
               placeholder={existing ? "Leave empty to keep" : undefined}
               required={!existing}
             />

@@ -14,21 +14,24 @@
 )]
 
 pub mod agent_hub;
+mod alert_evidence;
 pub mod allowed_hosts;
 pub mod api;
 pub mod app_roots;
+pub mod app_state;
 pub mod auth;
 pub mod bootstrap;
 mod client_addr;
 pub mod client_metadata;
+mod command_log;
 pub mod config;
 pub mod container_runtime;
 pub mod deploy;
 pub mod docker_resources;
 pub mod error;
 pub mod error_codes;
-pub mod events;
 pub mod jobs;
+mod live_events;
 pub mod names;
 pub mod net_access;
 pub mod perms;
@@ -40,6 +43,7 @@ pub mod rate_limit;
 pub mod reconcile;
 pub mod registries;
 pub mod registry_login;
+mod remote_policy;
 pub mod remote_ports;
 pub mod request_origin;
 pub mod service_adopt;
@@ -146,6 +150,7 @@ impl App {
             }
         }));
 
+        tasks.push(tokio::spawn(state.activity.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.jobs.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.reconciler.clone().run(rx.clone())));
         tasks.push(tokio::spawn(state.store_upgrade.clone().run(rx.clone())));
@@ -156,22 +161,16 @@ impl App {
             evaluator: forge_alerts::Evaluator {
                 alerts: store.clone(),
                 state: store.clone(),
-                source: std::sync::Arc::new(forge_alerts::alerting::ControlPlaneSource {
-                    servers: store.clone(),
-                    services: store.clone(),
-                    installations: store.clone(),
-                    certificates: store.clone(),
-                    observations: store.clone(),
-                    tag_watch: std::sync::Arc::new(tag_watch::TagWatchEvidence { settings: store.clone() }),
-                    clock: state.clock.clone(),
-                    interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
-                }),
+                source: std::sync::Arc::new(alert_evidence::source(&state.platform)),
                 resolver: store,
             },
+            terminal: command_log::rules(&state.platform),
             clock: state.clock.clone(),
             interval: std::time::Duration::from_millis(state.config.alerts.evaluate_interval_ms),
         };
         tasks.push(tokio::spawn(forge_alerts::alerting::run(alerts, rx.clone())));
+        tasks.push(tokio::spawn(state.remote.command_log.clone().run(state.clock.now(), rx.clone())));
+        tasks.push(tokio::spawn(state.remote.approvals.clone().run(rx.clone())));
         let deliver = std::time::Duration::from_millis(state.config.alerts.deliver_interval_ms);
         tasks.push(tokio::spawn(forge_alerts::notifying::run(state.health_area.notifier.clone(), deliver, rx.clone())));
         let sweeper = forge_identity::access::Sweeper {
@@ -183,6 +182,16 @@ impl App {
         tasks.push(tokio::spawn(forge_identity::access::run(sweeper, rx.clone())));
         tasks.push(tokio::spawn(tag_watch::run(state.workloads.tag_watch.clone(), rx.clone())));
 
+        let checkpointer = forge_audit::Checkpointer {
+            audit: state.audit.clone(),
+            admins: std::sync::Arc::new(forge_identity::admin_mail::AdminMail {
+                email: state.admin.system_email.clone(),
+                bindings: std::sync::Arc::new(state.store.clone()),
+                users: std::sync::Arc::new(state.store.clone()),
+            }),
+        };
+        tasks.push(tokio::spawn(checkpointer.run(rx.clone())));
+
         // The analytics worker (D-141) and the maps it is fed.
         tasks.push(tokio::spawn(state.analytics_worker.clone().run(rx.clone())));
         tasks.push(tokio::spawn(forge_telemetry::analytics_worker::maps::run(
@@ -190,11 +199,16 @@ impl App {
             state.analytics_client.clone(),
             rx.clone(),
         )));
+        tasks.push(tokio::spawn(forge_telemetry::logs::run_node_uses(state.telemetry_area.logs.clone(), rx.clone())));
         tasks.push(tokio::spawn(state.ingress.profiles.clone().run_dns_health(rx.clone())));
         tasks.push(tokio::spawn(state.ingress.sites.clone().run_renewals(rx.clone())));
+        tasks.push(tokio::spawn(state.workloads.unhealthy.clone().run(rx.clone())));
         let updates = state.nodes.package_updates.clone();
         let stop = rx.clone();
         tasks.push(tokio::spawn(async move { updates.run(stop).await }));
+        let versions = state.nodes.package_versions.clone();
+        let stop = rx.clone();
+        tasks.push(tokio::spawn(async move { versions.run(stop).await }));
         tasks.push(tokio::spawn(api::system_update::run(state.admin.clone(), rx.clone())));
         let agent_updates = state.nodes.agent_updates.clone();
         let stop = rx.clone();

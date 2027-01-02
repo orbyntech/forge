@@ -14,7 +14,8 @@ import { PinToggle } from "../components/Pins";
 import { DeleteProjectConfirm, ProjectDrawer } from "../components/ProjectDialogs";
 import { ErrorNote, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, Kpi, PageHead, TabBar } from "../components/ui/forge";
-import { DeployTimeline, EnvCard, MiniBars, ProjectTile, SegBar, ServicesTable, replicasOf, svcStatus } from "../components/workloads/bits";
+import { DeployTimeline, EnvCard, MiniBars, ProjectTile, SegBar, ServicesTable } from "../components/workloads/bits";
+import { replicasOf, svcStatus } from "../components/workloads/status";
 import { errorText } from "../app/toast";
 
 type Tab = (typeof PROJECT_TABS)[number];
@@ -121,9 +122,10 @@ function ProjectPage({ id }: { id: string }) {
               <SegBar
                 parts={[
                   { label: "running", value: running, color: "var(--color-ok)" },
-                  { label: "degraded", value: statuses.filter((s) => s === "degraded" || s === "deploying").length, color: "var(--color-warn)" },
+                  { label: "completed", value: statuses.filter((s) => s === "completed").length, color: "var(--color-teal)" },
+                  { label: "degraded", value: statuses.filter((s) => ["degraded", "deploying", "deploy failed"].includes(s)).length, color: "var(--color-warn)" },
                   { label: "failed", value: statuses.filter((s) => s === "failed").length, color: "var(--color-bad)" },
-                  { label: "other", value: statuses.filter((s) => !["running", "degraded", "deploying", "failed"].includes(s)).length, color: "var(--color-line-strong)" },
+                  { label: "other", value: statuses.filter((s) => !["running", "completed", "degraded", "deploying", "deploy failed", "failed"].includes(s)).length, color: "var(--color-line-strong)" },
                 ]}
               />
             ) : undefined

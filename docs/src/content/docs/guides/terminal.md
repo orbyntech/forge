@@ -66,8 +66,10 @@ audited as `server.logins.update`. To replace the list through the API, send
 `PUT /api/v1/servers/<node-id>/logins` with `{"logins": ["deploy", "ops"]}`.
 
 :::caution
-The saved list is a convenience, not a grant. Opening the session still needs
-`terminal.open` on the node (and MFA), and the account must exist on the node.
+The saved list is a convenience, not a grant. Opening the session needs
+`terminal.open` on the node (and MFA), a
+[login grant](/docs/guides/node-access/) for the account once grants are
+enforced, and the account must exist on the node.
 :::
 
 ### Which accounts the list offers
@@ -190,7 +192,7 @@ connected while you move between pages.
 | Find | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> searches the 10,000-line scrollback |
 | Rendering | WebGL (falls back to DOM), 256 colours and true colour, Unicode 11 widths, clickable links |
 | Full-screen programs | `vim`, `htop`, `tmux`, `mc` and others, with live resize |
-| Themes | Ocean, Frost (light), Classic, Midnight; font size 10–24 px in **Terminal settings** |
+| Themes | Ocean (black in the dark theme, navy in the light one), Frost (light), Classic, Midnight; font size 10–24 px in **Terminal settings** |
 | Log consoles | Log tabs and job, container and stack output match the console's light or dark theme when the page opens. **Log consoles** in **Terminal settings**, or the sun/moon button in a log tab, switches only the log consoles until you reload the page or change the console theme. Lines are coloured by the app's ANSI colours, or by level: errors red, warnings amber, debug dimmed |
 | Transcript | **Save transcript** saves the scrollback as a `.log` file |
 | Status bar | Connection state, login@node, size, round-trip latency |
@@ -278,7 +280,7 @@ When the agent's root helper starts, it adds these lines to the same
 Forge-managed block and writes the node's id to `/etc/ssh/forge_node_id`:
 
 ```text
-AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u
+AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u %i
 AuthorizedPrincipalsCommandUser nobody
 ```
 
@@ -305,6 +307,9 @@ then on. Remove the two lines to go back, or keep your CA on other nodes.
 - Same-origin, CSRF-checked WebSocket. Cookies alone cannot open a
   shell. The CLI sends its token in the `Authorization` header, never in the
   URL, and a request with both a token and a cookie is refused.
+- Recorded. The commands run in a terminal are kept, and you can
+  [get alerts on them](/docs/guides/watch-terminals/). That page also lists
+  what is not recorded.
 - Audited. `terminal.open` and `terminal.close` (duration, bytes in and
   out, reason) are written to the audit log. Root login stays whatever the
   node's `sshd_config` allows (`PermitRootLogin no` keeps it off).
@@ -334,6 +339,7 @@ then on. Remove the two lines to go back, or keep your CA on other nodes.
 
 ## Next steps
 
+- [See and watch terminal commands](/docs/guides/watch-terminals/)
 - [Multi-factor authentication](/docs/guides/mfa/)
 - [Roles and access](/docs/guides/roles-and-access/)
 - [Add nodes](/docs/guides/add-nodes/)

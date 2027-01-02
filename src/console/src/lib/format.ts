@@ -1,6 +1,8 @@
 // Formatters for times, durations, sizes and rates. `components/ui.tsx` and
 // `components/Traffic.tsx` re-export them.
 
+import { shortId } from "./shortId";
+
 export const time = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString() : "—");
 
 export function ago(ms: number | null | undefined): string {
@@ -31,7 +33,8 @@ export function stamp(ms: number | null | undefined): string {
   return today ? t : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${t}`;
 }
 
-export const short = (id: string | null | undefined) => (id ? id.slice(0, 8) : "—");
+/** `shortId`, or `—` without an id. */
+export const short = (id: string | null | undefined) => (id ? shortId(id) : "—");
 
 /** Elapsed time: 840ms, 4.2s, 3m 12s, 2h 05m; `—` when unknown or negative. */
 export function duration(ms: number | null | undefined): string {
@@ -113,4 +116,10 @@ export function upFor(startedAt: number | null | undefined, now = Date.now()): s
   if (!startedAt || !Number.isFinite(startedAt) || startedAt > now + 60_000) return null;
   const s = Math.max(0, Math.floor((now - startedAt) / 1000));
   return s < 60 ? `up ${s}s` : `up ${uptime(s)}`;
+}
+
+/** The server's words as a sentence of its own: a capital, a full stop, and quotes for `code`. */
+export function sentence(text: string): string {
+  const t = text.replace(/`/g, '"').trim();
+  return t && `${t.charAt(0).toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? "" : "."}`;
 }

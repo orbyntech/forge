@@ -35,15 +35,8 @@ impl SiteSpec {
 
         self.proxy.validate_default()?;
 
-        for (u, w) in &self.weights {
-            if !self.upstreams.contains(u) {
-                return Err(format!("weight for `{u}`, which is not an active upstream"));
-            }
-
-            if *w == 0 || *w > 1000 {
-                return Err(format!("the weight of `{u}` must be 1–1000"));
-            }
-        }
+        check_weights(&self.weights, &self.upstreams)?;
+        check_standby(self.balance, &self.standby)?;
 
         if self.rules.len() > 50 {
             return Err("at most 50 path rules".into());
@@ -53,6 +46,10 @@ impl SiteSpec {
 
         for r in &self.rules {
             r.validate()?;
+
+            if let Some(a) = &r.access {
+                a.check_opens(&r.path, !self.access.allow.is_empty())?;
+            }
 
             if !paths.insert((r.match_kind as u8, r.path.as_str())) {
                 return Err(format!("two rules for `{}`", r.path));
@@ -72,6 +69,11 @@ impl SiteSpec {
         }
 
         features::validate_features(self.cache.as_ref(), self.gzip.as_ref(), &self.access)?;
+        self.headers.validate()?;
+
+        if let Some(page) = &self.unavailable {
+            page.validate()?;
+        }
 
         if self.tls == Tls::Acme {
             if self.domains.iter().any(|d| d.starts_with("*.")) {

@@ -27,7 +27,7 @@ const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 pub const AUTO_MFA_MAX_AGE_MS: i64 = 90 * 86_400_000;
 
 /// Automatic agent updates (off by default), inside a weekly UTC window.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoUpdate {
     pub enabled: bool,
     /// Weekdays (`mon`…`sun`); empty: every day.
@@ -51,6 +51,24 @@ pub struct AutoUpdate {
     pub last_job: Option<String>,
     #[serde(default)]
     pub last_error: Option<String>,
+}
+
+/// The setting before anyone saved it: off, with the window and batch size
+/// that a save without them would get.
+impl Default for AutoUpdate {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            days: Vec::new(),
+            start: default_start(),
+            end: default_end(),
+            batch: default_batch(),
+            enabled_by: None,
+            last_target: None,
+            last_job: None,
+            last_error: None,
+        }
+    }
 }
 
 /// A change to the setting, as saved by a person.

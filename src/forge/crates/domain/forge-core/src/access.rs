@@ -131,8 +131,8 @@ pub enum Action {
     /// secrets): MFA guardrail; never persisted.
     #[serde(rename = "container.inspect_env")]
     ContainerInspectEnv,
-    /// Open an interactive shell inside a container (`docker exec`) through
-    /// the node's terminal account. Not under the MFA guardrail (D-100).
+    /// Open a shell or run a command inside a container (`docker exec`). MFA
+    /// (D-332).
     #[serde(rename = "container.exec")]
     ContainerExec,
     /// Configure reverse-proxy sites and DNS on a node (MFA).
@@ -193,6 +193,10 @@ pub enum Action {
     /// limits, and restart the managed analytics engine (D-136).
     #[serde(rename = "analytics.configure")]
     AnalyticsConfigure,
+    /// See what the analytics store holds and run SQL on it: read any row,
+    /// delete rows, save queries (D-297). Running one needs MFA.
+    #[serde(rename = "analytics.query")]
+    AnalyticsQuery,
     /// List, stat, view, download and search files on a node.
     #[serde(rename = "file.read")]
     FileRead,
@@ -242,10 +246,32 @@ pub enum Action {
     /// endpoint is applied (administrators, MFA).
     #[serde(rename = "certificate.use")]
     CertificateUse,
+    /// Say which accounts people may use on nodes, and when (D-333).
+    /// Administrators, MFA.
+    #[serde(rename = "remote.grant")]
+    RemoteGrant,
+    /// Change the rules for commands on nodes (D-336). Administrators, MFA.
+    #[serde(rename = "remote.rules")]
+    RemoteRules,
+    /// Approve or refuse a command somebody else asked for (D-336).
+    /// Administrators, MFA.
+    #[serde(rename = "remote.approve")]
+    RemoteApprove,
+    /// Run a command without the approval it needs (D-336). No role has it;
+    /// MFA.
+    #[serde(rename = "remote.break_glass")]
+    RemoteBreakGlass,
+    /// Search everybody's terminals and commands (D-334).
+    #[serde(rename = "remote.history")]
+    RemoteHistory,
+    /// Watch the recording of somebody's terminal (D-337). Administrators,
+    /// MFA.
+    #[serde(rename = "remote.replay")]
+    RemoteReplay,
 }
 
 impl Action {
-    pub const ALL: [Action; 55] = [
+    pub const ALL: [Action; 62] = [
         Action::View,
         Action::AuditRead,
         Action::WorkspaceCreate,
@@ -287,6 +313,7 @@ impl Action {
         Action::DbAdmin,
         Action::SystemUpdate,
         Action::AnalyticsConfigure,
+        Action::AnalyticsQuery,
         Action::FileRead,
         Action::FileWrite,
         Action::FileDelete,
@@ -301,6 +328,12 @@ impl Action {
         Action::RegistryManage,
         Action::WebhookManage,
         Action::CertificateUse,
+        Action::RemoteGrant,
+        Action::RemoteRules,
+        Action::RemoteApprove,
+        Action::RemoteBreakGlass,
+        Action::RemoteHistory,
+        Action::RemoteReplay,
     ];
 
     #[must_use]
@@ -347,6 +380,7 @@ impl Action {
             Action::DbAdmin => "db.admin",
             Action::SystemUpdate => "system.update",
             Action::AnalyticsConfigure => "analytics.configure",
+            Action::AnalyticsQuery => "analytics.query",
             Action::FileRead => "file.read",
             Action::FileWrite => "file.write",
             Action::FileDelete => "file.delete",
@@ -361,6 +395,12 @@ impl Action {
             Action::RegistryManage => "registry.manage",
             Action::WebhookManage => "webhook.manage",
             Action::CertificateUse => "certificate.use",
+            Action::RemoteGrant => "remote.grant",
+            Action::RemoteRules => "remote.rules",
+            Action::RemoteApprove => "remote.approve",
+            Action::RemoteBreakGlass => "remote.break_glass",
+            Action::RemoteHistory => "remote.history",
+            Action::RemoteReplay => "remote.replay",
         }
     }
 }

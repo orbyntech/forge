@@ -124,6 +124,7 @@ Anyone with root or your account on that machine can read the tokens.
 | [auth](/docs/reference/cli/auth/) | `login`, `step-up`, `logout`, `status`, `whoami`, `sessions list/revoke` | Sign-in, MFA step-up, your sessions |
 | [nodes](/docs/reference/cli/nodes/) | `list`, `get`, `tags`, `command`, `rename`, `revoke`, `enroll-token`, `metrics`, `processes`, `kill`, `priority`, `connectivity`, `logins`, `ssh`, `terminal`, `exec` | Nodes, shells and commands on them |
 | [nodes files](/docs/reference/cli/nodes-files/) | `roots`, `ls`, `stat`, `cat`, `download`, `upload`, `save`, `mkdir`, `mv`, `cp`, `rm`, `trash`, `search`, `chmod`, `chown`, `acl`, `compress`, `extract`, `archive`, `bulk`, `sftp` … | Files on nodes |
+| [nodes approvals](/docs/reference/cli/nodes-approvals/) | `exec-rules`, `requests`, `extend`, `break-glass` | Rules and approvals for commands on nodes |
 | [agents](/docs/reference/cli/agents/) | `versions` (alias `list`), `update`, `auto-update` | Agent versions and updates |
 | [jobs](/docs/reference/cli/jobs/) | `list`, `get`, `steps`, `wait`, `watch`, `cancel`, `retry` | Durable jobs |
 | [audit](/docs/reference/cli/audit/) | `list`, `export`, `verify` | The audit log |
@@ -331,13 +332,18 @@ Type `shop` to confirm: shop
 - **Where it is read.** The question goes to the controlling terminal
   (`/dev/tty` on Linux and macOS, the console's `CONIN$` and `CONOUT$` on
   Windows), and the answer is read from there, never from standard input. A
-  pipe, a here-document or `yes |` cannot answer it.
+  pipe, a here-document or `yes |` cannot answer it. When stderr is not a
+  terminal, the question is also written there.
 - **Wrong text.** The command exits `1` with code `cancelled`. Nothing is
   deleted.
 - **No terminal.** In CI, cron, a container without a TTY, or with
   `--non-interactive`, the delete is refused: exit `2`, code
   `confirmation_needs_terminal`. The message says deletes need a person at a
   terminal or the console.
+- **No answer.** When standard input is not a terminal, the command waits 60
+  seconds for somebody to type the name. Then it stops with the same exit code
+  and code, and nothing is deleted. A script that runs without a person should
+  pass `--non-interactive`, which refuses at once.
 - **`--yes`.** Delete commands still accept `--yes`, so older scripts get a
   clear error instead of a parse error, but it is hidden from `--help` and
   ignored. Passing it prints
@@ -602,6 +608,7 @@ still land here; each section moved:
 | <span id="forge-nodes"></span>`forge nodes` | [nodes](/docs/reference/cli/nodes/) |
 | <span id="forge-agents"></span>`forge agents` | [agents](/docs/reference/cli/agents/) |
 | <span id="forge-nodes-files"></span>`forge nodes files` | [nodes-files](/docs/reference/cli/nodes-files/) |
+| `forge nodes exec-rules`, `requests`, `extend`, `break-glass` | [nodes-approvals](/docs/reference/cli/nodes-approvals/) |
 | <span id="forge-jobs"></span>`forge jobs` | [jobs](/docs/reference/cli/jobs/) |
 | <span id="forge-stacks"></span>`forge stacks` | [stacks](/docs/reference/cli/stacks/) |
 | `forge projects` | [projects](/docs/reference/cli/projects/) |

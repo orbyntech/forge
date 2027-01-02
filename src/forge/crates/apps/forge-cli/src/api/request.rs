@@ -84,7 +84,11 @@ impl Api {
                     && self.interactive
                     && path != "/api/v1/auth/step-up" =>
             {
-                crate::errln!("This action needs multi-factor authentication ({}).", e.message);
+                crate::errln!(
+                    "This action needs multi-factor authentication ({}). With a passkey instead of a code, press \
+                     Ctrl-C and run `forge auth step-up --browser`.",
+                    e.message
+                );
                 let code = prompt_code(false).map_err(|_| e)?;
                 self.step_up(&code).await?;
                 self.send_payload_once(method, path, body, key).await

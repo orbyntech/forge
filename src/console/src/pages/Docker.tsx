@@ -17,6 +17,7 @@ import { NodeLink } from "../components/infra/parts";
 import { Confirm, Select, ago, bytes, time } from "../components/ui";
 import { DataTable, type GroupLevel } from "../components/ui/datatable";
 import { Card, FEmpty, Hint, PageHead, TabBar } from "../components/ui/forge";
+import { shortId } from "../lib/shortId";
 
 type Tab = "containers" | "images" | "volumes" | "networks";
 type Row<T> = NodeRow<T>;
@@ -40,7 +41,7 @@ export function Docker() {
   const nodeOf = (id: string) => servers.find((n) => n.id === id);
   const nameOf = (id: string) => {
     const n = nodeOf(id);
-    return n ? nodeName(n) : (fleet.data?.nodes.find((x) => x.node_id === id)?.node_name ?? id.slice(0, 8));
+    return n ? nodeName(n) : (fleet.data?.nodes.find((x) => x.node_id === id)?.node_name ?? shortId(id));
   };
   const byNode = <T,>(): GroupLevel<Row<T>>[] =>
     node

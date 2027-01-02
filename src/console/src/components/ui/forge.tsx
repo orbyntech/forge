@@ -10,8 +10,8 @@ import { stateLabel } from "../../lib/format";
 export type FTone = "ok" | "warn" | "bad" | "acc" | "vio" | "teal" | "ind" | "or" | "";
 
 const TONE: Record<string, FTone> = {
-  running: "ok", online: "ok", healthy: "ok", success: "ok", succeeded: "ok", valid: "ok", allowed: "ok", ok: "ok", resolved: "ok", active: "ok", reachable: "ok", up: "ok", passing: "ok", ready: "ok", enabled: "ok", issued: "ok",
-  degraded: "warn", warning: "warn", warn: "warn", queued: "warn", pending: "warn", acknowledged: "warn", starting: "warn", rolled_back: "warn", awaiting_approval: "warn", mismatch: "warn", invited: "warn", partial: "warn", stopped: "warn", paused: "warn", draining: "warn", expiring: "warn",
+  running: "ok", online: "ok", healthy: "ok", success: "ok", succeeded: "ok", valid: "ok", allowed: "ok", ok: "ok", resolved: "ok", active: "ok", reachable: "ok", up: "ok", passing: "ok", ready: "ok", enabled: "ok", issued: "ok", completed: "ok",
+  degraded: "warn", warning: "warn", warn: "warn", queued: "warn", pending: "warn", acknowledged: "warn", starting: "warn", rolled_back: "warn", awaiting_approval: "warn", mismatch: "warn", invited: "warn", partial: "warn", stopped: "warn", paused: "warn", draining: "warn", expiring: "warn", "deploy failed": "warn",
   failed: "bad", offline: "bad", unhealthy: "bad", critical: "bad", denied: "bad", expired: "bad", open: "bad", firing: "bad", blocked: "bad", unreachable: "bad", error: "bad", revoked: "bad", exited: "bad", dead: "bad", cancelled: "bad",
   deploying: "acc", info: "acc", updating: "acc",
 };

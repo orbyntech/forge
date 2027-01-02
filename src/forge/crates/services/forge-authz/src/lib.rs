@@ -14,6 +14,7 @@ mod authorizer;
 mod engine;
 mod liveness;
 mod uids;
+pub mod windows;
 
 pub use authorizer::CedarAuthorizer;
 pub use engine::{AuthzError, Decision, PolicyEngine};

@@ -1,7 +1,10 @@
+mod own;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use forge_catalog::AppSpec;
+use forge_catalog::deploy::Program;
 use forge_catalog::swarm::RegistryAuth;
 use rustix::fs as rfs;
 use serde_json::{Value, json};
@@ -106,6 +109,46 @@ fn a_spec_without_options_adds_nothing() {
 }
 
 #[test]
+fn a_container_between_two_restarts_is_not_ready() {
+    let state = |more: Value| {
+        let mut s = json!({ "Status": "running", "Running": true, "Restarting": false, "ExitCode": 0,
+                            "StartedAt": "2026-01-01T10:00:00.5Z" });
+        s.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        container_state(&json!({ "State": s }))
+    };
+
+    let ready = state(json!({}));
+    assert_eq!(ready.failing, None);
+    assert_eq!(ready.program.unwrap().run(), Some("2026-01-01T10:00:00.5Z"));
+
+    // Docker says `Running: true` here too.
+    let looping = state(json!({ "Status": "restarting", "Restarting": true, "ExitCode": 3 }));
+    assert!(looping.failing.as_deref().unwrap().contains("exit code 3"), "{looping:?}");
+    assert_eq!(looping.program, Some(Program::Restarting { exit_code: 3 }));
+
+    let ended = state(json!({ "Status": "exited", "Running": false }));
+    assert_eq!(ended.failing.as_deref(), Some("the container is exited"));
+    assert_eq!(ended.program, Some(Program::Ended { exit_code: 0 }));
+    let sick = state(json!({ "Health": { "Status": "unhealthy" } }));
+    assert_eq!(sick.failing.as_deref(), Some("the image HEALTHCHECK reports unhealthy"));
+    assert!(state(json!({ "Health": { "Status": "healthy" } })).failing.is_none());
+}
+
+#[test]
+fn a_unit_says_what_its_program_does() {
+    let show = |active: &str, sub: &str, code: i64| {
+        unit_program(&format!("ExecMainStatus={code}\nInvocationID=0af1\nActiveState={active}\nSubState={sub}\n"))
+    };
+
+    assert_eq!(show("active", "running", 0), Some(Program::Running { run: Some("0af1".into()) }));
+    assert_eq!(show("activating", "start", 0), Some(Program::Running { run: Some("0af1".into()) }));
+    assert_eq!(show("activating", "auto-restart", 7), Some(Program::Restarting { exit_code: 7 }));
+    assert_eq!(show("failed", "failed", 0), Some(Program::Ended { exit_code: 1 }));
+    assert_eq!(show("inactive", "dead", 0), Some(Program::Ended { exit_code: 0 }));
+    assert_eq!(unit_program("Failed to connect to bus"), None);
+}
+
+#[test]
 fn only_network_blips_are_pulled_again() {
     assert!(transient_pull_error(
         "Docker: Get \"https://registry-1.docker.io/v2/\": net/http: request canceled (Client.Timeout exceeded while awaiting headers) (HTTP 500)"
@@ -179,6 +222,36 @@ async fn a_pull_carries_the_registry_credential_only_when_given() {
     assert_eq!(header(&seen[0], "x-registry-auth"), Some("eyJ1c2VybmFtZSI6ImJvdCJ9"));
     assert!(seen[1].contains("/images/create?fromImage=nginx&tag=1.27"), "{}", seen[1]);
     assert_eq!(header(&seen[1], "x-registry-auth"), None, "a public image sends no credential");
+}
+
+/// An image named by digest that the node has is not asked for again; a tag
+/// always is, because it can move.
+#[tokio::test]
+async fn an_image_the_node_has_by_digest_is_not_pulled_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(dir.path(), "200 OK", "{}");
+    let digest = format!("ghcr.io/acme/app@sha256:{}", "a".repeat(64));
+
+    fetch(&socket, &digest, None).await.unwrap();
+    let asked = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with(&format!("GET http://docker/v1.43/images/{digest}/json")), "{asked:?}");
+
+    fetch(&socket, "ghcr.io/acme/app:1", None).await.unwrap();
+    let asked = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("POST http://docker/v1.43/images/create?"), "{asked:?}");
+
+    // Not there: pulled by its digest.
+    let empty = tempfile::tempdir().unwrap();
+    let (socket, seen) = fake_docker(empty.path(), "404 Not Found", "{\"message\":\"no such image\"}");
+    let missing = fetch(&socket, &digest, None).await.unwrap_err();
+    assert!(matches!(&missing, super::error::AppsError::ImageNotFound { image } if *image == digest), "{missing}");
+    let asked = seen.lock().unwrap().clone();
+    assert!(
+        asked[1].starts_with("POST http://docker/v1.43/images/create?fromImage=ghcr.io/acme/app&tag=sha256:"),
+        "{asked:?}"
+    );
 }
 
 /// `unauthorized` is not a network blip: the pull fails at once, and
@@ -519,4 +592,25 @@ async fn a_deploy_on_a_reserved_host_port_is_refused_first() {
 
     let e = run("deploy", &spec, 0, None).await.unwrap_err().to_string();
     assert!(e.contains("host port 5341/tcp is reserved"), "{e}");
+}
+
+/// Docker drops a start interval sent with an API version older than 1.44,
+/// and refuses that version when the engine is older.
+#[tokio::test]
+async fn a_start_interval_is_sent_so_that_docker_keeps_it() {
+    let body = json!({ "Healthcheck": { "StartInterval": 1 } });
+    let plain = json!({ "Healthcheck": { "StartInterval": 0 } });
+    let t = std::time::Duration::from_secs(5);
+
+    for (engine, sent) in [(r#"{"ApiVersion":"1.51"}"#, "v1.44"), (r#"{"ApiVersion":"1.43"}"#, "v1.43")] {
+        let dir = tempfile::tempdir().unwrap();
+        let (socket, seen) = fake_docker(dir.path(), "200 OK", engine);
+
+        crate::docker::call_at(&socket, "POST", "/containers/create", Some(&body), t).await.unwrap();
+        crate::docker::call_at(&socket, "POST", "/containers/create", Some(&plain), t).await.unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen[1].starts_with(&format!("POST http://docker/{sent}/containers/create ")), "{seen:?}");
+        assert!(seen[2].starts_with("POST http://docker/v1.43/containers/create "), "{seen:?}");
+    }
 }

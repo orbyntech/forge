@@ -5,7 +5,8 @@
 //!   ([`ServiceReconciler::observe_node`]); a container that runs another
 //!   release than the last deploy marks its instance `drifted`.
 //! * Every [`TICK`] the reconciler restarts exited containers (and
-//!   redeploys missing ones) on online nodes, at most once per
+//!   redeploys missing ones) on online nodes when the service's restart
+//!   policy allows it ([`restarts`]), at most once per
 //!   [`RETRY_GAP_MS`] and [`MAX_ATTEMPTS`] times per [`ATTEMPT_WINDOW_MS`];
 //!   then it gives up and marks the instance `failed`.
 //! * An instance whose node has been offline longer than the grace period
@@ -13,12 +14,19 @@
 //!   deployed on another eligible node first; a service with local data is
 //!   only marked, which raises the `service-stranded` alert. When the node
 //!   returns, a moved instance is removed and an unmoved one recovers.
+//! * An adopted service is only marked, and never started, deployed or moved
+//!   before its first deploy (D-180, D-353).
 //!
 //! Every action is an `app.action` job submitted as the principal of the
 //! instance's last job (the person who last deployed or ran it), so the job
 //! runner authorizes it at every step as that person. The reconciler's own
 //! decisions are audited as [`ACTOR`]. Services with an active deployment,
 //! and instances that are busy, are left alone.
+
+mod acting;
+mod moving;
+mod observing;
+mod restarts;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -28,17 +36,21 @@ use forge_core::files::FileRepository;
 use forge_core::model::{
     AgentStatus, AuditEvent, AuditOutcome, InstanceDesired, NodeFailurePolicy, Server, Service, ServiceInstance,
 };
+use forge_core::node_environments::NodeEnvironments;
 use forge_core::ports::{
-    AuditRecorder, InstanceObservation, JobRepository, ServerRepository, ServiceRepository, SettingsRepository,
-    StatusSwap, UserRepository,
+    AuditRecorder, JobRepository, ServerRepository, ServiceRepository, SettingsRepository, StatusSwap, UserRepository,
 };
 use forge_core::tags::FactsRepository;
-use forge_core::{AuthzContext, Clock, DomainResult, EntityKind, EntityRef, Principal, ServerId, ServiceId, Timestamp};
+use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServerId, ServiceId, Timestamp};
+use forge_identity::mfa_policy::MfaPolicy;
 use forge_jobs::JobEngine;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use self::acting::Acting;
+pub use self::moving::{Hosts, may_replace, movable, pick_target, policy};
+pub use self::observing::{AppStateRow, Observed, adopted_row, observe, observe_adopted};
+pub use self::restarts::{Restarts, restarts};
 use crate::service_jobs::{AppActionRequest, app_action_job};
 
 /// How often the reconciler looks at every instance.
@@ -73,99 +85,7 @@ pub const AUDIT_RECOVERED: &str = "service.reconcile.recovered";
 /// Audit: an action was needed but there is no one to act as.
 pub const AUDIT_REFUSED: &str = "service.reconcile.refused";
 
-/// Instance state when the node reports no container for it.
-pub const STATE_MISSING: &str = "missing";
-
-/// One container row an agent pushes (`Heartbeat.app_states`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AppStateRow {
-    /// `<environment>/<service>` (label `forge.app`).
-    pub app: String,
-    #[serde(default)]
-    pub slot: String,
-    #[serde(default)]
-    pub release: String,
-    #[serde(default)]
-    pub state: String,
-    #[serde(default)]
-    pub exit_code: Option<i64>,
-    #[serde(default)]
-    pub container_id: String,
-    /// The container's name. Newer agents send it on every row, including
-    /// containers without `forge.app`, so an adopted service (D-180) is
-    /// followed by name. `None` from older agents.
-    #[serde(default)]
-    pub name: Option<String>,
-}
-
-/// What a push says about an adopted service's container (D-180), matched
-/// by name. `names` is the agent's word that the rows name every container
-/// (an empty push then means the container is gone). Without it, `None`
-/// unless some row carries a name, so nothing is concluded from an older
-/// agent's push.
-#[must_use]
-pub fn observe_adopted(rows: &[AppStateRow], container: &str, names: bool) -> Option<Observed> {
-    adopted_row(rows, container, None, names).map(|(o, _)| o)
-}
-
-/// [`observe_adopted`], matching the container by its last known `id`
-/// first, then by name; also returns the matched row's container id.
-#[must_use]
-pub fn adopted_row(
-    rows: &[AppStateRow],
-    container: &str,
-    id: Option<&str>,
-    names: bool,
-) -> Option<(Observed, Option<String>)> {
-    if !names && !rows.iter().any(|r| r.name.is_some()) {
-        return None;
-    }
-
-    let by_id = id.filter(|i| !i.is_empty()).and_then(|i| rows.iter().find(|r| r.container_id == i));
-    let seen = by_id.or_else(|| rows.iter().find(|r| r.name.as_deref() == Some(container)));
-
-    Some(match seen {
-        Some(r) => (
-            Observed { state: r.state.clone(), exit_code: r.exit_code, drifted: None },
-            Some(r.container_id.clone()).filter(|c| !c.is_empty()),
-        ),
-        None => (Observed { state: STATE_MISSING.into(), exit_code: None, drifted: None }, None),
-    })
-}
-
-/// What a push says about one instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Observed {
-    pub state: String,
-    pub exit_code: Option<i64>,
-    /// `Some(true)` when no container runs the deployed release; `None`
-    /// when unknown (no deployed release recorded, or no container).
-    pub drifted: Option<bool>,
-}
-
-/// Reads the rows of the instance labelled `label` (a service may run in
-/// two slots). The container of the deployed release speaks for it, then a
-/// running one, then any.
-#[must_use]
-pub fn observe(rows: &[AppStateRow], label: &str, deployed_release: Option<&str>) -> Observed {
-    let mine: Vec<&AppStateRow> = rows.iter().filter(|r| r.app == label).collect();
-
-    if mine.is_empty() {
-        return Observed { state: STATE_MISSING.into(), exit_code: None, drifted: None };
-    }
-
-    let deployed = |r: &&&AppStateRow| deployed_release.is_some_and(|d| r.release == d);
-    let running = |r: &&&AppStateRow| r.state == "running";
-    let pick = mine
-        .iter()
-        .find(|r| deployed(r) && running(r))
-        .or_else(|| mine.iter().find(deployed))
-        .or_else(|| mine.iter().find(running))
-        .unwrap_or(&mine[0]);
-    let drifted = deployed_release.map(|d| !mine.iter().any(|r| r.release == d));
-
-    Observed { state: pick.state.clone(), exit_code: pick.exit_code, drifted }
-}
+pub use forge_core::service_copies::STATE_MISSING;
 
 /// What the reconciler does with one instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +114,8 @@ pub struct Situation<'a> {
     /// The node pushes container states ([`APP_STATES_FACT`]).
     pub reports_states: bool,
     pub policy: NodeFailurePolicy,
+    /// What the service's own restart policy allows.
+    pub restarts: Restarts,
     /// Another instance of the service is not stranded and its node is
     /// online and not drained.
     pub other_active: bool,
@@ -246,8 +168,10 @@ pub fn decide(s: &Situation<'_>) -> Decision {
 
     match (s.container, i.state.as_deref()) {
         (true, _) if !s.reports_states => Decision::Nothing,
-        (true, Some(STATE_MISSING)) => Decision::Deploy,
-        (true, Some("exited" | "dead")) | (false, Some("failed" | "inactive")) => Decision::Start,
+        // A finished one-off job whose container was pruned must not run again.
+        (true, Some(STATE_MISSING)) if s.restarts != Restarts::Never => Decision::Deploy,
+        (true, Some("exited" | "dead")) if s.restarts.allow(i.exit_code != Some(0)) => Decision::Start,
+        (false, Some(unit @ ("failed" | "inactive"))) if s.restarts.allow(unit == "failed") => Decision::Start,
         _ => Decision::Nothing,
     }
 }
@@ -277,55 +201,6 @@ pub fn retry_verdict(attempts: &[Timestamp], now: Timestamp) -> RetryVerdict {
     RetryVerdict::Go
 }
 
-/// Whether a service can run on another node without losing data: a
-/// container with no volumes, no devices and no App Store env files. A
-/// systemd service is never movable.
-#[must_use]
-pub fn movable(spec: &Value, runtime: &str) -> bool {
-    let empty = |k: &str| spec.get(k).and_then(Value::as_array).is_none_or(Vec::is_empty);
-
-    runtime == "container" && empty("volumes") && empty("devices") && empty("env_files")
-}
-
-/// The service's node failure policy: its own `on_node_failure`, else move
-/// when movable and alert otherwise. A systemd service is never moved.
-#[must_use]
-pub fn policy(app: &Service) -> NodeFailurePolicy {
-    let chosen = app.spec.get("on_node_failure").and_then(|v| serde_json::from_value(v.clone()).ok());
-
-    match chosen {
-        _ if app.runtime != forge_core::model::Runtime::Container => NodeFailurePolicy::Alert,
-        Some(p) => p,
-        None if movable(&app.spec, app.runtime.as_str()) => NodeFailurePolicy::Move,
-        None => NodeFailurePolicy::Alert,
-    }
-}
-
-/// The node a service moves to from `old`: online, not drained, Linux, in
-/// the same workspace and cluster, not hosting the service yet; the one
-/// with the fewest instances first.
-#[must_use]
-pub fn pick_target(
-    old: &Server,
-    servers: &[Server],
-    hosting: &HashSet<ServerId>,
-    load: &HashMap<ServerId, usize>,
-) -> Option<ServerId> {
-    servers
-        .iter()
-        .filter(|s| {
-            s.id != old.id
-                && s.workspace_id == old.workspace_id
-                && s.status == AgentStatus::Online
-                && !s.drained
-                && crate::app_roots::supported(s)
-                && (old.cluster_id.is_none() || s.cluster_id == old.cluster_id)
-                && !hosting.contains(&s.id)
-        })
-        .min_by_key(|s| (load.get(&s.id).copied().unwrap_or(0), s.hostname.clone()))
-        .map(|s| s.id)
-}
-
 /// The fleet as one tick sees it.
 struct Fleet {
     servers: HashMap<ServerId, Server>,
@@ -345,9 +220,13 @@ pub struct ServiceReconciler {
     pub job_repo: Arc<dyn JobRepository>,
     pub users: Arc<dyn UserRepository>,
     pub settings: Arc<dyn SettingsRepository>,
+    /// Whether approvals made without a second factor still count.
+    pub mfa_policy: MfaPolicy,
     /// Approved file roots per node: which volumes need `stack.privileged`.
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
+    /// Which nodes run something of a protected environment.
+    pub environments: Arc<dyn NodeEnvironments>,
     pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -368,8 +247,10 @@ impl ServiceReconciler {
             job_repo: ports.job_repo,
             users: ports.users,
             settings: ports.settings,
+            mfa_policy: ports.mfa_policy,
             files: ports.files,
             facts: ports.facts,
+            environments: ports.environments,
             audit: ports.audit,
             clock: ports.clock,
             jobs: ports.jobs,
@@ -403,77 +284,6 @@ impl ServiceReconciler {
         }
     }
 
-    /// Records one node's push of its service containers: each instance's
-    /// state and exit code, and drift. Never fails the heartbeat.
-    pub async fn observe_node(&self, server: ServerId, states_json: &str, names: bool) {
-        let rows: Vec<AppStateRow> = match serde_json::from_str(states_json) {
-            Ok(r) => r,
-            Err(e) => return tracing::debug!(%server, error = %e, "malformed service container states"),
-        };
-
-        if let Err(e) = self.apply_observation(server, &rows, names).await {
-            tracing::warn!(%server, error = %e, "recording service container states failed");
-        }
-    }
-
-    async fn apply_observation(&self, server: ServerId, rows: &[AppStateRow], names: bool) -> DomainResult<()> {
-        let now = self.clock.now();
-
-        for app in self.services.list_server_services(server).await? {
-            if app.runtime != forge_core::model::Runtime::Container || swarm_managed(&app) {
-                continue;
-            }
-
-            // An adopted container has no `forge.app` label (D-180): only
-            // its running or stopped state is recorded, by name. It is
-            // never restarted or redeployed, and has no drift.
-            if let Some(container) = &app.adopted_from {
-                let Some((seen, cid)) = adopted_row(rows, container, app.adopted_id.as_deref(), names) else {
-                    continue;
-                };
-
-                // A new id under the adopted name is a replaced container
-                // (recreated by hand or by Compose): followed from now on.
-                if let Some(cid) = cid.filter(|c| app.adopted_id.as_deref() != Some(c.as_str())) {
-                    if let Some(old) = &app.adopted_id {
-                        tracing::info!(service = %app.id, %server, old = %old, new = %cid, "adopted container was replaced");
-                    }
-
-                    self.services.set_adopted_id(app.id, &cid).await?;
-                }
-
-                let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
-                self.services.observe_instance(app.id, server, &report).await?;
-
-                continue;
-            }
-
-            let instances = self.services.list_instances(app.id).await?;
-            let Some(i) = instances.into_iter().find(|i| i.server_id == server) else { continue };
-            let env = app.spec.get("environment").and_then(Value::as_str).unwrap_or_default();
-            let seen = observe(rows, &format!("{env}/{}", app.name), i.deployed_release.as_deref());
-            let report = InstanceObservation { state: Some(seen.state), exit_code: seen.exit_code, at: now };
-            self.services.observe_instance(app.id, server, &report).await?;
-
-            let swap = match (seen.drifted, &i.status) {
-                (Some(true), forge_core::model::InstanceStatus::Deployed) => {
-                    Some((forge_core::model::InstanceStatus::Deployed, forge_core::model::InstanceStatus::Drifted))
-                }
-                (Some(false), forge_core::model::InstanceStatus::Drifted) => {
-                    Some((forge_core::model::InstanceStatus::Drifted, forge_core::model::InstanceStatus::Deployed))
-                }
-                _ => None,
-            };
-
-            if let Some((from, to)) = swap {
-                let change = StatusSwap { from, to, error: None, at: now };
-                self.services.swap_instance_status(app.id, server, &change).await?;
-            }
-        }
-
-        Ok(())
-    }
-
     /// One pass over every instance.
     pub async fn tick(&self) -> DomainResult<()> {
         let fleet = self.fleet().await?;
@@ -487,9 +297,7 @@ impl ServiceReconciler {
 
         for app in self.services.get_services(&ids).await? {
             // A service removed from its services file is only taken off.
-            // An adopted service is left alone until its first deploy (D-180).
             if swarm_managed(&app)
-                || app.adopted_from.is_some()
                 || app.source == crate::service_files::REMOVING_SOURCE
                 || self.deploys.active_deployment(app.id).await?.is_some()
             {
@@ -564,6 +372,7 @@ impl ServiceReconciler {
             container: app.runtime == forge_core::model::Runtime::Container,
             reports_states: fleet.reports.contains(&i.server_id),
             policy: policy(app),
+            restarts: restarts(app),
             other_active,
             now: fleet.now,
             grace_ms: fleet.grace_ms,
@@ -596,27 +405,35 @@ impl ServiceReconciler {
             RetryVerdict::Go => {}
         }
 
-        let Some((principal, context)) = self.acting_as(app, i, action).await? else { return Ok(()) };
-        let mounts = if action == "deploy" { self.privileged_mounts(app, i.server_id).await } else { Vec::new() };
+        let acting = if action == "deploy" {
+            self.deploying_as(app, i, i.server_id).await?
+        } else {
+            self.acting_as(app, i, action).await?
+        };
+
+        let Some(Acting { principal, context, mounts, .. }) = acting else { return Ok(()) };
         let job = self
             .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: i.server_id,
-                action,
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &mounts,
-                principal: principal.clone(),
-                context,
-                pinned_digest: None,
-                idempotency_key: Some(format!(
-                    "reconcile:{}:{}:{action}:{}",
-                    app.id,
-                    i.server_id,
-                    now.0 / RETRY_GAP_MS
-                )),
-            }))
+            .submit(
+                app_action_job(AppActionRequest {
+                    app,
+                    server: i.server_id,
+                    action,
+                    tail: 0,
+                    cursor: "",
+                    privileged_mounts: &mounts,
+                    principal: principal.clone(),
+                    context,
+                    pinned_digest: None,
+                    idempotency_key: Some(format!(
+                        "reconcile:{}:{}:{action}:{}",
+                        app.id,
+                        i.server_id,
+                        now.0 / RETRY_GAP_MS
+                    )),
+                })
+                .automatic(),
+            )
             .await?;
 
         {
@@ -652,80 +469,6 @@ impl ServiceReconciler {
             self.attempts.lock().map_err(|_| poisoned())?.remove(&(app.id, i.server_id));
             let details = json!({ "service": app.name, "server_id": i.server_id, "exit_code": i.exit_code });
             self.record(app, AUDIT_GAVE_UP, AuditOutcome::Failure, details).await;
-        }
-
-        Ok(())
-    }
-
-    /// Deploys the service on another node, then marks the old instance
-    /// stranded. Not atomic: the new placement and its job come first, so a
-    /// crash in between leaves a pending placement (shown, deployable by
-    /// hand) and the old instance unmarked, which the next tick moves again.
-    /// A failed submit removes the new placement (compensation).
-    async fn move_away(
-        &self,
-        fleet: &Fleet,
-        app: &Service,
-        siblings: &[&ServiceInstance],
-        i: &ServiceInstance,
-        node: &Server,
-    ) -> DomainResult<()> {
-        let servers: Vec<Server> = fleet.servers.values().cloned().collect();
-        let hosting: HashSet<ServerId> = siblings.iter().map(|s| s.server_id).collect();
-
-        let Some(target) = pick_target(node, &servers, &hosting, &fleet.load) else {
-            return self.strand_only(app, i, node, Some("no other eligible node")).await;
-        };
-
-        let Some((principal, context)) = self.acting_as(app, i, "deploy").await? else { return Ok(()) };
-        let now = self.clock.now();
-        let placed = ServiceInstance {
-            service_id: app.id,
-            server_id: target,
-            role: i.role,
-            status: forge_core::model::InstanceStatus::Pending,
-            state: None,
-            last_job_id: None,
-            last_error: None,
-            updated_at: now,
-            desired: InstanceDesired::Running,
-            deployed_release: None,
-            exit_code: None,
-        };
-        self.services.put_instance(&placed).await?;
-
-        let mounts = self.privileged_mounts(app, target).await;
-        let submitted = self
-            .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: target,
-                action: "deploy",
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &mounts,
-                principal: principal.clone(),
-                context,
-                idempotency_key: Some(format!("reconcile:{}:{}:move:{target}", app.id, i.server_id)),
-                pinned_digest: None,
-            }))
-            .await;
-
-        let job = match submitted {
-            Ok(j) => j,
-            Err(e) => {
-                self.services.delete_instance(app.id, target).await?;
-
-                return Err(e);
-            }
-        };
-
-        if self.strand(app, i, node, None).await? {
-            let details = json!({
-                "service": app.name, "from": i.server_id, "to": target, "job_id": job.id,
-                "on_behalf_of": principal.to_string(),
-            });
-            self.record(app, AUDIT_MOVE, AuditOutcome::Success, details).await;
         }
 
         Ok(())
@@ -770,22 +513,30 @@ impl ServiceReconciler {
     /// Removes a moved instance from the node that came back. The `remove`
     /// job deletes the placement when it succeeds.
     async fn remove_stranded(&self, app: &Service, i: &ServiceInstance) -> DomainResult<()> {
-        let Some((principal, context)) = self.acting_as(app, i, "remove").await? else { return Ok(()) };
+        let Some(Acting { principal, context, .. }) = self.acting_as(app, i, "remove").await? else { return Ok(()) };
         let now = self.clock.now();
         let job = self
             .jobs
-            .submit(app_action_job(AppActionRequest {
-                app,
-                server: i.server_id,
-                action: "remove",
-                tail: 0,
-                cursor: "",
-                privileged_mounts: &[],
-                principal: principal.clone(),
-                context,
-                idempotency_key: Some(format!("reconcile:{}:{}:remove:{}", app.id, i.server_id, now.0 / RETRY_GAP_MS)),
-                pinned_digest: None,
-            }))
+            .submit(
+                app_action_job(AppActionRequest {
+                    app,
+                    server: i.server_id,
+                    action: "remove",
+                    tail: 0,
+                    cursor: "",
+                    privileged_mounts: &[],
+                    principal: principal.clone(),
+                    context,
+                    idempotency_key: Some(format!(
+                        "reconcile:{}:{}:remove:{}",
+                        app.id,
+                        i.server_id,
+                        now.0 / RETRY_GAP_MS
+                    )),
+                    pinned_digest: None,
+                })
+                .automatic(),
+            )
             .await?;
 
         let details = json!({
@@ -812,53 +563,6 @@ impl ServiceReconciler {
         Ok(())
     }
 
-    /// The principal and context of the instance's last job, when that
-    /// person still exists and is enabled. Otherwise audits a refusal (once
-    /// per instance until it can act again) and returns `None`.
-    async fn acting_as(
-        &self,
-        app: &Service,
-        i: &ServiceInstance,
-        action: &str,
-    ) -> DomainResult<Option<(Principal, AuthzContext)>> {
-        let key = (app.id, i.server_id);
-
-        let found = match i.last_job_id {
-            Some(id) => self.job_repo.get_job(id).await.ok().map(|j| (j.principal, j.context)),
-            None => None,
-        };
-
-        let why = match &found {
-            None => Some("no earlier job records who runs it"),
-            Some((Principal::User(uid), _)) => match self.users.get_user(*uid).await {
-                Ok(u) if !u.disabled => None,
-                Ok(_) => Some("the person who last ran it is disabled"),
-                Err(_) => Some("the person who last ran it was removed"),
-            },
-        };
-
-        let Some(why) = why else {
-            self.refused.lock().map_err(|_| poisoned())?.remove(&key);
-
-            return Ok(found);
-        };
-
-        if self.refused.lock().map_err(|_| poisoned())?.insert(key) {
-            let details = json!({ "service": app.name, "server_id": i.server_id, "action": action, "reason": why });
-            self.record(app, AUDIT_REFUSED, AuditOutcome::Denied, details).await;
-        }
-
-        Ok(None)
-    }
-
-    /// Volumes of `app` on `server` that need `stack.privileged`.
-    async fn privileged_mounts(&self, app: &Service, server: ServerId) -> Vec<String> {
-        let Ok(spec) = crate::jobs::app::build_spec(app, None) else { return Vec::new() };
-        let roots = forge_core::stacks::bind_roots(self.files.as_ref(), server).await;
-
-        crate::jobs::app::privileged_mounts(&spec, &roots)
-    }
-
     async fn record(&self, app: &Service, action: &str, outcome: AuditOutcome, details: Value) {
         let ev = AuditEvent::new(ACTOR, action, EntityRef::new(EntityKind::Service, app.id), outcome)
             .in_org(Some(app.workspace_id))
@@ -879,8 +583,12 @@ pub struct ReconcilerPorts {
     pub job_repo: Arc<dyn JobRepository>,
     pub users: Arc<dyn UserRepository>,
     pub settings: Arc<dyn SettingsRepository>,
+    /// Whether approvals made without a second factor still count.
+    pub mfa_policy: MfaPolicy,
     pub files: Arc<dyn FileRepository>,
     pub facts: Arc<dyn FactsRepository>,
+    /// Which nodes run something of a protected environment.
+    pub environments: Arc<dyn NodeEnvironments>,
     pub audit: Arc<dyn AuditRecorder>,
     pub clock: Arc<dyn Clock>,
     pub jobs: Arc<JobEngine>,
@@ -903,7 +611,7 @@ mod tests {
 
     const GRACE: i64 = 300_000;
 
-    fn server(id: ServerId, status: AgentStatus, seen: i64) -> Server {
+    pub(super) fn server(id: ServerId, status: AgentStatus, seen: i64) -> Server {
         Server {
             id,
             workspace_id: forge_core::WorkspaceId::new(),
@@ -931,6 +639,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
+            observed_at: Some(Timestamp(0)),
             last_job_id: None,
             last_error: None,
             updated_at: Timestamp(0),
@@ -947,6 +656,7 @@ mod tests {
             container: true,
             reports_states: true,
             policy: NodeFailurePolicy::Move,
+            restarts: Restarts::Always,
             other_active: false,
             now: Timestamp(1_000_000),
             grace_ms: GRACE,
@@ -986,6 +696,21 @@ mod tests {
         let unit = instance("deployed", Some("failed"));
         let s = Situation { container: false, reports_states: false, ..situation(&unit, &node) };
         assert_eq!(decide(&s), Decision::Start, "a failed systemd unit is started");
+    }
+
+    #[test]
+    fn a_stopped_instance_starts_only_as_its_restart_policy_says() {
+        let node = server(ServerId::new(), AgentStatus::Online, 1_000_000);
+        let ended = |state: &str, code| ServiceInstance { exit_code: code, ..instance("deployed", Some(state)) };
+        let with = |i: &ServiceInstance, restarts| decide(&Situation { restarts, ..situation(i, &node) });
+
+        for i in [ended("exited", Some(0)), ended("exited", Some(1)), ended(STATE_MISSING, None)] {
+            assert_eq!(with(&i, Restarts::Never), Decision::Nothing, "{:?}", i.state);
+        }
+
+        assert_eq!(with(&ended("exited", Some(0)), Restarts::AfterFailure), Decision::Nothing, "it finished");
+        assert_eq!(with(&ended("exited", Some(1)), Restarts::AfterFailure), Decision::Start);
+        assert_eq!(with(&ended(STATE_MISSING, None), Restarts::AfterFailure), Decision::Deploy);
     }
 
     #[test]
@@ -1042,73 +767,6 @@ mod tests {
     }
 
     #[test]
-    fn only_containers_without_local_data_are_movable() {
-        assert!(movable(&json!({ "image": "nginx" }), "container"));
-        assert!(!movable(&json!({ "volumes": ["/srv/data:/data"] }), "container"));
-        assert!(!movable(&json!({ "devices": [{ "host": "/dev/ttyUSB0" }] }), "container"));
-        assert!(!movable(&json!({ "env_files": ["postgres"] }), "container"));
-        assert!(!movable(&json!({}), "systemd"));
-    }
-
-    #[test]
-    fn the_policy_defaults_by_movability_and_systemd_never_moves() {
-        let mut app = Service {
-            id: ServiceId::new(),
-            workspace_id: forge_core::WorkspaceId::new(),
-            environment_id: forge_core::EnvironmentId::new(),
-            name: "web".into(),
-            runtime: forge_core::model::Runtime::Container.into(),
-            spec: json!({ "image": "nginx" }),
-            env: Vec::new(),
-            created_by: Principal::User(forge_core::UserId::new()),
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-            version: 0,
-            source: String::new(),
-            secrets_changed_at: None,
-            adopted_from: None,
-            adopted_id: None,
-        };
-        assert_eq!(policy(&app), NodeFailurePolicy::Move);
-
-        app.spec["on_node_failure"] = json!("alert");
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-
-        app.spec = json!({ "volumes": ["/srv:/srv"] });
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-        app.spec["on_node_failure"] = json!("move");
-        assert_eq!(policy(&app), NodeFailurePolicy::Move, "an explicit choice wins");
-
-        app.runtime = forge_core::model::Runtime::Systemd.into();
-        assert_eq!(policy(&app), NodeFailurePolicy::Alert);
-    }
-
-    #[test]
-    fn the_target_is_an_eligible_node_with_the_fewest_instances() {
-        let old = server(ServerId::new(), AgentStatus::Offline, 0);
-        let same_ws = |status| {
-            let mut s = server(ServerId::new(), status, 0);
-            s.workspace_id = old.workspace_id;
-            s
-        };
-        let busy = same_ws(AgentStatus::Online);
-        let idle = same_ws(AgentStatus::Online);
-        let offline = same_ws(AgentStatus::Offline);
-        let mut drained = same_ws(AgentStatus::Online);
-        drained.drained = true;
-        let mut windows = same_ws(AgentStatus::Online);
-        windows.os = "windows".into();
-        let foreign = server(ServerId::new(), AgentStatus::Online, 0);
-
-        let all = vec![old.clone(), busy.clone(), idle.clone(), offline, drained, windows, foreign];
-        let load = HashMap::from([(busy.id, 3), (idle.id, 1)]);
-
-        assert_eq!(pick_target(&old, &all, &HashSet::new(), &load), Some(idle.id));
-        assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id]), &load), Some(busy.id));
-        assert_eq!(pick_target(&old, &all, &HashSet::from([idle.id, busy.id]), &load), None);
-    }
-
-    #[test]
     fn the_deployed_release_speaks_for_an_instance_and_others_are_drift() {
         let row = |release: &str, state: &str| AppStateRow {
             app: "prod/web".into(),
@@ -1118,6 +776,7 @@ mod tests {
             exit_code: None,
             container_id: "c".into(),
             name: None,
+            health: String::new(),
         };
 
         let seen = observe(&[row("3", "exited"), row("4", "running")], "prod/web", Some("3"));
@@ -1143,6 +802,7 @@ mod tests {
             exit_code: Some(0),
             container_id: "c".into(),
             name: name.map(str::to_owned),
+            health: String::new(),
         };
 
         let seen =
@@ -1174,6 +834,7 @@ mod tests {
             exit_code: None,
             container_id: id.into(),
             name: Some(name.into()),
+            health: String::new(),
         };
 
         // Renamed: still the same container.

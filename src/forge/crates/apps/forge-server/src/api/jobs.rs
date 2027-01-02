@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use forge_core::model::{Job, JobFilter, JobStatus, JobStepRecord, NewJob};
 use forge_core::ports::JobRepository;
 use forge_core::*;
+use forge_nodes::container_reads::is_container_read;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -51,8 +52,18 @@ pub struct JobQuery {
 const DEFAULT_LIMIT: u32 = 100;
 const MAX_LIMIT: u32 = 500;
 
-/// Store pages read at most for one answer while rows are filtered out.
+/// Rows read at most for one answer while rows are filtered out, in pages
+/// of the size asked for.
 const MAX_PAGES: usize = 20;
+
+/// Smallest follow-up read (never more than the page asked for).
+const MIN_READ: usize = 100;
+
+/// How many rows to read next when `missing` are still to be found: the
+/// first read is the whole page, and the later ones only fill its gaps.
+fn next_read(limit: usize, missing: usize) -> usize {
+    missing.max(MIN_READ).min(limit)
+}
 
 /// A `before` cursor: `<ms>` or `<ms>:<job id>`.
 fn parse_cursor(s: &str) -> ApiResult<(i64, Option<JobId>)> {
@@ -65,8 +76,8 @@ fn parse_cursor(s: &str) -> ApiResult<(i64, Option<JobId>)> {
 }
 
 /// `GET /jobs`: newest first, only the jobs the caller may view. The view
-/// check runs after the query, so store pages are read on until the page is
-/// full or the rows run out (at most [`MAX_PAGES`]).
+/// check runs after the query, so the store is read on until the page is
+/// full or the rows run out (at most [`MAX_PAGES`] pages' worth of rows).
 pub async fn list(
     State(state): State<AdminState>,
     caller: Caller,
@@ -87,11 +98,16 @@ pub async fn list(
         before_id: cursor.and_then(|c| c.1),
         limit,
     };
+    let limit = limit as usize;
     let mut visible: Vec<Job> = Vec::new();
+    let mut read = 0;
 
-    for _ in 0..MAX_PAGES {
+    while visible.len() < limit && read < MAX_PAGES * limit {
+        let wanted = next_read(limit, limit - visible.len());
+        filter.limit = u32::try_from(wanted).unwrap_or(MAX_LIMIT);
         let page = state.store.list_jobs(&filter).await?;
-        let full = page.len() == limit as usize;
+        let full = page.len() == wanted;
+        read += page.len();
 
         if let Some(last) = page.last() {
             (filter.before, filter.before_id) = (Some(last.created_at.0), Some(last.id));
@@ -100,12 +116,12 @@ pub async fn list(
         let allowed = caller.can_many(Action::View, page.iter().map(|j| job_ref(j.id)).collect()).await;
         visible.extend(page.into_iter().zip(allowed).filter(|(_, ok)| *ok).map(|(j, _)| redact_job(j)));
 
-        if visible.len() >= limit as usize || !full {
+        if !full {
             break;
         }
     }
 
-    visible.truncate(limit as usize);
+    visible.truncate(limit);
 
     Ok(Json(visible))
 }
@@ -115,8 +131,16 @@ pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path
     Ok(Json(redact_job(state.store.get_job(id).await?)))
 }
 
-/// Basic-auth hashes of an endpoint's `agent.command` never leave the server.
-fn redact_job(mut j: Job) -> Job {
+/// A job as the API returns it. Basic-auth hashes of an endpoint's
+/// `agent.command` never leave the server, and the output of a read-only
+/// container operation is only in the answer of the call that asked for it.
+pub(super) fn redact_job(mut j: Job) -> Job {
+    if is_container_read(&j.payload)
+        && let Some(state) = j.state.as_object_mut()
+    {
+        state.remove("output");
+    }
+
     if let Some(spec) = j.payload.pointer_mut("/command/spec") {
         let mut wrapper = serde_json::json!({ "spec": spec.take() });
         forge_ingress::endpoints::redact(&mut wrapper);
@@ -127,7 +151,8 @@ fn redact_job(mut j: Job) -> Job {
 }
 
 /// `GET /jobs/{id}/live`: output streamed by the agent while the job's
-/// command runs (`null` when nothing is streaming).
+/// command runs (`null` when nothing is streaming, and for a read-only
+/// container operation: its output is only in the answer of the call).
 pub async fn live(
     State(state): State<AdminState>,
     caller: Caller,
@@ -135,8 +160,8 @@ pub async fn live(
 ) -> ApiResult<Json<serde_json::Value>> {
     caller.authorize(Action::View, job_ref(id)).await?;
     let job = state.store.get_job(id).await?;
-    let output =
-        job.state.get("operation_id").and_then(serde_json::Value::as_str).and_then(|op| state.hub.live_output(op));
+    let operation = job.state.get("operation_id").and_then(Value::as_str).filter(|_| !is_container_read(&job.payload));
+    let output = operation.and_then(|op| state.hub.live_output(op));
 
     Ok(Json(serde_json::json!({ "output": output, "status": job.status })))
 }

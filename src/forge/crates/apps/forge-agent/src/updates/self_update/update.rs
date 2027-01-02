@@ -27,6 +27,23 @@ pub(crate) fn apply_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> Res
     update_in(u, l, host).map_err(CommandError::from)
 }
 
+/// The hashes an update installs (lower-case hex).
+pub(crate) struct Wanted {
+    agent: String,
+    helper: String,
+    /// Set only when the node's forge-dns is to be replaced.
+    dns: Option<String>,
+}
+
+/// The offered forge-dns, when this node has another one installed. A node
+/// without forge-dns stays without: the installer also sets up its user and
+/// unit.
+fn outdated_dns(u: &UpdateSpec, l: &Layout) -> UpdatesResult<Option<String>> {
+    let Some(want) = u.dns_sha256.as_deref().map(str::to_lowercase) else { return Ok(None) };
+
+    Ok(hash_of(&l.dns_bin)?.is_some_and(|have| have != want).then_some(want))
+}
+
 fn update_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> UpdatesResult<Value> {
     validate(u)?;
 
@@ -38,12 +55,17 @@ fn update_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> UpdatesResult
     ensure_private_dir(&l.state)?;
     let _lock = UpdateLock::acquire(&l.state)?;
     recover_in(l, host);
-    let (want_agent, want_helper) = (u.agent_sha256.to_lowercase(), u.helper_sha256.to_lowercase());
+    let want = Wanted {
+        agent: u.agent_sha256.to_lowercase(),
+        helper: u.helper_sha256.to_lowercase(),
+        dns: outdated_dns(u, l)?,
+    };
 
     // Idempotent by what is installed, not by this helper's version: a
     // retry after the swap restarts (if needed) instead of swapping again.
-    if hash_of(&l.agent_bin)?.as_deref() == Some(want_agent.as_str())
-        && hash_of(&l.helper_bin)?.as_deref() == Some(want_helper.as_str())
+    if hash_of(&l.agent_bin)?.as_deref() == Some(want.agent.as_str())
+        && hash_of(&l.helper_bin)?.as_deref() == Some(want.helper.as_str())
+        && want.dns.is_none()
     {
         let pending = read_marker(&l.state.join(PENDING)).is_some_and(|p| p.to == u.version);
         if pending {
@@ -69,54 +91,67 @@ fn update_in(u: &UpdateSpec, l: &Layout, host: &dyn UpdateHost) -> UpdatesResult
 
     let stage = l.state.join(format!("update-staging-{}", now_ms()));
     ensure_private_dir(&stage)?;
-    let r = stage_and_swap(u, l, host, &stage, (&want_agent, &want_helper));
+    let r = stage_and_swap(u, l, host, &stage, &want);
     let _ = std::fs::remove_dir_all(&stage);
     let pending = r?;
+
+    if want.dns.is_some() {
+        host.restart_dns();
+    }
+
     host.restart()?;
 
     Ok(json!({ "updated": true, "from": pending.from, "to": pending.to, "restarting_in_secs": 3 }))
 }
 
-/// Downloads, checks and dry-runs both binaries in `stage`, then swaps them
+/// Downloads, checks and dry-runs the binaries in `stage`, then swaps them
 /// in under the intent marker and writes the pending marker.
 pub(crate) fn stage_and_swap(
     u: &UpdateSpec,
     l: &Layout,
     host: &dyn UpdateHost,
     stage: &Path,
-    (want_agent, want_helper): (&str, &str),
+    want: &Wanted,
 ) -> UpdatesResult<Pending> {
     let base = u.download_base.trim_end_matches('/');
-    let (a, h) = (stage.join("forge-agent"), stage.join("forge-agent-helper"));
-    host.download(&format!("{base}/agent/download/linux/{}/forge-agent", u.arch), &a)?;
-    host.download(&format!("{base}/agent/download/linux/{}/forge-agent-helper", u.arch), &h)?;
+    let mut parts = vec![
+        ("forge-agent-helper", &l.helper_bin, want.helper.as_str()),
+        ("forge-agent", &l.agent_bin, want.agent.as_str()),
+    ];
+    parts.extend(want.dns.as_deref().map(|sha| ("forge-dns", &l.dns_bin, sha)));
 
-    if sha256_file(&a)? != want_agent || sha256_file(&h)? != want_helper {
-        return Err(UpdatesError::ChecksumMismatch);
+    for (name, _, _) in &parts {
+        host.download(&format!("{base}/agent/download/linux/{}/{name}", u.arch), &stage.join(name))?;
     }
 
-    #[cfg(unix)]
-    for p in [&a, &h] {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755))?;
+    for (name, _, sha) in &parts {
+        if sha256_file(&stage.join(name))? != *sha {
+            return Err(UpdatesError::ChecksumMismatch);
+        }
     }
-    // Dry run: both new binaries must start and report the expected version;
+
+    // Dry run: every new binary must start and report the expected version;
     // a helper that cannot start would leave the node without its watchdog.
-    reported_version(host, &a, &u.version)?;
-    reported_version(host, &h, &u.version)?;
-    let intent = Intent {
-        from: crate::VERSION.to_owned(),
-        to: u.version.clone(),
-        files: vec![
-            IntentFile { path: l.helper_bin.clone(), old: hash_of(&l.helper_bin)?, new: want_helper.to_owned() },
-            IntentFile { path: l.agent_bin.clone(), old: hash_of(&l.agent_bin)?, new: want_agent.to_owned() },
-        ],
-    };
+    for (name, _, _) in &parts {
+        let staged = stage.join(name);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        reported_version(host, &staged, &u.version)?;
+    }
+
+    let files = parts
+        .iter()
+        .map(|(_, path, sha)| Ok(IntentFile { path: path.to_path_buf(), old: hash_of(path)?, new: (*sha).to_owned() }))
+        .collect::<UpdatesResult<Vec<_>>>()?;
+    let intent = Intent { from: crate::VERSION.to_owned(), to: u.version.clone(), files };
     write_nofollow(&l.state.join(INTENT), &serde_json::to_vec(&intent)?)?;
     sync_dir(&l.state)?;
 
-    for (src, f) in [&h, &a].into_iter().zip(&intent.files) {
-        if let Err(e) = install_file(src, &f.path, &f.new) {
+    for ((name, _, _), f) in parts.iter().zip(&intent.files) {
+        if let Err(e) = install_file(&stage.join(name), &f.path, &f.new) {
             // Undo what was swapped; the intent marker goes with it.
             recover_in(l, host);
             return Err(e);
@@ -149,10 +184,16 @@ pub(crate) fn rollback_in(l: &Layout, host: &dyn UpdateHost, reason: &str) -> bo
     let Ok(_lock) = UpdateLock::acquire(&l.state) else { return false };
     eprintln!("forge-agent-helper: self-update rollback ({reason})");
 
+    let dns_changed = prev(&l.dns_bin).exists();
+
     for b in l.bins() {
         if prev(b).exists() {
             let _ = std::fs::rename(prev(b), b);
         }
+    }
+
+    if dns_changed {
+        host.restart_dns();
     }
 
     if let Some(dir) = l.agent_bin.parent() {

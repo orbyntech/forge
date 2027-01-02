@@ -40,7 +40,7 @@ fn every_container_key_maps_onto_the_spec() {
         "environment": { "MODE": "prod", "PORT": 8080 },
         "ports": ["8080:80", { "target": 443, "published": 8443, "host_ip": "192.0.2.10" }, "53:53/udp"],
         "volumes": ["data:/var/lib/data", "/srv/conf:/etc/conf:ro", { "type": "tmpfs", "target": "/cache", "tmpfs": { "size": "64M" } }],
-        "healthcheck": { "test": ["CMD-SHELL", "curl -f localhost"], "interval": "10s", "timeout": "2s", "retries": 5, "start_period": "1m" },
+        "healthcheck": { "test": ["CMD-SHELL", "curl -f localhost"], "interval": "10s", "timeout": "2s", "retries": 5, "start_period": "1m", "start_interval": "3s" },
         "user": "1000:1000",
         "hostname": "web",
         "labels": ["team=core"],
@@ -72,6 +72,7 @@ fn every_container_key_maps_onto_the_spec() {
         (hc.command.as_str(), hc.interval_secs, hc.timeout_secs, hc.retries, hc.start_period_secs),
         ("curl -f localhost", 10, 2, 5, 60)
     );
+    assert_eq!(hc.start_interval_secs, 3);
     assert_eq!(s.spec.user, "1000:1000");
     assert_eq!(s.spec.hostname, "web");
     assert_eq!(s.spec.labels, [("team".to_owned(), "core".to_owned())]);

@@ -72,6 +72,57 @@ message Heartbeat {
   // pinned (its acknowledgement of an announced next key). Empty: none, or
   // an agent before D-167.
   repeated string pinned_server_keys = 11;
+  // D-324: containers that ended although nobody stopped them, at most 64.
+  // Empty from agents before it.
+  repeated ContainerExit container_exits = 15;
+  // Commands run in terminals Forge opened (D-325); secrets are masked on the node.
+  repeated SessionCommand session_commands = 16;
+  // D-352: whether the services of installed packages run; on a change and
+  // every minute. Absent from agents before it and between two pushes.
+  PackageStates package_states = 17;
+}
+
+message PackageStates {
+  repeated PackageState packages = 1;
+}
+
+message PackageState {
+  string installation = 1;
+  string state = 2;  // running, stopped or not-installed
+}
+
+// The packages Forge installed on the node, whose services it reports.
+message WatchedPackages {
+  repeated WatchedPackage packages = 1;
+}
+
+message WatchedPackage {
+  string installation = 1;
+  string package = 2;
+  string version = 3;
+}
+
+message SessionCommand {
+  string run = 1;
+  uint64 seq = 2;
+  string session = 3;
+  int64 at_ms = 4;
+  string command = 5;
+  string directory = 6;
+  string account = 7;
+  bool typed = 8;
+  bool truncated = 9;
+  uint32 skipped = 10;
+}
+message ContainerExit {
+  string container_id = 1;
+  string name = 2;
+  string app = 3;        // label forge.app: <environment>/<service>
+  string stack = 4;      // label forge.stack: <environment>/<stack>
+  int64 exit_code = 5;
+  bool out_of_memory = 6;
+  bool restarted = 7;    // Docker started it again
+  int64 at_ms = 8;       // Docker's time
 }
 
 enum ContainerStream {
@@ -137,6 +188,8 @@ message HeartbeatResponse {
   AnalyticsAgentConfig analytics = 6;
   // D-167: the control-plane keys to pin; absent from servers before it.
   SignedServerKeys server_keys = 7;
+  // D-352: absent from servers before it.
+  WatchedPackages watched_packages = 8;
 }
 
 // D-142: spool, local log listener and upload target. 0 keeps a default.

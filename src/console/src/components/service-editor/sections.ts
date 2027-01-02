@@ -91,8 +91,14 @@ export const sectionDomId = (id: SectionId) => `service-section-${id}`;
 // ------------------------------------------------------------------ validation
 
 export const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
-export const VOL_RE = /^\/[^:\s]*:\/[^:\s]*(:(ro|rw))?$/;
+export const PORT_RE = /^((\d{1,3}\.){3}\d{1,3}:|mesh:)?\d{1,5}:\d{1,5}(\/(tcp|udp))?$/;
+/** A host folder or a named Docker volume, then where it is mounted (as `valid_volume` on the server). */
+export const VOL_RE = /^(\/[^:\s]*|[A-Za-z0-9][A-Za-z0-9_.-]{0,63}):\/[^:\s]*(:(ro|rw))?$/;
+/** Whether a volume binds a host folder outside `home`; a named volume is Docker's own. */
+export const outsideHome = (v: string, home: string) => {
+  const source = v.split(":")[0] ?? "";
+  return VOL_RE.test(v) && source.startsWith("/") && source !== home && !source.startsWith(`${home}/`);
+};
 export const HOST_RE = /^[A-Za-z0-9.-]+:((\d{1,3}\.){3}\d{1,3}|host-gateway)$/;
 /** Server rule for service names. */
 export const NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
@@ -184,7 +190,7 @@ export function sectionIssues(id: SectionId, v: ServiceInput, b: BasicsState): {
       else if (/\s/.test(v.image)) errors.push("Image: no spaces.");
       break;
     case "network":
-      if (v.ports.some((p) => p && !PORT_RE.test(p))) errors.push("Ports: use host:container or ip:host:container[/udp].");
+      if (v.ports.some((p) => p && !PORT_RE.test(p))) errors.push("Ports: use host:container, ip:host:container or mesh:host:container[/udp].");
       if (v.extra_hosts.some((h) => h && !HOST_RE.test(h))) errors.push("Extra hosts: use name:ipv4 or name:host-gateway.");
       if (v.dns.some((d) => d && !ipOk(d))) errors.push("DNS servers: IP addresses only.");
       if (v.dns.filter(Boolean).length > 8) errors.push("DNS servers: at most 8.");
@@ -217,7 +223,7 @@ export function sectionIssues(id: SectionId, v: ServiceInput, b: BasicsState): {
       if (dupes.length) errors.push(`Duplicate names: ${[...new Set(dupes)].join(", ")}.`);
       break;
     case "volumes":
-      if (v.volumes.some((p) => p && !VOL_RE.test(p))) errors.push("Volumes: use /host/path:/container/path[:ro].");
+      if (v.volumes.some((p) => p && !VOL_RE.test(p))) errors.push("Volumes: use /host/path:/container/path[:ro] or volume-name:/container/path[:ro].");
       if (v.tmpfs.some((t) => t.target && (!pathOk(t.target) || t.size_mb < 0 || t.size_mb > 1048576))) errors.push("tmpfs: an absolute container path and a size up to 1 TiB.");
       if (v.tmpfs.length > 20) errors.push("tmpfs: at most 20 mounts.");
       break;
@@ -422,15 +428,34 @@ export function serviceUser(environment: string, service: string): string {
   return name.length <= 32 ? name : `${name.slice(0, 25).replace(/-+$/, "")}-<hash>`;
 }
 
-/** Paths and names of a service on its nodes. */
-export function serviceFacts(environment: string, service: string): { home: string; envFile: string; unit: string; user: string; container: string } {
+/**
+ * Paths and names of a service on its nodes. An adopted service keeps its
+ * container or unit under the original name (`adoptedFrom`) until its first
+ * deploy.
+ */
+export function serviceFacts(environment: string, service: string, adoptedFrom?: string | null): { home: string; envFile: string; unit: string; user: string; container: string } {
   const env = environment || "<environment>";
   const svc = service || "<service>";
   return {
     home: `/srv/forge/apps/${env}/${svc}`,
     envFile: `/etc/forge/apps/${env}/${svc}.env`,
-    unit: `forge-app-${env}-${svc}.service`,
+    unit: adoptedFrom || `forge-app-${env}-${svc}.service`,
     user: serviceUser(env, svc),
-    container: `forge-app-${env}-${svc}`,
+    container: adoptedFrom || `forge-app-${env}-${svc}`,
   };
+}
+
+/** Docker name of a container service on its nodes. `environment` is the environment's name, for a spec that does not carry it. */
+export const containerNameOf = (a: Pick<Service, "name" | "spec" | "adopted_from">, environment?: string): string =>
+  serviceFacts(a.spec?.environment || environment || "", a.name, a.adopted_from).container;
+
+/**
+ * What one copy of a service is called on its node: the container, or the
+ * unit of a Linux daemon. `slot` is `a` or `b` for a copy a side-by-side
+ * rollout started, else "".
+ */
+export function copyNameOf(a: Pick<Service, "name" | "spec" | "adopted_from" | "runtime">, slot: string, environment?: string): string {
+  const facts = serviceFacts(a.spec?.environment || environment || "", a.name, slot ? null : a.adopted_from);
+  if (a.runtime !== "systemd") return slot ? `${facts.container}--${slot}` : facts.container;
+  return slot ? `${facts.container}--${slot}.service` : facts.unit;
 }

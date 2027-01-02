@@ -1,7 +1,8 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, ShieldAlert, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Download, FileJson, FileSpreadsheet, Loader2, ScrollText, SearchX, SendHorizontal, ShieldAlert, ShieldCheck, SquareChevronRight, SquareTerminal, TriangleAlert } from "lucide-react";
+import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
+import { useMyCapabilities } from "../api/access";
 import { useApiKeys } from "../api/accessControl";
 import {
   AUDIT_OUTCOMES,
@@ -24,14 +25,17 @@ import { useClusters, useProjects, useServers, useServices, useUsers } from "../
 import { nodeName } from "../api/types";
 import { errorText, useToast } from "../app/toast";
 import { StackedHistogram } from "../components/charts/StackedHistogram";
+import { useUnzoomed } from "../components/charts/useUnzoomed";
 import { Meta, MetaGrid } from "../components/feed/Feed";
 import { CheckDropdown, type CheckOption } from "../components/filters/CheckDropdown";
 import { QueryInput } from "../components/filters/QueryInput";
 import { TimeRange } from "../components/filters/TimeRange";
-import { CopyIcon, Drawer, ago, short, stamp, time } from "../components/ui";
+import { CopyIcon, Drawer, Skeleton, ago, short, stamp, time } from "../components/ui";
 import { type Column, DataTable } from "../components/ui/datatable";
-import { FEmpty, PageHead, Pop, StatusBadge } from "../components/ui/forge";
+import { FEmpty, PageHead, Pop, StatusBadge, TabBar } from "../components/ui/forge";
 import { useCrumbs } from "../app/crumbs";
+
+const CommandLog = lazy(() => import("../components/commandlog/CommandLog"));
 
 const nf = new Intl.NumberFormat();
 
@@ -189,7 +193,54 @@ function signatureStatus(e: AuditEntry, v: Verified | undefined): { tone: string
 
 // ------------------------------------------------------------------ page
 
+/** The audit log, and the command log's tabs beside it (D-325); each needs its own right. */
 export function Audit() {
+  const search = useSearch({ from: "/audit" });
+  const navigate = useNavigate();
+  const { range, since, until, person, node, env, kind, session, started } = search;
+  const caps = useMyCapabilities().data;
+  // Without the right to one part, the page starts on the other.
+  const tab = caps?.history_view ? (search.tab ?? (caps.audit_view ? undefined : "commands")) : undefined;
+  // The time window goes along to every tab, the other filters between the tabs of the command log.
+  const tabs = (
+    <TabBar
+      label="Audit sections"
+      value={tab ?? "audit"}
+      onChange={(t) =>
+        void navigate({
+          to: "/audit",
+          search: t === "audit" ? { range, since, until } : { tab: t, range: session ? undefined : range, since, until, person, node, env, kind, started },
+        })
+      }
+      tabs={[
+        ...(caps?.audit_view ? [{ id: "audit" as const, label: "Audit log", icon: <ScrollText className="i" /> }] : []),
+        ...(caps?.history_view
+          ? [
+              { id: "commands" as const, label: "Commands", icon: <SquareChevronRight className="i" /> },
+              { id: "sent" as const, label: "Sent commands", icon: <SendHorizontal className="i" /> },
+              { id: "terminals" as const, label: "Terminals", icon: <SquareTerminal className="i" /> },
+            ]
+          : []),
+      ]}
+    />
+  );
+  if (!tab) return <AuditLog tabs={tabs} />;
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHead title="Audit log" />
+          {tabs}
+          <Skeleton />
+        </>
+      }
+    >
+      <CommandLog key={tab} tab={tab} tabs={tabs} />
+    </Suspense>
+  );
+}
+
+function AuditLog({ tabs }: { tabs: ReactNode }) {
   const search = useSearch({ from: "/audit" });
   const navigate = useNavigate();
   const filter = useMemo(() => parseAuditSearch(search), [search]);
@@ -208,6 +259,7 @@ export function Audit() {
       replace: true,
     });
 
+  const zoom = useUnzoomed<Pick<AuditFilter, "range" | "since" | "until">>(!!filter.since && !!filter.until);
   const [live, setLive] = useState(false);
   const scope = useAuditScope();
   const entries = useAuditEntries(filter, scope, live);
@@ -247,13 +299,13 @@ export function Audit() {
       <PageHead
         title="Audit log"
         sub={scope.platform || !scope.ready ? "Every action, allowed or denied. Append-only, hash-chained and signed; newest first." : "This workspace's actions, allowed or denied. Append-only, hash-chained and signed; newest first."}
-        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry; it needs audit.read on the platform, because the chain covers every workspace. Export downloads the entries matching the current filters (up to 100 000 rows)."
+        info="Each entry includes the previous entry's hash and an Ed25519 signature. Verify chain recomputes every hash and signature from the first entry and compares the log with the newest signed checkpoint outside the database; it needs audit.read on the platform, because the chain covers every workspace. Export downloads the entries matching the current filters (up to 100 000 rows)."
         actions={
           <>
             {verify.data && (
-              <span className={`badge ${verify.data.ok ? "b-ok" : "b-bad"}`} style={{ alignSelf: "center" }} title={verify.data.ok ? `${nf.format(verify.data.entries_checked)} entries verified ${ago(verify.data.at)}` : `First bad record: #${verify.data.first_invalid?.[0] ?? "?"}`}>
+              <span className={`badge ${verify.data.ok ? "b-ok" : "b-bad"}`} style={{ alignSelf: "center" }} title={verify.data.ok ? `${nf.format(verify.data.entries_checked)} entries verified ${ago(verify.data.at)}` : verify.data.first_invalid ? `First bad record: #${verify.data.first_invalid[0]}` : verify.data.checkpoint_error ?? undefined}>
                 {verify.data.ok ? <ShieldCheck className="i" /> : <ShieldAlert className="i" />}
-                {verify.data.ok ? "chain verified" : `chain broken at #${verify.data.first_invalid?.[0] ?? "?"}`}
+                {verify.data.ok ? "chain verified" : verify.data.first_invalid ? `chain broken at #${verify.data.first_invalid[0]}` : "checkpoint not trusted"}
               </span>
             )}
             <Pop
@@ -288,8 +340,9 @@ export function Audit() {
         }
       />
       {verify.data && <VerifyResult v={verify.data} />}
+      {tabs}
 
-      <div className="mb-3 space-y-2">
+      <div className="mt mb-3 space-y-2">
         <QueryInput
           key={filter.q ?? ""}
           value={filter.q ?? ""}
@@ -312,7 +365,14 @@ export function Audit() {
         />
         <div className="flex flex-wrap items-center gap-2">
           <OutcomeChips filter={filter} onChange={setFilter} histogram={histogram.data} />
-          <TimeRange presets={AUDIT_RANGES} value={filter} onChange={(r) => setFilter({ ...filter, range: r.range, since: r.since, until: r.until })} />
+          <TimeRange
+            presets={AUDIT_RANGES}
+            value={filter}
+            onChange={(r) => {
+              zoom.forget();
+              setFilter({ ...filter, range: r.range, since: r.since, until: r.until });
+            }}
+          />
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             <CheckDropdown
               label="Action types"
@@ -351,6 +411,7 @@ export function Audit() {
         </div>
       ) : (
         <>
+          <div className="card shist-card">
           <StackedHistogram
             storageKey="forge.audit.chart"
             series={SERIES}
@@ -362,7 +423,20 @@ export function Audit() {
             noun="entries"
             total={total}
             empty={histogram.data === null ? "The chart needs a newer Forge server." : undefined}
+            onPick={(since, until) => {
+              zoom.keep({ range: filter.range, since: filter.since, until: filter.until });
+              setFilter({ ...filter, range: undefined, since, until });
+            }}
+            onReset={
+              zoom.unzoomed
+                ? () => {
+                    zoom.forget();
+                    setFilter({ ...filter, ...zoom.unzoomed });
+                  }
+                : undefined
+            }
           />
+          </div>
           <DataTable
             rows={rows}
             rowKey={(e) => String(e.seq)}
@@ -430,10 +504,13 @@ function VerifyResult({ v }: { v: Verified }) {
   return (
     <div role="status" className={`mb-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs ${v.ok ? "border-ok/40 bg-ok-soft text-ok" : "border-bad/40 bg-bad-soft text-bad"}`}>
       {v.ok ? <ShieldCheck className="size-3.5 shrink-0" /> : <ShieldAlert className="size-3.5 shrink-0" />}
-      <span className="font-semibold">{v.ok ? "Chain intact" : `Chain broken at entry #${bad?.[0] ?? "?"}`}</span>
+      <span className="font-semibold">{v.ok ? "Chain intact" : bad ? `Chain broken at entry #${bad[0]}` : "Checkpoint not trusted"}</span>
       {v.ok ? (
         <>
           <span>{nf.format(v.entries_checked)} entries verified</span>
+          <span title={v.checkpoint ? `Signed bookmark of ${time(v.checkpoint.at)}, kept outside the database` : "The first signed bookmark is written a few minutes after the server starts"}>
+            {v.checkpoint ? `matches the checkpoint at #${nf.format(v.checkpoint.seq)}` : "no checkpoint yet"}
+          </span>
           {v.head_hash && (
             <span className="flex min-w-0 items-center gap-1">
               head <span className="min-w-0 truncate font-mono text-2xs select-text" title={v.head_hash}>{v.head_hash.slice(0, 16)}…</span>
@@ -443,12 +520,21 @@ function VerifyResult({ v }: { v: Verified }) {
         </>
       ) : (
         <span className="min-w-0">
-          {bad?.[1] ?? "Unknown reason"}. {nf.format(v.entries_checked)} entries before it verify; entries from #{bad?.[0] ?? "?"} on cannot be trusted.
+          {bad
+            ? `${bad[1]}. ${nf.format(v.entries_checked)} entries before it verify; entries from #${bad[0]} on cannot be trusted.`
+            : `${nf.format(v.entries_checked)} entries verify, but newer ones may have been removed.`}
         </span>
       )}
       <span className="ml-auto opacity-80" title={time(v.at)}>
         checked {ago(v.at)}
       </span>
+      {v.checkpoint_error && (
+        <span className="flex w-full items-center gap-1.5 text-warn">
+          <TriangleAlert className="size-3.5 shrink-0" />
+          {v.ok || bad ? "Checkpoints: " : ""}
+          {v.checkpoint_error}
+        </span>
+      )}
     </div>
   );
 }

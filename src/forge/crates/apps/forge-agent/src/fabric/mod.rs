@@ -9,3 +9,4 @@ pub mod ingress;
 pub mod mesh;
 pub mod probe;
 pub mod sites;
+pub mod traffic;

@@ -27,7 +27,40 @@ export interface RuleSpec {
   recovery: { condition?: Condition | null; hold_ms: number };
 }
 
-/** What a rule watches: nodes, services, package installations (databases included) or ingress certificates (D-118). No ids: every one of that kind. */
+export const TERMINAL_OPEN = "terminal.open";
+export const TERMINAL_COMMAND = "terminal.command";
+/** Somebody waits for an approval (D-336). */
+export const APPROVAL_NEEDED = "terminal.request";
+/** Somebody used break-glass (D-336). */
+export const BREAK_GLASS_USED = "terminal.break_glass";
+/** A shell that should be recorded is not (D-337). */
+export const SESSION_UNRECORDED = "terminal.unrecorded";
+/** Whether a rule about `subject` has no condition, only nodes: Forge itself says when it fires. */
+export const isAskedSubject = (subject: string) => subject === APPROVAL_NEEDED || subject === BREAK_GLASS_USED || subject === SESSION_UNRECORDED;
+/** Whether a rule about `subject` has a `TerminalSpec` as its condition (D-325). */
+export const isTerminalSubject = (subject: string) => subject === TERMINAL_OPEN || subject === TERMINAL_COMMAND || isAskedSubject(subject);
+
+export type TerminalField = "command" | "account" | "person" | "login" | "node" | "environment" | "service" | "container" | "kind";
+
+export interface TerminalCondition {
+  field: TerminalField;
+  op: "matches" | "not_matches";
+  /** A regular expression in Rust's syntax. */
+  pattern: string;
+}
+
+/** The condition of a rule about terminals; every condition must hold. */
+export interface TerminalSpec {
+  conditions: TerminalCondition[];
+  /** Also look at commands that other commands started. */
+  include_started: boolean;
+  /** Put the command into the alarm and its messages. */
+  show_command: boolean;
+  /** Minutes without a match until a command alarm resolves. */
+  quiet_minutes: number;
+}
+
+/** What a rule watches: nodes, services, package installations (databases included) or ingress certificates, uploaded and from Let's Encrypt (D-118). No ids: every one of that kind. */
 export type RuleScopeKind = "servers" | "services" | "installations" | "certificates";
 export type RuleScope = { kind: RuleScopeKind; ids?: string[] };
 
@@ -40,12 +73,32 @@ export interface AlertRule {
   severity: Severity;
   scope: RuleScope;
   subject: string;
-  spec: RuleSpec;
+  /** A `TerminalSpec` for the subjects of `isTerminalSubject`, else a `RuleSpec`. */
+  spec: RuleSpec | TerminalSpec;
   revision: number;
   created_at: number;
   updated_at: number;
   /** Plain description of the condition (`GET /alert-rules/{id}` only). */
   condition?: string | null;
+  /** How much of its scope the rule sees now: of one rule and of a saved one; `null` for rules about terminals. */
+  coverage?: RuleCoverage | null;
+}
+
+/** A resource of a rule's scope without current data, one per node it is missing on. */
+export interface MissingResource {
+  resource: { kind: string; id: string };
+  name: string;
+  server_id?: string;
+  reason: "no_data" | "stale" | "deleted";
+  last_at?: number;
+}
+
+export interface RuleCoverage {
+  total: number;
+  reporting: number;
+  missing: MissingResource[];
+  /** In one sentence, when something is missing. */
+  warning?: string;
 }
 
 export interface Alarm {
@@ -67,6 +120,8 @@ export interface Alarm {
   previous?: string;
   /** Present while the alarm fires and an active silence holds its notifications back. */
   silence?: SilenceMark;
+  /** Present while it still fires although the problem is over: the rule's recovery time runs (older servers send none). */
+  recovering?: { since: number; until: number };
 }
 
 /** Keeps the alarm as the server sent it, with a usable `silence` or none (older servers send none). */
@@ -77,10 +132,10 @@ export interface AlarmEvent {
   kind: string;
   /** Who did it; the server sends `{ type, id }`. Shown with `PrincipalName`. */
   actor?: PrincipalValue;
-  detail: { note?: string; reason?: string; value?: unknown };
+  detail: { note?: string; reason?: string; value?: unknown; /** The terminal of a terminal rule's alarm. */ session?: string };
 }
 
-export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "created_at" | "updated_at" | "condition">;
+export type RuleInput = Omit<AlertRule, "id" | "workspace_id" | "revision" | "created_at" | "updated_at" | "condition" | "coverage">;
 
 export const useAlarms = (active: boolean, enabled = true) =>
   useQuery({
@@ -98,6 +153,10 @@ export const useAlarm = (id: string | null) =>
   });
 
 export const useAlertRules = () => useQuery({ queryKey: keys.alertRules, queryFn: () => get<AlertRule[]>(`/api/v1/alert-rules`) });
+
+/** One rule with its coverage, counted again while it is shown. */
+export const useAlertRule = (id: string) =>
+  useQuery({ queryKey: keys.alertRule(id), queryFn: () => get<AlertRule>(`/api/v1/alert-rules/${id}`), refetchInterval: 30_000 });
 
 function useInvalidating<A, R>(fn: (a: A) => Promise<R>) {
   const qc = useQueryClient();
@@ -135,7 +194,8 @@ export interface SubjectInfo {
   /** The subject, or a pattern like `health.readiness.{check}`. */
   subject: string;
   pattern: boolean;
-  kind: "number" | "state";
+  /** `event`: something that happens; the condition is a `TerminalSpec`. */
+  kind: "number" | "state" | "event";
   states?: string[];
   /** `percent`, `ratio`, `seconds` or `days`. */
   unit?: string;
@@ -162,7 +222,7 @@ export interface AlertTemplate {
   /** May contain `{check}`: a health check name fills it. */
   subject: string;
   scope: RuleScopeKind;
-  spec: RuleSpec;
+  spec: RuleSpec | TerminalSpec;
 }
 
 export const useAlertSubjects = () =>
@@ -182,6 +242,37 @@ export function subjectInfo(list: SubjectInfo[] | undefined, subject: string): S
     all.find((s) => s.subject === subject) ??
     all.find((s) => s.pattern && subject.startsWith(s.subject.replace("{check}", "")) && subject.length > s.subject.length - "{check}".length)
   );
+}
+
+const SUBJECT_NAMES: Record<string, string> = {
+  "node.agent.status": "Agent connection",
+  "node.cert.expires_in_days": "Agent certificate expiry",
+  "node.cpu.percent": "CPU usage",
+  "node.mem.used_percent": "Memory usage",
+  "node.disk.used_percent": "Root disk usage",
+  "node.disk.max_used_percent": "Fullest disk usage",
+  "node.swap.used_percent": "Swap usage",
+  "node.load.per_cpu": "Load per CPU",
+  "node.uptime.seconds": "Uptime",
+  "package.state": "Package service state",
+  "package.status": "Package status",
+  "app.instance.state": "Instance state",
+  "app.deploy.status": "Deployment status",
+  "app.tag_watch.failures": "Failed image tag checks",
+  "tls.cert.expires_in_days": "TLS certificate expiry",
+  "tls.cert.state": "TLS certificate state",
+  [TERMINAL_OPEN]: "Terminal opened",
+  [TERMINAL_COMMAND]: "Command run in a terminal",
+  [APPROVAL_NEEDED]: "Approval needed",
+  [BREAK_GLASS_USED]: "Break-glass used",
+  [SESSION_UNRECORDED]: "Session not recorded",
+};
+
+/** A plain name for a rule subject; one without a name keeps its id. */
+export function subjectName(subject: string): string {
+  const [area, purpose, check] = subject.split(".");
+  if (area === "health" && purpose && check) return `${purpose[0]!.toUpperCase()}${purpose.slice(1)} check: ${check}`;
+  return SUBJECT_NAMES[subject] ?? subject;
 }
 
 // ------------------------------------------------------------- stats

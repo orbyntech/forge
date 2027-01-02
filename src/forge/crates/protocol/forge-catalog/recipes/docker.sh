@@ -4,12 +4,20 @@ UPGRADE_WITH=docker-ce-cli
 pkg_running() { docker version --format '{{.Server.Version}}' 2>/dev/null; }
 # Containers restart with the daemon; say so in the job log.
 pkg_after_upgrade() { log "restarting the Docker daemon; containers with a restart policy come back"; svc restart docker; }
-pkg_install() {
-  need_supported
+pkg_repo() {
   case "$(os_family)" in
     deb)
       case "$OS_ID" in *ubuntu*) dist=ubuntu ;; *) dist=debian ;; esac
       apt_repo docker "https://download.docker.com/linux/$dist/gpg" "https://download.docker.com/linux/$dist $CODENAME stable"
+      ;;
+    rpm) rpm_repo_file docker https://download.docker.com/linux/rhel/docker-ce.repo ;;
+  esac
+}
+pkg_install() {
+  need_supported
+  pkg_repo
+  case "$(os_family)" in
+    deb)
       # The distribution's own Docker packages share files with Docker CE
       # (docker-buildx, containerd), so apt refuses Docker CE next to them.
       # Remove the installed ones first, as Docker's install guide says.
@@ -23,12 +31,11 @@ pkg_install() {
         # shellcheck disable=SC2086 # one word per package (and per lock option)
         DEBIAN_FRONTEND=noninteractive apt-get $APT_LOCK remove -y -q $conflicts >/dev/null
       fi
-      apt_install "$(pinned docker-ce)" docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      apt_install "$(pinned docker-ce)" "$(pinned_if docker-ce-cli)" containerd.io docker-buildx-plugin docker-compose-plugin
       ;;
     rpm)
-      rpm_repo_file docker https://download.docker.com/linux/rhel/docker-ce.repo
       # Podman's docker shim and runc conflict with Docker CE.
-      "$DNF_BIN" install -y -q --allowerasing "$(pinned docker-ce)" docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+      "$DNF_BIN" install -y -q --allowerasing "$(pinned docker-ce)" "$(pinned_if docker-ce-cli)" containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
       ;;
   esac
   svc enable docker

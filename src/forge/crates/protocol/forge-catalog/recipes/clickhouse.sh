@@ -4,14 +4,17 @@ UPGRADE_WITH="clickhouse-common-static clickhouse-client"
 SERVICE=clickhouse-server
 PROC=clickhouse-server
 pkg_running() { clickhouse-client --version 2>/dev/null | sed -n 's/.*version \([0-9.]*\).*/\1/p'; }
-pkg_install() {
-  need_supported
-  port_free "$FORGE_P_HTTP_PORT"
-  port_free "$FORGE_P_PORT"
+pkg_repo() {
   case "$(os_family)" in
     deb) apt_repo clickhouse https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key "https://packages.clickhouse.com/deb $VERSION main" ;;
     rpm) rpm_repo clickhouse "https://packages.clickhouse.com/rpm/$VERSION/" "https://packages.clickhouse.com/rpm/$VERSION/repodata/repomd.xml.key" ;;
   esac
+}
+pkg_install() {
+  need_supported
+  port_free "$FORGE_P_HTTP_PORT"
+  port_free "$FORGE_P_PORT"
+  pkg_repo
   os_install "$(pinned clickhouse-server)" "$(pinned clickhouse-client)" "$(pinned clickhouse-common-static)"
   pw=$(pkg_secret PASSWORD)
   hash=$(printf '%s' "$pw" | sha256sum | cut -d' ' -f1)

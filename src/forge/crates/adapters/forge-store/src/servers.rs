@@ -72,6 +72,21 @@ impl ServerRepository for Store {
         Ok(())
     }
 
+    async fn set_hostname(&self, id: ServerId, hostname: &str) -> DomainResult<()> {
+        let r = sqlx::query("UPDATE servers SET hostname = $1 WHERE id = $2")
+            .bind(hostname)
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+
+        if r.rows_affected() == 0 {
+            return Err(DomainError::NotFound(format!("server {id}")));
+        }
+
+        Ok(())
+    }
+
     async fn get_server(&self, id: ServerId) -> DomainResult<Server> {
         let r = sqlx::query("SELECT * FROM servers WHERE id = $1")
             .bind(id.to_string())
@@ -133,7 +148,7 @@ impl ServerRepository for Store {
     async fn delete_server(&self, id: ServerId, at: Timestamp) -> DomainResult<()> {
         let sid = id.to_string();
         let scope = format!("server:{sid}");
-        let mut tx = self.pool().begin().await.map_err(db_err)?;
+        let mut tx = self.begin_write().await?;
         let exists = sqlx::query("SELECT id FROM servers WHERE id = $1")
             .bind(&sid)
             .fetch_optional(&mut *tx)
@@ -174,7 +189,11 @@ impl ServerRepository for Store {
                 .into(),
             "DELETE FROM alarms WHERE server_id = $1".into(),
             "DELETE FROM node_ssh WHERE server_id = $1".into(),
+            "DELETE FROM package_update_notices WHERE installation_id IN
+                (SELECT id FROM installations WHERE server_id = $1)"
+                .into(),
             "DELETE FROM installations WHERE server_id = $1".into(),
+            "DELETE FROM node_package_builds WHERE server_id = $1".into(),
             "DELETE FROM service_instances WHERE server_id = $1".into(),
             "DELETE FROM file_uploads WHERE server_id = $1".into(),
             "DELETE FROM file_grants WHERE server_id = $1".into(),

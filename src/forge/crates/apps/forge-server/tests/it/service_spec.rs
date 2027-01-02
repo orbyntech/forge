@@ -125,6 +125,26 @@ async fn an_edit_from_an_old_version_is_refused() {
     assert_eq!(r["version"], 2);
 }
 
+/// An editor without a field for the node failure policy must not reset it:
+/// the service would start to move to other nodes.
+#[tokio::test]
+async fn an_update_keeps_the_node_failure_policy_it_does_not_mention() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let ns = environment(&admin).await;
+    let (s, app) = admin.post("/api/v1/services", body(&ns, json!({"on_node_failure": "alert"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{app}");
+    let path = format!("/api/v1/services/{}", app["id"].as_str().unwrap());
+
+    let vars = json!({"env": [{"key": "LOG_LEVEL", "value": "debug", "secret": false}]});
+    let (s, saved) = admin.put(&path, body(&ns, vars)).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["spec"]["on_node_failure"], "alert");
+
+    let (_, moved) = admin.put(&path, body(&ns, json!({"on_node_failure": "move"}))).await;
+    assert_eq!(moved["spec"]["on_node_failure"], "move", "a named one still wins");
+}
+
 #[tokio::test]
 async fn added_capabilities_need_stack_privileged() {
     let h = start().await;

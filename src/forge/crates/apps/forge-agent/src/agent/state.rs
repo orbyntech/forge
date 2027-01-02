@@ -1,6 +1,7 @@
 //! The agent's state and how it is loaded or built.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -17,6 +18,9 @@ use crate::{service, tls};
 
 /// Least time between two compose state pushes.
 pub(super) const STACK_PUSH_GAP: Duration = Duration::from_secs(10);
+/// Least time between two looks at the containers' states, unless a command
+/// may have changed them.
+pub(super) const CONTAINER_CHECK_GAP: Duration = Duration::from_secs(10);
 /// Long-poll requests can be held by the server; allow for that.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
 pub(super) const RECONNECT: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
@@ -59,6 +63,20 @@ pub struct Agent {
     pub(super) stack_push: (u64, Option<Instant>),
     /// Native service container rows last pushed (hash) and when (D-177).
     pub(super) app_push: (u64, Option<Instant>),
+    /// When the containers' states were last asked for, since the start.
+    pub(super) containers_checked: Option<Duration>,
+    /// A command that may have changed containers ran since then.
+    pub(super) recheck_containers: AtomicBool,
+    /// Time of the newest container exit Forge has, epoch ms.
+    pub(super) exits_after: i64,
+    /// The recorder run and the last terminal command Forge received.
+    pub(super) commands_after: (String, u64),
+    /// Systemd units last pushed (D-298).
+    pub(super) unit_push: crate::health::units::LastPush,
+    /// The packages Forge installed here, as it last named them (D-352).
+    pub(super) watched_packages: Vec<forge_proto::package_states::WatchedPackage>,
+    /// Their states last pushed.
+    pub(super) package_push: crate::health::units::LastPush,
     /// Spool, local log listener and uploader (D-142); `None` when the
     /// spool folder cannot be opened (the agent then runs without it).
     pub(super) analytics: Option<crate::telemetry::node_analytics::NodeAnalytics>,
@@ -82,7 +100,8 @@ impl Agent {
         let config: AgentConfig = paths.load_config().context("reading agent.toml")?;
         let identity = paths.load_identity().context("reading identity.json (is the agent enrolled?)")?;
         let dir = paths.dir.clone();
-        let agent = Self::from_parts(paths, config, identity, Box::new(LocalExecutor::new(service::platform())))?;
+        let executor = LocalExecutor::new(service::platform()).reporting(config.command_lists());
+        let agent = Self::from_parts(paths, config, identity, Box::new(executor))?;
 
         // Default health checks of the apps deployed here (D-085). The loop
         // starts on the first heartbeat, inside the async runtime.
@@ -165,6 +184,13 @@ impl Agent {
             container_ack: 0,
             stack_push: (0, None),
             app_push: (0, None),
+            containers_checked: None,
+            recheck_containers: AtomicBool::new(false),
+            exits_after: crate::telemetry::node_analytics::now_ms(),
+            commands_after: (String::new(), 0),
+            unit_push: None,
+            watched_packages: Vec::new(),
+            package_push: None,
             analytics,
             pins,
             pins_broken: false,

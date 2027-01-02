@@ -6,7 +6,7 @@ import { analyticsUnavailable } from "../../api/analytics";
 import { useContainerMetrics, type ContainerSeries } from "../../api/containerTelemetry";
 import { TimeSeries, fmtPct, type Series } from "../charts/TimeSeries";
 import { bytes, bytesRate } from "../../lib/format";
-import { ErrorNote, Segmented, Skeleton } from "../ui";
+import { ErrorNote, Segmented, Skeleton, ago, time } from "../ui";
 import { Card, FEmpty } from "../ui/forge";
 
 const WINDOWS = [
@@ -22,7 +22,7 @@ const COLORS = ["var(--color-accent)", "var(--color-ok)", "var(--color-warn)", "
 /** Containers drawn on the node view; the rest are listed as "+n more". */
 const MAX_LINES = COLORS.length;
 
-function Chart({ title, legend, children }: { title: string; legend: { label: string; color: string; value?: string }[]; children: React.ReactNode }) {
+function Chart({ title, legend = [], children }: { title: string; legend?: { label: string; color: string; value?: string }[]; children: React.ReactNode }) {
   return (
     <section className="ct-hist">
       <header className="ct-hist-h">
@@ -37,6 +37,58 @@ function Chart({ title, legend, children }: { title: string; legend: { label: st
       </header>
       {children}
     </section>
+  );
+}
+
+/** Without a sample for this long before the window's end, a container no longer runs. */
+const ENDED_MS = 5 * 60_000;
+
+/** The one key to all three charts: each container's colour and its latest figures. Pointing at a row brings out its lines. */
+function Keys({ server, rows, to, color, onFocus }: { server: string; rows: ContainerSeries[]; to: number; color: (i: number) => string; onFocus: (i: number | undefined) => void }) {
+  return (
+    <table className="ct-keys">
+      <thead>
+        <tr>
+          <th>Container</th>
+          <th className="num">CPU</th>
+          <th className="num">Memory</th>
+          <th className="num">Network</th>
+        </tr>
+      </thead>
+      <tbody onPointerLeave={() => onFocus(undefined)}>
+        {rows.map((c, i) => {
+          const p = c.points[c.points.length - 1];
+          const ended = !p || to - p.t > ENDED_MS;
+          return (
+            <tr key={c.container_name} onPointerEnter={() => onFocus(i)}>
+              <td>
+                <span className="nm">
+                  <i style={{ background: color(i) }} aria-hidden />
+                  {ended ? (
+                    <span className="mono trunc muted" title={c.container_name}>{c.container_name}</span>
+                  ) : (
+                    <Link to="/nodes/$nodeId/containers/$containerId" params={{ nodeId: server, containerId: c.container_name }} className="mono trunc" title={c.container_name} onFocus={() => onFocus(i)} onBlur={() => onFocus(undefined)}>
+                      {c.container_name}
+                    </Link>
+                  )}
+                </span>
+              </td>
+              {ended ? (
+                <td colSpan={3} className="num faint" title={p && time(p.t)}>
+                  {p ? `last sample ${ago(p.t)}` : "no samples"}
+                </td>
+              ) : (
+                <>
+                  <td className="num mono">{fmtPct(p.cpu_avg)}</td>
+                  <td className="num mono">{bytes(p.mem_used)}</td>
+                  <td className="num mono">{bytesRate(p.rx + p.tx)}</td>
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -56,6 +108,7 @@ const avg = (c: ContainerSeries) => (c.points.length ? c.points.reduce((n, p) =>
  */
 export function ContainerCharts({ server, name }: { server: string; name?: string }) {
   const [win, setWin] = useState<WindowId>("6");
+  const [focus, setFocus] = useState<number>();
   const q = useContainerMetrics(server, name, Number(win));
   const off = analyticsUnavailable(q.error);
   const frame = (body: React.ReactNode) => (
@@ -97,17 +150,18 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
   const series = (pick: (p: ContainerSeries["points"][number]) => number, label?: (c: ContainerSeries) => string): Series[] =>
     shown.map((c, i) => ({ label: label?.(c) ?? c.container_name, color: color(i), values: times.map((t) => { const p = at[i]?.get(t); return p ? pick(p) : null; }) }));
   const single = shown.length === 1 ? shown[0] : undefined;
-  const legend = (fmt: (c: ContainerSeries) => string) => shown.map((c, i) => ({ label: single ? "" : c.container_name, color: color(i), value: fmt(c) }));
+  // Several containers share the table below the charts instead.
+  const legend = (fmt: (c: ContainerSeries) => string) => (single ? [{ label: "", color: color(0), value: fmt(single) }] : []);
   const memLimit = single ? last(single)?.mem_limit : undefined;
 
   return frame(
     <>
       <div className="ct-hists">
         <Chart title="CPU" legend={legend((c) => fmtPct(last(c)?.cpu_avg ?? 0))}>
-          <TimeSeries times={times} from={from} to={to} height={140} format={fmtPct} series={series((p) => p.cpu_avg)} />
+          <TimeSeries times={times} from={from} to={to} height={140} format={fmtPct} focus={focus} series={series((p) => p.cpu_avg)} />
         </Chart>
         <Chart title="Memory" legend={legend((c) => bytes(last(c)?.mem_used ?? 0))}>
-          <TimeSeries times={times} from={from} to={to} height={140} max={memLimit || undefined} format={bytes} series={series((p) => p.mem_used)} />
+          <TimeSeries times={times} from={from} to={to} height={140} max={memLimit || undefined} format={bytes} focus={focus} series={series((p) => p.mem_used)} />
         </Chart>
         {single ? (
           <Chart
@@ -130,11 +184,12 @@ export function ContainerCharts({ server, name }: { server: string; name?: strin
             />
           </Chart>
         ) : (
-          <Chart title="Network (↓ in + ↑ out)" legend={legend((c) => bytesRate((last(c)?.rx ?? 0) + (last(c)?.tx ?? 0)))}>
-            <TimeSeries times={times} from={from} to={to} height={140} format={bytesRate} series={series((p) => p.rx + p.tx)} />
+          <Chart title="Network (↓ in + ↑ out)">
+            <TimeSeries times={times} from={from} to={to} height={140} format={bytesRate} focus={focus} series={series((p) => p.rx + p.tx)} />
           </Chart>
         )}
       </div>
+      {!single && <Keys server={server} rows={shown} to={to} color={color} onFocus={setFocus} />}
       {all.length > shown.length && <p className="mt-1 text-2xs text-faint">Showing the {shown.length} busiest of {all.length} containers.</p>}
       {single && (last(single)?.restarts ?? 0) > 0 && <p className="mt-1 text-2xs text-warn">Restarted {last(single)?.restarts} times (Docker restart count).</p>}
     </>,

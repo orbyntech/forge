@@ -213,6 +213,10 @@ impl UserRepository for Store {
     async fn delete_user(&self, id: UserId) -> DomainResult<()> {
         crate::user_delete::delete_user(self, id).await
     }
+
+    async fn delete_service_account(&self, id: UserId) -> DomainResult<()> {
+        crate::user_delete::delete_service_account(self, id).await
+    }
 }
 
 #[async_trait]

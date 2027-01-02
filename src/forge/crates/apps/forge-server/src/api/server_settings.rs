@@ -11,6 +11,7 @@
 //!   account mail through (#57).
 //! * `DELETE /api/v1/server/system-email` — clears it (no account mail).
 //! * `POST /api/v1/server/system-email/test` — sends a test message.
+//! * `PUT`/`DELETE /api/v1/server/timezone` — see [`super::timezone`].
 //! * `PUT /api/v1/server/mfa` — whether MFA-guarded actions need a verified
 //!   second factor; overrides `[security] require_mfa` (D-285).
 //!
@@ -30,11 +31,13 @@ use serde_json::json;
 use crate::api::areas::AdminState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
+use forge_identity::mfa_methods::Methods;
 use forge_identity::mfa_policy::{AUDIT_UPDATE as AUDIT_MFA_UPDATE, MfaPolicyError, MfaPolicyView};
 use forge_identity::system_email::{
     AUDIT_CLEAR as AUDIT_SYSTEM_EMAIL_CLEAR, AUDIT_TEST as AUDIT_SYSTEM_EMAIL_TEST,
     AUDIT_UPDATE as AUDIT_SYSTEM_EMAIL_UPDATE, SendError, SystemEmailInput, SystemEmailView, TestSendError,
 };
+use forge_identity::timezone::TimezoneView;
 
 /// Audit action of a public address change.
 pub const AUDIT_PUBLIC_ADDRESS_UPDATE: &str = "server.public_address.update";
@@ -44,6 +47,9 @@ pub const AUDIT_PUBLIC_ADDRESS_CLEAR: &str = "server.public_address.clear";
 pub const AUDIT_ALLOWED_HOSTS_UPDATE: &str = "server.allowed_hosts.update";
 /// Audit action of resetting the allowed hosts to `*`.
 pub const AUDIT_ALLOWED_HOSTS_CLEAR: &str = "server.allowed_hosts.clear";
+
+/// The refusal for anybody but a platform administrator.
+const SYSTEM_EMAIL_ONLY: &str = "system email is for platform administrators";
 
 /// Where the address links use comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -111,6 +117,10 @@ pub struct ServerSettings {
     /// Whether MFA-guarded actions need a verified second factor, and where
     /// that comes from.
     pub mfa: MfaPolicyView,
+    /// Which second factors people may set up (D-306).
+    pub mfa_methods: Methods,
+    /// The time zone emails show times in.
+    pub timezone: TimezoneView,
     pub config: ConfigView,
 }
 
@@ -162,6 +172,8 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
             None
         },
         mfa: state.sign_in.mfa_policy.view(),
+        mfa_methods: state.sign_in.mfa_methods.get(),
+        timezone: state.timezone.view(state.clock.now()),
         config: ConfigView {
             public_url: c.public_url.clone(),
             node_public_url: c.node_forge_url().to_owned(),
@@ -173,7 +185,7 @@ pub async fn get(State(state): State<AdminState>, caller: Caller) -> ApiResult<J
 }
 
 /// Whether the caller holds the platform administrator role on the platform.
-async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
+pub(super) async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<bool> {
     use forge_core::ports::RoleBindingRepository;
 
     let bindings = state.store.list_bindings_for_user(caller.session.user.id).await?;
@@ -181,14 +193,13 @@ async fn is_platform_admin(state: &AdminState, caller: &Caller) -> ApiResult<boo
     Ok(bindings.iter().any(|b| b.role == forge_core::Role::PlatformAdmin && b.scope == EntityRef::platform()))
 }
 
-/// The system email is for platform administrators only: on top of
+/// For writes only platform administrators may make: on top of
 /// `system.update` (which a custom access profile could also grant), the
-/// caller must hold the platform administrator role.
-async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+/// caller must hold the platform administrator role. `why` is the refusal.
+pub(super) async fn admin_guard(state: &AdminState, caller: &Caller, action: &str, why: &str) -> ApiResult<EntityRef> {
     let platform = guard(caller, action).await?;
 
     if !is_platform_admin(state, caller).await? {
-        let why = "system email is for platform administrators";
         caller.audit_denied(action, &platform, None, why).await;
 
         return Err(ApiError::forbidden(why));
@@ -197,7 +208,13 @@ async fn system_email_guard(state: &AdminState, caller: &Caller, action: &str) -
     Ok(platform)
 }
 
-async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
+/// The audit details of a changed setting: its value before and after.
+pub(super) fn changed<T: Serialize, U: Serialize>(from: &T, to: &U) -> serde_json::Value {
+    json!({ "from": from, "to": to })
+}
+
+/// What every write of a server setting needs.
+pub(super) async fn guard(caller: &Caller, action: &str) -> ApiResult<EntityRef> {
     let platform = EntityRef::platform();
     caller.authorize(Action::SystemUpdate, platform.clone()).await?;
     caller.require_mfa(action, &platform).await?;
@@ -220,7 +237,7 @@ pub async fn put_public_address(
     let from = state.public_address.get();
     crate::public_address::save(&state.store, &state.public_address, Some(&req.value), state.clock.now()).await?;
     let view = address_view(&state);
-    caller.audit(AUDIT_PUBLIC_ADDRESS_UPDATE, &platform, None, json!({ "from": from, "to": view.effective })).await;
+    caller.audit(AUDIT_PUBLIC_ADDRESS_UPDATE, &platform, None, changed(&from, &view.effective)).await;
 
     Ok(Json(view))
 }
@@ -233,7 +250,7 @@ pub async fn delete_public_address(
     let from = state.public_address.get();
     crate::public_address::save(&state.store, &state.public_address, None, state.clock.now()).await?;
     let view = address_view(&state);
-    caller.audit(AUDIT_PUBLIC_ADDRESS_CLEAR, &platform, None, json!({ "from": from, "to": view.effective })).await;
+    caller.audit(AUDIT_PUBLIC_ADDRESS_CLEAR, &platform, None, changed(&from, &view.effective)).await;
 
     Ok(Json(view))
 }
@@ -260,7 +277,7 @@ pub async fn put_allowed_hosts(
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, Some(&req.hosts), state.clock.now()).await?;
     let view = hosts_view(&state);
-    caller.audit(AUDIT_ALLOWED_HOSTS_UPDATE, &platform, None, json!({ "from": from, "to": view.hosts })).await;
+    caller.audit(AUDIT_ALLOWED_HOSTS_UPDATE, &platform, None, changed(&from, &view.hosts)).await;
 
     Ok(Json(view))
 }
@@ -273,7 +290,7 @@ pub async fn delete_allowed_hosts(
     let from = state.allowed_hosts.list();
     crate::allowed_hosts::save(&state.store, &state.allowed_hosts, None, state.clock.now()).await?;
     let view = hosts_view(&state);
-    caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, json!({ "from": from, "to": view.hosts })).await;
+    caller.audit(AUDIT_ALLOWED_HOSTS_CLEAR, &platform, None, changed(&from, &view.hosts)).await;
 
     Ok(Json(view))
 }
@@ -326,7 +343,7 @@ pub async fn put_system_email(
     caller: Caller,
     Json(SystemEmailRequest(req)): Json<SystemEmailRequest>,
 ) -> ApiResult<Json<SystemEmailView>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_UPDATE, SYSTEM_EMAIL_ONLY).await?;
     let from = state.system_email.view().await?.smtp_host;
 
     if let Err(e) = state.system_email.set(&req, state.clock.now()).await {
@@ -348,7 +365,7 @@ pub async fn put_system_email(
 }
 
 pub async fn delete_system_email(State(state): State<AdminState>, caller: Caller) -> ApiResult<Json<SystemEmailView>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_CLEAR, SYSTEM_EMAIL_ONLY).await?;
     let from = state.system_email.view().await?.smtp_host;
     state.system_email.clear().await?;
     let view = state.system_email.view().await?;
@@ -393,7 +410,7 @@ pub async fn test_system_email(
     caller: Caller,
     body: Option<Json<forge_api_types::server_setting::SystemEmailTest>>,
 ) -> ApiResult<Json<SystemEmailTestResult>> {
-    let platform = system_email_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST).await?;
+    let platform = admin_guard(&state, &caller, AUDIT_SYSTEM_EMAIL_TEST, SYSTEM_EMAIL_ONLY).await?;
     let req = body.map(|Json(b)| b).unwrap_or_default();
     let to = req.to.or_else(|| caller.session.user.email.clone()).map(|t| t.trim().to_owned()).unwrap_or_default();
 
@@ -405,8 +422,9 @@ pub async fn test_system_email(
     let server = state.public_address.get();
 
     let now = state.clock.now();
+    let times = &state.timezone;
 
-    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, allow).await {
+    let outcome = match state.system_email.send_test(caller.session.user.id, &to, &server, now, times, allow).await {
         Ok(o) => o,
         Err(TestSendError::Throttled { report }) => {
             // Once per person and window: refusals cannot flood the log.

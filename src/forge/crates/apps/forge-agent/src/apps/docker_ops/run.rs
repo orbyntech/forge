@@ -7,12 +7,12 @@ use crate::apps::error::AppsError;
 use crate::error::AgentResult;
 
 use super::{
-    MAX_EVENTS, NO_AUTH, QUICK, SLOW, call, disk_usage, enc, event_lines, foreign_container, foreign_volume, get,
-    history_view, image_detail, image_unused_by_forge, image_users, image_view, network_view, subnet_free, transfer,
-    unprotected_network, volume_users, volume_view,
+    EventLog, MAX_EVENTS, NO_AUTH, QUICK, SLOW, call, disk_usage, enc, event_lines, foreign_container, foreign_volume,
+    get, history_view, image_detail, image_unused_by_forge, image_users, image_view, network_view, subnet_free,
+    transfer, unprotected_network, volume_users, volume_view,
 };
 
-pub async fn run(op: &DockerOp) -> AgentResult<Value> {
+pub async fn run(op: &DockerOp, log: &EventLog) -> AgentResult<Value> {
     match op {
         DockerOp::DiskUsage {} => Ok(disk_usage(&get("/system/df").await?)),
         DockerOp::Images {} => {
@@ -153,7 +153,7 @@ pub async fn run(op: &DockerOp) -> AgentResult<Value> {
             let filter = enc(&json!({ "label!": ["forge.managed=true"] }).to_string());
             call("POST", &format!("/networks/prune?filters={filter}"), None, None, SLOW).await
         }
-        DockerOp::Events { since_secs } => events(*since_secs).await,
+        DockerOp::Events { since_secs } => events(*since_secs, log).await,
     }
 }
 
@@ -166,9 +166,19 @@ pub(super) fn split_tag(image: &str) -> (&str, &str) {
     }
 }
 
-async fn events(since_secs: u32) -> AgentResult<Value> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(AppsError::Clock)?.as_secs();
+pub(super) fn unix_secs() -> AgentResult<u64> {
+    Ok(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(AppsError::Clock)?.as_secs())
+}
+
+async fn events(since_secs: u32, log: &EventLog) -> AgentResult<Value> {
+    let now = unix_secs()?;
     let since = now.saturating_sub(u64::from(since_secs));
+
+    if let Some(kept) = log.since(since) {
+        return Ok(Value::Array(kept));
+    }
+
+    // Not followed (yet): what Docker itself still has.
     let path = format!("/events?since={since}&until={now}");
 
     // Streamed, keeping only the newest MAX_EVENTS lines.

@@ -5,11 +5,14 @@
 //! by its id. Registry credentials are passed as a header and never logged.
 
 mod engine;
+mod event_log;
+mod exits;
 mod guards;
 mod run;
 mod views;
 
 pub use engine::*;
+pub use event_log::EventLog;
 use guards::*;
 pub use run::*;
 pub(crate) use views::*;

@@ -11,8 +11,10 @@ use serde_json::json;
 
 use crate::api::areas::WorkloadsState;
 use crate::auth::Caller;
+use crate::deploy::strategy::ImageChange;
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::app::build_spec;
+use crate::privileged_approval::ApprovalRules;
 use forge_deploy_log::DeployRequest;
 
 use super::*;
@@ -70,8 +72,9 @@ pub async fn deploy(
     deploy_service(&state, &caller, id, Approvals::Caller, DeploySource::Manual).await
 }
 
-/// Deploys service `id` on its nodes as `caller` and records the deploy in
-/// the deployments feed as started by `source`; `approvals` says whether an
+/// Deploys service `id` on its nodes as `caller`, with its release strategy
+/// when it follows that, else in place; records the deploy in the
+/// deployments feed as started by `source`; `approvals` says whether an
 /// earlier approval of its privileged settings may stand in.
 pub(crate) async fn deploy_service(
     state: &WorkloadsState,
@@ -80,6 +83,14 @@ pub(crate) async fn deploy_service(
     approvals: Approvals,
     source: DeploySource,
 ) -> ApiResult<(StatusCode, Json<Vec<Job>>)> {
+    let app = load_own(state, id).await?;
+
+    // The feed lists a rollout as a release, so it is not noted here.
+    if state.deploy.follows_strategy(&app).await? {
+        let jobs = roll_out(state, caller, &app, &ImageChange::Keep, approvals, source).await?;
+        return Ok((StatusCode::ACCEPTED, Json(jobs)));
+    }
+
     let (workspace, jobs) = submit_deploy(state, caller, id, approvals).await?;
     let req = DeployRequest {
         workspace,
@@ -93,6 +104,15 @@ pub(crate) async fn deploy_service(
     Ok((StatusCode::ACCEPTED, Json(jobs)))
 }
 
+/// Which earlier approvals a webhook may reuse now.
+pub(super) fn approval_rules(state: &WorkloadsState, caller: &Caller) -> ApprovalRules {
+    ApprovalRules {
+        mfa_required: caller.mfa_required(),
+        max_age: state.config.security.approval_max_age(),
+        now: state.clock.now(),
+    }
+}
+
 /// Submits the jobs of [`deploy_service`]; returns them and the service's
 /// workspace.
 async fn submit_deploy(
@@ -104,6 +124,8 @@ async fn submit_deploy(
     let (state, caller) = (state.clone(), caller.clone());
     let app = load_own(&state, id).await?;
     caller.authorize(Action::Deploy, svc_ref(app.id)).await?;
+
+    state.deploy.refuse_during_rollout(app.id).await?;
 
     if crate::jobs::app::adopted_unit(&app).is_some() {
         return Err(ApiError::conflict(crate::jobs::app::ADOPTED_UNIT_NO_DEPLOY));
@@ -138,7 +160,15 @@ async fn submit_deploy(
 
         let reused = match approvals {
             Approvals::Earlier if !m.is_empty() => {
-                crate::privileged_approval::covering(&state.store, &state.store, &app, i.server_id, &m).await?
+                crate::privileged_approval::covering(
+                    &state.store,
+                    &state.store,
+                    &app,
+                    i.server_id,
+                    &m,
+                    &approval_rules(&state, &caller),
+                )
+                .await?
             }
             _ => None,
         };
@@ -152,6 +182,7 @@ async fn submit_deploy(
     }
 
     let nodes: Vec<ServerId> = instances.iter().map(|i| i.server_id).collect();
+    require_fit(&state, &caller, &app, &nodes).await?;
     let installs = install_runtimes(&state, &caller, &app, &nodes).await?;
     let runtime_installs = installs.len();
     let mut jobs = installs;
@@ -194,7 +225,12 @@ async fn submit_deploy(
                         &app,
                         i.server_id,
                         job.id,
-                        caller.principal(),
+                        crate::privileged_approval::Approver {
+                            principal: caller.principal(),
+                            verified: caller.mfa_proof().is_some(),
+                            proof: caller.mfa_proof(),
+                            at: state.clock.now(),
+                        },
                         state.clock.now(),
                     )
                     .await?;

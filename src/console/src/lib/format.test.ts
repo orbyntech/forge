@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { stateLabel, upFor, uptime } from "./format";
+import { sentence, stateLabel, upFor, uptime } from "./format";
 
 describe("uptime", () => {
   it("shows minutes under an hour", () => {
@@ -45,5 +45,13 @@ describe("upFor", () => {
     expect(upFor(undefined, now)).toBeNull();
     expect(upFor(0, now)).toBeNull();
     expect(upFor(now + 3_600_000, now)).toBeNull();
+  });
+});
+
+describe("sentence", () => {
+  it("makes a sentence of the server's words", () => {
+    expect(sentence("you do not have `remote.approve` here")).toBe('You do not have "remote.approve" here.');
+    expect(sentence(" Is it closed? ")).toBe("Is it closed?");
+    expect(sentence("")).toBe("");
   });
 });

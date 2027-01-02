@@ -14,6 +14,9 @@ use forge_nodes::names::NameRow;
 pub struct ServerView {
     #[serde(flatten)]
     pub server: Server,
+    /// The hostname the machine reports, when it is not `hostname` (D-293).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_hostname: Option<String>,
     pub facts: Value,
     pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,6 +46,9 @@ pub struct RuleView {
     #[serde(flatten)]
     pub rule: AlertRule,
     pub condition: Option<String>,
+    /// How many of the rule's resources have current data; `null` for a rule
+    /// about events.
+    pub coverage: Option<forge_alerts::coverage::Coverage>,
 }
 
 #[cfg(test)]

@@ -3,10 +3,12 @@
 // `onError` so toasts and form resets stay with the panel that shows them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiKeyList, serviceAccountTokensKey } from "./accessControl";
+import { acKeys, apiKeyList, serviceAccountTokensKey } from "./accessControl";
 import { ApiError, api, get, post } from "./client";
+import { useAction } from "./hooks";
 import { keys } from "./keys";
 import type { MutationCallbacks } from "./mutation";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 
@@ -102,7 +104,7 @@ function normAccounts(raw: unknown): ServiceAccount[] {
     return [
       {
         id: r.id,
-        name: typeof r.name === "string" && r.name ? r.name : r.id.slice(0, 8),
+        name: typeof r.name === "string" && r.name ? r.name : shortId(r.id),
         description: typeof r.description === "string" ? r.description : "",
         disabled: r.disabled === true,
         owner: typeof r.owner === "string" && r.owner ? r.owner : null,
@@ -140,6 +142,25 @@ export function useCreateServiceAccount(cb?: MutationCallbacks<{ name: string; d
       void qc.invalidateQueries({ queryKey: settingsKeys.serviceAccounts });
     },
     onError: (e, b) => cb?.onError?.(e, b),
+  });
+}
+
+/** Disables or enables a service account; disabling deletes its tokens. */
+export const useSetServiceAccountDisabled = () =>
+  useAction(({ id, disabled }: { id: string; disabled: boolean }) => api<unknown>("PATCH", `/api/v1/service-accounts/${enc(id)}`, { disabled }), [settingsKeys.serviceAccounts, keys.users]);
+
+/** Deletes a service account with its tokens and access; the list refreshes after the caller's `onSuccess`. */
+export function useDeleteServiceAccount(cb?: MutationCallbacks<ServiceAccount>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: ServiceAccount) => api<void>("DELETE", `/api/v1/service-accounts/${enc(a.id)}`),
+    onSuccess: (r, a) => {
+      cb?.onSuccess?.(r, a);
+      void qc.invalidateQueries({ queryKey: settingsKeys.serviceAccounts });
+      void qc.invalidateQueries({ queryKey: keys.users });
+      void qc.invalidateQueries({ queryKey: acKeys.all });
+    },
+    onError: (e, a) => cb?.onError?.(e, a),
   });
 }
 

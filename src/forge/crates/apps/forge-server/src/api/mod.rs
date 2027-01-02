@@ -3,7 +3,10 @@
 mod access;
 pub(crate) mod agent_updates;
 mod alarm_stats;
+mod alarms;
 mod alerts;
+pub mod analytics_export;
+pub mod analytics_queries;
 pub mod analytics_settings;
 mod app_health;
 pub(crate) mod approvals;
@@ -11,13 +14,17 @@ pub(crate) mod areas;
 mod audit;
 mod audit_export;
 mod audit_value;
+pub mod branding;
 pub(crate) mod cert_renewal;
 mod certificates;
 mod clusters;
+mod command_log;
 pub(crate) mod connectors;
 mod console;
 mod container_telemetry;
 pub(crate) mod containers;
+pub mod datastore;
+mod deliveries;
 mod delivery_retry;
 mod deployment_feed;
 pub mod deployments;
@@ -40,6 +47,7 @@ mod logs;
 pub(crate) mod mcp;
 mod mcp_status;
 mod meta;
+pub mod mfa_methods;
 mod names;
 mod nodes;
 mod notifications;
@@ -47,6 +55,7 @@ mod observations;
 pub(crate) mod onboarding;
 pub(crate) mod openapi;
 pub(crate) mod package_updates;
+pub(crate) mod package_versions;
 mod packages;
 mod passkeys;
 mod password_reset;
@@ -56,6 +65,7 @@ mod processes;
 mod projects;
 mod reauth;
 mod registries;
+mod remote_access;
 pub(crate) mod remote_sessions;
 mod routing;
 pub(crate) mod schema_types;
@@ -78,6 +88,7 @@ mod tags;
 mod telemetry;
 mod tenancy;
 mod terminal;
+pub mod timezone;
 mod traffic;
 mod tunnels;
 mod users;
@@ -267,6 +278,7 @@ pub fn router(state: AppState) -> Router {
         .route("/clusters/{id}/routing", get(routing::get))
         .route("/servers/{id}/revoke", post(servers::revoke))
         .route("/servers/{id}/name", axum::routing::put(servers::rename))
+        .route("/servers/{id}/hostname", axum::routing::put(servers::accept_hostname))
         .route("/servers/{id}/dns-name", axum::routing::put(names::set_dns_name))
         .route("/names", get(names::list))
         .route("/tunnels", get(tunnels::list).post(tunnels::open))
@@ -283,12 +295,12 @@ pub fn router(state: AppState) -> Router {
         .route("/alert-rules/{id}", get(alerts::get_rule).put(alerts::update_rule).delete(alerts::delete_rule))
         .route("/alert-subjects", get(alerts::list_subjects))
         .route("/alert-rule-templates", get(alerts::list_templates))
-        .route("/alarms", get(alerts::list_alarms))
+        .route("/alarms", get(alarms::list_alarms))
         .route("/alarms/stats", get(alarm_stats::stats))
-        .route("/alarms/{id}", get(alerts::get_alarm))
-        .route("/alarms/{id}/acknowledge", post(alerts::acknowledge))
-        .route("/alarms/{id}/unacknowledge", post(alerts::unacknowledge))
-        .route("/alarms/{id}/notes", post(alerts::add_note))
+        .route("/alarms/{id}", get(alarms::get_alarm))
+        .route("/alarms/{id}/acknowledge", post(alarms::acknowledge))
+        .route("/alarms/{id}/unacknowledge", post(alarms::unacknowledge))
+        .route("/alarms/{id}/notes", post(alarms::add_note))
         .route("/notification-channels", get(notifications::list_channels).post(notifications::create_channel))
         .route(
             "/notification-channels/{id}",
@@ -300,8 +312,8 @@ pub fn router(state: AppState) -> Router {
             "/notification-policies/{id}",
             get(notifications::get_policy).put(notifications::update_policy).delete(notifications::delete_policy),
         )
-        .route("/notification-deliveries", get(notifications::list_deliveries))
-        .route("/notification-deliveries/{id}", get(notifications::get_delivery))
+        .route("/notification-deliveries", get(deliveries::list_deliveries))
+        .route("/notification-deliveries/{id}", get(deliveries::get_delivery))
         .route("/notification-deliveries/{id}/retry", post(delivery_retry::retry))
         .route("/silences", get(silences::list_silences).post(silences::create_silence))
         .route("/silences/{id}", get(silences::get_silence))
@@ -316,6 +328,9 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/containers/{container_id}/shell/check", get(terminal::container_shell_check))
         .route("/terminal-sessions", get(remote_sessions::list))
         .route("/terminal-sessions/{id}/revoke", post(remote_sessions::revoke))
+        .route("/command-log/sessions", get(command_log::sessions))
+        .route("/command-log/commands", get(command_log::commands))
+        .route("/command-log/preview", post(command_log::preview))
         .route("/ssh/ca", get(terminal::ca))
         .route("/servers/{id}/containers", post(containers::run))
         .route("/servers/{id}/metrics", get(telemetry::metrics))
@@ -326,6 +341,12 @@ pub fn router(state: AppState) -> Router {
         .route("/servers/{id}/history", get(telemetry::history))
         .route("/servers/{id}/report", get(telemetry::report))
         .route("/analytics/status", get(telemetry::analytics_status))
+        .route("/analytics/storage", get(analytics_queries::storage))
+        .route("/analytics/storage/services", get(analytics_queries::log_services))
+        .route("/analytics/logs/export", get(analytics_export::export))
+        .route("/analytics/query", axum::routing::post(analytics_queries::run))
+        .route("/analytics/queries", get(analytics_queries::list).post(analytics_queries::create))
+        .route("/analytics/queries/{id}", put(analytics_queries::update).delete(analytics_queries::delete))
         .route("/analytics/settings", get(analytics_settings::get).put(analytics_settings::put))
         .route(
             "/analytics/restart",
@@ -371,6 +392,9 @@ pub fn router(state: AppState) -> Router {
         .route("/services/{id}/deployments", get(deployments::deployments).post(deployments::deploy_release))
         .route("/services/{id}/rollback", post(deployments::rollback))
         .route("/services/{id}/slots", get(deployments::slots))
+        .route("/services/{id}/deploy-strategy", put(services::set_strategy))
+        .route("/services/{id}/node-check", post(services::node_check))
+        .route("/services/{id}/traffic", put(services::set_traffic))
         .route("/services/{id}/instances/{server_id}/actions", post(services::action))
         .route("/settings", get(settings::get))
         .route("/server/settings", get(server_settings::get))
@@ -388,6 +412,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/server/system-email/test", post(server_settings::test_system_email))
         .route("/server/mfa", axum::routing::put(server_settings::put_mfa))
+        .route("/server/mfa/methods", axum::routing::put(mfa_methods::put))
+        .route("/server/timezone", axum::routing::put(timezone::put).delete(timezone::delete))
+        .route("/server/datastore", get(datastore::get))
+        .route("/server/datastore/history", get(datastore::history))
+        .route("/server/datastore/clear", post(datastore::clear))
+        .route("/server/datastore/compact", post(datastore::compact))
+        .route("/branding", get(branding::get))
+        .route("/branding/logo", get(branding::logo))
+        .route("/server/branding", axum::routing::put(branding::put).delete(branding::delete))
         .route("/settings/{key}", axum::routing::put(settings::put).delete(settings::delete))
         .route("/access/catalog", get(access::catalog))
         .route("/access/profiles", get(access::list).post(access::create))
@@ -400,7 +433,7 @@ pub fn router(state: AppState) -> Router {
         .route("/access/groups/{id}/members/{user_id}", put(access::add_member).delete(access::remove_member))
         .route("/access/effective", get(access::effective))
         .route("/service-accounts", get(service_accounts::list).post(service_accounts::create))
-        .route("/service-accounts/{id}", patch(service_accounts::update))
+        .route("/service-accounts/{id}", patch(service_accounts::update).delete(service_accounts::delete))
         .route("/service-accounts/{id}/tokens", get(service_accounts::tokens).post(service_accounts::issue_token))
         .route("/service-accounts/{id}/tokens/{token}", delete(service_accounts::revoke_token))
         .route("/api-keys", get(settings::list_keys).post(settings::create_key))
@@ -438,6 +471,11 @@ pub fn router(state: AppState) -> Router {
         .route("/installations", get(packages::list))
         .route("/installations/{id}/actions", post(packages::action))
         .route("/installations/{id}/update", post(package_updates::update))
+        .route("/environments/{id}/image-versions", get(package_versions::image_versions))
+        .route("/packages/{id}/versions", get(package_versions::list))
+        .route("/packages/{id}/versions/refresh", post(package_versions::refresh))
+        .route("/installations/{id}/update-notice", put(package_versions::set_notice))
+        .route("/installations/{id}/rollback", post(package_versions::rollback))
         .route("/installations/{id}/policy", put(package_updates::set_policy))
         .route("/package-updates", get(package_updates::list))
         .route("/package-releases", get(package_updates::releases))
@@ -467,6 +505,7 @@ pub fn router(state: AppState) -> Router {
         .route("/plugins/{id}/invoke", post(plugins::invoke))
         // live events
         .route("/events", get(events::subscribe))
+        .route("/events/recent", get(events::recent))
         // file explorer (api/files.rs)
         .merge(files::routes())
         .merge(onboarding::routes())
@@ -474,6 +513,7 @@ pub fn router(state: AppState) -> Router {
         // tags on nodes, clusters, environments, services (api/tags.rs)
         .merge(tags::routes())
         .merge(logins::routes())
+        .merge(remote_access::routes())
         .merge(logs::routes())
         .merge(container_telemetry::routes())
         .merge(processes::routes())

@@ -1,8 +1,10 @@
 //! Paths and the managed folders, and path rules: proxy, redirect and static.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use super::Balance;
+use super::{Balance, check_standby, check_weights};
 use crate::ingress::Target;
 
 use super::*;
@@ -74,6 +76,14 @@ pub struct ProxyOptions {
     /// Response buffering; turn off for streaming responses (SSE).
     #[serde(default = "yes")]
     pub buffering: bool,
+    /// Read the whole request before the app gets it; turn off for large
+    /// uploads and object storage.
+    #[serde(default = "yes", skip_serializing_if = "super::super::is_true")]
+    pub request_buffering: bool,
+    /// How long the app may take between two reads of a request; `None` is
+    /// the 60 seconds of Nginx.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_timeout_s: Option<u32>,
 }
 
 pub(crate) const fn read_timeout() -> u32 {
@@ -91,6 +101,8 @@ impl Default for ProxyOptions {
             read_timeout_s: read_timeout(),
             connect_timeout_s: connect_timeout(),
             buffering: true,
+            request_buffering: true,
+            send_timeout_s: None,
         }
     }
 }
@@ -103,8 +115,13 @@ impl ProxyOptions {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if !(1..=3600).contains(&self.read_timeout_s) || !(1..=300).contains(&self.connect_timeout_s) {
-            return Err("timeouts: read 1–3600 s, connect 1–300 s".into());
+        let within = |s: u32| (1..=3600).contains(&s);
+
+        if !within(self.read_timeout_s)
+            || !self.send_timeout_s.is_none_or(within)
+            || !(1..=300).contains(&self.connect_timeout_s)
+        {
+            return Err("timeouts: read and send 1–3600 s, connect 1–300 s".into());
         }
 
         Ok(())
@@ -195,6 +212,11 @@ pub struct RouteRule {
     pub upstreams: Vec<String>,
     #[serde(default)]
     pub standby: Vec<String>,
+    /// Relative weights of active upstreams, as on the endpoint's default
+    /// rule. Left out when there are none: only agents with the
+    /// `rule_weights` fact read it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub weights: BTreeMap<String, u32>,
     #[serde(default)]
     pub balance: Balance,
     #[serde(default = "yes")]
@@ -205,6 +227,16 @@ pub struct RouteRule {
     pub redirect: Option<RedirectTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub static_root: Option<StaticRoot>,
+    /// Who may reach this path; `None` as on the rest of the endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<PathAccess>,
+    /// Requests per second per client IP on this path (0 = unlimited);
+    /// `None` as on the rest of the endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<u32>,
+    /// Requests allowed above the path's rate (0 = twice the rate).
+    #[serde(default, skip_serializing_if = "super::super::is_zero")]
+    pub rate_burst: u32,
 }
 
 impl RouteRule {
@@ -221,13 +253,38 @@ impl RouteRule {
 
         self.proxy.validate()?;
 
+        let named = |e: String| format!("rule `{}`: {e}", self.path);
         check_kind(self.kind, &self.upstreams, &self.standby, self.redirect.as_ref(), self.static_root.as_ref())
-            .map_err(|e| format!("rule `{}`: {e}", self.path))
+            .map_err(named)?;
+
+        if self.kind.proxies() {
+            check_weights(&self.weights, &self.upstreams).map_err(|e| named(e.into()))?;
+            check_standby(self.balance, &self.standby).map_err(|e| named(e.into()))?;
+        }
+
+        if let Some(a) = &self.access {
+            a.validate().map_err(|e| named(e.into()))?;
+        }
+
+        // Nginx answers a redirect before it looks at addresses or rates.
+        if self.kind == RuleKind::Redirect && (self.access.is_some() || self.rate_limit.is_some()) {
+            return Err(named("a redirect cannot have its own access rules or rate limit".into()));
+        }
+
+        if self.rate_limit.is_some_and(|r| r > 100_000) || self.rate_burst > 100_000 {
+            return Err(named("rate and burst: 0–100000 requests".into()));
+        }
+
+        Ok(())
     }
 
-    /// The `location` line opening this rule.
+    /// The `location` line opening this rule. Nginx prefers a matching regex
+    /// to a prefix: `^~` keeps one from serving what this rule guards.
     pub(crate) fn location(&self) -> String {
+        let guarded = self.access.as_ref().is_some_and(|a| a.restricts());
+
         match self.match_kind {
+            MatchKind::Prefix if guarded => format!("location ^~ {}", self.path),
             MatchKind::Prefix => format!("location {}", self.path),
             MatchKind::Exact => format!("location = {}", self.path),
             MatchKind::Regex => format!("location ~ \"{}\"", self.path),

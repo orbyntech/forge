@@ -26,7 +26,7 @@ severity, scope and condition before or after you save it.
 | `severity` | `info`, `warning`, `major` or `critical` | The alarm severity it suggests |
 | `subject` | string | The subject it watches. `{check}` is replaced with a health check name |
 | `scope` | `servers`, `services`, `installations` or `certificates` | The kind of resource the rule watches |
-| `spec` | object | The condition: `{trigger, mode, recovery}`, as in the [rule body](/docs/reference/rest-api/#alerts) |
+| `spec` | object | The condition: `{trigger, mode, recovery}`, or `{conditions, …}` for a terminal template, as in the [rule body](/docs/reference/rest-api/#alerts) |
 
 Durations below are in the units the API uses: milliseconds. `1 min` is
 `60000`.
@@ -53,6 +53,30 @@ Scope `servers`. In the console: the node page, **Add alert**.
 fires there. `node-rebooted` resolves by itself ten minutes after the boot.
 :::
 
+## Terminal templates
+
+Scope `servers`. Each but the first three has one condition, `include_started` and `show_command`
+off, and `quiet_minutes` `15`. See
+[See and watch terminal commands](/docs/guides/watch-terminals/).
+
+| ID | Name | Severity | Subject | Condition |
+| --- | --- | --- | --- | --- |
+| `remote-request` | Approval needed | warning | `terminal.request` | A command or shell waits for somebody's approval |
+| `break-glass` | Break-glass used | critical | `terminal.break_glass` | Somebody went past the approvals. Open until somebody else reviewed it |
+| `terminal-unrecorded` | Session not recorded | major | `terminal.unrecorded` | A session that should be recorded is not: the recording failed or reached its limit |
+| `terminal-production` | Terminal in production | info | `terminal.open` | `environment` has the word `prod`, `production`, `prd` or `live` |
+| `terminal-root` | Terminal as root | warning | `terminal.open` | `login` is `root` |
+| `command-destructive` | Destructive command | major | `terminal.command` | `rm` with `-r`, `mkfs`, `wipefs`, `shred`, `blkdiscard`, `dd` to a device, `docker` `prune` or `rm` of volumes, images and containers, or `DROP DATABASE` or `DROP TABLE` |
+| `command-stops-service` | Service stopped by hand | warning | `terminal.command` | `systemctl` or `service` stops or disables a unit, `docker` stops, kills or removes a container, or the node is restarted |
+| `command-access` | Accounts or access changed | warning | `terminal.command` | Users, groups, passwords, `sudo` rules or `authorized_keys` |
+
+`remote-request`, `break-glass` and `terminal-unrecorded` have no condition. Forge adds each of them
+as a rule the first time a [rule for commands](/docs/guides/command-rules/)
+needs it; disable the rule to hear nothing.
+
+The patterns catch common forms, not every way to do the same thing.
+`forge alerts templates` prints them in full.
+
 ## Service templates
 
 Scope `services`, one series per instance (the service on one node).
@@ -65,10 +89,18 @@ In the console: the service's **Health Checks** tab, **Add alert**, or
 | `service-readiness-failing` | Readiness failing | major | `health.readiness.{check}` | state in `failing` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
 | `service-startup-exhausted` | Startup failed | critical | `health.startup.{check}` | state in `exhausted` | immediate | trigger no longer holds, hold `0` |
 | `service-health-flapping` | Health flapping | warning | `health.readiness.{check}` | state in `failing` | repeated, `count` `3`, `window_ms` `900000`, `min_spacing_ms` `0` | trigger no longer met, hold `0` |
-| `service-instance-failed` | Instance failed | critical | `app.instance.state` | state in `failed` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
+| `service-instance-failed` | Instance failed | critical | `app.instance.state` | state in `failed`, `exited` | sustained, `for_ms` `60000` | trigger no longer holds, hold `0` |
 | `service-deploy-failed` | Deployment failed | major | `app.deploy.status` | state in `failed` | immediate | trigger no longer holds, hold `0` |
 | `service-stranded` | Service stranded | critical | `app.deploy.status` | state in `stranded` | immediate | trigger no longer holds, hold `0` |
 | `service-tag-watch-failing` | Watched tag cannot be checked | major | `app.tag_watch.failures` | `ge` `3` | immediate | trigger no longer holds, hold `0` |
+
+**Instance failed** waits 60 seconds. A container that Forge starts again within
+that time raises no alarm; see
+[services that end or are stopped](/docs/concepts/alerts/#services-that-end-or-are-stopped-on-purpose).
+
+`app.instance.state` counts a systemd service that is `inactive` or
+`not_found` as `failed` while Forge wants it running, for example after
+`systemctl stop` on the node. One you stopped from Forge stays `inactive`.
 
 `service-tag-watch-failing` has one series per service, not per instance:
 the registry checks of a [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves)
@@ -84,8 +116,14 @@ so these templates work for any package.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `database-stopped` | Database stopped | critical | `installations` | `package.state` | state in `stopped` | sustained, `for_ms` `120000` | trigger no longer holds, hold `0` |
 | `database-operation-failed` | Install or upgrade failed | major | `installations` | `package.status` | state in `failed` | immediate | trigger no longer holds, hold `0` |
+| `package-update-available` | Package update available | info | `installations` | `package.update` | state in `revision`, `patch`, `minor`, `major` | immediate | trigger no longer holds, hold `0` |
 | `database-host-disk-filling` | Database host disk filling up | warning | `servers` | `node.disk.max_used_percent` | `gt` `85` | sustained, `for_ms` `300000` | trigger no longer holds, hold `0` |
 | `database-host-memory-pressure` | Database host memory pressure | major | `servers` | `node.mem.used_percent` | `gt` `90` | sustained, `for_ms` `600000` | `lt` `85`, hold `0` |
+
+`database-stopped` sees whether the package's service runs, also when someone
+stops it on the node. It does not see a database that runs but refuses
+connections, a package that has no service of its own, or one on a node that is
+offline.
 
 The two host templates watch the node the database runs on: started from a
 package, they are scoped to that installation's node.
@@ -98,16 +136,20 @@ database's own port yet; see the note under
 
 ## Certificate templates
 
-Scope `certificates`: uploaded ingress certificates. In the console:
-**Ingress** → **Certificates**, **Alert** on a certificate.
+Scope `certificates`: uploaded ingress certificates, and those of Let's
+Encrypt, one for each endpoint and edge. In the console: **Ingress** →
+**Certificates**, **Alert** on a certificate. The id of a Let's Encrypt
+certificate is `<site-id>@<node-id>`.
 
 | ID | Name | Severity | Subject | Trigger | Mode | Recovery |
 | --- | --- | --- | --- | --- | --- | --- |
 | `certificate-expires-14d` | Certificate expires within 14 days | warning | `tls.cert.expires_in_days` | `lt` `14` | immediate | trigger no longer holds, hold `0` |
 | `certificate-expires-3d` | Certificate expires within 3 days | critical | `tls.cert.expires_in_days` | `lt` `3` | immediate | trigger no longer holds, hold `0` |
+| `certificate-problem` | Certificate not renewed or incomplete | major | `tls.cert.state` | state in `renewal-failed`, `incomplete` | immediate | trigger no longer holds, hold `0` |
 
 Replacing the certificate with a renewed one resolves the alarm on the next
-pass.
+pass. Forge looks at Let's Encrypt certificates every 6 hours, and at each
+apply and renewal.
 
 ## Example
 

@@ -29,8 +29,8 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 
 | Commands | Cedar action | Scope | MFA |
 | --- | --- | --- | --- |
-| `list`, `show`, `action … status`, `logs` | `view` | the service's environment | no |
-| `create`, `update`, `place`, `remove`, `action … start`, `stop`, `restart`, `deploy`, `delete`, `adopt` | `deploy` | the service's environment | no |
+| `list`, `show`, `action … status`, `logs`, `traffic` | `view` | the service's environment | no |
+| `create`, `update`, `place`, `remove`, `action … start`, `stop`, `restart`, `deploy`, `delete`, `adopt`, `traffic --unhealthy` | `deploy` | the service's environment | no |
 | `place` | `server.manage` | each node in `--node` | no |
 | `plan`, `apply`, `scale` | `deploy` | the environment | no |
 | `apply`, `scale` | `server.manage` | each node a service is added to | no |
@@ -62,13 +62,15 @@ other [`forge stacks`](/docs/reference/cli/stacks/) commands for them. `list` an
 | --- | --- |
 | [`forge services list`](#forge-services-list) | Lists the services and services you can see |
 | [`forge services show`](#forge-services-show) | Shows one service with its instances |
-| [`forge services health`](#forge-services-health) | Shows the service's health checks, one line each |
+| [`forge services health`](#forge-services-health) | Shows the service's health checks with their latest result |
+| [`forge services set-health`](#forge-services-set-health) | Sets the service's health checks |
 | [`forge services action`](#forge-services-action) | Runs `start`, `stop`, `restart` or `status` on one instance |
 | [`forge services deploy`](#forge-services-deploy) | Deploys the service on its nodes, installing missing runtimes and Docker Engine first |
 | [`forge services delete`](#forge-services-delete) | Deletes a service that runs on no node |
 | [`forge services create`](#forge-services-create) | Creates a service from flags, from a JSON definition, or both |
 | [`forge services update`](#forge-services-update) | Changes single fields of a service's definition, or replaces it from a file |
 | [`forge services place`](#forge-services-place) | Sets the nodes the service is placed on, each as active or standby |
+| [`forge services traffic`](#forge-services-traffic) | Shows or sets whether unhealthy copies leave the service's endpoints |
 | [`forge services adopt`](#forge-services-adopt) | Turns a running container into a service without restarting it |
 | [`forge services logs`](#forge-services-logs) | Prints or follows one instance's log lines |
 | [`forge services remove`](#forge-services-remove) | Takes the service off one node |
@@ -170,8 +172,11 @@ The table output adds two blocks when they apply:
 
 - `privileged_approvals`: one line per node where a deploy with MFA approved
   the service's privileged settings, `<node>: approved by <principal> at
-  <time> (matches the definition)`, or `(void: the definition changed)` once
-  the definition changed in anything but the image tag. Only a matching
+  <time> (matches the definition)`, or `(void: …)` with the reason once
+  the definition changed in anything but the image tag, or the approval
+  expired. `with an elevated key` after the principal means that no person
+  verified a second factor. With `[security] privileged_approval_days` set,
+  the line says until when webhooks and tag watches may use it. Only a matching
   approval lets a [webhook](/docs/guides/deploy-webhooks/#privileged-settings)
   or [watched tag](#forge-services-watch) deploy without MFA. From
   `GET /api/v1/services/{id}/privileged-approvals`.
@@ -293,9 +298,13 @@ Exit codes: `0` success; `2` ambiguous name; `3` not signed in; `4` no
 ### forge services health
 
 Shows the service's startup, readiness and liveness checks, one line per
-check, with a plain-language summary of what each check does and when it
-changes state. Needs `health.view` on the service. Checks are edited in
-the console (form or YAML); see [Health checks](/docs/concepts/health-checks/).
+check and node, with the latest result and its age, and a plain-language
+summary of what each check does and when it changes state. `no data yet` means
+the node has not reported a result. Works for the services of compose stacks
+too, whose checks belong to the stack. Needs `health.view` on the service.
+Change them with
+[`forge services set-health`](#forge-services-set-health) or in the console;
+see [Health checks](/docs/concepts/health-checks/).
 
 **Synopsis**
 
@@ -316,21 +325,21 @@ forge services health <SERVICE> [--environment <ENVIRONMENT>]
 # The checks of one service
 forge services health api --environment staging
 
-# The full policy as JSON, e.g. to edit and send back with `forge api call`
-forge -o json services health api | jq '.result.policy'
+# The full policy as JSON, to edit and save with `forge services set-health --file`
+forge -o json services health api | jq '.result.policy' > policy.json
 ```
 
 **Output**
 
 ```text
-PURPOSE    NAME     ENABLED  SUMMARY
-startup    init     yes      Check GET http://the workload:8080/health/startup every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
-readiness  api      yes      Check GET http://the workload:8080/health/ready every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
-liveness   tcp      yes      Open a TCP connection to the workload port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
+PURPOSE    NAME     ENABLED  NODE   LAST RESULT          SUMMARY
+startup    init     yes      lab-a  succeeded (3 h ago)  Check GET /health/startup on the node's port 8080 (http) every 5 s (timeout 2 s). Give up after 60 failures (the startup budget); readiness and liveness wait until it succeeds.
+readiness  api      yes      lab-a  passing (12 s ago)   Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 2 successes.
+liveness   tcp      yes      lab-a  no data yet          Open a TCP connection to the node's port 8080 every 15 s (timeout 2 s). Report not live after 3 consecutive failures. Do not restart.
 ```
 
-With `-o json`, the API response: `policy`, `summaries`, `legacy_healthcheck`
-and `updated_at`. See
+With `-o json`, the API response: `policy`, `summaries`, `instances` with the
+results per node, `legacy_healthcheck` and `updated_at`. See
 [REST API: Service health checks](/docs/reference/rest-api/#service-health-checks).
 
 **Errors**
@@ -339,6 +348,58 @@ and `updated_at`. See
 | --- | --- | --- |
 | `no service named ... that you can see` | Wrong name, or no access | Check the name and your roles |
 | `403 Forbidden` | You lack `health.view` | Ask for a role on the environment |
+
+### forge services set-health
+
+Sets the service's health checks. Use flags to add, replace or remove one
+check, or `--file` to replace the whole policy. The service's nodes run the
+new checks at once, without a deploy. Prints the checks that now apply, and a
+`warning:` line on standard error for each check that asks a port the service's
+container does not publish.
+
+Needs `health.configure` on the service, and `health.command` (MFA) when a
+check in the file runs a command or a script.
+
+**Synopsis**
+
+```text
+forge services set-health [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | none | yes | The service | `api` |
+| `--http <PORT[/PATH]>` | port and path | none | no | Add an HTTP check of this port on the node; any 2xx answer passes. For a container, use the published port: 8080 with `8080:80` | `8080/healthz` |
+| `--tcp <PORT>` | port | none | no | Add a check that connects to this port on the node | `5432` |
+| `--for <PURPOSE>` | `startup`, `readiness` or `liveness` | `readiness` | no | What the check added or removed is for | `liveness` |
+| `--name <NAME>` | check name | `http` or `tcp` | no | The new check's name. A check of the same name and purpose is replaced | `api` |
+| `--remove <NAME>` | check name | none | no | Remove this check from the purpose in `--for` | `api` |
+| `--default-checks <on\|off>` | switch | unchanged | no | Turn Forge's own checks on or off | `off` |
+| `--clear` | flag | off | no | Remove every configured check first | |
+| `-f`, `--file <FILE>` | path or `-` | none | no | Replace the policy with this [YAML or JSON](/docs/reference/health-policy/) file; not with the flags above | `policy.yaml` |
+| `--environment` | environment id or name | none | no | Needed when the name exists in several environments | `staging` |
+| `--yes` | flag | off | no | Save without asking | |
+
+**Examples**
+
+```sh
+# Report the service as not live when /healthz stops answering
+forge services set-health api --http 8080/healthz --for liveness
+
+# Take that check off again
+forge services set-health api --remove http --for liveness
+
+# Save a whole policy
+forge services set-health api --file policy.yaml --yes
+```
+
+Exit codes: `0` success; `2` nothing to change, or an invalid check or file;
+`3` not signed in; `4` not allowed; `6` no such service. When someone saved
+the service while you were editing, nothing changes and the command fails.
+
+**See also**: [`forge services health`](#forge-services-health).
 
 ### forge services action
 
@@ -452,7 +513,7 @@ forge services deploy [OPTIONS] <SERVICE>
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `billing-api` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `--wait` | flag | off | no | Wait for the jobs and print them when they finish | `--wait` |
+| `--wait` | flag | off | no | Wait for the jobs and print them when they finish. When a release fails and Forge [rolls it back](/docs/concepts/deployments/#failure-and-automatic-rollback), wait for that too | `--wait` |
 | `--wait-timeout-secs <WAIT_TIMEOUT_SECS>` | integer, seconds | `1800` | no | How long `--wait` waits. The jobs keep running after a timeout | `--wait-timeout-secs 600` |
 | `--yes` | flag | off | no | Skip the confirmation prompt | `--yes` |
 
@@ -479,7 +540,9 @@ JOB                     KIND            STATUS
 <job-id>                app.action      queued
 ```
 
-With `--wait`, the same columns for the finished jobs. With `-o json`,
+With `--wait`, the same columns for the finished jobs. A failure ends with what
+became of the release before, for example `Rolled back: release 1 is live again`;
+the exit code is still `10`. With `-o json`,
 `result` is an array of [job objects](/docs/reference/cli/jobs/#forge-jobs-get),
 install jobs first, and the stderr line is not printed:
 
@@ -515,8 +578,10 @@ capabilities, devices and sysctls).
 
 ### forge services delete
 
-Deletes a service. Every instance must be removed from its node first;
-instances that were placed but never deployed (`pending`) do not count. Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+Deletes a service and its log ingest keys. Every instance must be removed from its node first;
+instances that were placed but never deployed (`pending`) do not count. When it
+is still on a node, the command stops before it asks, and prints the commands
+that take it off. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)). Needs `deploy` on the environment.
 
 **Synopsis**
@@ -561,6 +626,12 @@ schema before sending it. The command does not ask first; `--yes` is
 accepted, so scripts can pass it to `create`, `update` and `deploy` alike.
 Needs `deploy` on the environment.
 
+The file may also be what
+`forge -o json services show` prints, to copy a service. Its settings,
+name and environment are used; its health check is not. Sealed variables
+come without a value: pass each one with `--secret-env`, or the command
+exits with `2` and names them.
+
 Creating does not run anything. Next, pick the nodes with
 [`forge services place`](#forge-services-place) and run
 [`forge services deploy`](#forge-services-deploy).
@@ -594,6 +665,7 @@ missing one exits with `2` and names the flag.
 | `--restart <BOOL>` | `true` or `false` | the server's default, `true` | no | Restart it when it stops. Sets the restart policy to `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | none | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | none | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
+| `--stop-timeout <SECS>` | integer, 0 to 3600 | none | no | How long a container may take to stop before Docker kills it. `0` means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) | `--stop-timeout 30` |
 | `--cap-add <CAP>` | capability name; repeatable | none | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list | `--cap-add NET_ADMIN` |
 | `--cap-drop <CAP>` | capability name or `ALL`; repeatable | none | no | A Linux capability to drop (container only) | `--cap-drop ALL` |
 | `--dns <IP>` | IP address; repeatable | none | no | A DNS server for the container, at most 8 | `--dns 192.0.2.53` |
@@ -804,6 +876,7 @@ forge services update [OPTIONS] <SERVICE>
 | `--restart <BOOL>` | `true` or `false` | keep | no | Restart it when it stops. Replaces a stored restart policy with `unless-stopped` (`true`) or `no` (`false`) | `--restart false` |
 | `--restart-policy <POLICY>` | enum: `no`, `always`, `unless-stopped`, `on-failure` | keep | no | When the service is restarted. Overrides `--restart` | `--restart-policy on-failure` |
 | `--restart-max-attempts <N>` | integer, 0 to 1000 | keep | no | With `on-failure` only: stop restarting after N restarts. `0` means no limit. Under any other policy the command exits with `2`. A stored count is cleared when you switch to another policy | `--restart-max-attempts 5` |
+| `--stop-timeout <SECS>` | integer, 0 to 3600 | keep | no | How long a container may take to stop before Docker kills it. `0` means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) | `--stop-timeout 30` |
 | `--cap-add <CAP>` | capability name; repeatable | keep | no | A Linux capability to add (container only). Deploying then needs `stack.privileged`. Given at all, the flags replace the whole list; `--cap-add ''` clears it | `--cap-add NET_ADMIN` |
 | `--cap-drop <CAP>` | capability name or `ALL`; repeatable | keep | no | A Linux capability to drop (container only). Given at all, the flags replace the whole list; `--cap-drop ''` clears it | `--cap-drop ALL` |
 | `--dns <IP>` | IP address; repeatable | keep | no | A DNS server for the container, at most 8. Given at all, the flags replace the whole list; `--dns ''` clears it | `--dns 192.0.2.53` |
@@ -907,6 +980,9 @@ nothing was deployed there yet; a deployed instance must be taken off with
 deploy; run `forge services deploy` next. Asks first unless you pass `--yes`.
 Needs `deploy` on the environment and `server.manage` on each node.
 
+For each Docker network or address the service names and a node does not have,
+a warning is printed on stderr. A deploy is refused until the node has it.
+
 An ingress endpoint that targets the service sends traffic to active
 instances and uses standby instances only when every active one is down.
 See [Run on several nodes](/docs/guides/services/#run-on-several-nodes).
@@ -969,6 +1045,63 @@ service belongs to a Compose stack.
 
 **See also**: [`forge services deploy`](#forge-services-deploy),
 [`forge services remove`](#forge-services-remove).
+
+### forge services traffic
+
+Shows or sets what the service's endpoints do with a copy whose health checks
+fail (`PUT /api/v1/services/{id}/traffic`). With `take-out` it gets no requests
+until its checks pass again; when every copy fails, all of them keep getting
+requests. See
+[Take unhealthy replicas out](/docs/guides/services/#take-unhealthy-replicas-out).
+Showing needs `view`, setting needs `deploy` on the service.
+
+**Synopsis**
+
+```text
+forge services traffic [OPTIONS] <SERVICE>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<service>` | service id or name | — | yes | The service | `web` |
+| `--unhealthy <UNHEALTHY>` | `take-out` or `keep` | show the setting | no | What happens to an unhealthy copy. A new service starts with `keep` | `--unhealthy take-out` |
+| `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment shop-prod` |
+
+**Examples**
+
+```sh
+# Show the setting and the copies that are out
+forge services traffic web
+
+# Take unhealthy copies out from now on
+forge services traffic web --unhealthy take-out
+```
+
+**Output**
+
+```text
+$ forge services traffic web
+Unhealthy copies get no requests. Out now: lab-b
+```
+
+```json
+$ forge -o json services traffic web
+{
+  "result": {
+    "take_out_unhealthy": true,
+    "taken_out": [{ "server_id": "<node-id>", "since": 1794590549602 }]
+  },
+  "schema": "forge.cli/v1"
+}
+```
+
+Exit codes: `0` success; `2` an ambiguous name; `3` not signed in; `4` no
+`deploy` on the service; `6` no such service.
+
+**See also**: [`forge services health`](#forge-services-health),
+[`forge services set-health`](#forge-services-set-health).
 
 ### forge services adopt
 
@@ -1081,7 +1214,8 @@ the logs.
 ### forge services remove
 
 Takes the service off one node: stops it there and removes its unit or
-container (the folder and data stay). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+container. The folder and the data stay, and for a service that is no container
+also its system account; the command says so. Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 Needs `deploy` on the environment.
 
@@ -1096,7 +1230,7 @@ forge services remove [OPTIONS] <SERVICE>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<service>` | service id or name | — | yes | The service | `xcweb` |
-| `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists them | `--node lab-c` |
+| `--node <NODE>` | node id, host name or display name | the service's only node | no | The node to take it off. Needed when the service runs on more than one node; the error then lists their names | `--node lab-c` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab-test` |
 
 **Examples**
@@ -1297,6 +1431,9 @@ forge services log-keys list api --environment shop-prod
 ID                                    NAME        PREFIX      CREATED                  LAST USED
 01900000-0000-7000-8000-000000000021  production  flk_3kq9Zx  2026-11-29 09:14:02 UTC  2026-11-29 10:02:11 UTC
 ```
+
+`LAST USED` counts events sent to the server and to a node. A use on a node
+shows after the node has uploaded the events, usually within a minute.
 
 `-o json` prints the [key objects](/docs/reference/rest-api/#key-object).
 A service without keys prints `no rows`. The key Forge makes for a service
@@ -1740,7 +1877,7 @@ waits for the window. Without flags, the command shows the watch.
 
 Only single-container services can watch a tag: not native services, not
 Swarm services, not stacks, and not an image pinned to a digest. The
-server asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored in
+server asks only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored in
 Forge (with their credential), over HTTPS. A service with privileged
 settings redeploys only when an earlier deploy with MFA approved those
 settings on each node; otherwise the change is held and audited as
@@ -1856,7 +1993,7 @@ mismatch.
 | `runtime` | `systemd` or `container` | — (required) | `--runtime` | What runs |
 | `command` | string | `""` | `--command` | One line. Required for a systemd service; for a container it replaces the image's command |
 | `image` | string | `""` | `--image` | Required for a container |
-| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]`. Host ports `5341/tcp`, `5514` and `12201` are reserved by the agent and refused ([why](/docs/guides/services/#host-ports-forge-reserves)) |
+| `ports` | list of strings | `[]` | `--port` | Container: `[IP:]HOST:CONTAINER[/tcp\|udp]`. `mesh` as `IP` is [each node's own cluster network address](/docs/guides/services/#publish-on-each-nodes-own-private-address). Host ports `5341/tcp`, `5514` and `12201` are reserved by the agent and refused ([why](/docs/guides/services/#host-ports-forge-reserves)) |
 | `volumes` | list of strings | `[]` | `--volume` | Container: `HOST_PATH:CONTAINER_PATH[:ro]` (a host folder) or `VOLUME_NAME:CONTAINER_PATH[:ro]` (a named Docker volume, which never needs `stack.privileged`). A folder or file inside `/etc` is allowed only read-only, as a privileged setting. See [Configuration sections](/docs/guides/services/#configuration-sections) for which host paths need `stack.privileged` |
 | `listen_port` | integer, 1 to 65535, or `null` | `null` | `--listen-port` | Native service only: the TCP port it listens on |
 | `restart` | bool | `true` | `--restart` | Restart it when it stops |
@@ -1871,12 +2008,12 @@ mismatch.
 | `hostname` | string | `""` | none | Container only: letters, digits and dashes |
 | `labels` | list of `[key, value]` pairs | `[]` | none | Container only, at most 50. `forge.*` is reserved |
 | `extra_hosts` | list of `name:ipv4` or `name:host-gateway` | `[]` | `--add-host` | Container only: extra `/etc/hosts` entries. `host-gateway` is the node itself (Docker's bridge gateway). Every container also gets `forge-node:host-gateway` unless it sets `forge-node` itself |
-| `healthcheck` | `{command, interval_secs, timeout_secs, retries, start_period_secs}` or `null` | `null` | none | Container only: Docker `HEALTHCHECK`. Defaults: every 30 s, timeout 5 s, 3 retries, start period 0 |
-| `stop_timeout_secs` | integer, seconds | `0` (not set) | none | Container only: the stop timeout |
+| `healthcheck` | `{command, interval_secs, timeout_secs, retries, start_period_secs, start_interval_secs}` or `null` | `null` | none | Container only: Docker `HEALTHCHECK`. Defaults: every 30 s, timeout 5 s, 3 retries, start period 0. `start_interval_secs`: time between checks until the first passes, 2 s when it is absent; a node with an older agent refuses it |
+| `stop_timeout_secs` | integer, seconds | `0` (not set) | `--stop-timeout` | Container only: how long the app may take to stop before Docker kills it, at most 3600; not set means Docker's 10 seconds. See [Stop a container cleanly](/docs/guides/services/#stop-a-container-cleanly) |
 | `read_only` | bool | `false` | none | Container only: read-only root filesystem |
 | `log_max_mb` | integer, MB | `0` (not set) | none | Container only: log rotation size |
 | `mesh` | bool | `true` | none | Container only: `false` keeps the container off the node's [cluster container network](/docs/guides/cluster-network/#container-network) |
-| `on_node_failure` | `move`, `alert`, or absent | absent | none | What the [service reconciler](/docs/guides/services/#keep-services-running) does when the node is offline past `services.node_grace_secs` or drained. Absent: `move` for a container with no volumes, devices or env files, `alert` otherwise. A systemd service is never moved. Set it with `--file` |
+| `on_node_failure` | `move`, `alert`, or absent | absent | none | What the [service reconciler](/docs/guides/services/#keep-services-running) does when the node is offline past `services.node_grace_secs` or drained. Absent: `move` for a container with no volumes, devices or env files, `alert` otherwise. An update that leaves it out keeps the stored value. A systemd service is never moved. Set it with `--file` |
 | `restart_policy` | `no`, `always`, `unless-stopped`, `on-failure`, or absent | absent | `--restart-policy` | When the service is restarted. When it is absent, `restart` decides: `true` is `unless-stopped`. A native service maps it onto systemd `Restart=` |
 | `restart_max_attempts` | integer, 0 to 1000 | `0` (no limit) | `--restart-max-attempts` | `on-failure` only: stop restarting after this many restarts. A clean exit (status 0) is never restarted. A deploy or a manual start begins a new count |
 | `cap_add` | list of capability names | `[]` | `--cap-add` | Container only: Linux capabilities to add, such as `NET_ADMIN`. Deploying needs `stack.privileged` |
@@ -2066,7 +2203,7 @@ forge services swarm rollback <service> --yes --wait
 
 ### forge services swarm remove
 
-Remove the Swarm service (the Forge service stays). Before it runs, it asks you to type the service as you gave it; `--yes` cannot
+Remove the Swarm service (the Forge service stays). Before it runs, it shows the service's name and asks you to type it, also when you passed an id; `--yes` cannot
 skip this (see [typed confirmation](/docs/reference/cli/#deletes-need-a-typed-confirmation)).
 
 **Synopsis**

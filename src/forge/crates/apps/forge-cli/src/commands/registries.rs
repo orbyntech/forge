@@ -13,7 +13,7 @@ use crate::support::lookup::enc;
 use crate::support::{DeletePrompt, confirm_delete};
 use crate::{connect, target};
 
-use crate::support::container::{by_name, read_secret, show};
+use crate::support::container::{by_name, name_of, read_secret, show};
 
 #[derive(ValueEnum, Debug, Clone, Copy)]
 pub enum RegistryKind {
@@ -105,7 +105,7 @@ pub enum RegistriesCmd {
         #[command(flatten)]
         changes: RegistryChanges,
     },
-    /// Sign in to a registry from the server with its stored credentials (the secret never leaves the server).
+    /// Check from the server that the stored credentials sign in and may pull images in use (the secret never leaves the server).
     Test {
         /// The registry (id or name).
         registry: String,
@@ -227,6 +227,7 @@ pub async fn registries(g: &Global, cmd: RegistriesCmd) -> Result<()> {
         }
         RegistriesCmd::Remove { registry, yes } => {
             let id = by_name(&mut api, PATH, "registry", &registry).await?;
+            let registry = name_of(&mut api, PATH, &id, &registry).await?;
             confirm_delete(
                 g,
                 &DeletePrompt {

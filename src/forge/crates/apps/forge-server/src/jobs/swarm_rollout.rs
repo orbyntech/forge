@@ -113,12 +113,19 @@ impl DeployJob {
                 break;
             }
 
+            d.step_started(i, self.clock.now());
+
+            if let Err(e) = self.save(d).await {
+                outcome = Err(e);
+                break;
+            }
+
             if let Err(e) = self.swarm_step(ctx, d, &ro, i, step).await {
                 outcome = Err(e);
                 break;
             }
 
-            d.step = i64::try_from(i + 1).unwrap_or(i64::MAX);
+            d.step_done(i, self.clock.now());
 
             if let Err(e) = self.save(d).await {
                 outcome = Err(e);
@@ -319,14 +326,12 @@ impl DeployJob {
             let count = u32::try_from(def.ports.len()).unwrap_or(u32::MAX);
             let range = (*SLOT_PORTS.start(), *SLOT_PORTS.end());
             let own = self.deploys.slot_ports(r.app.id, f.slot, count, range).await?;
-            let by_target: BTreeMap<u16, u16> = def.ports.iter().zip(&own).map(|(p, o)| (p.target, *o)).collect();
 
             // Service port (published, else container port) → slot port, as
             // node rollouts record it for the edge.
-            let service_ports: BTreeMap<String, u16> =
-                def.ports.iter().zip(&own).map(|(p, o)| (p.published.unwrap_or(p.target).to_string(), *o)).collect();
-            ctx.set_state(&ports_key(f.slot), json!(service_ports));
-            def = def.into_slot(f.slot, &by_target).map_err(failed)?;
+            let ports: BTreeMap<u16, u16> = def.ports.iter().zip(&own).map(|(p, o)| (p.service_port(), *o)).collect();
+            ctx.set_state(&ports_key(f.slot), json!(ports));
+            def = def.into_slot(f.slot, &ports).map_err(failed)?;
         }
 
         Ok(def)

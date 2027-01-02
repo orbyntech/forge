@@ -752,6 +752,10 @@ LimitNOFILE=65536
 # Two malloc arenas: glibc otherwise keeps a free-memory arena per thread
 # (D-142 heap profile: 1,000 nodes, 142 MB RSS -> 114 MB, flat).
 Environment=MALLOC_ARENA_MAX=2
+# Above this, the server and the analytics worker are slowed down and give
+# back file cache first; nothing is killed (D-359). A share, because the
+# analytics engine may be given many GB.
+MemoryHigh=75%
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

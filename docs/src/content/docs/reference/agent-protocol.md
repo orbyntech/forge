@@ -220,9 +220,11 @@ The agent answers each command with a `CommandResult`:
 | 5 | `error_code` | string | A refusal the control plane acts on, or empty. Older agents leave it empty |
 
 `AgentUpdate` carries `version`, `download_base`, `arch`, `agent_sha256`,
-`helper_sha256` and `allow_downgrade` (tag 6, default `false`). The helper
+`helper_sha256`, `allow_downgrade` (tag 6, default `false`) and `dns_sha256`
+(tag 7, empty when the control plane has no forge-dns build). The helper
 refuses a version older than its own unless `allow_downgrade` is set; the
-control plane never sets it today. Older helpers ignore the field.
+control plane never sets it today. A node that has another forge-dns installed
+replaces it too. Older helpers ignore both fields.
 
 `error_code` values, today sent for `AgentUpdate` only:
 
@@ -271,9 +273,15 @@ containers back so names follow replicas without a deploy.
 | | `records_json` (4) | string | JSON `Records` for forge-dns (A, SRV, PTR, TTL): the node's cluster set. Empty outside a fabric and from older servers; the agent then writes no `names.json` |
 | | `zone` (5) | string | The zone forge-dns answers for, `<cluster>.<suffix>`. The node also derives the containers' `dns_search` from it |
 | | `upstream_forge_dns` (6) | repeated string | The IPs of the server host's forge-dns (`[dns] listen`); may be empty |
-| `Heartbeat` | `stack_states` (12) | `StackStates` | The node's compose containers. Sent only when they changed, at most every 10 seconds. Absent from older agents |
-| `Heartbeat` | `app_states` (13) | `AppStates` | The node's native service containers (label `forge.app`) as a JSON array of `{app, slot, release, state, exit_code, container_id}`. Sent only when they changed, at most every 10 seconds. Agents that send it report the fact `app_states: true`. Absent from older agents |
-| `StackStates` | `states_json` (1) | string | JSON object: stack label (`<environment>/<stack>`) → rows `{service, name, number, state, health, mesh_ip}` |
+| `Heartbeat` | `stack_states` (12) | `StackStates` | The node's compose containers. Sent when they changed, at most every 10 seconds, and every minute. Absent from older agents |
+| `Heartbeat` | `app_states` (13) | `AppStates` | The node's native service containers (label `forge.app`) as a JSON array of `{app, slot, release, state, exit_code, container_id, health}`. Sent when they changed, at most every 10 seconds, and every minute. Agents that send it report the fact `app_states: true`. Absent from older agents |
+| `Heartbeat` | `unit_states` (14) | `UnitStates` | The systemd units of services the agent checks, with their state. Sent on start, when one changed, and every minute. The server records each state, and sends the health policy of an adopted unit that is missing from the list. Absent from older agents, on nodes without systemd, and between two pushes |
+| `Heartbeat` | `container_exits` (15) | repeated `ContainerExit` | Containers that ended without being asked to: `name`, the labels `forge.app` and `forge.stack`, exit code, out of memory, restarted, time. At most 64. Absent from older agents |
+| `Heartbeat` | `session_commands` (16) | repeated `SessionCommand` | Commands run in terminals opened through Forge, oldest first: `run`, `seq`, `session`, `at_ms`, `command` (secrets masked), `directory`, `account`, `typed`, `truncated`, `skipped`. At most 200 a heartbeat. The server drops commands of a session that is not on this node, and stores a repeated `run` and `seq` once. Agents that record report the fact `command_log: true` |
+| `UnitStates` | `units` (1) | repeated `UnitState` | `{environment, service, unit, state}`; `state` is systemd's `ActiveState`, or `not_found` |
+| `StackStates` | `states_json` (1) | string | JSON object: stack label (`<environment>/<stack>`) → rows `{service, name, number, state, health, mesh_ip, exit_code, container_id}` |
+| `Heartbeat` | `package_states` (17) | `PackageStates` | Whether the services of the packages in `watched_packages` run: `installation` and `state` (`running`, `stopped` or `not-installed`). Sent when one changed, and every minute. Absent from older agents |
+| `HeartbeatResponse` | `watched_packages` (8) | `WatchedPackages` | The packages installed on the node: `installation`, `package` and `version`. The agent looks up their services in its own catalog. Absent when the server could not read them, when the agent keeps the list it has |
 
 The agent reads its containers through the helper on every heartbeat. That
 request is read-only and unsigned. The server merges the rows by container

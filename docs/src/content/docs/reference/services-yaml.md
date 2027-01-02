@@ -37,9 +37,9 @@ fields and are ignored.
 | `working_dir` | string | image default | `working_dir: /srv` | `working_dir` |
 | `environment` | mapping or `KEY=value` list | — | `environment: {MODE: prod}` | Plain variables. Every key needs a value. Secret variables already set on the service stay |
 | `env_file` | path or list | — | `env_file: app.env` | Read by the CLI relative to the file and merged into `environment` (`environment` wins). The API refuses it |
-| `ports` | list | — | `ports: ["8080:80", "53:53/udp"]` | `[ip:]host:container[/udp]`. Long form: `target`, `published`, `protocol`, `host_ip`, `mode: host`. A port without a host port and ranges are refused |
+| `ports` | list | — | `ports: ["8080:80", "53:53/udp"]` | `[ip:]host:container[/udp]`; `mesh` as `ip` is [each node's own cluster network address](/docs/guides/services/#publish-on-each-nodes-own-private-address); no `ip` in a Swarm cluster. Long form: `target`, `published`, `protocol`, `host_ip`, `mode: host`. A port without a host port and ranges are refused |
 | `volumes` | list | — | `volumes: ["data:/var/lib/data", "/srv/conf:/etc/conf:ro"]` | `source:/target[:ro]`. Long form: `type: bind\|volume\|tmpfs`, `source`, `target`, `read_only`, `tmpfs.size`. Anonymous and relative sources are refused |
-| `healthcheck` | mapping | none | `healthcheck: {test: curl -f localhost, interval: 10s}` | `test` (string, `CMD`, `CMD-SHELL` or `NONE`), `interval` (`30s`), `timeout` (`5s`), `retries` (`3`), `start_period` (`0s`), `disable` |
+| `healthcheck` | mapping | none | `healthcheck: {test: curl -f localhost, interval: 10s}` | `test` (string, `CMD`, `CMD-SHELL` or `NONE`), `interval` (`30s`), `timeout` (`5s`), `retries` (`3`), `start_period` (`0s`), `start_interval` (`2s`, time between checks until the first one passes), `disable` |
 | `user` | string | image default | `user: "1000:1000"` | `user` |
 | `hostname` | string | container id | `hostname: web` | `hostname` |
 | `labels` | mapping or `k=v` list | — | `labels: {team: core}` | `labels` (`forge.*` is reserved) |
@@ -131,7 +131,7 @@ the service already runs on come before others.
 | --- | --- | --- | --- | --- |
 | `runtime` | `container` or `systemd` | `container` | `runtime: systemd` | A native service: needs `command`, no `image` |
 | `listen_port` | integer | — | `listen_port: 9000` | Native service port for the default health check |
-| `on_node_failure` | `move` or `alert` | by movability | `on_node_failure: alert` | What the reconciler does when the node is lost |
+| `on_node_failure` | `move` or `alert` | by movability | `on_node_failure: alert` | What the reconciler does when the node is lost. `move` picks an empty node or one of the same kind: nodes of protected environments and other nodes do not take over each other's services |
 | `mesh` | boolean | `true` | `mesh: false` | Join the cluster container network |
 | `console` | mapping | — | `console: { port: 9001, path: /, scheme: http }` | The service's web console, for **Open console** on the service page. See below |
 | `strategy`, `health`, `ingress`, `nodes`, `artifact` | — | — | — | Refused: use [`forge.deploy.yaml`](/docs/reference/deployment-yaml/) or the console |

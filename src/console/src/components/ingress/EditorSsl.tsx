@@ -22,9 +22,12 @@ import {
   tabTrigger,
   time,
 } from "../ui";
+import { CertProblems } from "./CertProblems";
 import { PemField } from "./Certificates";
-import type { EndpointForm } from "./endpointForm";
+import { type EndpointForm, hstsSwitch, useClusterHsts } from "./endpointForm";
 import { Check, SectionHead } from "./EndpointParts";
+import { CERT_SOON_DAYS, certState } from "../../lib/certificates";
+import { shortId } from "../../lib/shortId";
 
 type Tab = "acme" | "upload" | "store";
 
@@ -42,6 +45,7 @@ export function SslSection({
 }) {
   const toast = useToast();
   const s = f.spec;
+  const hsts = hstsSwitch(s, useClusterHsts(f.placement));
   const certs = useCertificates();
   const nodes = useServers().data ?? [];
   const renew = useRenewSite();
@@ -49,7 +53,7 @@ export function SslSection({
   const [tab, setTab] = useState<Tab>(s.tls === "uploaded" ? "store" : "acme");
   const [pem, setPem] = useState({ name: "", chain_pem: "", key_pem: "" });
   const host = (id: string) =>
-    nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+    nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const wildcard = s.domains.some((d) => d.includes("*"));
   const current = certs.data?.find((c) => c.id === s.cert_id);
 
@@ -98,7 +102,7 @@ export function SslSection({
                   {current.days_left < 0 ? (
                     <Badge tone="bad">expired</Badge>
                   ) : (
-                    <Badge tone={current.days_left <= 14 ? "warn" : "ok"}>
+                    <Badge tone={current.days_left <= CERT_SOON_DAYS ? "warn" : "ok"}>
                       {current.days_left} days left
                     </Badge>
                   )}
@@ -122,30 +126,26 @@ export function SslSection({
             )}
             {site.config.edges.map((e) => {
               const c = site.edge_status[e]?.cert;
+              const st = certState(c, site.config.spec.domains);
               return (
                 <div key={e} className="flex min-w-0 items-center gap-2">
-                  <span className="w-32 truncate" title={host(e)}>
+                  <span className="w-32 shrink-0 truncate" title={host(e)}>
                     {host(e)}
                   </span>
-                  {c?.renew_error ? (
-                    <span title={c.renew_error}>
-                      <Badge tone="bad">renewal failing</Badge>
-                    </span>
-                  ) : typeof c?.days_left === "number" ? (
-                    <Badge tone={c.days_left <= 5 ? "warn" : "ok"}>
-                      {c.days_left} days left
+                  <span className="shrink-0" title={st.why}>
+                    <Badge tone={st.tone === "idle" ? "muted" : st.tone}>
+                      {st.kind === "unchecked" ? "not issued yet" : st.label}
                     </Badge>
-                  ) : (
-                    <Badge>not issued yet</Badge>
-                  )}
+                  </span>
                   {c?.expiry && (
-                    <span className="truncate text-faint">
+                    <span className="truncate text-faint" title={c.expiry}>
                       expires {c.expiry}
                     </span>
                   )}
                 </div>
               );
             })}
+            <CertProblems site={site} host={host} />
           </div>
         )}
         {s.tls !== "off" && (
@@ -158,9 +158,10 @@ export function SslSection({
               Force HTTPS
             </Check>
             <Check
-              checked={s.hsts ?? true}
-              onChange={(hsts) => setSpec({ hsts })}
-              hint="Browsers remember to use HTTPS only (Strict-Transport-Security)."
+              checked={hsts.on}
+              disabled={hsts.disabled}
+              onChange={(v) => setSpec({ hsts: v })}
+              hint={hsts.hint ?? "Browsers remember to use HTTPS only (Strict-Transport-Security)."}
             >
               HSTS
             </Check>
@@ -214,7 +215,7 @@ export function SslSection({
             )}
             <Field
               label="Contact email"
-              hint="Let's Encrypt sends expiry warnings here."
+              hint="For notices about your Let's Encrypt account. For expiry, create an alert under Certificates."
             >
               <Input
                 type="email"

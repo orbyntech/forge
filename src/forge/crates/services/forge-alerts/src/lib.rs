@@ -16,12 +16,17 @@
 pub mod alarms;
 pub mod alerting;
 pub mod catalog;
+pub mod certificates;
+pub mod coverage;
+pub mod end_reason;
 pub mod notify;
 pub mod notify_mail;
 pub mod notifying;
+mod rollouts;
 pub mod rules;
 pub mod silence;
 pub mod stats;
+pub mod terminal;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -72,6 +77,17 @@ pub fn parse_spec(spec: &serde_json::Value) -> Result<RuleSpec, String> {
     Ok(s)
 }
 
+/// Checks the condition of a rule about `subject` and puts it in words.
+pub fn describe_spec(subject: &str, spec: &serde_json::Value) -> DomainResult<String> {
+    if terminal::is_terminal(subject) {
+        let rule = terminal::TerminalRule::parse(subject, spec)?;
+
+        return Ok(terminal::asked_for(subject).map_or_else(|| rule.describe(), str::to_owned));
+    }
+
+    parse_spec(spec).map(|s| s.describe()).map_err(DomainError::Invalid)
+}
+
 /// Whether a resource is in a rule's scope.
 #[must_use]
 pub fn in_scope(scope: &RuleScope, resource: &EntityRef) -> bool {
@@ -120,6 +136,8 @@ impl Evaluator {
             .list_rules(None)
             .await?
             .into_iter()
+            // Terminal rules act on events, on their own (D-325).
+            .filter(|r| !terminal::is_terminal(&r.subject))
             .filter_map(|r| match parse_spec(&r.spec) {
                 Ok(s) => Some((r, s)),
                 Err(e) => {
@@ -131,7 +149,7 @@ impl Evaluator {
             .collect();
         let mut trackers: HashMap<String, (i64, Tracker)> = HashMap::new();
 
-        for (fp, rev, v) in self.state.trackers().await? {
+        for (fp, rev, v) in self.state.trackers().await?.into_iter().filter(|(fp, ..)| !terminal::owns(fp)) {
             if let Ok(t) = serde_json::from_value::<Tracker>(v) {
                 trackers.insert(fp, (rev, t));
             }
@@ -178,7 +196,7 @@ impl Evaluator {
                     Some(_) => {
                         // The rule changed: never mix the old condition's
                         // history with the new one.
-                        report.ended += self.end_active(&fp, now, "the rule changed").await?;
+                        report.ended += self.end_active(&fp, now, end_reason::RULE_CHANGED).await?;
                         Tracker::new()
                     }
                     None => Tracker::new(),
@@ -206,12 +224,12 @@ impl Evaluator {
 
             let rule = rule_of(&fp).and_then(|id| by_id.get(&id));
             let reason = match rule {
-                None => Some("the rule was deleted"),
-                Some((r, _)) if !r.enabled => Some("the rule was disabled"),
-                Some((r, _)) if r.revision != rev => Some("the rule changed"),
+                None => Some(end_reason::RULE_DELETED),
+                Some((r, _)) if !r.enabled => Some(end_reason::RULE_DISABLED),
+                Some((r, _)) if r.revision != rev => Some(end_reason::RULE_CHANGED),
                 Some(_) => match resource_of(&fp) {
                     Some(res) if matches!(self.resolver.resolve(&res).await, Err(DomainError::NotFound(_))) => {
-                        Some("the resource was deleted")
+                        Some(end_reason::RESOURCE_DELETED)
                     }
                     _ => None,
                 },

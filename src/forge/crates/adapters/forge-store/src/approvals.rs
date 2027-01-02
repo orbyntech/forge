@@ -89,10 +89,10 @@ impl ApprovalRepository for Store {
         let locked = sqlx::query(
             "UPDATE agent_connections SET last_used_at = last_used_at WHERE id = $1 AND revoked_at IS NULL",
         )
-            .bind(conn)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
+        .bind(conn)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
         if locked.rows_affected() != 1 {
             return Ok(Queued::Full);
@@ -167,9 +167,7 @@ impl ApprovalRepository for Store {
         }
 
         n += 1;
-        sql.push_str(&format!(
-            " ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ${n}"
-        ));
+        sql.push_str(&format!(" ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ${n}"));
 
         let mut q = sqlx::query(&sql);
 

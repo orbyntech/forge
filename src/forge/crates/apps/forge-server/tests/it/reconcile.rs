@@ -87,6 +87,12 @@ async fn an_exited_container_is_started_again() {
 
     let (_, audit) = admin.get("/api/v1/audit?action=service.reconcile.restart").await;
     assert!(audit.to_string().contains("system:reconciler"), "{audit}");
+
+    // The job has the rights of the person who deployed; Forge started it.
+    let (_, submitted) = admin.get("/api/v1/audit?action=job.submit").await;
+    let automatic: Vec<bool> =
+        submitted.as_array().unwrap().iter().map(|e| e["details"]["automatic"] == true).collect();
+    assert!(automatic.contains(&true) && automatic.contains(&false), "{submitted}");
 }
 
 #[tokio::test]
@@ -171,4 +177,206 @@ async fn a_drained_node_is_audited_and_takes_no_new_placements() {
     assert_eq!((s, r["drained"].clone()), (StatusCode::OK, json!(false)), "{r}");
     let (s, r) = admin.put(&format!("/api/v1/services/{app}/instances"), placements).await;
     assert_eq!(s, StatusCode::OK, "{r}");
+}
+
+/// Reads every refusal of the reconciler and every action job of `app`.
+async fn refusals_and_jobs(h: &Harness, admin: &Client, app: &str) -> (String, i64) {
+    let (_, audit) = admin.get("/api/v1/audit?action=service.reconcile.refused").await;
+    let jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE payload LIKE $1")
+        .bind(format!("%{app}%"))
+        .fetch_one(h.app.state.store.pool())
+        .await
+        .unwrap();
+
+    (audit.to_string(), jobs)
+}
+
+/// D-302: the reconciler redeploys a missing container with privileged
+/// settings as the person who approved them, but not an edit nobody approved.
+#[tokio::test]
+async fn an_unapproved_edit_is_not_deployed_by_the_reconciler() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let server = node(&h, "lab-b").await;
+    let app = container(&admin, "web", server).await;
+    let id: ServiceId = app.parse().unwrap();
+    let store = &h.app.state.store;
+    let _fake = fake_node(&h, server, true);
+    store.put_facts(server, &json!({ "app_states": true }), h.app.state.clock.now()).await.unwrap();
+
+    let mut svc = store.get_service(id).await.unwrap().unwrap();
+    svc.spec["volumes"] = json!(["/opt/vendor:/o"]);
+    store.put_service(&svc).await.unwrap();
+    deploy(&admin, &app).await;
+    let approved = svc.clone();
+    svc.spec["volumes"] = json!(["/opt/vendor:/o", "/var/spool/cron:/c"]);
+    store.put_service(&svc).await.unwrap();
+
+    let label = format!("{}/web", svc.spec["environment"].as_str().unwrap());
+    let rows = json!([{ "app": label, "state": "missing" }]).to_string();
+    h.app.state.reconciler.observe_node(server, &rows, true).await;
+    let mut i = instances(&h, &app).await.remove(0);
+    i.state = Some("missing".into());
+    store.put_instance(&i).await.unwrap();
+    let (_, before) = refusals_and_jobs(&h, &admin, &app).await;
+
+    for _ in 0..3 {
+        h.app.state.reconciler.tick().await.unwrap();
+    }
+
+    let (audit, after) = refusals_and_jobs(&h, &admin, &app).await;
+    assert_eq!(before, after, "nothing was deployed");
+    assert_eq!(audit.matches("nobody approved").count(), 1, "{audit}");
+
+    // The definition that was approved is deployed again.
+    store.put_service(&approved).await.unwrap();
+    let last = i.last_job_id;
+
+    reconcile_until(&h, "a deploy job", || async {
+        let i = instances(&h, &app).await.remove(0);
+
+        match i.last_job_id.filter(|j| Some(*j) != last) {
+            Some(j) => store.get_job(j).await.unwrap().payload["privileged_mounts"] == json!(["/opt/vendor:/o"]),
+            None => false,
+        }
+    })
+    .await;
+}
+
+/// D-302: a service with privileged settings leaves a lost node only as it
+/// was approved, and takes the approval along with its first date.
+#[tokio::test]
+async fn a_move_needs_the_approval_and_takes_it_along() {
+    let h = start_configured(|c| c.security.require_mfa = false).await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let old = node(&h, "lab-b").await;
+    let new = node(&h, "lab-c").await;
+    let app = container(&admin, "vpn", old).await;
+    let id: ServiceId = app.parse().unwrap();
+    let store = &h.app.state.store;
+    let _a = fake_node(&h, old, true);
+    let _b = fake_node(&h, new, true);
+
+    for n in [old, new] {
+        store.put_facts(n, &json!({ "container_options": true }), h.app.state.clock.now()).await.unwrap();
+    }
+
+    let mut svc = store.get_service(id).await.unwrap().unwrap();
+    svc.spec["cap_add"] = json!(["NET_ADMIN"]);
+    store.put_service(&svc).await.unwrap();
+    deploy(&admin, &app).await;
+    let approved = svc.clone();
+    svc.spec["cap_add"] = json!(["NET_ADMIN", "SYS_ADMIN"]);
+    store.put_service(&svc).await.unwrap();
+    lose(&h, old).await;
+    let (_, before) = refusals_and_jobs(&h, &admin, &app).await;
+
+    for _ in 0..3 {
+        h.app.state.reconciler.tick().await.unwrap();
+    }
+
+    let (audit, after) = refusals_and_jobs(&h, &admin, &app).await;
+    assert_eq!(before, after, "the edit did not reach another node");
+    assert_eq!(audit.matches("nobody approved").count(), 1, "{audit}");
+    assert_eq!(instances(&h, &app).await.len(), 1);
+
+    store.put_service(&approved).await.unwrap();
+    reconcile_until(&h, "a deployed instance on the other node", || async {
+        let deployed = forge_core::model::InstanceStatus::Deployed;
+        instances(&h, &app).await.iter().any(|i| i.server_id == new && i.status == deployed)
+    })
+    .await;
+
+    let (_, list) = admin.get(&format!("/api/v1/services/{app}/privileged-approvals")).await;
+    let on = |n: ServerId| list.as_array().unwrap().iter().find(|a| a["server_id"] == n.to_string()).unwrap().clone();
+    assert_eq!(on(new)["at"], on(old)["at"], "moving it is no new approval: {list}");
+    assert_eq!(on(new)["current"], true, "{list}");
+}
+
+/// D-353: production nodes do not take over what ran on a staging node.
+#[tokio::test]
+async fn a_service_does_not_move_to_a_node_of_a_protected_environment() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let old = node(&h, "lab-b").await;
+    let production = node(&h, "lab-c").await;
+    let app = container(&admin, "api", old).await;
+    let shop = container(&admin, "shop", production).await;
+    let store = &h.app.state.store;
+    let env = store.get_service(shop.parse().unwrap()).await.unwrap().unwrap().environment_id;
+    sqlx::query("UPDATE environments SET protected = 1 WHERE id = $1")
+        .bind(env.to_string())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let _a = fake_node(&h, old, true);
+    let _b = fake_node(&h, production, true);
+    deploy(&admin, &app).await;
+    lose(&h, old).await;
+
+    reconcile_until(&h, "a stranded instance", || async {
+        instances(&h, &app).await.iter().any(|i| i.status == forge_core::model::InstanceStatus::Stranded)
+    })
+    .await;
+    assert_eq!(instances(&h, &app).await.len(), 1, "it stays where it is");
+
+    // An empty node takes the next one.
+    let other = node(&h, "lab-e").await;
+    let _c = fake_node(&h, other, true);
+    let app = container(&admin, "web", other).await;
+    deploy(&admin, &app).await;
+    let empty = node(&h, "lab-d").await;
+    let _d = fake_node(&h, empty, true);
+    lose(&h, other).await;
+    reconcile_until(&h, "a deployed instance on the empty node", || async {
+        let deployed = forge_core::model::InstanceStatus::Deployed;
+        instances(&h, &app).await.iter().any(|i| i.server_id == empty && i.status == deployed)
+    })
+    .await;
+}
+
+/// D-353: Forge says that it lost an adopted container, and leaves it alone.
+#[tokio::test]
+async fn an_adopted_container_is_stranded_with_its_node_and_recovers() {
+    let h = start().await;
+    let admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let server = node(&h, "lab-b").await;
+    let _other = node(&h, "lab-c").await;
+    let app = container(&admin, "db", server).await;
+    let store = &h.app.state.store;
+
+    // Set when the service is created, never by an edit.
+    sqlx::query("UPDATE services SET adopted_from = 'old-db' WHERE id = $1")
+        .bind(&app)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let mut i = instances(&h, &app).await.remove(0);
+    i.status = forge_core::model::InstanceStatus::Deployed;
+    store.put_instance(&i).await.unwrap();
+    let status = || async { instances(&h, &app).await.remove(0).status };
+
+    lose(&h, server).await;
+    reconcile_until(&h, "a stranded instance", || async {
+        status().await == forge_core::model::InstanceStatus::Stranded
+    })
+    .await;
+
+    store.set_status(server, AgentStatus::Online).await.unwrap();
+    reconcile_until(&h, "a recovered instance", || async {
+        status().await == forge_core::model::InstanceStatus::Deployed
+    })
+    .await;
+
+    // Stopped by its owner: Forge does not start it.
+    let mut i = instances(&h, &app).await.remove(0);
+    i.state = Some("exited".into());
+    store.put_instance(&i).await.unwrap();
+
+    for _ in 0..3 {
+        h.app.state.reconciler.tick().await.unwrap();
+    }
+
+    let (_, jobs) = refusals_and_jobs(&h, &admin, &app).await;
+    assert_eq!((jobs, instances(&h, &app).await.len()), (0, 1), "no job, no second copy");
 }

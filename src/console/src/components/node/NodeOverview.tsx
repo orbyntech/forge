@@ -85,7 +85,7 @@ function ChartCard({ title, legend, children }: { title: string; legend?: { labe
   );
 }
 
-/** Overview tab. The right column (System, Replicas here) stays put; the left switches between live and history. */
+/** Overview tab. The right column (System, Replicas here) stays put and is no taller than the left one, which switches between live and history. */
 export function NodeOverview({ node, canEdit }: { node: Server; canEdit: boolean }) {
   const [mode, setMode] = useState<"live" | "history">("live");
   const [range, setRange] = useState(RANGES[1]?.ms ?? 900_000);
@@ -97,7 +97,7 @@ export function NodeOverview({ node, canEdit }: { node: Server; canEdit: boolean
 
   return (
     <div className="col">
-      <div className="split">
+      <div className="split even">
         <div className="col">
           <KpiRow latest={latest} samples={samples} points={day.data?.points ?? []} />
           <div className="row wrap" style={{ gap: 10 }}>

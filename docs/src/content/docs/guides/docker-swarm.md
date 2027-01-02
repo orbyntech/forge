@@ -311,6 +311,7 @@ forge swarm drain swarm-eu lab-b
 | Stack deploy: `... create it in Forge ... and declare it external: true` | The compose file uses `file:` secrets | Create the secret in Forge and declare it `external: true` |
 | A stack service cannot reach another stack's service | The target publishes no port, so it is not on `forge-shared` | Publish a port or set `x-forge: { shared: true }`, and use `<namespace>_<service>` |
 | Overlay traffic fails between sites | Nodes advertise LAN addresses | Put the nodes in a network fabric and re-join them with the mesh address |
+| `Docker Swarm cannot publish on one address` | A service lists a port with a host address, such as `127.0.0.1:8080:80` | Remove the address. The port then opens on every address of the nodes, so close it in the firewall if it must stay private |
 | `docker stack deploy failed` | The Docker CLI on the manager is missing or old | Install Docker Engine from the App Store on the manager |
 
 ## Next steps

@@ -10,6 +10,7 @@ import { ServicePorts } from "../tunnels/ServicePorts";
 import { ago } from "../ui";
 import { Card, PageHead, StatusBadge } from "../ui/forge";
 import { KindBadge } from "../workloads/bits";
+import { shortId } from "../../lib/shortId";
 
 /** "container-name" link to the container page on `nodeId`. */
 function ContainerLink({ nodeId, name }: { nodeId: string; name: string }) {
@@ -25,9 +26,10 @@ const deployWord = (s: string | undefined) => (s === "deployed" ? "succeeded" : 
 
 /** A service registered from a compose stack: read-only; changes go through its stack. */
 export function StackServiceDetail({ a, env }: { a: Service; env?: Environment }) {
+  const envName = env?.name ?? a.environment_name;
   const instances = Array.isArray(a.instances) ? a.instances : [];
   const nodes = useServers().data ?? [];
-  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const ports = Array.isArray(a.spec?.ports) ? a.spec.ports.map((p) => (typeof p === "string" ? p : JSON.stringify(p))) : [];
   // Container names come from the stack's last `compose ps` on each node.
   const stack = useStack(a.spec?.stack_id).data;
@@ -43,7 +45,7 @@ export function StackServiceDetail({ a, env }: { a: Service; env?: Environment }
           <span className="row wrap" style={{ gap: 6 }}>
             <KindBadge runtime={a.runtime} />
             {a.spec?.image && <span className="mono sm">{a.spec.image}</span>}
-            <span className="faint sm">updated {ago(a.updated_at)}{env ? ` · ${env.name}` : ""}</span>
+            <span className="faint sm">updated {ago(a.updated_at)}{envName ? ` · ${envName}` : ""}</span>
           </span>
         }
         actions={
@@ -115,7 +117,7 @@ export function StackServiceDetail({ a, env }: { a: Service; env?: Environment }
         </Card>
       </div>
       <div className="mt">
-        <ServicePorts kind="stack" service={a.spec?.stack} only={a.spec?.service} />
+        <ServicePorts kind="stack" service={a.spec?.stack_id} only={a.spec?.service} />
       </div>
     </>
   );

@@ -46,72 +46,30 @@ impl NginxSettings {
         crate::sites::check_custom_block(&self.custom).map_err(|e| e.to_string())
     }
 
-    /// `http {}` directives [`NginxSettings::render`] sets. Distributions set
-    /// some of them in `nginx.conf` already (Debian: `gzip on`,
-    /// `keepalive_timeout`), and nginx refuses duplicates.
+    /// The [`REPLACEABLE`] directives the custom block sets. Distributions
+    /// set some of them in `nginx.conf` already (Debian: `gzip on`), and nginx
+    /// refuses duplicates.
     #[must_use]
-    pub fn directives(&self) -> Vec<&'static str> {
-        let rendered = self.render();
-        [
-            "keepalive_timeout",
-            "proxy_read_timeout",
-            "client_max_body_size",
-            "server_tokens",
-            "gzip",
-            "gzip_proxied",
-            "gzip_types",
-            "access_log",
-            "real_ip_header",
-            "real_ip_recursive",
-        ]
-        .into_iter()
-        .filter(|d| rendered.lines().any(|l| l.split_whitespace().next() == Some(d)))
-        .collect()
+    pub fn directives(&self) -> Vec<String> {
+        crate::sites::custom_directives(&self.custom)
+            .into_iter()
+            .filter(|d| REPLACEABLE.contains(&d.as_str()))
+            .collect()
     }
 
-    /// `http {}`-level config shared by every site on the edge.
+    /// The `http {}`-level file of the edge. It also reaches the sites of
+    /// others on the node, so it holds only what has no other place: the
+    /// zone of the rate limit and the custom block. The rest goes into
+    /// Forge's own `server` blocks ([`with_profile`], D-355).
     #[must_use]
     pub fn render(&self) -> String {
         let mut o = String::from("# Managed by Orbyn Forge — cluster ingress profile. Edit it in the console.\n");
-        o.push_str(&format!("keepalive_timeout {}s;\n", self.keepalive_timeout_s));
-        o.push_str(&format!("proxy_read_timeout {}s;\n", self.proxy_read_timeout_s));
-        o.push_str(&format!("client_max_body_size {}m;\n", self.client_max_body_mb));
-        o.push_str(&format!("server_tokens {};\n", if self.server_tokens { "on" } else { "off" }));
-
-        if self.gzip {
-            o.push_str("gzip on;\ngzip_proxied any;\ngzip_types text/css application/javascript application/json image/svg+xml text/plain;\n");
-        }
-
-        if self.hsts {
-            o.push_str("map $scheme $forge_hsts {\n    https \"max-age=31536000\";\n    default \"\";\n}\nadd_header Strict-Transport-Security $forge_hsts always;\n");
-        }
-
-        for c in &self.real_ip_from {
-            o.push_str(&format!("set_real_ip_from {c};\n"));
-        }
-
-        if !self.real_ip_from.is_empty() {
-            o.push_str("real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n");
-        }
 
         if self.rate_limit > 0 {
-            o.push_str(&format!("limit_req_zone $binary_remote_addr zone=forge_global:10m rate={}r/s;\nlimit_req zone=forge_global burst={} nodelay;\n", self.rate_limit, self.rate_limit * 2));
-        }
-
-        // Per-route throughput for the console (Ingress → Routing). Kept even
-        // when the main access log is off; logrotate covers /var/log/nginx.
-        o.push_str(TRAFFIC_LOG_CONF);
-
-        match self.access_log.as_str() {
-            // `access_log off` would cancel the traffic log too: point the
-            // main log at /dev/null instead.
-            "off" => o.push_str("access_log /dev/null;\n"),
-            "json" => o.push_str(
-                "log_format forge_json escape=json '{\"time\":\"$time_iso8601\",\"host\":\"$host\",\"remote\":\"$remote_addr\",\
-                 \"request\":\"$request\",\"status\":$status,\"bytes\":$body_bytes_sent,\"upstream\":\"$upstream_addr\",\
-                 \"rt\":$request_time}';\naccess_log /var/log/nginx/access.log forge_json;\n",
-            ),
-            _ => {}
+            o.push_str(&format!(
+                "limit_req_zone $binary_remote_addr zone=forge_global:10m rate={}r/s;\n",
+                self.rate_limit
+            ));
         }
 
         if !self.custom.trim().is_empty() {

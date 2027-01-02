@@ -488,6 +488,7 @@ impl AdoptService {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::Deployed,
             state: Some(runtime.instance_state(status)),
+            observed_at: Some(now),
             last_job_id: None,
             last_error: None,
             updated_at: now,

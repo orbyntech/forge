@@ -11,6 +11,7 @@
 mod custom;
 mod custom_allow;
 mod features;
+mod hints;
 mod paths;
 mod render;
 mod spec;
@@ -18,13 +19,21 @@ mod upstream;
 mod validate;
 
 #[cfg(test)]
+mod balance_tests;
+#[cfg(test)]
+mod options_tests;
+#[cfg(test)]
 mod tests;
 
 pub use custom::*;
 pub use custom_allow::*;
 pub use features::{
-    AccessSpec, BasicAuth, BasicAuthUser, CACHE_DIR, CacheSpec, GzipSpec, HTPASSWD_DIR, Hotlink, LOG_DIR, MatchKind,
-    ProxyOptions, RedirectRule, RedirectTo, RouteRule, RuleKind, StaticRoot, valid_crypt_hash, valid_dir, valid_url,
+    ALLOW_PRIVATE, AccessSpec, BasicAuth, BasicAuthUser, CACHE_DIR, CacheSpec, FrameOptions, GzipSpec, HTPASSWD_DIR,
+    Hotlink, LOG_DIR, MatchKind, PAGES_DIR, PRIVATE_RANGES, PathAccess, ProxyOptions, RedirectRule, RedirectTo,
+    ReferrerPolicy, RouteRule, RuleKind, SecurityHeaders, StaticRoot, UnavailablePage, valid_crypt_hash, valid_dir,
+    valid_url,
 };
+pub use hints::*;
 pub use spec::*;
+pub use upstream::covers;
 pub(crate) use upstream::*;

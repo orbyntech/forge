@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.4"
+version = "0.1.14"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -14,6 +14,7 @@ repository = "https://github.com/orbyntech/forge"
 # internal
 forge-core = { path = "crates/domain/forge-core" }
 forge-authz = { path = "crates/services/forge-authz" }
+forge-registry = { path = "crates/adapters/forge-registry" }
 forge-ssh = { path = "crates/adapters/forge-ssh" }
 forge-store = { path = "crates/adapters/forge-store" }
 forge-analytics = { path = "crates/adapters/forge-analytics" }
@@ -23,6 +24,9 @@ forge-audit = { path = "crates/services/forge-audit" }
 forge-rules = { path = "crates/services/forge-rules" }
 forge-telemetry = { path = "crates/services/forge-telemetry" }
 forge-nodes = { path = "crates/services/forge-nodes" }
+forge-activity = { path = "crates/services/forge-activity" }
+forge-datastore = { path = "crates/services/forge-datastore" }
+forge-command-log = { path = "crates/services/forge-command-log" }
 forge-alerts = { path = "crates/services/forge-alerts" }
 forge-files = { path = "crates/services/forge-files" }
 forge-health = { path = "crates/services/forge-health" }
@@ -36,6 +40,7 @@ forge-analytics-worker = { path = "crates/apps/forge-analytics-worker" }
 forge-secrets = { path = "crates/services/forge-secrets" }
 forge-identity = { path = "crates/services/forge-identity" }
 forge-remote = { path = "crates/services/forge-remote" }
+forge-remote-policy = { path = "crates/services/forge-remote-policy" }
 forge-ingress = { path = "crates/services/forge-ingress" }
 forge-stacks = { path = "crates/services/forge-stacks" }
 forge-agents = { path = "crates/services/forge-agents" }
@@ -84,6 +89,7 @@ schemars = { version = "1.2", default-features = false, features = ["derive", "s
 # Compose files (issue #7, D-058): YAML 1.2 with merge keys and an alias/depth budget; server only.
 serde-saphyr = { version = "=2.1.1", default-features = false, features = ["deserialize"] }
 toml = "1"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 prost = "0.13"
 uuid = { version = "1.10", features = ["v4", "v7", "serde"] }
 hex = "0.4"
@@ -101,7 +107,7 @@ openidconnect = { version = "4", default-features = false, features = ["reqwest"
 wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "wat", "std", "anyhow"] }
 
 # platform
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Services", "Win32_Foundation"] }
 # Directory-relative, no-follow file access for the agent file explorer.
 # SFTP subsystem for the Forge-managed file gateway (Apache-2.0; D-051).
@@ -113,7 +119,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 zstd = { version = "0.14", default-features = false }
 # File search patterns in the agent (already in the tree through other crates).
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process", "thread"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process", "thread"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk", "network", "user"] }
 
 # errors / logs / cli
@@ -124,7 +130,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"]
 clap = { version = "4.5", features = ["derive", "env"] }
 tempfile = "3"
 # The DuckDB analytics store (D-143): MIT, bundled C++ build, worker only.
-duckdb = { version = "1.20001", default-features = false, features = ["bundled", "json"] }
+duckdb = { version = "1.20001", default-features = false, features = ["bundled", "json", "parquet"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -179,4 +185,23 @@ debug = false
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# Every test server validates its access policies when it starts. Without
+# optimisation Cedar needs seconds for that, in each of hundreds of tests.
+[profile.dev.package.cedar-policy]
+opt-level = 3
+
+[profile.dev.package.cedar-policy-core]
+opt-level = 3
+
+# The proof of work of each password sign-in; tests solve it hundreds of times.
+[profile.dev.package.forge-secrets]
+opt-level = 3
+
+[profile.dev.package.ring]
+opt-level = 3
+
+# SQLite's bundled C code. Every test server runs all migrations.
+[profile.dev.package.libsqlite3-sys]
 opt-level = 3

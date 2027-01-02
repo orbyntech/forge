@@ -11,6 +11,7 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerPoint, ContainerSeries, EngineStats, NodeMinute, NodePoint,
     NodeProcessMinute, ProcessUsage, Resolution, Retention, TopBy,
 };
+use forge_core::log_filter::{CountedValue, MAX_COUNTED_CHARS, ValueCounts, ValueSource, value_of};
 use forge_core::logs::{LogBucket, LogEvent, LogPage, LogQuery};
 use forge_core::{DomainResult, ServerId, Timestamp};
 
@@ -114,22 +115,10 @@ pub mod test_gate {
     }
 }
 
-/// A property equals a filter value: strings as they are, other values as JSON text.
-fn prop_eq(p: &serde_json::Value, v: &str) -> bool {
-    match p {
-        serde_json::Value::String(s) => s == v,
-        other => serde_json::to_string(other).is_ok_and(|t| t == v),
-    }
-}
-
 fn matches(e: &LogEvent, q: &LogQuery) -> bool {
     let scoped = e.service_id.is_some_and(|s| q.services.contains(&s))
         || q.instances.iter().any(|(s, n)| e.service_id == Some(*s) && e.server_id == Some(*n))
         || (e.service_id.is_none() && e.server_id.is_some_and(|n| q.open_nodes.contains(&n)));
-    let text = |needle: &str| {
-        let n = needle.to_lowercase();
-        e.message.to_lowercase().contains(&n) || e.exception.as_deref().is_some_and(|x| x.to_lowercase().contains(&n))
-    };
 
     scoped
         && (q.nodes.is_empty() || e.server_id.is_some_and(|n| q.nodes.contains(&n)))
@@ -139,8 +128,7 @@ fn matches(e: &LogEvent, q: &LogQuery) -> bool {
         && q.stack.as_deref().is_none_or(|s| e.stack.as_deref() == Some(s))
         && q.source.is_none_or(|s| e.source == s)
         && (q.levels.is_empty() || q.levels.contains(&e.level))
-        && q.filter.text.as_deref().is_none_or(text)
-        && q.filter.properties.iter().all(|(k, v)| e.properties.get(k).is_some_and(|p| prop_eq(p, v)))
+        && q.filter.as_ref().is_none_or(|x| x.matches(e))
         && q.from.is_none_or(|f| e.ts >= f)
         && q.to.is_none_or(|t| e.ts < t)
 }
@@ -358,12 +346,37 @@ impl AnalyticsStore for MemoryStore {
 
         Ok(counts.into_iter().map(|((t, level), count)| LogBucket { t, level, count }).collect())
     }
+
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        let mut out = ValueCounts::default();
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        self.with(|t| {
+            for e in t.logs.iter().filter(|e| matches(e, q)) {
+                match value_of(e, sources) {
+                    Some(v) => *counts.entry(v.into_owned()).or_default() += 1,
+                    None => out.missing += 1,
+                }
+            }
+        });
+
+        (out.events, out.distinct) = (counts.values().sum(), counts.len() as u64);
+        out.values = counts
+            .into_iter()
+            .map(|(v, count)| CountedValue { value: v.chars().take(MAX_COUNTED_CHARS + 1).collect(), count })
+            .collect();
+
+        // Stable: equal counts stay in the order of the text.
+        out.values.sort_by_key(|v| std::cmp::Reverse(v.count));
+        out.values.truncate(limit as usize);
+
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use forge_core::ServiceId;
-    use forge_core::logs::{IngestContext, LogFilter, SearchLimits, parse_batch};
+    use forge_core::logs::{IngestContext, SearchLimits, parse_batch};
 
     use super::*;
 
@@ -384,7 +397,7 @@ mod tests {
             stack: None,
             source: None,
             levels: vec![],
-            filter: LogFilter::default(),
+            filter: None,
             from: None,
             to: None,
             page: LogPage::Older(None),
@@ -398,7 +411,8 @@ mod tests {
         assert_eq!(s.query_logs(&q).await.unwrap()[0].message, "one");
         q.page = LogPage::Older(None);
         q.limit = 10;
-        q.filter = LogFilter::parse("BOOM");
+        q.filter =
+            forge_core::log_filter::parse("BOOM", forge_core::log_filter::ReaderClock::utc(Timestamp(0))).unwrap();
         assert_eq!(s.query_logs(&q).await.unwrap().len(), 1, "text, case-insensitive");
         let h = s.log_histogram(&q, 1_000).await.unwrap();
         assert_eq!(h.iter().map(|b| b.count).sum::<u64>(), 1);

@@ -355,10 +355,13 @@ forge -o json docker inspect <node-name> web-test --reveal-env
 The answer `{job_id, status, result}` as a key/value list; `-o json` prints
 it in the `result` envelope. `result` is the container's inspect data, with
 `env` added when you pass `--reveal-env`. When the node cannot read the
-container (no such container, Docker stopped), `status` is `failed` and
-`error` says why; the exit code is still `0`. When the node does not answer
-within 25 seconds, `status` is `running`: follow `job_id` with
-[`forge jobs get`](/docs/reference/cli/jobs/).
+container (no such container, Docker stopped, node not connected, no answer
+within 25 seconds), `status` is `failed` and `error` says why; the exit code
+is still `0`. `job_id` is `null`, because reading a container creates no job.
+
+With `--reveal-env` the command runs as an `agent.command` job and `job_id`
+names it. When the node does not answer within 25 seconds, `status` is
+`running`: follow the job with [`forge jobs get`](/docs/reference/cli/jobs/).
 
 Exit codes: `0` answered (check `status`); `2` an invalid container id; `3`
 not signed in; `4` no `server.manage`, or no `container.inspect_env` with
@@ -477,11 +480,24 @@ forge docker events [OPTIONS] <NODE>
 | --- | --- | --- | --- | --- | --- |
 | `<node>` | string | - | yes | Node id, host name or name | - |
 | `--since-secs` | integer | `300` | no | How far back (seconds, at most one day) | - |
+| `--event` | list | - | no | Only these actions. Repeat the flag or separate them with commas. `health_status` matches every health result | `--event start,die,health_status` |
+| `--container` | string | - | no | Only this container: its full name, the name of its service, or at least the first 4 characters of its id. A service name matches every copy of the service on the node. When nothing matches, the command says so on stderr | `--container shop` |
 
 ```sh
 # Docker events from the last ten minutes
 forge docker events <node-name> --since-secs 600
+
+# When a container started, died or changed health in the last hour
+forge docker events <node-name> --since-secs 3600 \
+  --event start,die,health_status --container <container-name>
 ```
+
+Prints up to 1000 events, newest first. The table shows the time as a date;
+`-o json` keeps Docker's Unix seconds. `SIGNAL` is the signal of a `kill` and
+`EXIT` the exit code of a `die`; older agents do not report them. Commands run in a container
+(`exec_create`, `exec_start`, `exec_die`) are left out: command health checks
+make three of them each time. See
+[how far back events go](/docs/guides/docker-resources/#8-read-events-and-disk-use).
 
 ### forge docker image inspect
 

@@ -12,6 +12,7 @@ use crate::agent_hub::CommandQueue;
 use crate::api::NodeJobRunner;
 use crate::state::AppState;
 use forge_telemetry::analytics_control::AnalyticsControl;
+use forge_telemetry::analytics_queries::AnalyticsQueries;
 use forge_telemetry::container_telemetry::ContainerTelemetry;
 use forge_telemetry::log_signals::LogSignalService;
 use forge_telemetry::logs::Logs;
@@ -36,18 +37,24 @@ pub struct TelemetryArea {
     pub analytics: Arc<dyn AnalyticsReader>,
     /// Service logs: ingest keys and the log console (D-128).
     pub logs: Arc<Logs>,
+    /// Hands new and revoked ingest keys to the nodes.
+    pub analytics_maps: Arc<forge_telemetry::analytics_worker::MapsPublisher>,
     /// Per-user saved log filters (signals).
     pub log_signals: Arc<LogSignalService>,
     /// Logs and metrics of every Docker container on the nodes.
     pub container_telemetry: Arc<ContainerTelemetry>,
     /// Analytics settings changed at runtime (D-136).
     pub analytics_control: Arc<AnalyticsControl>,
+    /// The analytics store for administrators: figures, SQL, saved queries (D-297).
+    pub analytics_queries: Arc<AnalyticsQueries>,
     /// The nodes the handlers read, and the peers of a connectivity check.
     pub nodes: Arc<TelemetryNodes>,
     /// Containers of many nodes at once (`GET /docker/containers`).
     pub fleet_containers: forge_nodes::fleet_containers::FleetContainers,
     /// CPU and memory averaged across nodes (`GET /metrics/history`).
     pub fleet_metrics: forge_telemetry::fleet::FleetMetrics,
+    /// Names of environments and projects, for log searches that use them.
+    pub environments: forge_nodes::environments::Environments,
 }
 
 impl TelemetryState {

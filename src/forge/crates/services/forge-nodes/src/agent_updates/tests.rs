@@ -69,3 +69,11 @@ fn automatic_rollouts_need_an_enabled_person_with_recent_mfa() {
     assert!(auto_refusal(Some(&off), &applied(&off, fresh), now).unwrap().contains("disabled"));
     assert!(auto_refusal(None, &applied(&ok, fresh), now).unwrap().contains("no longer exists"));
 }
+
+#[test]
+fn the_unsaved_setting_is_off_and_valid() {
+    let a = AutoUpdate::default();
+    assert!(!a.enabled);
+    assert_eq!((a.start.as_str(), a.end.as_str(), a.batch), ("02:00", "05:00", 1));
+    assert!(a.validate().is_ok(), "turning it on without other changes must be accepted");
+}

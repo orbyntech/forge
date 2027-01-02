@@ -11,13 +11,14 @@ import { NodeJobTabs } from "../JobLog";
 import { jobAction, useJobNames } from "../jobMeta";
 import { PrincipalName } from "../PrincipalName";
 import { Drawer, Skeleton, Status, ago, time } from "../ui";
-import { DeploymentDrawer } from "./ReleasesTab";
+import { DeploymentDrawer } from "./DeploymentDrawer";
+import { shortId } from "../../lib/shortId";
 
 /** Opens the live view of `row`; `onClose` drops it. */
 export function FeedDeploymentDrawer({ row, onClose }: { row: FeedDeployment; onClose: () => void }) {
   const servers = useServers();
   const nodes = Array.isArray(servers.data) ? servers.data : [];
-  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? (id ? id.slice(0, 8) : "—");
+  const hostOf = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? (id ? shortId(id) : "—");
   if (row.source === "release") return <DeploymentDrawer id={row.id} hostOf={hostOf} onClose={onClose} />;
   return <RunDrawer row={row} hostOf={hostOf} onClose={onClose} />;
 }

@@ -19,6 +19,7 @@ use crate::rate_limit::Windows;
 use crate::state::AppState;
 use forge_identity::captcha::Captchas;
 use forge_identity::challenge::LoginChallenges;
+use forge_identity::mfa_methods::MfaMethods;
 use forge_identity::mfa_policy::MfaPolicy;
 use forge_identity::password_recovery::PasswordRecovery;
 use forge_identity::throttle::LoginThrottle;
@@ -72,6 +73,8 @@ pub struct SignIn {
     /// Whether MFA-guarded actions need a verified second factor now: the
     /// one place every check reads it (D-285).
     pub mfa_policy: MfaPolicy,
+    /// Which second factors people may set up (D-306).
+    pub mfa_methods: MfaMethods,
 }
 
 /// The handles the sign-in area shares with the rest of the server.
@@ -93,6 +96,7 @@ pub struct SignInHandles {
     pub password_recovery: PasswordRecovery,
     pub remote_sessions: RemoteSessions,
     pub mfa_policy: MfaPolicy,
+    pub mfa_methods: MfaMethods,
 }
 
 impl SignInState {
@@ -121,6 +125,7 @@ impl SignInState {
             password_reset_requests: Windows::default(),
             remote_sessions: h.remote_sessions,
             mfa_policy: h.mfa_policy,
+            mfa_methods: h.mfa_methods,
         }))
     }
 }

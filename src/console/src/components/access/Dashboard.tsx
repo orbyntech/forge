@@ -24,7 +24,9 @@ import { ReviewDialog, type ChangeText } from "./ReviewDialog";
 import { RolePane } from "./RolePane";
 import { ancestorsOf, scopePath, useScopeIndex, type ScopeIndex } from "./scopes";
 import { WhoHasAccess } from "./WhoHasAccess";
+import { hoursText } from "./windows";
 import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton, time } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 export type AccessView = "users" | "groups" | "roles";
 
@@ -75,10 +77,10 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
   const userById = useMemo(() => new Map(userList.map((u) => [u.id, u])), [userList]);
   const userName = (id: string) => {
     const u = userById.get(id);
-    return u ? u.display_name || loginOf(u) : id.slice(0, 8);
+    return u ? u.display_name || loginOf(u) : shortId(id);
   };
-  const groupName = (id: string) => model.groupById.get(id)?.name ?? id.slice(0, 8);
-  const roleName = (id: string) => model.profileById.get(id)?.name ?? id.slice(0, 8);
+  const groupName = (id: string) => model.groupById.get(id)?.name ?? shortId(id);
+  const roleName = (id: string) => model.profileById.get(id)?.name ?? shortId(id);
 
   const describe = (c: AccessChange): ChangeText => {
     const who = (u?: string | null, g?: string | null) => (u ? userName(u) : g ? `group ${groupName(g)}` : "—");
@@ -91,13 +93,13 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
         const n = model.profileById.get(c.profile_id)?.actions.length ?? 0;
         return {
           title: `Grant ${roleName(c.profile_id)} to ${who(c.user_id, c.group_id)} at ${path(c.scope)}`,
-          detail: `${who(c.user_id, c.group_id)} may run its ${n} action${n === 1 ? "" : "s"} there and on everything below it${c.expires_in_minutes ? `, for ${Math.round(c.expires_in_minutes / 60)} h` : ""}.`,
+          detail: `${who(c.user_id, c.group_id)} may run its ${n} action${n === 1 ? "" : "s"} there and on everything below it${c.expires_in_minutes ? `, for ${Math.round(c.expires_in_minutes / 60)} h` : ""}${c.window ? `, only in the window ${c.window.name}: ${hoursText(c.window)}` : ""}.${c.window?.skip_approval ? " Rules that ask for an approval do not hold in it." : ""}`,
         };
       }
       case "unassign":
         return {
           title: `Remove ${roleName(c.assignment.profile_id)} from ${who(c.assignment.user_id, c.assignment.group_id)} at ${scopePath(idx, c.assignment.scope)}`,
-          detail: "They lose what this role grants there, unless another role or group still grants it.",
+          detail: c.after && staging.has(c.after) ? "The new assignment replaces it. If that one is refused, this one stays." : "They lose what this role grants there, unless another role or group still grants it.",
         };
       case "member": {
         const n = model.directOf({ kind: "group", id: c.group }).length;
@@ -275,7 +277,7 @@ export function AccessDashboard({ view, id, onSelect: select, onAddUser }: { vie
                     {selUser ? ` · ${bindings.isSuccess ? bindingsOf(bindingList, selUser.id).length : "—"} built-in` : ""}
                   </span>
                 </div>
-                {selUser && <BuiltinStrip bindings={bindingsOf(bindingList, selUser.id)} idx={idx} loading={bindings.isPending} error={bindings.error} canManage={canListUsers} />}
+                {selUser && <BuiltinStrip service={selUser?.kind === "service"} bindings={bindingsOf(bindingList, selUser.id)} idx={idx} loading={bindings.isPending} error={bindings.error} canManage={canListUsers} />}
                 <ResourceTable
                   key={`${view}:${search.id}`}
                   principal={selUser ? { kind: "user", id: selUser.id } : { kind: "group", id: selGroup?.id ?? "" }}
@@ -369,13 +371,14 @@ const scopeOfKey = (k: string) => {
 
 /** Where a binding is: its path in the scope tree, or the platform or tenant it names. */
 const bindingScope = (idx: ScopeIndex, b: RoleBinding) =>
-  b.scope.kind === "platform" ? "Platform (every workspace)" : b.scope.kind === "tenant" ? `Tenant ${b.scope.id.slice(0, 8)}` : scopePath(idx, b.scope);
+  b.scope.kind === "platform" ? "Platform (every workspace)" : b.scope.kind === "tenant" ? `Tenant ${shortId(b.scope.id)}` : scopePath(idx, b.scope);
 
 /**
  * A user's built-in roles (role bindings) as read-only tags. They are granted
- * and revoked from Team › Members; the rows below show where each applies.
+ * and revoked from Team › Members or Service accounts; the rows below show where each applies.
  */
-function BuiltinStrip({ bindings, idx, loading, error, canManage }: { bindings: RoleBinding[]; idx: ScopeIndex; loading: boolean; error: unknown; canManage: boolean }) {
+function BuiltinStrip({ bindings, idx, loading, error, canManage, service }: { bindings: RoleBinding[]; idx: ScopeIndex; loading: boolean; error: unknown; canManage: boolean; service: boolean }) {
+  const where = service ? "Service accounts" : "Members";
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-line px-3 py-1.5">
       <span className="text-[10px] font-semibold tracking-wide text-faint uppercase">Built-in roles</span>
@@ -389,14 +392,14 @@ function BuiltinStrip({ bindings, idx, loading, error, canManage }: { bindings: 
         <span className="text-2xs text-muted">None.</span>
       ) : (
         bindings.map((b) => (
-          <Tag key={b.id} state="builtin" title={`Built-in role ${roleLabel(b.role)} on ${bindingScope(idx, b)}; granted ${time(b.created_at)}. Revoke it from Members.`}>
+          <Tag key={b.id} state="builtin" title={`Built-in role ${roleLabel(b.role)} on ${bindingScope(idx, b)}; granted ${time(b.created_at)}. Revoke it from ${where}.`}>
             {roleLabel(b.role)} <span className="font-medium opacity-75">· {bindingScope(idx, b)}</span>
           </Tag>
         ))
       )}
       {canManage && (
-        <Link to="/team" search={{ tab: "members" }} className="ml-auto shrink-0 text-2xs text-accent hover:underline">
-          Grant or revoke in Members
+        <Link to="/team" search={{ tab: service ? "accounts" : "members" }} className="ml-auto shrink-0 text-2xs text-accent hover:underline">
+          Grant or revoke in {where}
         </Link>
       )}
     </div>

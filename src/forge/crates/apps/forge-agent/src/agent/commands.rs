@@ -51,6 +51,20 @@ impl Agent {
             Err(e) => CommandResult { operation_id: op, ok: false, error: e, ..Default::default() },
         };
 
+        // Reads leave the containers as they are; everything else may not.
+        if !matches!(
+            command,
+            forge_proto::Command::Ping(_)
+                | forge_proto::Command::CollectFacts(_)
+                | forge_proto::Command::ServiceStatus(_)
+                | forge_proto::Command::NetProbe(_)
+                | forge_proto::Command::ProcessList(_)
+                | forge_proto::Command::TunnelOpen(_)
+                | forge_proto::Command::HostNames(_)
+        ) {
+            self.recheck_containers.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+
         let long_running = match command {
             forge_proto::Command::PackageAction(_) => true,
             forge_proto::Command::ContainerAction(c) => c.op == "pull",
@@ -59,6 +73,8 @@ impl Agent {
             // File operations range from a listing to a 1 GiB copy or a 50 s
             // search: never let them hold up heartbeats or other commands.
             forge_proto::Command::FileAction(_) => true,
+            // Right after the start this waits for the helper.
+            forge_proto::Command::CollectFacts(_) => true,
             // Compose deploys pull images and wait for health checks.
             forge_proto::Command::StackAction(_) => true,
             // Restarting dockerd can take a minute.

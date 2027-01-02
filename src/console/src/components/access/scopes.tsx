@@ -9,6 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { scopeKey, type ScopeRef } from "../../api/accessControl";
 import { useAllEnvironments, useProjects, useServices, useClusters, useServers, useWorkspace } from "../../api/hooks";
 import { SearchInput, Skeleton } from "../ui";
+import { shortId } from "../../lib/shortId";
 
 export const KIND_LABEL: Record<string, string> = {
   workspace: "Workspace",
@@ -68,7 +69,7 @@ export function useScopeIndex() {
       if (c && typeof c.id === "string") out.push({ key: `cluster:${c.id}`, kind: "cluster", id: c.id, name: c.name ?? c.id, parent: null });
     for (const s of Array.isArray(servers.data) ? servers.data : [])
       if (s && typeof s.id === "string")
-        out.push({ key: `server:${s.id}`, kind: "server", id: s.id, name: s.display_name || s.hostname || s.id.slice(0, 8), parent: s.cluster_id ? `cluster:${s.cluster_id}` : null });
+        out.push({ key: `server:${s.id}`, kind: "server", id: s.id, name: s.display_name || s.hostname || shortId(s.id), parent: s.cluster_id ? `cluster:${s.cluster_id}` : null });
     return out;
   }, [ws.data, groups.data, envs.data, apps.data, clusters.data, servers.data]);
   const byKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
@@ -81,7 +82,7 @@ export type ScopeIndex = ReturnType<typeof useScopeIndex>;
 export function scopePath(idx: ScopeIndex, s: ScopeRef): string {
   const parts: string[] = [];
   let n = idx.byKey.get(scopeKey(s));
-  if (!n) return s.id ? s.id.slice(0, 8) : "—";
+  if (!n) return s.id ? shortId(s.id) : "—";
   for (let i = 0; n && i < 4; i++) {
     parts.unshift(n.name);
     n = n.parent ? idx.byKey.get(n.parent) : undefined;
@@ -162,26 +163,44 @@ interface TreeRow {
 
 /**
  * Tree picker over every assignable resource. `value` is `kind:id`.
- * Searching shows matches with their ancestors, all expanded.
+ * Searching shows matches with their ancestors, all expanded. With `kinds`
+ * only those can be picked; what holds them stays as a plain label.
  */
-export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: ScopeIndex; value: string; onChange: (v: string) => void; height?: number }) {
+export function ScopePicker({ idx, value, onChange, height = 260, kinds }: { idx: ScopeIndex; value: string; onChange: (v: string) => void; height?: number; kinds?: readonly string[] }) {
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<Set<string>>(() => new Set(["h:apps", "h:clusters"]));
+  // What the user opened or closed; the rest starts closed, except the way to the first value.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [first] = useState(value);
+  const reveal = useMemo(() => new Set(["h:apps", "h:clusters", ...ancestorsOf(idx, first)]), [idx, first]);
+  const isOpen = (k: string) => toggled.get(k) ?? reveal.has(k);
+  const nodes = useMemo(() => {
+    if (!kinds) return idx.nodes;
+    const keep = new Set<string>();
+    for (const n of idx.nodes) {
+      if (!kinds.includes(n.kind)) continue;
+      let k: string | null = n.key;
+      for (let i = 0; k && i < 5; i++) {
+        keep.add(k);
+        k = idx.byKey.get(k)?.parent ?? null;
+      }
+    }
+    return idx.nodes.filter((n) => keep.has(n.key));
+  }, [idx.nodes, idx.byKey, kinds]);
   const children = useMemo(() => {
     const m = new Map<string, ScopeNode[]>();
-    for (const n of idx.nodes) {
+    for (const n of nodes) {
       const p = n.parent && idx.byKey.has(n.parent) ? n.parent : n.kind === "project" ? "h:apps" : n.kind === "cluster" ? "h:clusters" : n.kind === "environment" ? "h:apps" : n.kind === "server" ? "h:clusters" : n.kind === "workspace" ? "root" : "h:apps";
       m.set(p, [...(m.get(p) ?? []), n]);
     }
     for (const l of m.values()) l.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "project" || a.kind === "cluster" ? -1 : 1));
     return m;
-  }, [idx.nodes, idx.byKey]);
+  }, [nodes, idx.byKey]);
 
   const needle = q.trim().toLowerCase();
   const visible = useMemo(() => {
     if (!needle) return null;
     const keep = new Set<string>();
-    for (const n of idx.nodes) {
+    for (const n of nodes) {
       if (!n.name.toLowerCase().includes(needle) && !n.id.startsWith(needle)) continue;
       let k: string | null = n.key;
       for (let i = 0; k && i < 5; i++) {
@@ -190,7 +209,7 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
       }
     }
     return keep;
-  }, [needle, idx.nodes, idx.byKey]);
+  }, [needle, nodes, idx.byKey]);
 
   const rows: TreeRow[] = [];
   const walk = (parent: string, depth: number) => {
@@ -198,7 +217,7 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
       if (visible && !visible.has(n.key)) continue;
       const kids = (children.get(n.key) ?? []).length > 0;
       rows.push({ node: n, depth, hasChildren: kids });
-      if (kids && (visible || open.has(n.key))) walk(n.key, depth + 1);
+      if (kids && (visible || isOpen(n.key))) walk(n.key, depth + 1);
     }
   };
   walk("root", 0);
@@ -208,16 +227,10 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
   ] as const) {
     if (visible && !(children.get(h) ?? []).some((n) => visible.has(n.key))) continue;
     rows.push({ node: { key: h, kind: "heading", name: label }, depth: 0, hasChildren: (children.get(h) ?? []).length > 0 });
-    if (visible || open.has(h)) walk(h, 1);
+    if (visible || isOpen(h)) walk(h, 1);
   }
 
-  const toggle = (k: string) =>
-    setOpen((s) => {
-      const n = new Set(s);
-      if (n.has(k)) n.delete(k);
-      else n.add(k);
-      return n;
-    });
+  const toggle = (k: string) => setToggled((m) => new Map(m).set(k, !isOpen(k)));
 
   return (
     <div className="rounded-md border border-line">
@@ -231,7 +244,7 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
           {rows.length === 0 && <li className="px-3 py-2 text-xs text-muted">No resource matches.</li>}
           {rows.map(({ node, depth, hasChildren }) => {
             const heading = node.kind === "heading";
-            const expanded = !!visible || open.has(node.key);
+            const expanded = !!visible || isOpen(node.key);
             const selected = node.key === value;
             return (
               <li key={node.key} role="treeitem" aria-selected={selected} aria-expanded={hasChildren ? expanded : undefined} className="flex items-center" style={{ paddingLeft: 4 + depth * 14 }}>
@@ -246,6 +259,10 @@ export function ScopePicker({ idx, value, onChange, height = 260 }: { idx: Scope
                 </button>
                 {heading ? (
                   <span className="py-1 text-2xs font-medium tracking-wide text-muted uppercase">{node.name}</span>
+                ) : kinds && !kinds.includes(node.kind) ? (
+                  <span className="min-w-0 truncate px-1.5 py-1 text-muted" title={node.name}>
+                    {node.name}
+                  </span>
                 ) : (
                   <button
                     type="button"

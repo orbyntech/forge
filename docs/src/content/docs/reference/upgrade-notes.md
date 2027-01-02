@@ -11,6 +11,437 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## Failed releases raise an alarm
+
+A rule on `app.deploy.status`, such as **Deployment failed**, did not fire when
+a release failed while the version before it kept serving. Now it does.
+
+- **You may get alarms right after the update**, one for each service whose
+  last release failed and was never followed by one that worked. Deploy the
+  service again, or acknowledge the alarm.
+- The alarm of a failed release is about the service and names no node. One
+  that is open for a node during the update resolves with the next deployment.
+
+## Each endpoint decides about HSTS
+
+A cluster whose ingress settings turn HSTS on used to send the header for
+every endpoint, also for one with HSTS turned off. Now the endpoint decides,
+and the cluster's setting is the default for new endpoints.
+
+- **An endpoint with HSTS off stops sending it** the next time you apply the
+  endpoint or the cluster's ingress settings. If you relied on the cluster's
+  setting, turn **HSTS** on in the endpoint.
+- Edges need the updated agent for this.
+
+## Canary gates see the traffic of the edges
+
+On most systems the agent was not allowed to read the edges' traffic log. The
+gates of a canary (`max_error_rate`, `max_p95_ms`) then had no data, and the
+release went on with a warning. Once you update the agents on the edges, the
+gates work: a release that breaks them fails.
+
+- **Check the limits in your deployment files** before the next canary release.
+- **Ingress** shows requests per second again.
+
+## Stack deploys wait for one-off tasks
+
+A stack deploy used to succeed while a one-off task, such as a database
+migration, still ran. It now waits for the task to end and fails with it. A
+service with `restart: "no"` that never ends, publishes no ports and has no
+health check makes each deploy wait 9½ minutes: give it a health check, or
+`restart: unless-stopped`. See
+[Start the services](/docs/guides/compose-stacks/#5-start-the-services).
+
+## Other sites on an edge show the Nginx version again
+
+Since 0.1.13, a cluster's ingress settings no longer change sites that Forge
+does not manage. These sites then send Nginx's version in the `Server` header,
+unless their own configuration has `server_tokens off;`.
+
+## An edge answers only for its own names
+
+When you apply an endpoint with an updated agent, Forge also closes connections
+for names that no endpoint serves, and for the bare IP address. See
+[What Nginx answers for other names](/docs/guides/ingress/#what-nginx-answers-for-other-names).
+
+- **Check what asks your edges by IP address**, such as a load balancer's health
+  check or a monitor. Have it send an endpoint's name, or turn on **Answer
+  unknown names** for the endpoint that should answer.
+- An edge where you set a `default_server` yourself does not change.
+- Forge's own check for DNS failover asks for a name of its own and keeps working.
+
+## A cluster's ingress settings stay inside Forge's endpoints
+
+The Nginx settings of a cluster's ingress profile used to apply to every site
+of the node. They now go into Forge's endpoints only.
+
+- **Update the agents on the edges, then apply each ingress profile once.**
+  Until then the old settings stay in force on the whole node.
+- Other sites on an edge lose the settings they got this way: HSTS, gzip,
+  timeouts, the body size limit (Nginx's own is 1 MB), trusted proxies and the
+  rate limit. Set what they need in their own files first.
+- **Worker connections** now take effect: Forge sets them in
+  `/etc/nginx/nginx.conf`.
+
+## New endpoints mask secrets in their access log
+
+An endpoint created without `access_log_query` now gets `masked`; it used to be
+`full`. Existing endpoints do not change, also when a script updates them
+without the field. To keep the whole URL, send `"access_log_query": "full"`.
+
+## Alert emails have new subjects
+
+Alert emails now say what happened in plain words. The subject changed from
+`[FIRING][critical] Node offline — lab-b` to
+`[FIRING] Forge lost contact with lab-b`.
+
+- **Check your mail filters.** The markers `[FIRING]`, `[REMINDER]`,
+  `[RESOLVED]`, `[ENDED]` and `[TEST]` and the channel's prefix stay the same.
+  The severity and the rule's name are no longer in the subject. They are in the
+  body, on the lines `Severity:` and `Alert rule:`.
+- Webhooks and Slack-compatible messages did not change.
+
+## A script chooses what happens to agents in production
+
+`forge system apply` updates the server, then the agents. When that reaches
+nodes of a [protected environment](/docs/guides/project-explorer/), the
+question before the start now names them.
+
+- **Scripts that pass `--yes` must choose.** Without `--agents`, the command
+  stops with `agents_not_chosen` and changes nothing. Add `--agents rollout` to
+  update every agent, or `--agents none` to leave them all.
+- An installation without protected environments needs no change.
+
+## A lost node's services stay among nodes of their kind
+
+When a node is lost, Forge moves a movable service only to an empty node or to
+one that serves the same kind of environments: protected or not protected. A
+service from a staging node no longer moves to a production node. If no such node
+is online, the service stays and raises the `service-stranded` alert.
+
+Adopted containers now turn `stranded` too when their node is lost. Forge still
+never starts, deploys or moves them, but rules about stranded services can start
+to fire for them.
+
+## Alert rules see more services
+
+Rules about a service's state or its default health check used to have data only
+for containers Forge had deployed itself. They now also see adopted containers,
+the services of compose stacks, and packages that stop outside Forge.
+
+- **Existing rules may start firing after the update.** An alarm then is about
+  something that is down now and that no rule could see before. Open
+  **Observe → Alerts** after the update, and
+  [silence](/docs/guides/silence-alarms/) what you keep stopped on purpose.
+- **Update the agents too.** An older agent reports only changes, so a service
+  whose state did not change stays unknown to these rules until its node runs
+  the new agent. Nothing is redeployed or restarted for it.
+- **A state nobody confirms for 5 minutes is unknown.** Before, the state of the
+  last deploy counted for ever.
+- **"Instance failed" from the template now includes stopped containers.** Rules
+  you created from it earlier keep their condition, `failed`, which only systemd
+  services report. Create the rule again, or add `exited` to its states.
+
+## An in-place deploy waits until the new copy runs
+
+A service that does not use its release strategy is replaced in place. That
+deploy used to succeed as soon as the node had started the container, also when
+its program ended at once. With an updated agent it now takes about five seconds
+longer, and fails when the program keeps ending. Pipelines that run
+`forge services deploy --wait` then get exit code `10`. The service is not rolled
+back: the message says how to go back.
+
+## A failed release goes back to the one before by itself
+
+A service that follows its release strategy without a deployment document used
+to stay on the release that failed. With `recreate`, the service was then down
+until someone rolled it back. Forge now starts the release before again, as it
+already did for services with a document. This does not undo a database
+migration, so the release before must work with the new schema. To keep a failed
+release in place, deploy a [document](/docs/reference/deployment-yaml/#specrollback)
+with `rollback.automatic: false` once; later deploys keep that.
+
+## A node's network figure counts each packet once
+
+The agent used to add up every interface of a node. Traffic of a container
+also passes its virtual interface and a Docker bridge, so it was counted up to
+three times. An updated agent counts the hardware interfaces only, so the
+network charts of nodes with containers drop when the agent is updated. The
+traffic itself has not changed. History from before keeps the old figures.
+
+## Stopped services follow their restart policy
+
+Forge used to start every copy that stopped by itself again, whatever the
+service's restart policy said. It now leaves a copy stopped when the policy is
+`no`, and with `on-failure` starts only one that ended with an error. Services
+without a policy are restarted as before. Set the policy to `unless-stopped` on
+a service that relied on the old behaviour.
+
+## Deploys check the node first
+
+A deploy is refused with `node_lacks` when a node does not have a Docker
+network or an address the service names. It used to fail on that node, after
+other nodes had changed. Update the agents to have addresses checked too.
+
+## Login grants say who may use which account
+
+Forge now knows which accounts a person may use on a node. After this update
+grants only report, so nobody loses access: Forge lists the logins that no
+grant covers. Add the grants you want, then
+[turn enforcement on](/docs/guides/node-access/#turn-it-on-after-an-update).
+Creating a terminal account with `sudo` now needs `remote.grant` besides
+`server.command`, which leaves it to administrators.
+
+## Rules can ask for an approval before a command
+
+There are no [rules](/docs/guides/command-rules/) after the update, so scripts
+and terminals work as before. Before you add rules that ask for a reason or an
+approval, update the Forge CLI on the machines that use `forge nodes exec`: an
+older CLI cannot answer, and its command is refused.
+
+## Shells in production are recorded
+
+What a shell shows is now recorded on nodes where something of a **protected**
+environment runs, for 30 days. What people type is not. The shell says so in its
+first line. [Turn it off or record more](/docs/guides/watch-terminals/#choose-what-is-recorded)
+with `forge sessions recordings`. Tell the people who use terminals, and
+make sure that the Forge server's data folder has room: up to
+[10 GB](/docs/guides/watch-terminals/#choose-what-is-recorded) for all recordings
+together. If they already take more, Forge deletes the oldest ones when it starts;
+download the ones you need before you update.
+
+## Rules and recordings follow what runs on a node
+
+A rule for an environment, or for protected ones, and the recording of protected
+environments hold on every node where something of the environment runs. In a
+Swarm cluster that is every node. After the update, look through your
+[rules](/docs/guides/command-rules/) with this in mind: a shell may ask for a
+reason or an approval, or be recorded, on more nodes than before. Tell the people
+who use terminals there.
+
+## The command log has its own permission
+
+Reading other people's terminals and commands now needs `remote.history`
+instead of `audit.read`. **Platform admin**, **Admin** and **Auditor** have it.
+Add it to an access profile of your own that relied on `audit.read`. Terminals
+and commands are kept for 180 days instead of 90, unless you set
+[`audit.command_days`](/docs/reference/configuration/#audit-log).
+
+## Container shells need MFA
+
+`container.exec` now needs an MFA-verified session, like a terminal on the
+node. That covers container shells, and exec, attach, archive and export calls
+through the [Docker Engine API](/docs/concepts/docker-engine-api/). A script
+that makes those calls needs an elevated API key.
+
+## System folders are read-only in the file explorer
+
+The file explorer and SFTP can no longer change `sudo`, cron, systemd and
+sign-in files on Linux nodes; the
+[full list](/docs/concepts/file-explorer/#system-folders-are-read-only) is in
+the file explorer's page. Change them in a terminal. `.ssh` folders are
+protected wherever they are. Update the agents too.
+
+## `forge packages updates` lists updates only
+
+Installations that are up to date are left out, in the JSON output too. A
+script that reads every installation needs `--current`.
+
+## Terminal commands are recorded
+
+Forge now records the commands run in terminals that are opened through it, on
+every environment, for 180 days. People with `remote.history` on the workspace
+can read them. Tell the people who use terminals.
+
+- **Update the agents** to record commands. Until then only the terminal itself
+  is recorded.
+- Change how long commands are kept with
+  [`audit.command_days`](/docs/reference/configuration/#audit-log).
+- No alert rules are added. [Add the ones you want](/docs/guides/watch-terminals/#get-an-alert).
+
+## Live events are described by the server
+
+Messages on `GET /api/v1/events` have a new shape: each is an
+[event with a title and names](/docs/reference/rest-api/#live-events), and one
+job keeps one `id`. `type`, `job_id`, `kind`, `status` and `step` are still
+there. A script that read them keeps working if it ignores other fields and
+the new type `activity`. Update the agents to see container exits.
+
+## Packages have exact versions
+
+Installations you already have keep working. Each one gets its real version from
+its node at the next check, without a reinstall or restart, and is **not** held:
+an `apt upgrade` on the node can still move it. Only an exact version you
+choose from now on is held.
+
+- **Update the agents** to list versions and install exact ones. An older agent
+  installs channels only.
+- **SQL Server and RustFS** are tracked now and can be updated in place.
+  Installing one again keeps its version, where it used to pull the newest
+  image.
+- Installing another version over a package answers an error. Use **Update**.
+
+## Containers are stopped before they are replaced
+
+Deploys and removals used to kill the old container at once. It now gets its
+stop signal and its [stop timeout](/docs/guides/services/#stop-a-container-cleanly),
+10 seconds unless the service sets one. A deploy in place of an app that ignores
+the signal takes that much longer, and the app is down meanwhile. Update the
+agents to get this.
+
+## Rollouts wait less
+
+The defaults of a [deployment document](/docs/reference/deployment-yaml/#spechealth)
+changed: `stabilizationPeriod` from 30 to 5 seconds and `drainTimeout` from 30
+to 10 seconds. Set them in the document if a program needs longer. Services
+that already have a release keep the timings of that release until you apply a
+document again or change them under **Settings → Release strategy**.
+
+Update the agents too: the new agent runs the first Docker health checks 2
+seconds apart, where Docker waited one whole interval.
+
+## Deploys can follow the release strategy
+
+- **Services you already have deploy as before.** Turn on [Use the release
+  strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy) per
+  service when you want **Deploy**, webhooks and watched tags to start the new
+  copy beside the old one.
+- **New services turn it on by themselves** once an endpoint routes to them,
+  unless they mount a writable volume. Scripts that create a service and then
+  deploy it get one `deploy.rollout` job instead of one job per node.
+- **A first side-by-side release can be refused** with `container_name_in_use`
+  when another service still uses the container's name. Pipelines confirm it
+  with `--allow-name-change`.
+- **Update the agents on your edge nodes** before you run a canary behind a
+  path rule. An older agent cannot split that traffic, so the release is
+  refused before it starts.
+
+## Reading containers creates no job
+
+- `POST /servers/{id}/containers` answers reads (`list`, `inspect`, `logs`,
+  `stats` and the like) directly: `job_id` is `null`. Scripts that followed
+  that job must use `result` in the answer. Changes still return a job.
+
+## Raw port tunnels need a reason
+
+- **`forge tunnel open --node <node> --port <port>` needs `--reason`.** On a
+  terminal the CLI asks for it; scripts must pass it. Update
+  the server first, then the CLI:
+  - **Older CLI, updated server:** it cannot send a reason, so raw tunnels
+    are refused with `reason_required`.
+  - **Updated CLI, older server:** the server does not know the field, so raw
+    tunnels, and any tunnel opened with `--reason`, are refused with
+    ``unknown field `reason` ``.
+
+  Tunnels to services, databases and SSH without `--reason` work in both
+  cases.
+- **The node page shows the agent's allowlist** once the node's agent is
+  updated.
+
+## Sign-in, approvals and the audit log
+
+- **An account with a passkey now needs it to sign in.** A password with an
+  authenticator code is refused for it. Before you update, make sure
+  everyone with a passkey still has the device, and has a passkey on the
+  address they open Forge on: a passkey belongs to one host name. Someone
+  locked out is helped by an administrator (**Remove passkeys**) or, on the
+  server host, by `forge-server reset-mfa <login>`. See
+  [Passkeys](/docs/guides/passkeys/#recover-access).
+- **Where MFA is required, privileged services need one more deploy.**
+  Approvals from before the update do not say whether a second factor was
+  verified, so webhooks and tag watches no longer reuse them. Deploy each
+  such service once from an MFA-verified session. Servers that do not
+  require MFA are not affected.
+- **Forge no longer redeploys unapproved privileged settings by itself.**
+  When a container is missing or its node is lost, Forge deploys a service
+  with privileged settings only if they were approved as they are now. After
+  an edit it audits `service.reconcile.refused` instead. Deploy the service
+  once by hand.
+- **The server refuses to start without its audit key.** This applies when the
+  log has entries or checkpoints and `keys/audit.key` is missing. Before, it made a new key
+  silently. Check that your backups contain the key. See
+  [When the audit key is missing](/docs/concepts/audit/#when-the-audit-key-is-missing).
+- **The audit log gets hourly checkpoints.** Nothing to set up; name a second
+  folder to protect them. See [Checkpoints](/docs/concepts/audit/#checkpoints).
+- **Alert emails write times differently.** `2026-01-15 09:30:00 UTC` instead
+  of `2026-01-15T09:30:00Z` in the plain-text part, preceded by your own
+  [time zone](/docs/guides/settings-and-api-keys/#time-zone-of-emails) if you
+  set one. Adjust scripts that read these mails.
+
+## Health checks of adopted systemd units
+
+- **Adopted units now get health checks and a live state.** Until now their
+  health stayed **Unknown** and their state stayed as it was at adoption.
+  Nothing has to be adopted again: checks start a few minutes after you update
+  a node's agent at the latest. A unit that is down then raises the alerts you have for it.
+- **"Instance failed" also fires for a systemd service that is stopped but
+  should run.** `app.instance.state` reads `failed` for it. A service you
+  stopped from Forge does not count.
+- **A check without a host follows the published address.** If a container
+  publishes its port on one address only (`192.0.2.10:8080:80`), the check
+  now connects there instead of `127.0.0.1`.
+
+## SQL on the analytics store
+
+- **The Admin and Platform admin roles get the new action
+  `analytics.query`.** Its holders can read and delete rows of the analytics
+  store, logs included, under **Settings → Analytics**. Check who holds the
+  **Admin** role before you update. See
+  [See and query the analytics store](/docs/guides/analytics-settings/#see-and-query-the-analytics-store).
+- **DuckDB can no longer open files outside its own folder.** Forge itself
+  never did.
+
+## Two services with one container name
+
+- **A deploy that used to replace another service's container is now
+  refused.** Environment `a-b` with service `c` and environment `a` with
+  service `b-c` both use the container name `forge-app-a-b-c`. On one node,
+  deploying or removing one deleted the other's container. The node now
+  checks whose container it is first. If you have such a pair, rename one of
+  the services or run them on different nodes. The fix is in the agent, so
+  update it on each node.
+- **Compose stacks may not set the labels `forge.slot` and
+  `forge.release`.** A stack that sets them is refused at its next deploy;
+  remove them. `forge.app` is still allowed.
+
+## forge-dns after a self-update
+
+- **Updates started from 0.0.6 or older leave forge-dns behind.** The
+  update runs in the old version, which does not download the new
+  `forge-dns-linux-*` files or list them in the agent folder's
+  `MANIFEST.json`. The server then logs `agent binary does not match
+  MANIFEST.json; not handed out`, and nodes you install get no forge-dns.
+  This includes the first update from 0.0.6 to a later version.
+- **What to do.** Run the installer of the version you now run, once. It
+  replaces the whole agent folder and the server's own forge-dns, and keeps
+  the configuration and data:
+
+  ```sh
+  curl -fsSLO https://github.com/orbyntech/forge/releases/download/<tag>/get-forge.sh
+  sudo sh get-forge.sh --version <tag> -- --yes
+  ```
+
+- **Nodes keep their forge-dns until the helper is 0.0.8.** From then on an
+  agent update replaces forge-dns too, on nodes that have it. The update that
+  installs 0.0.8 is still carried out by the older helper, so it leaves
+  forge-dns as it is. To get the new one at once, reinstall the agent on the
+  node.
+
+## Ports on one address, and several addresses for one port
+
+- **Update the agent, then redeploy.** A container service that lists
+  several addresses or host ports for one container port, such as
+  `127.0.0.1:8080:80` and `192.0.2.10:8080:80`, was published only on the
+  last one. The fix is in the agent (0.0.6): update it on each node, then
+  redeploy the service. Check the result with `docker port <container>`.
+  Every port the service lists opens, so review the list first.
+- **Swarm services with an address in a port are refused.** Docker Swarm
+  cannot publish on one address: the address was ignored, and the port was
+  open on every address of the nodes. Saving or deploying such a service
+  now fails until you remove the address. Running services are not changed.
+  If the port must stay private, block it in the nodes' firewall or remove
+  the port.
+
 ## The CLI asks for a typed confirmation before every delete
 
 - **Scripts that delete through `forge` stop working.** Commands that
@@ -298,9 +729,10 @@ Forge no longer creates a cgroup for the embedded analytics engine, and
 
 ## Projects, environments and services: fresh database required
 
-Applies to every installation. This is a breaking release: the database
-schema starts again from one baseline migration (`0001_initial.sql`), and
-the analytics schema starts again at version 1. Forge cannot upgrade a
+**Only for installations made before v0.0.1 (November 2026)**, the first public
+release; an update from v0.0.1 or later keeps its data. In v0.0.1 the database
+schema started again from one baseline migration (`0001_initial.sql`), and
+the analytics schema started again at version 1. Forge cannot upgrade a
 database or an analytics store made by an earlier build.
 
 :::caution

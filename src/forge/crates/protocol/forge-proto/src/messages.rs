@@ -1,5 +1,7 @@
 //! Wire messages. Kept in sync with `proto/forge_agent_v1.proto`.
 
+use crate::package_states::{PackageStates, WatchedPackages};
+
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct EnrollRequest {
     #[prost(string, tag = "1")]
@@ -132,23 +134,131 @@ pub struct Heartbeat {
     #[prost(string, repeated, tag = "11")]
     pub pinned_server_keys: Vec<String>,
     /// The node's compose containers, when they changed since the last
-    /// push (D-172): names follow replicas without
+    /// push and every minute (D-172, D-352): names follow replicas without
     /// waiting for a deploy. Absent from older agents and when unchanged.
     #[prost(message, optional, tag = "12")]
     pub stack_states: Option<StackStates>,
     /// The node's native service containers (label `forge.app`), when they
-    /// changed since the last push (D-177): the service reconciler restarts
-    /// exited ones and marks drift. Absent from older agents and when
-    /// unchanged.
+    /// changed since the last push and every minute (D-177, D-352): the
+    /// service reconciler restarts exited ones and marks drift. Absent from
+    /// older agents and between two pushes.
     #[prost(message, optional, tag = "13")]
     pub app_states: Option<AppStates>,
+    /// The systemd units of services this agent checks, adopted (D-186) and
+    /// Forge's own, with their state (D-298, D-352): on start, when one
+    /// changed, and every minute. An adopted unit that is missing from the list has no checks
+    /// yet, so Forge sends its policy. Absent from older agents and between
+    /// two pushes.
+    #[prost(message, optional, tag = "14")]
+    pub unit_states: Option<UnitStates>,
+    /// Containers that ended by themselves since the last heartbeat
+    /// (D-324), oldest first, at most [`MAX_CONTAINER_EXITS`]. Empty from
+    /// older agents.
+    #[prost(message, repeated, tag = "15")]
+    pub container_exits: Vec<ContainerExit>,
+    /// Commands run in terminals Forge opened (D-325), oldest first, at most
+    /// [`MAX_SESSION_COMMANDS`]. Empty from older agents.
+    #[prost(message, repeated, tag = "16")]
+    pub session_commands: Vec<SessionCommand>,
+    /// Whether the services of the packages Forge installed run (D-352): when
+    /// one changed, and every minute. Absent from older agents and between
+    /// two pushes.
+    #[prost(message, optional, tag = "17")]
+    pub package_states: Option<PackageStates>,
+}
+
+/// Most commands in one heartbeat; the rest waits for the next.
+pub const MAX_SESSION_COMMANDS: usize = 200;
+
+/// One command run in a terminal Forge opened. Secrets are masked on the
+/// node.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, prost::Message)]
+pub struct SessionCommand {
+    /// The run of the node's recorder, and the command's place in it.
+    #[prost(string, tag = "1")]
+    pub run: String,
+    #[prost(uint64, tag = "2")]
+    pub seq: u64,
+    /// The terminal session's id.
+    #[prost(string, tag = "3")]
+    pub session: String,
+    /// The node's time, epoch ms.
+    #[prost(int64, tag = "4")]
+    pub at_ms: i64,
+    #[prost(string, tag = "5")]
+    pub command: String,
+    /// The working directory.
+    #[prost(string, tag = "6")]
+    pub directory: String,
+    /// The account it ran as (a number in a container).
+    #[prost(string, tag = "7")]
+    pub account: String,
+    /// Somebody typed it; otherwise another command started it.
+    #[prost(bool, tag = "8")]
+    pub typed: bool,
+    #[prost(bool, tag = "9")]
+    pub truncated: bool,
+    /// Commands left out before this one: too many at once, or over before
+    /// they could be read.
+    #[prost(uint32, tag = "10")]
+    pub skipped: u32,
+}
+
+/// Most container exits in one heartbeat; the rest waits for the next.
+pub const MAX_CONTAINER_EXITS: usize = 64;
+
+/// A container that ended although nobody stopped it.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, prost::Message)]
+pub struct ContainerExit {
+    #[prost(string, tag = "1")]
+    pub container_id: String,
+    #[prost(string, tag = "2")]
+    pub name: String,
+    /// The `forge.app` label (`<environment>/<service>`), or empty.
+    #[prost(string, tag = "3")]
+    pub app: String,
+    /// The `forge.stack` label (`<environment>/<stack>`), or empty.
+    #[prost(string, tag = "4")]
+    pub stack: String,
+    #[prost(int64, tag = "5")]
+    pub exit_code: i64,
+    #[prost(bool, tag = "6")]
+    pub out_of_memory: bool,
+    /// Docker started it again before this was sent.
+    #[prost(bool, tag = "7")]
+    pub restarted: bool,
+    /// Docker's time, epoch ms.
+    #[prost(int64, tag = "8")]
+    pub at_ms: i64,
+}
+
+/// Every systemd unit of a service an agent checks.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct UnitStates {
+    #[prost(message, repeated, tag = "1")]
+    pub units: Vec<UnitState>,
+}
+
+/// One systemd unit and its state.
+#[derive(Clone, PartialEq, Eq, Hash, prost::Message)]
+pub struct UnitState {
+    #[prost(string, tag = "1")]
+    pub environment: String,
+    #[prost(string, tag = "2")]
+    pub service: String,
+    /// The unit's own name (`postgresql.service`).
+    #[prost(string, tag = "3")]
+    pub unit: String,
+    /// systemd's `ActiveState`, or `not_found`.
+    #[prost(string, tag = "4")]
+    pub state: String,
 }
 
 /// The node's native service containers.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct AppStates {
     /// JSON array of rows `{app, slot, release, state, exit_code,
-    /// container_id}`; `app` is the `forge.app` label
+    /// container_id, health}`; `app` is the `forge.app` label
     /// (`<environment>/<service>`).
     #[prost(string, tag = "1")]
     pub states_json: String,
@@ -163,7 +273,8 @@ pub struct AppStates {
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct StackStates {
     /// JSON object: stack label (`<environment>/<stack>`) → rows
-    /// `{service, name, number, state, health, mesh_ip}`.
+    /// `{service, name, number, state, health, exit_code, container_id,
+    /// mesh_ip}`.
     #[prost(string, tag = "1")]
     pub states_json: String,
 }
@@ -409,6 +520,9 @@ pub struct NodeMetrics {
     /// [`MAX_CONTAINER_SAMPLES`]. Empty in the heartbeats in between.
     #[prost(message, repeated, tag = "16")]
     pub containers: Vec<ContainerSample>,
+    /// Edge nodes: why `traffic` could not be read; empty when it was.
+    #[prost(string, tag = "17")]
+    pub traffic_error: String,
 }
 
 /// One process in a node's per-minute top list.
@@ -508,6 +622,9 @@ pub struct HeartbeatResponse {
     /// The control-plane keys to pin (D-167); absent from older servers.
     #[prost(message, optional, tag = "7")]
     pub server_keys: Option<SignedServerKeys>,
+    /// The packages to report the state of (D-352); absent from older servers.
+    #[prost(message, optional, tag = "8")]
+    pub watched_packages: Option<WatchedPackages>,
 }
 
 /// What a node needs to collect analytics data (D-142).
@@ -958,6 +1075,10 @@ pub struct AgentUpdate {
     /// helpers ignore it (and never refuse a downgrade).
     #[prost(bool, tag = "6")]
     pub allow_downgrade: bool,
+    /// The SHA-256 of `forge-dns`, or empty when none is offered. A node that
+    /// has forge-dns replaces it too (D-295); older helpers ignore it.
+    #[prost(string, tag = "7")]
+    pub dns_sha256: String,
 }
 
 /// An htop-like snapshot of the node's processes (read-only).
@@ -1022,6 +1143,11 @@ pub struct NetProbe {
     /// Echo requests per target (1–10).
     #[prost(uint32, tag = "2")]
     pub count: u32,
+    /// Only open a TCP connection to `host:port`, never ping: up to `count`
+    /// attempts, until one succeeds. Agents without the `tcp_probe` fact
+    /// ignore it.
+    #[prost(bool, tag = "3")]
+    pub tcp_only: bool,
 }
 
 /// Opens one port-tunnel connection (D-091, D-100): the agent dials

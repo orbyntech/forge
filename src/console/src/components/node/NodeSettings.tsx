@@ -15,6 +15,7 @@ import { Input, Mono, Select, ago, time } from "../ui";
 import { Card, StatusBadge } from "../ui/forge";
 import { ContainerTelemetryPanel } from "./ContainerTelemetryPanel";
 import { MoveClusterDialog } from "./MoveClusterDialog";
+import { NodeCommands } from "./NodeCommands";
 import { RevokeNodeDialog } from "./NodeDialogs";
 
 const ic = (el: React.ReactNode) => <span className="hd-ic">{el}</span>;
@@ -108,6 +109,7 @@ export function NodeSettings({ node: n, canManage, onRemoved }: { node: Server; 
         <SshAccess node={n} />
         <ContainerTelemetryPanel server={n.id} canEdit={canManage} />
 
+        <NodeCommands node={n} />
         <Card title="Agent commands" icon={ic(<Radio className="i" />)} aside={<span className="xs faint">{online ? "Signed, replay-protected; results in seconds" : "The agent must be online"}</span>}>
           <div className="row wrap">
             <button type="button" className="btn sm" disabled={!online} title={offlineTitle} onClick={() => run({ type: "ping" }, "Ping")}>

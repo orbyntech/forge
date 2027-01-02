@@ -5,8 +5,12 @@
 
 import { useMemo, useState } from "react";
 
-import { scopeKey, type AccessChange, type Assignment, type ChangeResult, type Group, type Profile } from "../../api/accessControl";
+import { scopeKey, type AccessChange, type Assignment, type CatalogAction, type ChangeResult, type Group, type Profile } from "../../api/accessControl";
+import { roleLabel } from "../team/roles";
+import type { BuiltinHeld } from "./builtin";
 import { ancestorsOf, scopePath, type ScopeIndex } from "./scopes";
+import type { StandingAccess } from "./windows";
+import { shortId } from "../../lib/shortId";
 
 /** Who an assignment or a selection is about. */
 export type Principal = { kind: "user"; id: string } | { kind: "group"; id: string };
@@ -51,7 +55,7 @@ export function useAccessModel({
         for (const a of byScope.get(k) ?? []) {
           if (!holds(p, a, ug)) continue;
           const own = p.kind === "user" ? a.user_id === p.id : a.group_id === p.id;
-          const viaGroup = !own && a.group_id ? `via group ${groupById.get(a.group_id)?.name ?? a.group_id.slice(0, 8)}` : "";
+          const viaGroup = !own && a.group_id ? `via group ${groupById.get(a.group_id)?.name ?? shortId(a.group_id)}` : "";
           const fromParent = k !== key ? `from ${scopePath(idx, a.scope)}` : "";
           out.push({ assignment: a, direct: own && k === key, via: [viaGroup, fromParent].filter(Boolean).join(", ") });
         }
@@ -77,6 +81,23 @@ export function useAccessModel({
 }
 
 export type AccessModel = ReturnType<typeof useAccessModel>;
+
+/** What `held` and `builtins` give at every hour, leaving out assignments in `without`. */
+export function standingAccess(held: Held[], builtins: BuiltinHeld[], model: Pick<AccessModel, "profileById">, catalog: CatalogAction[], without: ReadonlySet<string> = new Set()): StandingAccess[] {
+  const named = (name: string, via: string) => (via ? `${name} (${via})` : name);
+  return [
+    ...held
+      .filter((h) => !h.assignment.window && !without.has(h.assignment.id))
+      .map((h) => {
+        const p = model.profileById.get(h.assignment.profile_id);
+        return { name: named(`${p?.name ?? shortId(h.assignment.profile_id)} without hours`, h.via), actions: p?.actions ?? [] };
+      }),
+    ...builtins.map((b) => ({
+      name: named(`the built-in role ${roleLabel(b.binding.role)}`, b.via),
+      actions: catalog.filter((a) => a.roles.includes(b.binding.role)).map((a) => a.action),
+    })),
+  ];
+}
 
 /** Staged changes with the outcome of the last apply. One state object. */
 export function useStaging() {
@@ -111,6 +132,8 @@ export function useStaging() {
 export type Staging = ReturnType<typeof useStaging>;
 
 export const assignKey = (p: Principal, profile: string, scope: string) => `assign:${p.kind}:${p.id}:${profile}:${scope}`;
+/** Two windows of one role are two assignments. */
+export const windowAssignKey = (p: Principal, profile: string, scope: string, window: string) => `${assignKey(p, profile, scope)}:window:${window}`;
 export const unassignKey = (assignmentId: string) => `unassign:${assignmentId}`;
 export const memberKey = (group: string, user: string, add: boolean) => `member:${add ? "add" : "rm"}:${group}:${user}`;
 export const publishKey = (profile: string) => `publish:${profile}`;

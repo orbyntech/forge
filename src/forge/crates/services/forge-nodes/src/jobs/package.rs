@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_catalog::versions::NodeVersions;
 use forge_core::model::{AgentStatus, InstallationStatus, PackageVersions};
+use forge_core::package_versions::{ListState, NodeBuilds, PackageVersionRepository};
 use forge_core::ports::{InstallationRepository, ServerRepository};
 use forge_core::{Action, Clock, InstallationId, ServerId};
 use forge_jobs::{JobHandler, StepContext, StepError};
@@ -19,6 +21,8 @@ use forge_proto::messages::PackageAction;
 use forge_proto::{Command, CommandSigner};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::package_versions::containers;
 
 /// Job kind of a package install or removal on a node.
 pub const KIND: &str = "package.action";
@@ -45,6 +49,9 @@ pub struct PackageJob {
     pub signer: Arc<CommandSigner>,
     pub servers: Arc<dyn ServerRepository>,
     pub installations: Arc<dyn InstallationRepository>,
+    /// The stored version lists: a container's newest version comes from
+    /// its image's tags, and a check brings the node's own list.
+    pub versions: Arc<dyn PackageVersionRepository>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -57,7 +64,7 @@ pub fn busy_status(action: &str) -> InstallationStatus {
         "start" => InstallationStatus::Starting,
         "stop" => InstallationStatus::Stopping,
         "restart" => InstallationStatus::Restarting,
-        "upgrade" => InstallationStatus::Updating,
+        "upgrade" | forge_catalog::ROLLBACK => InstallationStatus::Updating,
         _ => InstallationStatus::Checking,
     }
 }
@@ -159,12 +166,24 @@ impl PackageJob {
             let base = err.get("error").and_then(Value::as_str).unwrap_or("recipe failed");
             let message = if tail.is_empty() { base.to_owned() } else { format!("{base}\n{tail}") };
             ctx.set_state("output", err.get("output").cloned().unwrap_or(Value::Null));
+
+            // An update that broke the service still changed the version.
+            let reported = err.get("output").and_then(Value::as_str).and_then(NodeVersions::parse);
+            let versions = match reported {
+                Some(nv) => Some(self.complete(&p, nv).await?),
+                None => None,
+            };
+
             let failed_install = p.action == "install";
             self.update(&p, ctx, |i| {
                 if failed_install {
                     i.status = InstallationStatus::Failed;
                 } else if i.status.as_str().ends_with("ing") {
                     i.status = InstallationStatus::Installed;
+                }
+
+                if versions.is_some() {
+                    i.versions = versions;
                 }
 
                 i.last_error = Some(message.clone());
@@ -190,11 +209,23 @@ impl PackageJob {
         let env: BTreeMap<String, String> =
             out.get("env").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
 
-        if matches!(p.action.as_str(), "versions" | "upgrade") {
+        if matches!(p.action.as_str(), "versions" | "upgrade" | forge_catalog::ROLLBACK) {
             return self.record_versions(&p, ctx, state.as_deref().unwrap_or_default(), &out, env).await;
         }
 
+        // An install says which version it brought.
+        let versions = match out.get("output").and_then(Value::as_str).and_then(NodeVersions::parse) {
+            Some(nv) if p.action == "install" => Some(self.complete(&p, nv).await?),
+            _ => None,
+        };
+
+        let at = self.clock.now();
+
         self.update(&p, ctx, |i| {
+            if versions.is_some() {
+                i.versions = versions;
+            }
+
             i.status = if state.as_deref() == Some("not-installed") {
                 InstallationStatus::Missing
             } else {
@@ -202,6 +233,7 @@ impl PackageJob {
             };
 
             i.state = state.clone();
+            i.observed_at = Some(at);
 
             if !env.is_empty() {
                 i.env = env;
@@ -214,7 +246,50 @@ impl PackageJob {
 }
 
 impl PackageJob {
-    /// `versions` and `upgrade` end with the node's version report. After an
+    /// The report as the installation keeps it, with what the server knows:
+    /// a container's exact version and its newest one. The builds the node
+    /// listed go to the version catalog.
+    async fn complete(&self, p: &Payload, nv: NodeVersions) -> Result<PackageVersions, StepError> {
+        let now = self.clock.now();
+        let retry = |e: forge_core::DomainError| StepError::Retryable(e.to_string());
+        let pkg = forge_catalog::find(&p.package);
+
+        let nv = match pkg {
+            Some(pkg) if !pkg.image.is_empty() => {
+                let tags = self.versions.image_tags(pkg.image).await.map_err(retry)?.map_or_else(Vec::new, |t| t.tags);
+
+                containers::complete(pkg, &p.version, nv, &tags)
+            }
+            _ => nv,
+        };
+
+        if !nv.available.is_empty() {
+            let known = self.versions.node_builds(Some(&p.package)).await.map_err(retry)?;
+            let old = known.into_iter().find(|l| l.server_id == p.server_id && l.channel == p.version);
+            let list = NodeBuilds {
+                server_id: p.server_id,
+                package: p.package.clone(),
+                channel: p.version.clone(),
+                builds: nv.available,
+                state: ListState::good(now),
+                requested_by: old.and_then(|l| l.requested_by),
+            };
+            self.versions.put_node_builds(&list).await.map_err(retry)?;
+        }
+
+        Ok(PackageVersions {
+            manager: nv.manager,
+            package: nv.package,
+            installed: nv.installed,
+            candidate: nv.candidate,
+            running: nv.running,
+            held: nv.held,
+            digest: nv.digest,
+            checked_at: now,
+        })
+    }
+
+    /// `versions`, `upgrade` and `rollback` end with the node's version report. After an
     /// upgrade the service must run the new build (same upstream version).
     async fn record_versions(
         &self,
@@ -228,7 +303,7 @@ impl PackageJob {
             return Err(StepError::Fatal("the node did not report package versions".into()));
         };
 
-        let upgraded = p.action == "upgrade";
+        let upgraded = p.action != "versions";
         let run_state = upgraded
             .then(|| {
                 out.get("output").and_then(Value::as_str).and_then(|o| {
@@ -236,19 +311,17 @@ impl PackageJob {
                 })
             })
             .flatten();
-        let stale = upgraded && !nv.running.is_empty() && !runs_build(&nv.running, &nv.installed);
+
+        // A container runs the image it was made from; SQL Server names its
+        // own version differently from its tag.
+        let stale =
+            upgraded && nv.manager != "docker" && !nv.running.is_empty() && !runs_build(&nv.running, &nv.installed);
         ctx.set_state("versions", json!(nv));
-        let now = self.clock.now();
         let message = format!("the service still reports {} after the update; restart it to finish", nv.running);
+        let versions = self.complete(p, nv).await?;
+
         self.update(p, ctx, |i| {
-            i.versions = Some(PackageVersions {
-                manager: nv.manager.clone(),
-                package: nv.package.clone(),
-                installed: nv.installed.clone(),
-                candidate: nv.candidate.clone(),
-                running: nv.running.clone(),
-                checked_at: now,
-            });
+            i.versions = Some(versions);
 
             if upgraded {
                 i.status = InstallationStatus::Installed;

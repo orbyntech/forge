@@ -76,10 +76,15 @@ service after adoption if the container uses one.
 
 - The service records `adopted_from`, the original container name, and one
   instance on that node, marked deployed and running.
-- Until the first deploy, **Start**, **Stop**, **Restart**, status and logs
-  act on the adopted container.
+- Until the first deploy, **Start**, **Stop**, **Restart**, status, logs and
+  **Terminal** act on the adopted container, and the console links to it by
+  its original name.
 - The service reconciler leaves an adopted service alone. It is not
   restarted or moved to another node.
+- The node reports the container's state when it changes and every minute, and
+  Forge's default health check reads it from there. The container is not touched
+  for it. If someone stops or removes the container, the service shows it, and
+  your [alert rules](/docs/guides/alerts/) see it.
 - The first deploy stops the adopted container and creates the normal
   `forge-app-<environment>-<service>` container. Once the new container
   runs, Forge removes the old one. If the new container fails to start,
@@ -158,7 +163,12 @@ Forge only reads the unit's state when you adopt it. Afterwards:
 - **Start**, **Stop**, **Restart**, **Status** and **Logs** act on the unit
   (`systemctl` and its journal).
 - The default health check reads the unit's state, plus a TCP connect to
-  the listen port when you give one.
+  the listen port when you give one. It starts within a minute of the
+  adoption, and you can add your own [health checks](/docs/concepts/health-checks/).
+- The node reports the unit's state when it changes and every minute. A unit someone stops on the
+  node shows `inactive` and raises the **Instance failed** and **Liveness
+  failing** [alerts](/docs/guides/alerts/), if you have those rules. A unit
+  you stop from Forge raises only the liveness alert.
 - Forge never deploys over the unit. A deploy answers `409`: the package
   still owns its files and configuration.
 - Deleting the service leaves the unit installed and running.

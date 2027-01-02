@@ -247,6 +247,10 @@ pub(crate) fn service_value(s: &FileService, keys: &BTreeMap<(FileKind, String),
                 "start_period": secs(hc.start_period_secs),
             }),
         );
+
+        if hc.start_interval_secs > 0 {
+            m["healthcheck"]["start_interval"] = secs(hc.start_interval_secs).into();
+        }
     }
 
     put(&mut m, "user", json!(spec.user));

@@ -1,6 +1,6 @@
 ---
 title: Configure analytics retention and limits
-description: Change how long analytics data is kept and how much CPU, memory and disk the analytics engine and log searches may use, without restarting Forge.
+description: Change how long analytics data is kept and which resources the engine may use, see what the store holds, and run SQL on it.
 sidebar:
   order: 61
 ---
@@ -18,8 +18,11 @@ the free-disk floor while Forge runs, in the console or with the `forge` CLI. Fo
   asked. An API key must be **elevated** (with
   `[security] allow_elevated_tokens` on); see
   [MFA](/docs/guides/mfa/#which-actions-need-mfa). Reading the settings
-  needs only `view` on the platform. Anyone else sees **Only platform
-  administrators can see analytics settings.**
+  needs only `view` on the platform.
+- The **Storage**, **Logs by service** and **Query Analytics** panels need the
+  **Admin** or **Platform admin** role (`analytics.query` on the workspace).
+  An Admin sees only these panels. Anyone else sees **Only platform administrators can see
+  analytics settings.**
 - Analytics must be on: `[analytics] engine` is not `off`. See
   [Choose and connect databases](/docs/guides/databases/).
 - The **CPU and memory** settings (`cpu_quota_vcpu`, `memory_budget_mb`)
@@ -48,6 +51,9 @@ it. That way you can change limits without shell access or a restart.
    runs inside the analytics worker, CPU and **Process memory** are the
    worker's own, and CPU shows the DuckDB thread count after the slash.
    CPU reads `—` until the second sample, about 10 seconds after start.
+   **Rows not stored** counts what the store lost or left out since the
+   worker started; hover it for the two numbers. Rows are left out when they are
+   unreadable or carry an application key that is not valid on that node.
 2. Find the setting in its group: **Retention**, **CPU and memory**, and
    **Search, ingestion and disk protection**. Each row shows the
    `forge.toml` value, your override and the value in effect.
@@ -108,6 +114,151 @@ safeguard as the console's confirmation. Every setting, its unit and its
 bounds are listed in
 [REST API: Analytics settings](/docs/reference/rest-api/#analytics-settings).
 Each change is audited as `analytics.settings.update`.
+
+## See and query the analytics store
+
+The **Storage** panel on the **Analytics** tab lists the tables with their
+row counts, the oldest row and the size on disk. DuckDB keeps some tables in
+the same files; these are marked **shared** and show the size of the files.
+The figures are read when you open the page or select the refresh button.
+
+The **Logs by service** panel shows how many log lines each service has
+stored and how much of the disk they take, the largest first. The size is
+an estimate from the service's share of the log text. **No service** stands
+for syslog and the output of containers that belong to no service, and
+**Removed service** for logs of a service that was deleted.
+
+Both panels can be searched, sorted and filtered, for example by project or
+environment.
+
+### Export logs
+
+1. In **Logs by service**, select the download icon next to the service, or
+   the one at the top of the panel for all services.
+2. Choose a format. Forge may ask for your MFA code first.
+
+| Format | Contents | Use it to |
+| --- | --- | --- |
+| Text (`.txt`) | Time, level, message and exception. With more than one service, also the container or service id | Read or `grep` |
+| Tab-separated (`.tsv`) | Every column, with a header. Tabs, line breaks and backslashes in a value are written as `\t`, `\n`, `\r` and `\\` | Open in a spreadsheet or a script |
+| Parquet (`.parquet`) | Every column with its type, compressed | Load into DuckDB, pandas or Spark; the smallest file |
+
+The download starts at once and is written in pieces, so memory use stays
+within the store's memory limit however large the export is. Lines are in order of the day they were
+received, then of their own time. A Parquet file has no fixed order; sort by `time`.
+
+With DuckDB, the export needs free disk space while it runs: a few tens of
+megabytes for text and TSV, and the size of the file for Parquet. It stops when
+less than **Min free disk** is left. If an export stops early, the
+browser shows the download as failed; do not use the partial file.
+
+### Clear the logs of a service
+
+1. In **Logs by service**, select the bin icon next to the service.
+2. Choose **All stored lines**, or only lines older than 1, 7 or 30 days.
+3. Select **Delete logs**. Forge may ask for your MFA code first.
+
+The service keeps running, and new lines are stored as before. DuckDB gives
+the disk space back at once, or within the hour while a search reads the
+file; ClickHouse does so in the background. A Platform admin can empty the
+whole log store with the bin icon at the top of the panel. With the CLI, use
+`forge logs purge`.
+
+:::caution
+Cleared logs cannot be recovered.
+:::
+
+### Run a query
+
+The **Query Analytics** panel runs SQL on those tables:
+
+1. Pick a saved query or an example from the list, select a table name in
+   **Storage**, or write your own. **Tables and columns** lists what you
+   can use.
+2. Select **Run**, or press Ctrl+Enter. Forge may ask for your MFA code
+   first. You see up to 500 rows.
+3. To keep the query, select **Save as…** and give it a name. Open it later
+   from the list; **Save** stores your changes to it. Every Admin and
+   Platform admin sees the same saved queries.
+
+**Clear** closes the result; the query stays in the editor.
+
+### Select, copy and export the result
+
+The result works like a spreadsheet. The bar below it shows the full value
+of the active cell.
+
+| To | Do this |
+| --- | --- |
+| Select cells | Click a cell; drag, or hold Shift, for a block |
+| Select rows or columns | Click a row number or a column name; drag, or hold Shift, for more |
+| Select everything | Click the top left corner, or press Ctrl+A |
+| Move | Arrow keys, Home, End, Page Up and Page Down; add Shift to extend the selection |
+| Copy the selection | Press Ctrl+C: tab-separated, without column names |
+| Clear the selection | Press Esc |
+| Resize a column | Drag the right edge of its name |
+
+To pick a format, open **Copy all** or **Export all** (**Copy selection** or
+**Export selection** when cells are selected), or right-click the result.
+Turn **With column names** off to leave the names out of CSV and Text.
+
+| Format | Contents |
+| --- | --- |
+| **CSV** | `NULL` is an empty field and empty text is `""`. Text that a spreadsheet could run as a formula, such as text that starts with `=`, `+`, `-` or `@`, gets a leading `'`; numbers do not |
+| **Text** | Tab-separated, with the same leading `'` as CSV. A value with a tab or line break, or that starts with `"`, is quoted. `NULL` and empty text are both empty |
+| **JSON** | One object per row, always with column names. Values are strings or `null`, not changed |
+
+CSV and Text add the `'` because log text can come from anyone. Use JSON when
+you need the exact values.
+
+:::note
+Copy and export cover only the rows the query returned. When the result says
+**there are more**, the rest is not included: add a condition to narrow the
+query. A value over 8 KiB is cut and ends in `…`.
+:::
+
+### Delete rows
+
+Write `DELETE FROM <table> WHERE <condition>` and select **Run**. Forge
+counts the rows first and shows the number. Nothing is deleted until you
+select **Delete rows**.
+
+:::caution
+Deleted rows cannot be recovered.
+:::
+
+- The condition may not contain a subquery. Without a condition the
+  statement deletes every row of the table.
+- Per-minute metrics are added up into the hourly history before they are
+  deleted, so the hourly history keeps them. Delete from the hourly tables
+  too if you want them gone.
+- DuckDB keeps one file per day and deletes file by file. If a delete stops
+  halfway, the days it finished stay deleted; run it again for the rest.
+- Rows that arrive between the count and your confirmation are deleted too
+  if they match.
+
+### Limits
+
+- One `SELECT` or `DELETE` at a time. Other statements, and functions that
+  read files or other servers, are refused.
+- Searches use the time and memory limits under **Search, ingestion and
+  disk protection**. At most four queries and two exports run at once.
+- The two engines have different SQL dialects. In DuckDB, times are epoch
+  milliseconds: use `epoch_ms(ts)` to read one as a date.
+- With an external ClickHouse server, a query can read whatever Forge's
+  ClickHouse user can read. Give that user access to Forge's database only.
+- The audit log records every query and delete, with its SQL and the number
+  of rows, and every export.
+
+With the CLI:
+
+```sh
+forge -o json api request GET /api/v1/analytics/storage | jq '.result.groups[] | {kind, bytes}'
+
+# Count first; add "confirm": true to delete
+echo '{"sql": "DELETE FROM app_logs WHERE level = '"'Debug'"'"}' \
+  | forge api request POST /api/v1/analytics/query --body @- --yes
+```
 
 ## Restart the engine for a new memory budget or CPU cap
 
@@ -179,6 +330,7 @@ report analytics as unavailable for a few seconds, and log ingest answers
 | `cpu_quota_vcpu` is `pending_restart`: "applied when the engine starts" | The engine is not running | Nothing to do; it is pinned when it starts |
 | `memory_budget_mb` is `pending_restart` | The engine did not pick up the new budget | Restart the engine now or schedule it; see [Restart the engine](#restart-the-engine-for-a-new-memory-budget-or-cpu-cap) |
 | Saving answers `409` `managed_externally` | The engine is an external ClickHouse or PostgreSQL (or analytics is off): CPU and memory belong to that host | Set them on that host, for example `max_server_memory_usage` and `max_threads` in its configuration |
+| CPU or memory of the analytics worker jumps | A search over a long time, an export or an hourly job | Look in the server log around that time: `journalctl -u forge-server \| grep -E "expensive analytics\|slow DuckDB\|memory grew"`. See [What the server log says about expensive work](/docs/concepts/analytics/#expensive-work-in-the-server-log) |
 | The log says "`[analytics] memory_limit_mb` is no longer used" | `forge.toml` still sets the removed hard memory limit | Delete the line; use `embedded_memory_mb` for the engine's memory cap |
 | Retention is `failed`: "the analytics database refused the change" | With an external ClickHouse, Forge's user lacks `ALTER` on the analytics tables | Grant `ALTER` on the analytics database's tables to the user in `[analytics] url`, then save again |
 | Retention is `pending` | The analytics database or the analytics worker is unreachable, or analytics is off | The stored value applies when the database is reachable, the worker runs again, or analytics is turned on |

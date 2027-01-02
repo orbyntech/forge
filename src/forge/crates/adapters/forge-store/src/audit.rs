@@ -139,6 +139,16 @@ impl AuditRepository for Store {
         r.as_ref().map(entry_row).transpose()
     }
 
+    async fn flush(&self) -> DomainResult<()> {
+        // PostgreSQL has a commit on disk when it answers. SQLite in WAL mode
+        // with `synchronous = NORMAL` syncs its log at a checkpoint only.
+        if self.is_sqlite {
+            sqlx::query("PRAGMA wal_checkpoint(PASSIVE)").execute(self.pool()).await.map_err(db_err)?;
+        }
+
+        Ok(())
+    }
+
     async fn insert_entry(&self, e: &AuditEntry) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO audit_log (seq, id, at, actor, action, resource, workspace_id, outcome, details, prev_hash, hash, signature,

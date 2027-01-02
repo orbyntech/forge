@@ -119,7 +119,13 @@ pub(crate) async fn follow_container(spec: &AppSpec, cursor: &mut String) -> App
     let since = cursor.parse::<f64>().unwrap_or(now - 3600.0);
     let first = cursor.is_empty();
 
-    match crate::docker::logs_window(&spec.current_container(), since, now).await? {
+    let quick = std::time::Duration::from_secs(15);
+
+    let Some(container) = current_container(std::path::Path::new(crate::docker::SOCKET), spec, quick).await? else {
+        return Ok(String::new());
+    };
+
+    match crate::docker::logs_window(&container, since, now).await? {
         Some(text) => {
             *cursor = format!("{now:.6}");
 

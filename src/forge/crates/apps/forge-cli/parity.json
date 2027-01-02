@@ -28,6 +28,7 @@
     "GET /api/v1/service-accounts": "forge service-accounts list",
     "POST /api/v1/service-accounts": "forge service-accounts create",
     "PATCH /api/v1/service-accounts/{id}": "forge service-accounts disable",
+    "DELETE /api/v1/service-accounts/{id}": "forge service-accounts delete",
     "GET /api/v1/service-accounts/{id}/tokens": "forge service-accounts tokens",
     "POST /api/v1/service-accounts/{id}/tokens": "forge service-accounts token-create",
     "DELETE /api/v1/service-accounts/{id}/tokens/{token}": "forge service-accounts token-revoke",
@@ -41,6 +42,7 @@
     "DELETE /api/v1/services/{id}": "forge services delete",
     "GET /api/v1/services/{id}": "forge services show",
     "GET /api/v1/services/{id}/health": "forge services health",
+    "PUT /api/v1/services/{id}/health": "forge services set-health",
     "POST /api/v1/services/{id}/deploy": "forge services deploy",
     "POST /api/v1/services/{id}/instances/{server_id}/actions": "forge services action / logs / remove",
     "GET /api/v1/approvals": "forge approvals list",
@@ -73,6 +75,8 @@
     "GET /api/v1/installations": "forge packages installed",
     "POST /api/v1/installations/{id}/actions": "forge packages action",
     "PUT /api/v1/installations/{id}/policy": "forge packages policy",
+    "POST /api/v1/installations/{id}/rollback": "forge packages rollback",
+    "PUT /api/v1/installations/{id}/update-notice": "forge packages skip / remind / unskip",
     "POST /api/v1/installations/{id}/update": "forge packages update",
     "GET /api/v1/jobs": "forge jobs list",
     "GET /api/v1/jobs/{id}": "forge jobs get / wait",
@@ -98,6 +102,8 @@
     "GET /api/v1/package-updates": "forge packages updates",
     "POST /api/v1/package-updates/check": "forge packages check",
     "POST /api/v1/packages/install": "forge packages install",
+    "GET /api/v1/packages/{id}/versions": "forge packages versions",
+    "POST /api/v1/packages/{id}/versions/refresh": "forge packages versions --refresh",
     "GET /api/v1/plugins": "forge plugins list",
     "POST /api/v1/plugins": "forge plugins install",
     "POST /api/v1/plugins/upgrade": "forge plugins install --upgrade",
@@ -155,11 +161,38 @@
     "PUT /api/v1/servers/{id}/files/uploads/{upload}": "forge nodes files upload",
     "POST /api/v1/servers/{id}/files/uploads/{upload}/commit": "forge nodes files upload",
     "GET /api/v1/servers/{id}/logins": "forge nodes logins",
+    "GET /api/v1/remote-access/login-grants": "forge nodes login-grants list",
+    "POST /api/v1/remote-access/login-grants": "forge nodes login-grants add",
+    "DELETE /api/v1/remote-access/login-grants/{id}": "forge nodes login-grants remove",
+    "GET /api/v1/remote-access/login-policy": "forge nodes login-grants findings",
+    "PUT /api/v1/remote-access/login-policy": "forge nodes login-grants enforce / forge nodes login-grants report-only",
+    "GET /api/v1/remote-access/access": "forge nodes access",
+    "GET /api/v1/remote-access/direct-logins": "forge nodes direct-logins",
+    "GET /api/v1/remote-access/rules": "forge nodes exec-rules list",
+    "POST /api/v1/remote-access/rules": "forge nodes exec-rules add",
+    "POST /api/v1/remote-access/rules/examples": "forge nodes exec-rules add-examples",
+    "POST /api/v1/remote-access/rules/test": "forge nodes exec-rules test",
+    "PUT /api/v1/remote-access/rules/{id}": "forge nodes exec-rules update / forge nodes exec-rules enable / forge nodes exec-rules disable",
+    "DELETE /api/v1/remote-access/rules/{id}": "forge nodes exec-rules remove",
+    "GET /api/v1/remote-access/recordings": "forge sessions recordings",
+    "PUT /api/v1/remote-access/recordings": "forge sessions recordings",
+    "GET /api/v1/command-log/sessions/{id}/recording": "forge sessions replay",
+    "GET /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "PUT /api/v1/remote-access/approval-times": "forge nodes exec-rules times",
+    "GET /api/v1/remote-access/requests": "forge nodes requests list",
+    "GET /api/v1/remote-access/requests/{id}": "forge nodes requests show",
+    "POST /api/v1/remote-access/requests/{id}/approve": "forge nodes requests approve",
+    "POST /api/v1/remote-access/requests/{id}/deny": "forge nodes requests deny",
+    "POST /api/v1/remote-access/requests/{id}/cancel": "forge nodes requests cancel",
+    "POST /api/v1/remote-access/extensions": "forge nodes extend",
+    "GET /api/v1/remote-access/break-glass": "forge nodes break-glass list",
+    "POST /api/v1/remote-access/break-glass/{session}/review": "forge nodes break-glass review",
     "GET /api/v1/servers/{id}/metrics": "forge nodes metrics <node>",
     "GET /api/v1/servers/{id}/history": "forge nodes history <node>",
     "GET /api/v1/servers/{id}/report": "forge nodes report <node>",
     "GET /api/v1/analytics/status": "forge nodes analytics",
     "PUT /api/v1/servers/{id}/name": "forge nodes rename",
+    "PUT /api/v1/servers/{id}/hostname": "forge nodes accept-hostname",
     "POST /api/v1/servers/{id}/drain": "forge nodes drain",
     "POST /api/v1/servers/{id}/undrain": "forge nodes undrain",
     "PUT /api/v1/servers/{id}/dns-name": "forge nodes dns-name",
@@ -220,6 +253,8 @@
     "DELETE /api/v1/settings/{key}": "forge settings unset",
     "PUT /api/v1/settings/{key}": "forge settings set",
     "GET /api/v1/server/settings": "forge settings server",
+    "PUT /api/v1/server/timezone": "forge settings timezone set",
+    "DELETE /api/v1/server/timezone": "forge settings timezone clear",
     "PUT /api/v1/server/public-address": "forge settings public-address set",
     "DELETE /api/v1/server/public-address": "forge settings public-address clear",
     "PUT /api/v1/server/system-email": "forge settings system-email set",
@@ -255,6 +290,8 @@
     "GET /api/v1/system/update/releases": "forge system releases",
     "GET /api/v1/tags/{kind}/{id}": "forge nodes tags",
     "PUT /api/v1/tags/{kind}/{id}": "forge nodes tags",
+    "GET /api/v1/command-log/sessions": "forge sessions history",
+    "GET /api/v1/command-log/commands": "forge sessions commands",
     "GET /api/v1/tenants": "forge tenants list",
     "POST /api/v1/tenants": "forge tenants create",
     "GET /api/v1/terminal-sessions": "forge sessions list",
@@ -325,6 +362,9 @@
     "POST /api/v1/services/{id}/deployments": "forge deploy redeploy",
     "POST /api/v1/services/{id}/rollback": "forge deploy rollback",
     "GET /api/v1/services/{id}/slots": "forge deploy slots",
+    "PUT /api/v1/services/{id}/deploy-strategy": "forge deploy strategy",
+    "PUT /api/v1/services/{id}/traffic": "forge services traffic",
+    "POST /api/v1/services/{id}/node-check": "forge services place",
     "GET /api/v1/clusters/{id}/swarm": "forge clusters swarm status",
     "POST /api/v1/clusters/{id}/swarm/members": "forge clusters swarm join",
     "PATCH /api/v1/clusters/{id}/swarm/members/{server}": "forge clusters swarm node",
@@ -370,6 +410,8 @@
     "GET /api/v1/clusters/{id}/swarm/task-stats": "forge swarm stats",
     "GET /api/v1/sites/{id}/logs": "forge sites logs",
     "GET /api/v1/logs": "forge logs",
+    "GET /api/v1/logs/values": "forge logs --top",
+    "GET /api/v1/logs/export": "forge logs --export",
     "POST /api/v1/logs/purge": "forge logs purge",
     "POST /api/v1/services/{id}/convert-to-stack": "forge services convert-to-stack",
     "GET /api/v1/services/{id}/privileged-approvals": "forge services show",
@@ -388,14 +430,32 @@
   },
   "api": {
     "POST /api/v1/sites/{id}/cache/clear": "the endpoint editor (Performance → Clear cache); `forge api call` for scripts",
+    "GET /api/v1/environments/{id}/image-versions": "the version list of a container service's image field; `forge api call` for scripts",
     "PUT /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts set` on the host; `forge api call` for scripts",
     "DELETE /api/v1/server/allowed-hosts": "Settings → Server, or `forge-server allowed-hosts clear` on the host; `forge api call` for scripts",
+    "GET /api/v1/server/datastore": "Settings → Data store; `forge api call` for scripts",
+    "GET /api/v1/server/datastore/history": "Settings → Data store → Clear; `forge api call` for scripts",
+    "POST /api/v1/server/datastore/clear": "Settings → Data store → Clear; `forge api call` for scripts",
+    "POST /api/v1/server/datastore/compact": "Settings → Data store → Compact, or `forge-server db compact` on the host; `forge api call` for scripts",
+    "PUT /api/v1/server/branding": "Settings → Branding; `forge api call` for scripts",
+    "DELETE /api/v1/server/branding": "Settings → Branding → Reset to default; `forge api call` for scripts",
+    "GET /api/v1/branding": "the name and logo the console shows; `forge api call`",
     "PUT /api/v1/server/mfa": "Settings → Sign-in & MFA policy, or `forge-server mfa on|off` on the host; `forge api call` for scripts",
+    "PUT /api/v1/server/mfa/methods": "Settings → Sign-in & MFA policy; `forge api call` for scripts",
+    "GET /api/v1/analytics/storage": "the Analytics settings page; `forge api call` for scripts",
+    "GET /api/v1/analytics/storage/services": "the Analytics settings page; `forge api call` for scripts",
+    "GET /api/v1/analytics/logs/export": "the download button of the Analytics settings page; `forge api call` for scripts",
+    "POST /api/v1/analytics/query": "the query editor of the Analytics settings page; `forge api call` for scripts",
+    "GET /api/v1/analytics/queries": "saved queries of the Analytics query editor; `forge api call` for scripts",
+    "POST /api/v1/analytics/queries": "saved queries of the Analytics query editor; `forge api call` for scripts",
+    "PUT /api/v1/analytics/queries/{id}": "saved queries of the Analytics query editor; `forge api call` for scripts",
+    "DELETE /api/v1/analytics/queries/{id}": "saved queries of the Analytics query editor; `forge api call` for scripts",
     "GET /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "PUT /api/v1/analytics/settings": "the Analytics settings page; `forge api call` for scripts",
     "POST /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
     "DELETE /api/v1/analytics/restart": "the Analytics settings page; `forge api call` for scripts",
     "GET /api/v1/logs/histogram": "chart data for the Logs page; `forge api call`",
+    "GET /api/v1/logs/properties": "suggestions while typing on the Logs page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics": "chart data for the node page; `forge api call`",
     "GET /api/v1/servers/{id}/container-metrics/{name}": "chart data for the container page; `forge api call`",
     "GET /api/v1/servers/{id}/container-telemetry": "a node setting on the node page; `forge api call` for scripts",
@@ -404,12 +464,13 @@
     "PUT /api/v1/environments/{id}": "renaming an environment is a console action; `forge api call`",
     "DELETE /api/v1/environments/{id}": "deleting an environment is a console action; `forge api call`",
     "PUT /api/v1/environments/{id}/project": "attaching a legacy environment to a project is a one-off console action; `forge api call`",
+    "POST /api/v1/command-log/preview": "tries a rule while it is written in the console; `forge api call`",
     "GET /api/v1/audit/actions": "action-type list for the console filter; `forge api call`",
     "GET /api/v1/audit/histogram": "entries over time by outcome for the console's audit chart; `forge api call`",
-    "PUT /api/v1/services/{id}/health": "health checks are edited in the console (form or YAML); `forge api call`",
     "POST /api/v1/services/{id}/health/validate": "used by the console's health check editor; `forge api call`",
     "GET /api/v1/services/health-summary": "per-node health of many services for the console's Service Explorer; `forge api call`",
     "GET /api/v1/events": "server-sent event stream for the console; `forge jobs watch` follows jobs",
+    "GET /api/v1/events/recent": "history behind the console's Live events panel; `forge api call`",
     "POST /api/v1/fabric/suggest": "fabric design helper for the console editor",
     "POST /api/v1/jobs": "generic job submission; typed commands start their own jobs",
     "POST /api/v1/nodes/onboard": "SSH-based onboarding wizard (console)",
@@ -432,6 +493,7 @@
     "GET /api/v1/traffic": "traffic map data for the console graph"
   },
   "excluded": {
+    "GET /api/v1/branding/logo": "the logo image the console and the browser tab show",
     "POST /api/events/raw": "Seq log ingest for services, authenticated by an ingest key, not by a user",
     "GET /.well-known/oauth-authorization-server": "OAuth/MCP discovery metadata, read by clients automatically",
     "GET /.well-known/oauth-protected-resource": "OAuth/MCP discovery metadata, read by clients automatically",
@@ -505,7 +567,8 @@
     "GET /api/v1/access/effective": {
       "user_id": "the <user> argument (an id)",
       "login": "the <user> argument (a username or email)",
-      "scope": "the <scope> argument"
+      "scope": "the <scope> argument",
+      "at": "--at"
     },
     "GET /api/v1/services": {
       "environment_id": "--environment",
@@ -529,6 +592,11 @@
       "server_id": "--node",
       "service": "positional <service> argument"
     },
+    "GET /api/v1/packages/{id}/versions": {
+      "nodes": "--node",
+      "offset": "the command reads every page itself",
+      "q": "--search"
+    },
     "GET /api/v1/installations": {
       "server_id": "--node"
     },
@@ -551,6 +619,20 @@
       "total": "always requested: the footer shows the total",
       "q": "the console's free-text search; `forge api call` (the CLI filters with --action, --actor and --resource)",
       "buckets": "only read by /audit/histogram"
+    },
+    "GET /api/v1/command-log/sessions": {
+      "server": "--node",
+      "q": "--search",
+      "recording": "--with-recording",
+      "started": "only read by /command-log/commands",
+      "before": "followed until the requested page is covered"
+    },
+    "GET /api/v1/command-log/commands": {
+      "server": "--node",
+      "q": "--search",
+      "failed": "only read by /command-log/sessions",
+      "recording": "only read by /command-log/sessions",
+      "before": "followed until the requested page is covered"
     },
     "GET /api/v1/files/grants": {
       "_command": "forge nodes files sftp list",
@@ -582,18 +664,25 @@
       "from": "--hours",
       "to": "--hours"
     },
+    "GET /api/v1/remote-access/direct-logins": {
+      "server": "<NODE>"
+    },
+    "GET /api/v1/remote-access/access": {
+      "server": "--node"
+    },
     "GET /api/v1/servers/{id}/exec": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal": {
       "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "rows": "taken from your terminal size",
+      "ask": "always set: the command answers what a rule asks"
     },
     "GET /api/v1/servers/{id}/terminal/check": {
       "_command": "forge nodes terminal",
-      "cols": "taken from your terminal size",
-      "rows": "taken from your terminal size"
+      "exec": "set by `forge nodes exec`"
     },
     "GET /api/v1/servers/{id}/files/acl": {
       "path": "positional <path> argument"
@@ -649,6 +738,7 @@
       "nodes": "the command passes the nodes that run the stack's tasks"
     },
     "GET /api/v1/logs": {
+      "utc_offset": "the command sends the machine's own offset with `--query`",
       "service": "--service",
       "services": "--service",
       "instances": "not exposed: the console's per-node picks; --service with --node covers it",
@@ -662,7 +752,47 @@
       "to": "--to",
       "before": "not exposed: the command prints the newest page",
       "after": "set by --follow",
-      "limit": "--limit"
+      "limit": "--limit",
+      "name": "not read here: `forge logs --top` sends it to logs/values",
+      "format": "not read here: `forge logs --export` sends it to logs/export"
+    },
+    "GET /api/v1/logs/values": {
+      "utc_offset": "the command sends the machine's own offset with `--query`",
+      "service": "--service",
+      "services": "--service",
+      "instances": "not exposed: the console's per-node picks; --service with --node covers it",
+      "node": "--node",
+      "container": "--container",
+      "stack": "--stack",
+      "source": "--source",
+      "levels": "--level",
+      "q": "--query",
+      "from": "--from",
+      "to": "--to",
+      "before": "not exposed: every matching event is counted",
+      "after": "not exposed: every matching event is counted",
+      "limit": "--limit",
+      "name": "--top",
+      "format": "not read here: `forge logs --export` sends it to logs/export"
+    },
+    "GET /api/v1/logs/export": {
+      "utc_offset": "the command sends the machine's own offset with `--query`",
+      "service": "--service",
+      "services": "--service",
+      "instances": "not exposed: the console's per-node picks; --service with --node covers it",
+      "node": "--node",
+      "container": "--container",
+      "stack": "--stack",
+      "source": "--source",
+      "levels": "--level",
+      "q": "--query",
+      "from": "--from",
+      "to": "--to",
+      "before": "not exposed: an export starts at the newest event",
+      "after": "not exposed: an export starts at the newest event",
+      "limit": "--limit",
+      "name": "not read here: `forge logs --top` sends it to logs/values",
+      "format": "set from the extension of --export"
     },
     "GET /api/v1/sites/{id}/logs": {
       "server_id": "--node",

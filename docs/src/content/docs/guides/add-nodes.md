@@ -416,6 +416,10 @@ The agent refuses anything not listed, even if it is correctly signed.
 Re-running the installer or updating Forge keeps your removals; it adds only
 command names that are new in that release.
 
+The node's **Settings** tab shows the result under **Allowed commands**: what the
+node accepts and what it refuses. The agent reports it when it connects.
+Forge can only show the list, not change it.
+
 ## Revoke a node
 
 Agent certificates last 24 hours and renew on their own after two thirds of

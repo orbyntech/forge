@@ -7,6 +7,8 @@ use crate::updates::error::UpdatesResult;
 
 use super::*;
 
+mod dns;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// Files written for other users (the pin file) are 0644 whatever
@@ -79,6 +81,7 @@ fn spec() -> UpdateSpec {
         agent_sha256: "a".repeat(64),
         helper_sha256: "b".repeat(64),
         allow_downgrade: false,
+        dns_sha256: None,
     }
 }
 
@@ -121,6 +124,8 @@ fn the_capability_names_every_blocker_and_warns_about_image_layers() {
 fn specs_are_validated() {
     assert!(validate(&spec()).is_ok());
     assert!(validate(&UpdateSpec { agent_sha256: "zz".into(), ..spec() }).is_err());
+    assert!(validate(&UpdateSpec { dns_sha256: Some("zz".into()), ..spec() }).is_err());
+    assert!(validate(&UpdateSpec { dns_sha256: Some("c".repeat(64)), ..spec() }).is_ok());
     assert!(validate(&UpdateSpec { arch: "mips".into(), ..spec() }).is_err());
     assert!(validate(&UpdateSpec { version: "1.0; rm -rf /".into(), ..spec() }).is_err());
     assert!(validate(&UpdateSpec { download_base: "file:///etc".into(), ..spec() }).is_err());
@@ -143,6 +148,7 @@ fn layout(agent: &Path, root: &Path, state: &Path) -> Layout {
     Layout {
         agent_bin: bin.join("forge-agent"),
         helper_bin: bin.join("forge-agent-helper"),
+        dns_bin: bin.join("forge-dns"),
         state: state.to_path_buf(),
         agent_dir: agent.to_path_buf(),
     }
@@ -260,6 +266,7 @@ struct FakeHost {
     unsupervised: bool,
     downloads: std::sync::atomic::AtomicUsize,
     restarts: std::sync::atomic::AtomicUsize,
+    dns_restarts: std::sync::atomic::AtomicUsize,
 }
 
 impl UpdateHost for FakeHost {
@@ -283,6 +290,9 @@ impl UpdateHost for FakeHost {
     fn restart(&self) -> UpdatesResult<()> {
         self.restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
+    }
+    fn restart_dns(&self) {
+        self.dns_restarts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     fn agent_restarts(&self) -> Option<u32> {
         Some(0)

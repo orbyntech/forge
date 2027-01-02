@@ -27,7 +27,7 @@ and networks, see [Docker images, volumes and networks](/docs/guides/docker-reso
   | --- | --- | --- |
   | List containers, open a container, read logs, sample CPU and memory | `server.manage` | **Operator**, **Admin**, **Platform admin** |
   | Start, stop, restart, remove a container | `container.manage` | **Operator**, **Admin**, **Platform admin** |
-  | Open a shell inside a container | `container.exec` | **Operator**, **Admin**, **Platform admin** |
+  | Open a shell inside a container | `container.exec`, with an MFA-verified session | **Operator**, **Admin**, **Platform admin** |
   | Reveal environment values | `container.inspect_env`, with an MFA-verified session when MFA is required | **Operator**, **Admin**, **Platform admin** |
 
   A **Viewer** or **Developer** sees the node but not its containers.
@@ -50,19 +50,28 @@ container runs on and whether it runs.
 
    Each node's header shows how many of its containers run. A node with
    Docker but no containers shows **No containers**.
-2. Type in **Filter containers** to narrow a long list. The filter matches
-   the name, the image, the state and the compose project. While you filter, only nodes
-   with a match are shown.
-3. Read the row. Containers of one compose project are listed together, with
-   the project in the **Compose** column. **Ports** shows each published port
-   as a chip (`host→container`, or one number when both are the same):
-   - A TCP port published on every address, or on one address, opens in a
-     new browser tab.
-   - Loopback-only (`lo`) and UDP ports are not links.
-   - Ports that are not published are counted as **internal**.
+2. Type in the search box to narrow a long list. In a node's **Docker** tab
+   it matches the name, the image, the state and the compose project; in the
+   other lists, the name and the image (and in a cluster, the node). Those also have state buttons and
+   **Filters**.
+3. Read the **Ports** column. Each published port is a chip: the node's port,
+   then `→` and the container's port when they differ.
+   - Select a TCP port to open it in a new browser tab.
+   - A lock marks a port that only the node itself can reach. It is not a
+     link, and neither is a UDP port.
+   - A port that is not published shows as **internal** when the container
+     publishes none.
 
-   Hover the **Ports** cell for the full list. The **CPU / memory** column
-   takes a sample only when you ask for it, so the list stays fast.
+   Hover over the cell, or move the keyboard focus to it, to see every port
+   with its full address (`<ip>:<port>`), the container port it leads to and
+   who can reach it. You can copy each address there.
+4. Select an image to copy its full reference. Hover over it or focus it to
+   see its size, when it was built, its id and digest, and how many containers
+   on the node use it.
+
+In a node's **Docker** tab, containers of one compose project are listed
+together, with the project in the **Compose** column. The **CPU / memory**
+column takes a sample only when you ask for it, so the list stays fast.
 
 ![A node's Docker tab on the Containers sub-tab, with containers grouped by compose project and their published ports as chips](../../../assets/screenshots/containers-docker-compose-grouped.webp)
 
@@ -148,17 +157,22 @@ an **Adopt** button there.
 
 Containers that Forge created for a service are named
 `forge-app-<environment>-<service>`. Their **Overview** tab links to that
-service, and the service's **Nodes** table links back to the container.
+service, and the service's **Replicas** card links back to the container.
 
 ![A container page's Overview tab with the live use, resource history, mounts, details, ports and networks](../../../assets/screenshots/containers-container-overview.webp)
 
 ### 4. Read its logs
 
-Select the **Logs** tab. Newest lines come first, and the filter box searches
-every line that is loaded.
+Select the **Logs** tab. The output shows as a console, with the newest line at
+the bottom. It stays on the newest line until you scroll up; **Newest** takes
+you back. Warnings and errors are coloured, and so are lines that carry
+terminal colours. The filter box searches every line that is loaded, **Copy**
+and **Download** take the lines that match, and the sun or moon button switches
+the console between light and dark.
 
 - **Stored** shows the output Forge keeps in the analytics database, so you
-  can read lines from before the last restart. Forge keeps output only for
+  can read lines from before the last restart. **Load older lines** is at the
+  top of the console. Forge keeps output only for
   container services with **Collect output in Forge** turned on in their
   settings. **Open in Logs** searches the same lines on the **Logs** page,
   next to other containers' output.
@@ -191,9 +205,9 @@ exec, and the agent relays the bytes. See
 :::caution
 A shell inside a container runs as the container's user, usually root. In a
 container that runs privileged, mounts the Docker socket or mounts host
-folders writable, that is a path to root on the node. `container.exec` is not
-MFA-guarded, so grant **Operator** on a node only to people you would give
-that shell to. Every shell is audited as `container.exec`.
+folders writable, that is a path to root on the node. Opening one needs an
+MFA-verified session. Grant **Operator** on a node only to people you would
+give that shell to. Every shell is audited as `container.exec`.
 :::
 
 ### 6. Reveal environment values

@@ -57,16 +57,17 @@ in Node, without a browser; stub `fetch`, `document` or `WebSocket` with
 | `src/components/SearchSelect.tsx` | Searchable dropdown with the `<select>` props contract; `Select` in `ui/` is this component |
 | `src/components/TreeMultiSelect.tsx` | Searchable two-level multi-select (group → leaf, e.g. service → node) with tri-state checkboxes, ARIA tree keyboard support and a `{ groups, leaves }` selection; used by the Logs **Service** filter. Counts carry their unit (`1 service` on a header, `2 nodes` on a group) |
 | `src/pages/Projects.tsx`, `Project.tsx`, `Environment.tsx`, `NewProject.tsx` | `/projects` (cards or the nested service table; search `q`, and old `sel=` links redirect), `/projects/$projectId` (tabs **Environments**, **Services**, **Activity**), `/projects/$projectId/env/$envId` (tabs **Services**, **Deployments**, **Settings**; redeploy and promote) and `/projects/new`. Environments without a project live under `/projects/unassigned/env/<id>` |
-| `src/api/explorer.ts`, `src/lib/explorerTree.ts`, `src/components/workloads/bits.tsx` | `useWorkloads()` builds the project → environment → service tree and flat rows; `bits.tsx` holds the shared pieces (`ServicesTable`, `ServiceCard`, `EnvCard`, `svcStatus`, `DeployTimeline`, `ProjectTile`) |
+| `src/api/explorer.ts`, `src/lib/explorerTree.ts`, `src/components/workloads/bits.tsx` | `useWorkloads()` builds the project → environment → service tree and flat rows; `bits.tsx` holds the shared pieces (`ServicesTable`, `ServiceCard`, `EnvCard`, `svcStatus`, `DeployTimeline`, `ProjectTile`), and `Pods.tsx` a service's copies as circles (`PodsCell` with links, `PodDots` inside another link) |
 | `src/components/cluster/groups.tsx` | Node groups: a node's group is its `group:<name>` tag (no group objects). `nodeGroup`, `useNodeGroups(nodes)` (groups in name order, ungrouped last, each with a colour from its place among the fleet's group names), `GroupChip`, `replicasOn`; used by the cluster tabs, the Clusters cards and the node page |
 | `src/components/containers/ContainersTable.tsx` | The containers `DataTable` (state pills, Managed facet, logs, shell, restart, Adopt) shared by `/docker` and a cluster's **Containers** tab; `byNode` adds a Node facet |
 | `src/components/ProjectDialogs.tsx` | Project drawers: edit, delete |
 | `src/components/EnvironmentDialogs.tsx` | Environment dialogs: new (requires a project), rename, move or attach to a project, move to cluster, delete |
 | `src/components/service-editor/` | The service editor used by **New service** (`/services/new`) and the **Configuration** tab: kind cards (**Container**, **Systemd**), one section component per card, the sticky section rail with its status marks (`StatusMark`, `sections.ts`) and the compose YAML mapping (`yaml.ts`) |
+| `src/components/overview/`, `src/lib/overview.ts` | The cards of the **Overview** page. `overview.ts` has the rules without React: one state per service (`envServices`, `countStates`) and what needs attention (`attention`) |
 | `src/components/service/` | The service page's **Overview** tab: `ServiceStatusStrip` (replicas, last deploy, endpoint, log ingest keys), `ServiceNodes` (one compact line per node with chips, **Logs** and a ⋯ / right-click menu, **Add node**) and `ServiceSummary` (definition and **On the node**, long values wrapped in full with copy buttons) |
 | `src/components/PlacementDialog.tsx` | Replica or standby choice when a service is placed on a further node; checks Docker Engine for container services |
 | `src/components/FormPage.tsx` | Full-page form layout: `FormPage`, `FormSection`, `ChoiceCards`, `FieldError`, `SummaryPanel`/`SummaryRow` and the `TILE` icon tones. Used by the ingress endpoint editor (`/ingress/endpoints/<id>`) |
-| `src/components/ingress/` | `types.ts` (Site, SiteSpec, Balance labels), `sites.ts` (`useSites`, never throws; `sitesForApp`, `fanOut`), `EndpointDialog.tsx` (the endpoint editor, shared by the Ingress page and **Expose through ingress** on a service, takes `initial`), `ServiceRoutes.tsx` (the service page's Routes block), `Routing.tsx` (replica / standby chips) |
+| `src/components/ingress/` | `types.ts` (Site, SiteSpec, Balance labels), `sites.ts` (`useSites`, never throws; `sitesForApp`, `fanOut`), `EndpointEditor.tsx` (the full editor; each section is an `Editor*.tsx`), `endpointOptions.ts` (options left out at their default), `EndpointDialog.tsx` (the short form, shared by the Ingress page and **Expose through ingress** on a service, takes `initial`), `ServiceRoutes.tsx` (**Public routes** on a service's Network tab), `Routing.tsx` (replica / standby chips) |
 | `src/components/feed/Feed.tsx`, `src/components/filters/`, `src/components/charts/StackedHistogram.tsx` | Shared feed pieces for **Logs**, **Audit log** and key/value detail grids: `Meta`/`MetaGrid` (`wrap` shows long values in full), `FeedTail`, `QueryInput`, `TimeRange`, `CheckDropdown`, `StackedHistogram` |
 | `src/components/containers/` | The container page's tabs (`ContainerOverview`, `ContainerLogTab`, `ContainerEnvironment`, `ContainerLabels`). `ContainerLogTab` is shared with the node's Containers tab: stored lines, or live ones through `useLiveLines`, parsed by `logLines.ts`. `ContainerCharts` draws the resource history, `owner.ts` (maps a container to its Forge service or stack from its name or compose labels) and `OwnerLink` |
 | `src/app/terminals.tsx`, `src/components/terminal/TerminalDock.tsx` | The bottom panel's tabs. A session has a `kind`: `node` (SSH), `container` (exec) or `logs`. A `logs` tab carries a `LogSpec` union (`source: "service"` today); a new log source adds a variant there and a case in `LogPane`. `openLogs(spec)` activates an open tab for the same source instead of adding one. Log tabs have no pop-out, login or terminal settings |
@@ -89,6 +90,9 @@ in Node, without a browser; stub `fetch`, `document` or `WebSocket` with
 | `src/pages/Team.tsx`, `src/pages/Secrets.tsx` | `/team?tab=members\|access\|roles\|accounts` (the old `/members` and `/access` redirect) and `/secrets?tab=vault\|nodes\|registries` (the old `/vault` and `/settings/registries` redirect) |
 | `src/components/tunnels/` | Port tunnels (D-100): `parts.tsx` (`TunnelTable`, target links, `tunnelCommand`), `CreateGrant.tsx`, `ServicePorts.tsx` (the read-only **Ports** block on service, stack and package pages), `MyTunnels.tsx` (Settings → Tunnels). `pages/Tunnels.tsx` is **Admin → Tunnels & SFTP**. Hooks `useTunnels`, `useTunnelHistory`, `useTunnelGrants`, `useServicePorts` never throw; an older server without the endpoints yields `supported: false` |
 | `src/components/UpdateBadge.tsx` | Header pill when a newer Forge release is out; links to `/admin/updates` (`pages/ForgeUpdates.tsx`). Both use `useForgeUpdate`, `useForgeReleases` and `useApplyForgeUpdate` from `api/hooks.ts` |
+| `src/components/versions/` | The version picker (D-323): `VersionPicker` with a wrapper for packages and one for images, and the install wizard's version step. Data in `api/packageVersions.ts` |
+| `src/components/updates/` | Package updates: the dashboard card, the badge, the update dialog and the row menu (skip, remind, go back). Data in `api/packageUpdates.ts` |
+| `src/components/NotificationBell.tsx` | The bell: firing alerts, and package updates this browser has not shown yet (kept in `localStorage`) |
 | `src/pages/` | One file per route, lazy-loaded |
 
 `src/app/Layout.tsx` renders the terminal pop-out windows (`/popout/…`) and
@@ -116,7 +120,7 @@ avoids showing entries and pages that would fail.
    revoking a role binding invalidate `["me"]` and refresh the flags.
 
 To gate a new page, add a field to `ConsoleCapabilities` in
-`src/forge/crates/apps/forge-server/src/console_access.rs` and `src/api/access.ts`, map it
+`src/forge/crates/services/forge-identity/src/console_access.rs` and `src/api/access.ts`, map it
 to the action the page's main endpoint authorizes, set `cap` on its `NAV`
 item, extend the test in `tests/it/console_access.rs` and document the field.
 
@@ -185,13 +189,13 @@ item, extend the test in `tests/it/console_access.rs` and document the field.
   pill dropdowns (`FilterDef`, single or multi select), **Clear filters** and
   the `ViewToggle` on the right. Every filter is typed URL search declared in
   `validateSearch` (helpers in `lib/search.ts`), so a filtered view is a link.
-- Event feeds (**Logs**, **Audit log**) share one layout. Row one is the
-  full-width `QueryInput` with its joined **Run** | **Live** control. Row two
-  holds joined chips on the left (levels or outcomes, plus `TimeRange`:
-  presets, **All** and a **Custom** popover) and `CheckDropdown` pills
-  (searchable, grouped checkboxes, multi or `single`) on the right. Below sit
-  a `StackedHistogram` (`components/charts/`) behind a **Chart** toggle
-  remembered in `localStorage`, then a `<ul>` of one-line rows. Each row is a
+- Event feeds (**Logs**, **Audit log**) share their parts: a search, the time
+  range (`TimeRange`: presets, **All** and a **Custom** popover) and the other
+  filters. **Logs** puts the search last, because it works inside the rest.
+  Below sits a `StackedHistogram`
+  (`components/charts/`) under a header with the total, which hides it
+  (remembered in `localStorage`); on **Logs** the levels in that header are
+  the legend and the filter. Then follows a `<ul>` of one-line rows. Each row is a
   `<button aria-expanded>` with a compact `stamp()` time (full `time()` in the
   tooltip), and it expands to a `MetaGrid` of `Meta` key/value lines
   (`components/feed/Feed.tsx`). `FeedTail` loads older pages when it scrolls

@@ -161,6 +161,23 @@ struct SshSession {
     timeout: Duration,
 }
 
+impl SshSession {
+    /// Starts `command` on a pseudo-terminal of its own channel.
+    async fn pty_command(
+        &self,
+        term: &str,
+        size: TermSize,
+        command: &str,
+    ) -> DomainResult<(ChannelReadHalf, ChannelWriteHalf<client::Msg>)> {
+        let size = size.clamped();
+        let channel = self.handle.channel_open_session().await.map_err(DomainError::internal)?;
+        channel.request_pty(true, term, size.cols, size.rows, 0, 0, &[]).await.map_err(DomainError::internal)?;
+        channel.exec(true, command).await.map_err(DomainError::internal)?;
+
+        Ok(channel.split())
+    }
+}
+
 #[async_trait]
 impl RemoteSession for SshSession {
     async fn exec(&self, command: &str, stdin: Option<Vec<u8>>) -> DomainResult<ExecResult> {
@@ -212,13 +229,20 @@ impl RemoteSession for SshSession {
         size: TermSize,
         command: &str,
     ) -> DomainResult<(Box<dyn ShellReader>, Box<dyn ShellWriter>)> {
-        let size = size.clamped();
-        let channel = self.handle.channel_open_session().await.map_err(DomainError::internal)?;
-        channel.request_pty(true, term, size.cols, size.rows, 0, 0, &[]).await.map_err(DomainError::internal)?;
-        channel.exec(true, command).await.map_err(DomainError::internal)?;
-        let (read, write) = channel.split();
+        let (read, write) = self.pty_command(term, size, command).await?;
 
         Ok((Box::new(SshShellReader { read }), Box::new(SshShellWriter { write })))
+    }
+
+    async fn exec_tty(
+        &self,
+        term: &str,
+        size: TermSize,
+        command: &str,
+    ) -> DomainResult<(Box<dyn ExecReader>, Box<dyn ShellWriter>)> {
+        let (read, write) = self.pty_command(term, size, command).await?;
+
+        Ok((Box::new(SshExecReader { read, done: false }), Box::new(SshShellWriter { write })))
     }
 
     async fn exec_stream(&self, command: &str) -> DomainResult<(Box<dyn ExecReader>, Box<dyn ShellWriter>)> {

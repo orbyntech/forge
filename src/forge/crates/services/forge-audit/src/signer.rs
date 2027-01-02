@@ -28,11 +28,30 @@ impl AuditSigner {
         Ok(Self { key: Ed25519KeyPair::from_pkcs8(pkcs8).map_err(DomainError::internal)? })
     }
 
-    /// Loads a PKCS#8 key file, creating one if missing.
-    pub fn load_or_create(path: &Path) -> DomainResult<Self> {
+    /// Makes a new key file. Entries signed with an earlier key no longer
+    /// verify.
+    pub fn create(path: &Path) -> DomainResult<Self> {
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(DomainError::internal)?;
+        forge_secrets::write_private(path, pkcs8.as_ref()).map_err(DomainError::internal)?;
+
+        Self::from_pkcs8(pkcs8.as_ref())
+    }
+
+    /// Loads a PKCS#8 key file. A missing one is created only when nothing was
+    /// signed yet (`in_use` is false: no entries and no checkpoints): a new
+    /// key would silently make all of it unverifiable.
+    pub fn load(path: &Path, in_use: bool) -> DomainResult<Self> {
         if !path.exists() {
-            let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(DomainError::internal)?;
-            forge_secrets::write_private(path, pkcs8.as_ref()).map_err(DomainError::internal)?;
+            if in_use {
+                return Err(DomainError::Invalid(format!(
+                    "the audit key {} is missing, but the audit log or its checkpoints were signed with it: restore the file from \
+                     your backup of the data directory's keys folder. If it is lost, `forge-server audit new-key` \
+                     makes a new one; the entries so far can then no longer be verified",
+                    path.display()
+                )));
+            }
+
+            return Self::create(path);
         }
 
         Self::from_pkcs8(&std::fs::read(path).map_err(DomainError::internal)?)

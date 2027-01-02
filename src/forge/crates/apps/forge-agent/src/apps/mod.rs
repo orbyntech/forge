@@ -23,11 +23,17 @@ mod common;
 #[cfg(unix)]
 mod container;
 #[cfg(unix)]
+mod first_check;
+#[cfg(unix)]
 mod launcher;
 #[cfg(unix)]
 mod logs;
 #[cfg(unix)]
 mod native;
+#[cfg(unix)]
+mod own;
+#[cfg(unix)]
+mod ports;
 #[cfg(unix)]
 mod pull;
 #[cfg(unix)]
@@ -55,6 +61,8 @@ pub(crate) use launcher::*;
 pub use logs::*;
 #[cfg(unix)]
 pub(crate) use native::*;
+#[cfg(unix)]
+pub(crate) use own::*;
 #[cfg(unix)]
 pub(crate) use pull::*;
 #[cfg(unix)]

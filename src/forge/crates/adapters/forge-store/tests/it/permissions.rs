@@ -101,6 +101,7 @@ async fn assignments_and_service_accounts_round_trip() {
         profile_id: p.id,
         scope: EntityRef::new(EntityKind::Environment, EnvironmentId::new()),
         expires_at: Some(Timestamp(100)),
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(1),
     };
@@ -186,6 +187,7 @@ async fn groups_hold_members_and_assignments_and_delete_atomically() {
         profile_id: p.id,
         scope: EntityRef::new(EntityKind::Cluster, ClusterId::new()),
         expires_at: None,
+        window: None,
         created_by: "user:x".into(),
         created_at: Timestamp(4),
     };
@@ -200,4 +202,36 @@ async fn groups_hold_members_and_assignments_and_delete_atomically() {
     assert!(s.list_assignments().await.unwrap().is_empty());
     assert!(s.list_memberships().await.unwrap().is_empty());
     assert!(s.get_group(g.id).await.unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_group_is_deleted_while_others_write() {
+    let (s, _dir) = store().await;
+    let mut groups = Vec::new();
+
+    for n in 0..30 {
+        let g = Group {
+            id: GroupId::new(),
+            name: format!("group-{n}"),
+            description: String::new(),
+            created_by: "user:x".into(),
+            created_at: Timestamp(1),
+        };
+        s.create_group(&g).await.unwrap();
+        groups.push(g.id);
+    }
+
+    let busy = s.clone();
+    let writer = tokio::spawn(async move {
+        for n in 0..u32::MAX {
+            user(&busy, &format!("user-{n}")).await;
+        }
+    });
+
+    // Each one reads before it writes: a write in between must not fail it.
+    for id in groups {
+        s.delete_group(id).await.unwrap();
+    }
+
+    writer.abort();
 }

@@ -864,71 +864,6 @@ impl AuditEvent {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn agent_status_round_trips_and_rejects_unknown() {
-        for st in [AgentStatus::Pending, AgentStatus::Online, AgentStatus::Offline, AgentStatus::Revoked] {
-            assert_eq!(AgentStatus::parse(st.as_str()), Some(st));
-        }
-
-        assert_eq!(AgentStatus::parse("bogus"), None);
-        assert_eq!(AgentStatus::parse(""), None);
-    }
-
-    #[test]
-    fn stored_enums_round_trip_and_reject_unknown() {
-        for st in [JobStatus::Queued, JobStatus::Running, JobStatus::Succeeded, JobStatus::Failed, JobStatus::Cancelled]
-        {
-            assert_eq!(JobStatus::parse(st.as_str()), Some(st));
-        }
-
-        for o in [AuditOutcome::Success, AuditOutcome::Denied, AuditOutcome::Failure] {
-            assert_eq!(AuditOutcome::parse(o.as_str()), Some(o));
-        }
-
-        for st in [PluginState::Installed, PluginState::Enabled, PluginState::Disabled, PluginState::Quarantined] {
-            assert_eq!(PluginState::parse(st.as_str()), Some(st));
-        }
-
-        for d in [InstanceDesired::Running, InstanceDesired::Stopped] {
-            assert_eq!(InstanceDesired::parse(d.as_str()), Some(d));
-        }
-
-        assert_eq!(JobStatus::parse("retrying"), None);
-        assert_eq!(AuditOutcome::parse("bogus"), None);
-        assert_eq!(PluginState::parse("bogus"), None);
-        assert_eq!(InstanceDesired::parse("bogus"), None);
-    }
-
-    #[test]
-    fn node_role_round_trips_and_rejects_unknown() {
-        for role in [NodeRole::Control, NodeRole::Worker] {
-            assert_eq!(NodeRole::parse(role.as_str()), Some(role));
-        }
-
-        assert_eq!(NodeRole::parse("Control"), None);
-        assert_eq!(NodeRole::parse(""), None);
-    }
-
-    #[test]
-    fn sealed_secret_is_never_serialized() {
-        let s = SecretRecord {
-            id: SecretId::new(),
-            workspace_id: WorkspaceId::new(),
-            kind: "ssh.bootstrap".into(),
-            label: "ops@h:22".into(),
-            sealed: "v1.SEALED-VALUE".into(),
-            expires_at: None,
-            created_by: Principal::User(UserId::new()),
-            created_at: Timestamp(0),
-        };
-        assert!(!serde_json::to_string(&s).unwrap_or_default().contains("SEALED-VALUE"));
-    }
-}
-
 /// How Forge reaches a node's SSH daemon, with its pinned host key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshEndpoint {
@@ -1020,6 +955,9 @@ pub struct Installation {
     pub status: InstallationStatus,
     /// Last state reported by the recipe: `running`, `stopped`, `not-installed`.
     pub state: Option<String>,
+    /// When the node reported `state` (D-353).
+    #[serde(default)]
+    pub observed_at: Option<Timestamp>,
     /// The package's env file on the node, secrets redacted.
     pub env: std::collections::BTreeMap<String, String>,
     pub last_job_id: Option<JobId>,
@@ -1055,7 +993,31 @@ pub struct PackageVersions {
     /// Version the running service reports.
     #[serde(default)]
     pub running: String,
+    /// Held at this build when the node's packages are upgraded outside
+    /// Forge (D-323).
+    #[serde(default)]
+    pub held: bool,
+    /// Containers: the digest of the running image.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub digest: String,
     pub checked_at: Timestamp,
+}
+
+impl PackageVersions {
+    /// Before the first report.
+    #[must_use]
+    pub const fn unknown() -> Self {
+        Self {
+            manager: String::new(),
+            package: String::new(),
+            installed: String::new(),
+            candidate: String::new(),
+            running: String::new(),
+            held: false,
+            digest: String::new(),
+            checked_at: Timestamp(0),
+        }
+    }
 }
 
 /// A vendor release line (from endoflife.date).
@@ -1137,6 +1099,10 @@ pub struct ServiceInstance {
     /// Last state reported by the node, in the runtime's own words: systemd's
     /// (`active`, `inactive`, `failed`, …) or Docker's (`running`, `exited`, …).
     pub state: Option<String>,
+    /// When the node reported `state`. `updated_at` also moves when Forge
+    /// itself changes the row (D-353).
+    #[serde(default)]
+    pub observed_at: Option<Timestamp>,
     pub last_job_id: Option<JobId>,
     pub last_error: Option<String>,
     pub updated_at: Timestamp,
@@ -1332,4 +1298,69 @@ pub struct Site {
     pub edge_status: serde_json::Value,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_status_round_trips_and_rejects_unknown() {
+        for st in [AgentStatus::Pending, AgentStatus::Online, AgentStatus::Offline, AgentStatus::Revoked] {
+            assert_eq!(AgentStatus::parse(st.as_str()), Some(st));
+        }
+
+        assert_eq!(AgentStatus::parse("bogus"), None);
+        assert_eq!(AgentStatus::parse(""), None);
+    }
+
+    #[test]
+    fn stored_enums_round_trip_and_reject_unknown() {
+        for st in [JobStatus::Queued, JobStatus::Running, JobStatus::Succeeded, JobStatus::Failed, JobStatus::Cancelled]
+        {
+            assert_eq!(JobStatus::parse(st.as_str()), Some(st));
+        }
+
+        for o in [AuditOutcome::Success, AuditOutcome::Denied, AuditOutcome::Failure] {
+            assert_eq!(AuditOutcome::parse(o.as_str()), Some(o));
+        }
+
+        for st in [PluginState::Installed, PluginState::Enabled, PluginState::Disabled, PluginState::Quarantined] {
+            assert_eq!(PluginState::parse(st.as_str()), Some(st));
+        }
+
+        for d in [InstanceDesired::Running, InstanceDesired::Stopped] {
+            assert_eq!(InstanceDesired::parse(d.as_str()), Some(d));
+        }
+
+        assert_eq!(JobStatus::parse("retrying"), None);
+        assert_eq!(AuditOutcome::parse("bogus"), None);
+        assert_eq!(PluginState::parse("bogus"), None);
+        assert_eq!(InstanceDesired::parse("bogus"), None);
+    }
+
+    #[test]
+    fn node_role_round_trips_and_rejects_unknown() {
+        for role in [NodeRole::Control, NodeRole::Worker] {
+            assert_eq!(NodeRole::parse(role.as_str()), Some(role));
+        }
+
+        assert_eq!(NodeRole::parse("Control"), None);
+        assert_eq!(NodeRole::parse(""), None);
+    }
+
+    #[test]
+    fn sealed_secret_is_never_serialized() {
+        let s = SecretRecord {
+            id: SecretId::new(),
+            workspace_id: WorkspaceId::new(),
+            kind: "ssh.bootstrap".into(),
+            label: "ops@h:22".into(),
+            sealed: "v1.SEALED-VALUE".into(),
+            expires_at: None,
+            created_by: Principal::User(UserId::new()),
+            created_at: Timestamp(0),
+        };
+        assert!(!serde_json::to_string(&s).unwrap_or_default().contains("SEALED-VALUE"));
+    }
 }

@@ -7,12 +7,13 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
-use forge_core::model::{AuditEvent, AuditOutcome, SessionKind};
+use forge_core::model::{AuditOutcome, SessionKind};
 use forge_core::{AccessRequest, Action, AuthzContext, EntityRef, Principal, WorkspaceId};
 use forge_identity::{AuthenticatedSession, IdentityService};
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiResult};
+use crate::privileged_approval::ApprovalProof;
 use crate::state::AppState;
 
 pub const SESSION_COOKIE: &str = "forge_session";
@@ -89,6 +90,12 @@ impl Caller {
         &self.sign_in
     }
 
+    /// The address the request came from, when it is known.
+    #[must_use]
+    pub fn source_ip(&self) -> Option<&str> {
+        self.source_ip.as_deref()
+    }
+
     /// Whether this request is an approved connector request being replayed
     /// with the approver's session (D-073): the approver's roles apply, and
     /// the audit names the connector.
@@ -115,6 +122,22 @@ impl Caller {
     #[must_use]
     pub fn factor_verified(&self) -> bool {
         self.factor_verified
+    }
+
+    /// Why an approval by this caller still counts once the server requires
+    /// MFA: they verified a factor, or use an elevated token that the policy
+    /// honours. `None`: it does not.
+    #[must_use]
+    pub fn mfa_proof(&self) -> Option<ApprovalProof> {
+        let token = self.elevated_token.then_some(ApprovalProof::ElevatedToken);
+
+        if self.factor_verified { Some(ApprovalProof::Factor) } else { token }
+    }
+
+    /// Whether the server requires MFA for guarded actions now.
+    #[must_use]
+    pub fn mfa_required(&self) -> bool {
+        self.state.sign_in.mfa_policy.required()
     }
 
     #[must_use]
@@ -176,7 +199,6 @@ impl Caller {
             && self.within_ceiling(action, std::slice::from_ref(&resource)).await[0]
     }
 
-    /// [`Caller::can`] for many resources at once (list endpoints).
     /// Which of `actions` the caller holds over `scope` (and everything
     /// beneath it) right now: the escalation guard's test (#13).
     pub async fn holds_over(&self, actions: &[Action], scope: &EntityRef) -> Vec<bool> {
@@ -193,18 +215,24 @@ impl Caller {
         held
     }
 
+    /// [`Caller::can`] for many resources at once (list endpoints).
     pub async fn can_many(&self, action: Action, resources: Vec<EntityRef>) -> Vec<bool> {
+        self.can_many_as(action, resources, self.ctx()).await
+    }
+
+    /// [`Caller::can_many`] as if the caller had verified their second
+    /// factor: whether to offer what then asks for it. A hint, never a check.
+    pub async fn can_many_once_verified(&self, action: Action, resources: Vec<EntityRef>) -> Vec<bool> {
+        self.can_many_as(action, resources, AuthzContext { mfa: true }).await
+    }
+
+    async fn can_many_as(&self, action: Action, resources: Vec<EntityRef>, ctx: AuthzContext) -> Vec<bool> {
         let within = self.within_ceiling(action, &resources).await;
         let reqs: Vec<AccessRequest> =
-            resources.into_iter().map(|r| AccessRequest::new(self.principal(), action, r, self.ctx())).collect();
+            resources.into_iter().map(|r| AccessRequest::new(self.principal(), action, r, ctx)).collect();
         let allowed = self.state.authz.is_allowed_many(&reqs).await;
 
         allowed.into_iter().zip(within).map(|(a, w)| a && w).collect()
-    }
-
-    /// Records a successful mutating action.
-    pub async fn audit(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, details: Value) {
-        self.record(action, resource, workspace, AuditOutcome::Success, details).await;
     }
 
     /// Requires an MFA-verified session (or MFA turned off for the server)
@@ -222,64 +250,6 @@ impl Caller {
         Err(ApiError::step_up_required(
             "verify it's you with your code or passkey (step up); set up MFA in Profile → Password & security (/profile/security)",
         ))
-    }
-
-    /// Records a refused mutating action with the reason.
-    pub async fn audit_denied(&self, action: &str, resource: &EntityRef, workspace: Option<WorkspaceId>, reason: &str) {
-        self.record(action, resource, workspace, AuditOutcome::Denied, serde_json::json!({ "reason": reason })).await;
-    }
-
-    /// Records an allowed action that failed where it took effect (e.g. a node
-    /// refused it), with the error.
-    pub async fn audit_failed(
-        &self,
-        action: &str,
-        resource: &EntityRef,
-        workspace: Option<WorkspaceId>,
-        details: Value,
-        error: &str,
-    ) {
-        let mut details = if details.is_object() { details } else { serde_json::json!({}) };
-        details["error"] = Value::from(error);
-        self.record(action, resource, workspace, AuditOutcome::Failure, details).await;
-    }
-
-    async fn record(
-        &self,
-        action: &str,
-        resource: &EntityRef,
-        workspace: Option<WorkspaceId>,
-        outcome: AuditOutcome,
-        details: Value,
-    ) {
-        let mut details = if details.is_null() { Value::Object(serde_json::Map::new()) } else { details };
-
-        // Calls made by an AI connector name it, and its mode, in the audit log.
-        if let (Some(c), Value::Object(m)) = (&self.session.connection, &mut details) {
-            m.insert(
-                "via".into(),
-                serde_json::json!({ "connector": c.client_name, "client_id": c.client_id, "connection": c.id, "mode": c.mode }),
-            );
-        }
-
-        if let (Some(v), Value::Object(m)) = (&self.via, &mut details) {
-            m.insert("via".into(), v.clone());
-        }
-
-        // Calls made with an API key or service-account token name it.
-        if let (SignIn::ApiKey(id), Value::Object(m)) = (&self.sign_in, &mut details) {
-            m.entry("token_id").or_insert_with(|| Value::from(id.as_str()));
-            m.insert("elevated".into(), Value::from(self.elevated_token));
-        }
-
-        let ev = AuditEvent::new(self.principal(), action, resource, outcome)
-            .in_org(workspace)
-            .with_details(details)
-            .with_source_ip(self.source_ip.clone());
-
-        if let Err(e) = self.state.audit.append(ev).await {
-            tracing::error!(error = %e, "audit write failed");
-        }
     }
 }
 
@@ -409,39 +379,12 @@ pub fn clear_cookies(secure: bool) -> [String; 2] {
 
 mod activity;
 mod api_key;
+mod auditing;
 mod sign_in;
 mod webhook;
 
 pub use sign_in::{PlatformSignIns, still_signed_in, token_mfa};
 pub use webhook::WebhookCallers;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_cookies() {
-        let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, "a=1; forge_session=abc; b=2".parse().unwrap_or_else(|_| unreachable!()));
-        assert_eq!(cookie(&h, SESSION_COOKIE), Some("abc"));
-        assert_eq!(cookie(&h, "missing"), None);
-    }
-
-    #[test]
-    fn only_allowed_elevated_tokens_count_as_mfa() {
-        assert!(token_mfa(false, false, false), "MFA off: every key");
-        assert!(token_mfa(true, true, true), "elevated and allowed");
-        assert!(!token_mfa(true, false, true), "a normal key needs step-up");
-        assert!(!token_mfa(true, true, false), "the policy downgrades elevated keys");
-    }
-
-    #[test]
-    fn session_cookie_is_httponly_strict() {
-        let [s, c] = session_cookies("t", "c", 60, true);
-        assert!(s.contains("HttpOnly") && s.contains("SameSite=Strict") && s.contains("Secure"));
-        assert!(!c.contains("HttpOnly"));
-    }
-}
 
 /// The deployment's workspace. One Forge deployment is one workspace
 /// (DECISIONS.md D-016), so it is resolved implicitly instead of being part
@@ -494,5 +437,33 @@ impl FromRequestParts<AppState> for SecureCookies {
             },
         );
         Ok(Self(secure))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_cookies() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, "a=1; forge_session=abc; b=2".parse().unwrap_or_else(|_| unreachable!()));
+        assert_eq!(cookie(&h, SESSION_COOKIE), Some("abc"));
+        assert_eq!(cookie(&h, "missing"), None);
+    }
+
+    #[test]
+    fn only_allowed_elevated_tokens_count_as_mfa() {
+        assert!(token_mfa(false, false, false), "MFA off: every key");
+        assert!(token_mfa(true, true, true), "elevated and allowed");
+        assert!(!token_mfa(true, false, true), "a normal key needs step-up");
+        assert!(!token_mfa(true, true, false), "the policy downgrades elevated keys");
+    }
+
+    #[test]
+    fn session_cookie_is_httponly_strict() {
+        let [s, c] = session_cookies("t", "c", 60, true);
+        assert!(s.contains("HttpOnly") && s.contains("SameSite=Strict") && s.contains("Secure"));
+        assert!(!c.contains("HttpOnly"));
     }
 }

@@ -9,10 +9,12 @@
 //! certificate, never from the request body.
 
 mod handlers;
+mod heartbeat;
 mod hold;
 pub(crate) use handlers::authenticated_server;
 mod node_commands;
 pub mod queue;
+pub mod states;
 mod streams;
 mod tls;
 
@@ -57,7 +59,7 @@ fn router(state: AppState) -> Router {
     Router::new()
         .route(forge_proto::paths::CA, get(handlers::ca))
         .route(forge_proto::paths::ENROLL, post(handlers::enroll))
-        .route(forge_proto::paths::HEARTBEAT, post(handlers::heartbeat))
+        .route(forge_proto::paths::HEARTBEAT, post(heartbeat::heartbeat))
         .route(forge_proto::paths::RENEW, post(handlers::renew))
         .route(forge_proto::paths::HEALTH_SECRETS, post(handlers::health_secrets))
         // Port tunnel data streams (D-091): unbounded, they stream for as long as

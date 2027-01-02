@@ -2,7 +2,7 @@
 //! `/deployments` and of redeploying or rolling back a service, and the
 //! answers of the deployments feed (`GET /deployments`, `/deployments/stats`).
 
-use forge_core::deploy::{DeploymentKind, DeploymentState};
+use forge_core::deploy::{DeploymentKind, DeploymentState, Strategy};
 use forge_core::deploy_feed::DeploySource;
 use forge_core::{DeploymentId, EnvironmentId, JobId, ProjectId, ServiceId, StackId, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,41 @@ pub struct DocInput {
     /// `overrides` entry is merged in).
     #[serde(default)]
     pub environment: Option<String>,
+    /// Release this image instead of `spec.artifact.image` (`nginx:1.28`, or
+    /// with a digest). Containers only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Start a first side-by-side release although other services still use
+    /// the container name it takes away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_name_change: bool,
+}
+
+/// `PUT /services/{id}/deploy-strategy`. What is left out stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct StrategyInput {
+    /// **Deploy**, webhooks and watched tags roll out with the release
+    /// strategy; `false`: they replace the copy in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<bool>,
+    /// The strategy they use from now on, instead of the last release's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub strategy: Option<Strategy>,
+    /// Longest wait for a new copy to become ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_timeout_secs: Option<u64>,
+    /// How long it must then stay ready before it gets traffic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilization_secs: Option<u64>,
+    /// How long the old copy keeps running to finish its requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drain_secs: Option<u64>,
+    /// Follow it although other services still use the container name the
+    /// first side-by-side release takes away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_name_change: bool,
 }
 
 /// `POST /services/{id}/deployments` and `/rollback`: the release to roll
@@ -28,6 +63,9 @@ pub struct ReleaseInput {
     /// The release to roll out (rollback: default the one before the current).
     #[serde(default)]
     pub release: Option<i64>,
+    /// As in [`DocInput`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_name_change: bool,
 }
 
 /// One row of `GET /deployments`: a deploy of a service or a stack and

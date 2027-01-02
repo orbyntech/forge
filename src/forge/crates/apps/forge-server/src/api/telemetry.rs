@@ -203,7 +203,7 @@ pub async fn probe(
         .run(
             &caller,
             id,
-            forge_nodes::jobs::agent_command::NodeCommand::Probe { targets, count },
+            forge_nodes::jobs::agent_command::NodeCommand::Probe { targets, count, tcp_only: false },
             Duration::from_secs(40),
         )
         .await?;

@@ -159,6 +159,12 @@ pub enum AppsError {
         "the registry {host} refused to pull {from}:{tag} without credentials (or the image does not exist); for a private image add a registry for {host} in Forge (Settings > Registries, or forge registries add) and deploy again ({docker})"
     )]
     PullRefused { host: String, from: String, tag: String, docker: String },
+    /// Neither the registry nor the node has the image.
+    #[cfg(unix)]
+    #[error(
+        "the registry has no image {image}, and the node does not have it either; check the tag. The running copy was left alone"
+    )]
+    ImageNotFound { image: String },
     /// Three pulls failed on transient errors; `last` is the last one.
     #[cfg(unix)]
     #[error("pulling {from}:{tag} failed three times: {last}")]
@@ -193,6 +199,12 @@ pub enum AppsError {
     #[cfg(unix)]
     #[error("container not found")]
     ContainerNotFound,
+    /// The service's container name belongs to someone else's container.
+    #[cfg(unix)]
+    #[error(
+        "the container name {name} is taken on this node by {owner}, which Forge left alone; rename or remove that container, or rename this service"
+    )]
+    ContainerNameTaken { name: String, owner: String },
     /// A secret file or its folder could not be made, written or removed.
     #[cfg(unix)]
     #[error("{path}: {source}")]
@@ -296,7 +308,7 @@ impl From<AppsError> for AgentError {
             | A::ReservedPort(_)
             | A::BadSubnet => Self::Invalid(text),
             #[cfg(unix)]
-            A::AccountClaimed { .. } | A::NamesTaken { .. } => Self::Exists(text),
+            A::AccountClaimed { .. } | A::NamesTaken { .. } | A::ContainerNameTaken { .. } => Self::Exists(text),
             #[cfg(unix)]
             A::NoAccount { .. }
             | A::HomeMissing { .. }
@@ -319,6 +331,7 @@ impl From<AppsError> for AgentError {
             | A::GitFetch { .. }
             | A::WrongCommit { .. }
             | A::Unzip(_)
+            | A::ImageNotFound { .. }
             | A::PullRetries { .. } => Self::Tool(text),
             #[cfg(unix)]
             A::Launcher { .. }

@@ -13,6 +13,7 @@ forge-core.workspace = true
 forge-catalog.workspace = true
 forge-proto.workspace = true
 forge-secrets.workspace = true
+async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

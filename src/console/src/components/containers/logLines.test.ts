@@ -10,8 +10,8 @@ describe("parseLine", () => {
     expect(Math.floor(l.ts ?? 0)).toBe(Date.parse("2026-12-18T07:43:20.009Z"));
   });
 
-  it("keeps a line without a timestamp and drops colour codes", () => {
-    expect(parseLine("\u001b[31mERROR\u001b[0m boom", "1")).toEqual({ key: "1", ts: undefined, level: "Error", text: "ERROR boom" });
+  it("keeps a line without a timestamp and keeps its colours apart from the text", () => {
+    expect(parseLine("\u001b[31mERROR\u001b[0m boom", "1")).toEqual({ key: "1", ts: undefined, level: "Error", text: "ERROR boom", ansi: "\u001b[31mERROR\u001b[0m boom" });
   });
 });
 

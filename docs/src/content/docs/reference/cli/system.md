@@ -212,6 +212,11 @@ agents have reconnected. The rollout runs as you, so you also need
 `server.command` on the nodes. Windows agents need a reinstall, as described
 in [Update agents](/docs/guides/update-agents/).
 
+When the rollout reaches nodes of a protected environment, the question names
+them. With `--yes` or `--non-interactive` nobody reads that question, so the
+command then needs `--agents`: without it, it stops with the code
+`agents_not_chosen` and starts nothing.
+
 The command returns as soon as the server has started the update. Run
 `forge system update` to follow `state` until the server answers with the new
 version.
@@ -227,7 +232,7 @@ forge system apply [OPTIONS]
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--version <VERSION>` | string, version | the newest release from `forge system releases` | no | The version to install. It must be a listed release newer than the running one. `--to` is an alias | `--version 0.2.1` |
-| `--agents <AGENTS>` | `rollout` or `none` | `rollout` | no | After the restart, update the agents to the new version in canary batches (`rollout`), or leave them (`none`) | `--agents none` |
+| `--agents <AGENTS>` | `rollout` or `none` | `rollout` | with `--yes`, when the update reaches nodes of a protected environment | After the restart, update the agents to the new version in canary batches (`rollout`), or leave them (`none`) | `--agents none` |
 | `--batch <BATCH>` | integer, 1-100 | `1` | no | Nodes per batch of the agent rollout. The first batch is the canary | `--batch 5` |
 | `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
 
@@ -238,7 +243,7 @@ forge system apply [OPTIONS]
 forge system apply
 # Install a version you reviewed, without a prompt
 forge auth step-up
-forge system apply --version <version> --yes
+forge system apply --version <version> --agents rollout --yes
 # Install without touching the agents
 forge system apply --version <version> --agents none --yes
 # Follow the update until the server restarts
@@ -250,7 +255,7 @@ forge -o json system update | jq -r '.result.state + " " + (.result.message // "
 Shape from the server's schema; not captured on a live system.
 
 ```json
-$ forge -o json system apply --version <version> --yes
+$ forge -o json system apply --version <version> --agents rollout --yes
 {
   "result": { "agents": "rollout", "state": "downloading", "version": "<version>" },
   "schema": "forge.cli/v1"

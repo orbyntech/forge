@@ -1,6 +1,6 @@
 ---
 title: forge logs
-description: Search the structured logs services send, the container output, journals and log files nodes collect and the syslog and GELF messages they receive, follow new events, and purge stored events, from the command line.
+description: Search the structured logs services send, the container output, journals and log files nodes collect and the syslog and GELF messages they receive, follow new events, count values, export to a file and purge stored events, from the command line.
 sidebar:
   order: 7.5
 ---
@@ -39,7 +39,7 @@ The server must run an analytics engine (`[analytics] engine` is not
 
 | Command | What it does |
 | --- | --- |
-| [`forge logs`](#forge-logs) | Prints one page of matching events, oldest first, and with `--follow` keeps printing new ones |
+| [`forge logs`](#forge-logs) | Prints one page of matching events, oldest first, and with `--follow` keeps printing new ones. Also counts values (`--top`) and saves events to a file (`--export`) |
 | [`forge logs purge`](#forge-logs-purge) | Deletes stored events of one service or of the whole store, all of them or those before a time |
 
 ### forge logs
@@ -62,16 +62,18 @@ forge logs [OPTIONS]
 | `--environment <ENVIRONMENT>` | environment id or name | none | no | The environment the `--service` names are looked up in | `--environment shop-prod` |
 | `--node <NODE>` | node id, host name or display name, repeatable | every node | no | Only events from these nodes | `--node lab-b` |
 | `--level <LEVELS>` | comma-separated level names | every level | no | Only these levels: `Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`, or a short form such as `warn`, `err`, `ftl` | `--level error,fatal` |
-| `--query`, `-q <QUERY>` | string | none | no | Free text matched against message and exception, ignoring case (at most 500 characters), plus up to 8 `Name="value"` property filters that match exactly | `-q 'Customer="acme" timeout'` |
+| `--query`, `-q <QUERY>` | string | none | no | Words to find in message and exception, and conditions on properties, combined with `AND`, `OR`, `NOT` and brackets (at most 4000 characters). The language is in [Search the logs](/docs/guides/application-logs/#search-the-logs). A date without an offset is in your machine's time zone | `-q "Customer = 'acme' AND timeout"` |
 | `--container <CONTAINER>` | string, at most 256 characters | none | no | Container lines of this container: its name, or a prefix of its id | `--container web-1` |
 | `--stack <STACK>` | string, at most 256 characters | none | no | Lines of this stack: `<environment>/<stack>`, or a Compose project name | `--stack shop-prod/orders` |
 | `--source <SOURCE>` | `ingest`, `container`, `journal`, `file`, `syslog` or `gelf` | every source | no | `ingest`: sent by services with an ingest key. `container`: collected from Docker. `journal`: the journald output of native services, collected by the node. `file`: lines of the log files a service lists, tailed by the node. `syslog`, `gelf`: received by the node's syslog and GELF receivers | `--source journal` |
-| `--from <FROM>` | epoch ms, or a duration back from now (`90s`, `15m`, `2h`, `7d`) | none | no | Window start, on the event time | `--from 2h` |
-| `--to <TO>` | epoch ms, or a duration back from now | now | no | Window end | `--to 15m` |
-| `--limit <N>` | integer, 1–500 | `100` | no | Events per page. Values outside the range are clamped | `--limit 500` |
+| `--from <FROM>` | duration back from now (`90s`, `15m`, `2h`, `7d`), RFC 3339 with an offset, or epoch ms | none | no | Window start, on the event time. The seconds of a date are optional | `--from 2026-11-20T15:00Z` |
+| `--to <TO>` | the same as `--from` | now | no | Window end | `--to 15m` |
+| `--limit <N>` | integer | `100`, `10` or `100000` | no | Events per page, 1 to 500. With `--top`, how many values, 1 to 100. With `--export`, how many events, up to 100000. Values outside the range are clamped | `--limit 500` |
 | `--follow`, `-f` | flag | off | no | After the first page, ask for newer events every 2 seconds and print them until you press Ctrl+C | `-f` |
+| `--top <NAME>` | property or built-in name | none | no | Instead of events, print the most frequent values of this name and how many events have each. Counts every event the other flags select. Not with `--follow` or `--export` | `--top Customer` |
+| `--export <FILE>` | path ending in `.csv` or `.ndjson`, or `-` | none | no | Save every matching event, newest first, to a new file that only you can read. `-` writes JSON lines to stdout. Not with `--follow` | `--export errors.csv` |
 
-`--from` and `--to` count back from your machine's clock. When the
+A duration in `--from` or `--to` counts back from your machine's clock. When the
 administrator set a maximum search lookback, an older `--from` is moved
 forward to that limit without an error.
 
@@ -85,7 +87,16 @@ forge logs -s api --environment shop-prod
 forge logs -s api --node lab-b --level error,fatal --from 2h
 
 # Events with a property value and a word in the message
-forge logs -s api -q 'Customer="acme" timeout'
+forge logs -s api -q "Customer = 'acme' AND timeout"
+
+# Slow or failed requests since a date, without the health checks
+forge logs -s api -q "(StatusCode >= 500 OR ElapsedMs > 1000) AND NOT Path LIKE '/health%' AND @Timestamp >= '2026-10-16'"
+
+# The customers with the most failed requests today
+forge logs -s api -q "StatusCode >= 500 AND @Timestamp > now() - 1d" --top Customer
+
+# Every error of the last week, for a spreadsheet
+forge logs --level error,fatal --from 7d --export errors.csv
 
 # Output of one container, followed live
 forge logs --source container --container web-1 -f
@@ -118,9 +129,27 @@ oldest first, with every field: properties, exception, trace ids,
 `environment_id`, container and stream. With `--follow`, each poll that
 finds new events prints one more JSON document.
 
+`--top` prints a table, and below it on stderr how many values and events
+there are:
+
+```text
+$ forge logs -s api -q "StatusCode >= 500" --top Customer
+COUNT  VALUE
+41     Acme GmbH
+7      Globex
+2 different values in 48 events; 3 events have none.
+```
+
+With `-o json`, `result` is the answer of
+[`GET /api/v1/logs/values`](/docs/reference/rest-api/#service-logs).
+`--export` prints the file's name, format, rows and size. It writes to
+`<file>.forge-part` first and renames it when it is complete. The columns
+are in the [REST API](/docs/reference/rest-api/#get-logsexport).
+
 Exit codes: `0` success; `2` an invalid `--from`, `--to`, `--level`,
-`--source` or `--query`, or an ambiguous service name; `3` not signed in;
-`4` no `log.read`; `6` no such service or node, or one you cannot read; `9`
+`--source`, `--query` or `--top`, an export file with another extension, or an ambiguous service name; `3` not signed in;
+`4` no `log.read`; `6` no such service or node, or one you cannot read; `7`
+the export file exists; `9`
 analytics is off, busy or unreachable (`503`).
 
 **See also**: [`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-list),

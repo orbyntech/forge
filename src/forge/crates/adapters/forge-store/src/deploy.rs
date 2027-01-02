@@ -1,61 +1,17 @@
-//! Releases, deployments, their events and slots (#73).
+//! Deployments, their events and slots (#73); releases are in `releases`.
 
 use async_trait::async_trait;
 use forge_core::deploy::{
-    Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, Release,
-    ReleaseRepository, SlotRecord,
+    Deployment, DeploymentEvent, DeploymentKind, DeploymentRepository, DeploymentRequest, DeploymentState, SlotRecord,
 };
-use forge_core::model::EnvVar;
 use forge_core::*;
-use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
 
 use crate::row::*;
 use crate::{Store, db_err};
 
-/// A release's env as stored: unlike [`EnvVar`]'s own form, it keeps the
-/// sealed values (they never leave the store through the API).
-#[derive(Serialize, Deserialize)]
-struct StoredEnv {
-    key: String,
-    #[serde(default)]
-    value: Option<String>,
-    #[serde(default)]
-    secret: bool,
-    #[serde(default)]
-    sealed: Option<String>,
-}
-
-fn env_db(env: &[EnvVar]) -> DomainResult<String> {
-    let rows: Vec<StoredEnv> = env
-        .iter()
-        .map(|e| StoredEnv { key: e.key.clone(), value: e.value.clone(), secret: e.secret, sealed: e.sealed.clone() })
-        .collect();
-    serde_json::to_string(&rows).map_err(DomainError::internal)
-}
-
-fn env_col(r: &AnyRow) -> DomainResult<Vec<EnvVar>> {
-    let rows: Vec<StoredEnv> = serde_json::from_str(&text(r, "env")?).map_err(DomainError::internal)?;
-    Ok(rows.into_iter().map(|e| EnvVar { key: e.key, value: e.value, secret: e.secret, sealed: e.sealed }).collect())
-}
-
-fn release_row(r: &AnyRow, with_source: bool) -> DomainResult<Release> {
-    Ok(Release {
-        id: parsed(r, "id")?,
-        service_id: parsed(r, "service_id")?,
-        workspace_id: parsed(r, "workspace_id")?,
-        number: int(r, "number")?,
-        spec: json(r, "spec")?,
-        env: env_col(r)?,
-        artifact: json(r, "artifact")?,
-        policy: json(r, "policy")?,
-        source: if with_source { opt_text(r, "source")? } else { None },
-        source_sha256: opt_text(r, "source_sha256")?,
-        description: text(r, "description")?,
-        created_by: parsed(r, "created_by")?,
-        created_at: ts(r, "created_at")?,
-    })
-}
+mod newest;
+mod releases;
 
 fn deployment_row(r: &AnyRow) -> DomainResult<Deployment> {
     let state = text(r, "state")?;
@@ -76,6 +32,7 @@ fn deployment_row(r: &AnyRow) -> DomainResult<Deployment> {
         job_id: opt_parsed(r, "job_id")?,
         plan: json(r, "plan")?,
         step: int(r, "step")?,
+        step_times: serde_json::from_str(&text(r, "step_times")?).map_err(DomainError::internal)?,
         error: opt_text(r, "error")?,
         created_by: parsed(r, "created_by")?,
         created_at: ts(r, "created_at")?,
@@ -97,103 +54,17 @@ fn slot_row(r: &AnyRow) -> DomainResult<SlotRecord> {
     })
 }
 
-const RELEASE_COLS: &str = "id, service_id, workspace_id, number, spec, env, artifact, policy, source_sha256, description, \
-                            created_by, created_at";
-
-#[async_trait]
-impl ReleaseRepository for Store {
-    async fn create_release(&self, rel: &Release) -> DomainResult<i64> {
-        // The number comes from the table in the same statement; a concurrent
-        // insert of the same number fails on UNIQUE (service_id, number), and the
-        // caller retries.
-        let r = sqlx::query(
-            "INSERT INTO releases (id, service_id, workspace_id, number, spec, env, artifact, policy, source, source_sha256,
-                                   description, created_by, created_at)
-             SELECT $1, $2, $3, COALESCE(MAX(number), 0) + 1, $4, $5, $6, $7, $8, $9, $10, $11, $12
-             FROM releases WHERE service_id = $2
-             RETURNING number",
-        )
-        .bind(rel.id.to_string())
-        .bind(rel.service_id.to_string())
-        .bind(rel.workspace_id.to_string())
-        .bind(rel.spec.to_string())
-        .bind(env_db(&rel.env)?)
-        .bind(rel.artifact.to_string())
-        .bind(rel.policy.to_string())
-        .bind(rel.source.clone())
-        .bind(rel.source_sha256.clone())
-        .bind(&rel.description)
-        .bind(rel.created_by.to_string())
-        .bind(rel.created_at.0)
-        .fetch_one(self.pool())
-        .await
-        .map_err(db_err)?;
-        int(&r, "number")
-    }
-
-    async fn get_release(&self, id: ReleaseId) -> DomainResult<Option<Release>> {
-        let r = sqlx::query("SELECT * FROM releases WHERE id = $1")
-            .bind(id.to_string())
-            .fetch_optional(self.pool())
-            .await
-            .map_err(db_err)?;
-        r.as_ref().map(|r| release_row(r, true)).transpose()
-    }
-
-    async fn release_by_number(&self, app: ServiceId, number: i64) -> DomainResult<Option<Release>> {
-        let r = sqlx::query("SELECT * FROM releases WHERE service_id = $1 AND number = $2")
+impl Store {
+    /// The host ports `slot` of `app` has, in the order of its port list.
+    async fn ports_of_slot(&self, app: ServiceId, slot: &str) -> DomainResult<Vec<u16>> {
+        let rows = sqlx::query("SELECT port FROM deploy_ports WHERE service_id = $1 AND slot = $2 ORDER BY idx")
             .bind(app.to_string())
-            .bind(number)
-            .fetch_optional(self.pool())
-            .await
-            .map_err(db_err)?;
-        r.as_ref().map(|r| release_row(r, true)).transpose()
-    }
-
-    async fn list_releases(&self, app: ServiceId, limit: u32) -> DomainResult<Vec<Release>> {
-        let rows = sqlx::query(&format!(
-            "SELECT {RELEASE_COLS} FROM releases WHERE service_id = $1 ORDER BY number DESC LIMIT $2"
-        ))
-        .bind(app.to_string())
-        .bind(i64::from(limit))
-        .fetch_all(self.pool())
-        .await
-        .map_err(db_err)?;
-        rows.iter().map(|r| release_row(r, false)).collect()
-    }
-
-    async fn set_release_artifact(&self, id: ReleaseId, artifact: &serde_json::Value) -> DomainResult<()> {
-        sqlx::query("UPDATE releases SET artifact = $2 WHERE id = $1")
-            .bind(id.to_string())
-            .bind(artifact.to_string())
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
-        Ok(())
-    }
-
-    async fn prune_releases(&self, app: ServiceId, keep: u32, except: &[i64]) -> DomainResult<u64> {
-        let numbers: Vec<i64> = sqlx::query("SELECT number FROM releases WHERE service_id = $1 ORDER BY number DESC")
-            .bind(app.to_string())
+            .bind(slot)
             .fetch_all(self.pool())
             .await
-            .map_err(db_err)?
-            .iter()
-            .map(|r| int(r, "number"))
-            .collect::<DomainResult<_>>()?;
-        let mut deleted = 0;
+            .map_err(db_err)?;
 
-        for n in numbers.into_iter().skip(keep as usize).filter(|n| !except.contains(n)) {
-            let r = sqlx::query("DELETE FROM releases WHERE service_id = $1 AND number = $2")
-                .bind(app.to_string())
-                .bind(n)
-                .execute(self.pool())
-                .await
-                .map_err(db_err)?;
-            deleted += r.rows_affected();
-        }
-
-        Ok(deleted)
+        rows.iter().map(|r| int(r, "port").and_then(|p| u16::try_from(p).map_err(DomainError::internal))).collect()
     }
 }
 
@@ -217,8 +88,8 @@ impl DeploymentRepository for Store {
         sqlx::query(
             "INSERT INTO deployments (id, service_id, workspace_id, release_id, release_number, from_release, kind, strategy,
                                       state, request, job_id, plan, step, error, created_by, created_at, updated_at,
-                                      finished_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+                                      finished_at, step_times)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
         )
         .bind(d.id.to_string())
         .bind(d.service_id.to_string())
@@ -238,6 +109,7 @@ impl DeploymentRepository for Store {
         .bind(d.created_at.0)
         .bind(d.updated_at.0)
         .bind(d.finished_at.map(|t| t.0))
+        .bind(serde_json::to_string(&d.step_times).map_err(DomainError::internal)?)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -249,18 +121,18 @@ impl DeploymentRepository for Store {
         // State and lock in one transaction: a finished deployment frees the service.
         let mut tx = self.pool().begin().await.map_err(db_err)?;
         sqlx::query(
-            "UPDATE deployments SET state = $2, job_id = $3, plan = $4, step = $5, error = $6, updated_at = $7,
-                                    finished_at = $8
+            "UPDATE deployments SET state = $2, plan = $3, step = $4, error = $5, updated_at = $6,
+                                    finished_at = $7, step_times = $8
              WHERE id = $1",
         )
         .bind(d.id.to_string())
         .bind(d.state.as_str())
-        .bind(d.job_id.map(|j| j.to_string()))
         .bind(d.plan.to_string())
         .bind(d.step)
         .bind(d.error.clone())
         .bind(d.updated_at.0)
         .bind(d.finished_at.map(|t| t.0))
+        .bind(serde_json::to_string(&d.step_times).map_err(DomainError::internal)?)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -275,6 +147,16 @@ impl DeploymentRepository for Store {
         }
 
         tx.commit().await.map_err(db_err)
+    }
+
+    async fn set_deployment_job(&self, id: DeploymentId, job: JobId) -> DomainResult<()> {
+        sqlx::query("UPDATE deployments SET job_id = $2 WHERE id = $1")
+            .bind(id.to_string())
+            .bind(job.to_string())
+            .execute(self.pool())
+            .await
+            .map(|_| ())
+            .map_err(db_err)
     }
 
     async fn get_deployment(&self, id: DeploymentId) -> DomainResult<Option<Deployment>> {
@@ -468,26 +350,21 @@ impl DeploymentRepository for Store {
     }
 
     async fn slot_ports(&self, app: ServiceId, slot: &str, count: u32, range: (u16, u16)) -> DomainResult<Vec<u16>> {
-        let have = |rows: Vec<AnyRow>| -> DomainResult<Vec<u16>> {
-            rows.iter().map(|r| int(r, "port").map(|p| u16::try_from(p).unwrap_or(0))).collect()
-        };
-        let current = have(
-            sqlx::query("SELECT port FROM deploy_ports WHERE service_id = $1 AND slot = $2 ORDER BY idx")
-                .bind(app.to_string())
-                .bind(slot)
-                .fetch_all(self.pool())
-                .await
-                .map_err(db_err)?,
-        )?;
-        let mut ports = current;
-        let mut idx = ports.len() as i64;
+        let mut ports = self.ports_of_slot(app, slot).await?;
 
-        // Lowest free port first; a port taken concurrently fails on UNIQUE
-        // and the next one is tried.
+        // Lowest free port first. Nodes that start at the same time ask for
+        // the same slot: a lost race reads what the others took.
         let mut candidate = i64::from(range.0);
 
         while (ports.len() as u32) < count {
             if candidate > i64::from(range.1) {
+                // Every port is taken, perhaps the last ones for this slot.
+                ports = self.ports_of_slot(app, slot).await?;
+
+                if ports.len() as u32 >= count {
+                    break;
+                }
+
                 return Err(DomainError::Conflict("no free slot ports left".into()));
             }
 
@@ -498,28 +375,29 @@ impl DeploymentRepository for Store {
                 .map_err(db_err)?
                 .is_some();
 
-            if !taken {
-                let r = sqlx::query("INSERT INTO deploy_ports (service_id, slot, idx, port) VALUES ($1, $2, $3, $4)")
-                    .bind(app.to_string())
-                    .bind(slot)
-                    .bind(idx)
-                    .bind(candidate)
-                    .execute(self.pool())
-                    .await;
-
-                match r {
-                    Ok(_) => {
-                        ports.push(u16::try_from(candidate).unwrap_or(0));
-                        idx += 1;
-                    }
-                    Err(e) => match db_err(e) {
-                        DomainError::Conflict(_) => {}
-                        other => return Err(other),
-                    },
-                }
+            if taken {
+                candidate += 1;
+                continue;
             }
 
-            candidate += 1;
+            let r = sqlx::query("INSERT INTO deploy_ports (service_id, slot, idx, port) VALUES ($1, $2, $3, $4)")
+                .bind(app.to_string())
+                .bind(slot)
+                .bind(ports.len() as i64)
+                .bind(candidate)
+                .execute(self.pool())
+                .await;
+
+            match r {
+                Ok(_) => ports.push(u16::try_from(candidate).unwrap_or(0)),
+                Err(e) => match db_err(e) {
+                    // The port went to another slot, or another node took
+                    // this slot's next number. The port may still be
+                    // free, so it is looked at again.
+                    DomainError::Conflict(_) => ports = self.ports_of_slot(app, slot).await?,
+                    other => return Err(other),
+                },
+            }
         }
 
         ports.truncate(count as usize);

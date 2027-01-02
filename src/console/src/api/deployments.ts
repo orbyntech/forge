@@ -5,6 +5,8 @@ import { ApiError, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
 import { principalRef } from "./principals";
+import { normSlots, type ReleaseSlot } from "./slots";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 
@@ -53,6 +55,11 @@ export interface Release {
 
 export type DeploymentState = "pending" | "running" | "paused" | "awaiting_approval" | "succeeded" | "failed" | "aborted" | "rolled_back";
 
+interface StepTime {
+  started_at: number;
+  finished_at: number | null;
+}
+
 export interface Deployment {
   id: string;
   service_id: string;
@@ -65,6 +72,8 @@ export interface Deployment {
   request: string | null;
   job_id: string | null;
   step: number;
+  /** When each step reached so far ran; empty on older servers and deployments. */
+  step_times: StepTime[];
   error: string | null;
   created_by: string;
   created_at: number;
@@ -87,17 +96,6 @@ export interface DeploymentDetail extends Deployment {
   events: DeploymentEvent[];
   can_control: boolean;
   can_approve: boolean;
-}
-
-export interface ReleaseSlot {
-  service_id: string;
-  server_id: string;
-  slot: string;
-  release_number: number;
-  weight: number;
-  state: string;
-  ports: Record<string, number>;
-  updated_at: number;
 }
 
 export interface SlotsView {
@@ -128,6 +126,8 @@ export interface DeployStarted {
 export interface DeployYaml {
   yaml: string;
   environment?: string;
+  /** Go on although other services use the container name that goes away. */
+  allow_name_change?: boolean;
 }
 
 // ------------------------------------------------------------------ normalizers
@@ -153,6 +153,7 @@ function normDeployment(d: Partial<Deployment> | null | undefined): Deployment {
     request: o.request ?? null,
     job_id: o.job_id ?? null,
     step: num(o.step),
+    step_times: arr<Partial<StepTime>>(o.step_times).map((t) => ({ started_at: num(t?.started_at), finished_at: typeof t?.finished_at === "number" ? t.finished_at : null })),
     error: o.error ?? null,
     created_by: principalRef(o.created_by),
     created_at: num(o.created_at),
@@ -192,7 +193,7 @@ function normRelease(r: Partial<Release> | null | undefined): Release {
 export function artifactLabel(a: ReleaseArtifact | null | undefined): string {
   if (!a) return "—";
   if (a.kind === "image") return a.digest ? `${a.image}@${a.digest.replace(/^sha256:/, "").slice(0, 12)}` : a.image;
-  if (a.kind === "git") return `${a.repo}#${(a.commit ?? "").slice(0, 8)}${a.path ? ` (${a.path})` : ""}`;
+  if (a.kind === "git") return `${a.repo}#${shortId(a.commit ?? "")}${a.path ? ` (${a.path})` : ""}`;
   if (a.kind === "archive") return a.url;
   return "—";
 }
@@ -203,7 +204,6 @@ export const deployKeys = {
   all: ["deploy"] as const,
   releases: (appId: string) => [...deployKeys.all, "releases", appId] as const,
   release: (appId: string, n: number) => [...deployKeys.all, "release", appId, n] as const,
-  deployments: (appId: string) => [...deployKeys.all, "deployments", appId] as const,
   slots: (appId: string) => [...deployKeys.all, "slots", appId] as const,
   deployment: (id: string) => [...deployKeys.all, "deployment", id] as const,
 };
@@ -226,15 +226,6 @@ export const useRelease = (appId: string, n?: number) =>
     retry: noRetry4xx,
   });
 
-export const useAppDeployments = (appId: string) =>
-  useQuery({
-    queryKey: deployKeys.deployments(appId),
-    queryFn: () => get<Deployment[]>(`/api/v1/services/${enc(appId)}/deployments?limit=30`).then((l) => arr<Deployment>(l).map(normDeployment)),
-    retry: noRetry4xx,
-    refetchInterval: (q) => ((q.state.data ?? []).some(deploymentActive) ? 3000 : 30_000),
-    staleTime: 2_000,
-  });
-
 export const useSlots = (appId: string) =>
   useQuery({
     queryKey: deployKeys.slots(appId),
@@ -242,16 +233,7 @@ export const useSlots = (appId: string) =>
       get<SlotsView>(`/api/v1/services/${enc(appId)}/slots`).then(
         (v): SlotsView => ({
           current_release: num(v?.current_release),
-          slots: arr<Partial<ReleaseSlot>>(v?.slots).map((s) => ({
-            service_id: str(s?.service_id),
-            server_id: str(s?.server_id),
-            slot: str(s?.slot),
-            release_number: num(s?.release_number),
-            weight: num(s?.weight),
-            state: str(s?.state) || "unknown",
-            ports: s?.ports && typeof s.ports === "object" ? s.ports : {},
-            updated_at: num(s?.updated_at),
-          })),
+          slots: normSlots(v?.slots),
         }),
       ),
     retry: noRetry4xx,

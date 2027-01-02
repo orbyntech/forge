@@ -19,6 +19,7 @@ import { DockerWorkspace } from "../components/docker/DockerWorkspace";
 import { ModeBadge, nodeOs, nodeState, osFamily } from "../components/infra/parts";
 import { NodeNetworks } from "../components/node/NodeNetworks";
 import { RenameNodeDialog } from "../components/node/NodeDialogs";
+import { HostnameNotice } from "../components/node/HostnameNotice";
 import { NodeOverview } from "../components/node/NodeOverview";
 import { NodeSettings } from "../components/node/NodeSettings";
 import { NodeGroupChip } from "../components/node/NodeSystem";
@@ -165,6 +166,7 @@ export function NodeDetail() {
           <Hint tone="warn">This node is drained: new placements skip it. Undrain it when maintenance is done.</Hint>
         </div>
       )}
+      <HostnameNotice node={n} canManage={canManage} />
       <TabBar tabs={tabs} value={tab} onChange={setTab} label="Node sections" />
       <div className="mt">
         {tab === "overview" && (

@@ -9,6 +9,7 @@ import { ApiError, api, get, post } from "./client";
 import { type ContainerCallBody, type ContainerSummary, containerCall, useAction } from "./hooks";
 import { keys } from "./keys";
 import type { Cluster, ClusterMode, Server } from "./types";
+import { shortId } from "../lib/shortId";
 
 const enc = encodeURIComponent;
 type Obj = Record<string, unknown>;
@@ -155,7 +156,7 @@ export const useFleetContainers = (cluster?: string, node?: string) =>
           return [
             {
               node_id,
-              node_name: str(n.node_name) || node_id.slice(0, 8),
+              node_name: str(n.node_name) || shortId(node_id),
               ok: n.ok !== false,
               error: str(n.error) || undefined,
               containers: arr(n.containers).map(normContainer).filter((c): c is ContainerSummary => c !== null),

@@ -9,11 +9,15 @@
 //! changes or its freshness runs below half, and history gets a row on every
 //! change plus one keep-alive row per [`RecorderConfig::history_keepalive_ms`].
 
+pub mod adopted_units;
 pub mod app_health_status;
+pub mod container_checks;
+pub mod copy_health;
 pub mod health_checks;
 pub mod health_ingest;
 pub mod health_secrets;
 pub mod measures;
+pub mod unpublished_ports;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -106,6 +110,12 @@ impl ObservationRecorder {
             }
             _ => Ok(false),
         }
+    }
+
+    /// Most observations one report may carry.
+    #[must_use]
+    pub const fn max_batch(&self) -> usize {
+        self.config.max_batch
     }
 
     /// Records observations an agent reported. `reporter` is the

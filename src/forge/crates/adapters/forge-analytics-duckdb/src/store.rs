@@ -13,6 +13,7 @@ use forge_core::analytics::{
     AnalyticsStore, ContainerMinute, ContainerSeries, EngineStats, FileWrite, NodeMinute, NodePoint, NodeProcessMinute,
     ProcessUsage, Resolution, Retention, SpoolFileWriter, SpoolRows, TopBy,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogBucket, LogEvent, LogQuery};
 use forge_core::{Clock, DomainError, DomainResult, ServerId, Timestamp};
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -26,13 +27,15 @@ use crate::writer::{self, Cmd, Rolled, Rows, Writer, guard};
 /// Pooled read connections kept.
 const MAX_POOL: usize = 16;
 /// Timeout of reads other than log searches.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Commands queued for the writer.
 const QUEUE: usize = 64;
 /// How often the jobs run.
 const JOB_EVERY: Duration = Duration::from_secs(3600);
 /// The first run after start-up.
 const JOB_FIRST: Duration = Duration::from_secs(60);
+/// A job that takes this long is logged.
+const SLOW_JOB_MS: u64 = 1_000;
 
 /// How to open the store.
 #[derive(Debug, Clone)]
@@ -140,7 +143,7 @@ impl DuckDb {
     }
 
     /// Runs `job` on the writer thread.
-    async fn job(&self, job: writer::Job) -> Result<(), Error> {
+    pub(crate) async fn job(&self, job: writer::Job) -> Result<(), Error> {
         let (reply, rx) = oneshot::channel();
         self.send(Cmd::Job(job, reply)).await?;
 
@@ -150,7 +153,7 @@ impl DuckDb {
     /// Runs `f` on a pooled connection off the async threads. On timeout
     /// the query is interrupted; its slot is held until it has stopped, so
     /// timed-out queries never pile up.
-    async fn read<T, F>(&self, kind: ReadKind, timeout: Duration, f: F) -> Result<T, Error>
+    pub(crate) async fn read<T, F>(&self, kind: ReadKind, timeout: Duration, f: F) -> Result<T, Error>
     where
         T: Send + 'static,
         F: FnOnce(&Arc<Catalog>, &Rolled, &Connection) -> Result<T, Error> + Send + 'static,
@@ -230,6 +233,11 @@ impl DuckDb {
         &self.catalog
     }
 
+    /// Now, epoch ms.
+    pub(crate) fn now(&self) -> i64 {
+        self.clock.now().0
+    }
+
     fn record(&self, name: &str, started: Instant, at: i64, r: Result<u64, Error>) {
         let report = JobReport {
             name: name.to_owned(),
@@ -241,6 +249,8 @@ impl DuckDb {
 
         if let Err(e) = &r {
             tracing::warn!(job = name, error = %e, "DuckDB analytics job failed");
+        } else if report.duration_ms >= SLOW_JOB_MS {
+            tracing::info!(job = name, ms = report.duration_ms, done = report.done, "slow DuckDB analytics job");
         }
 
         let mut reports = guard(&self.reports);
@@ -318,7 +328,7 @@ impl DuckDb {
 
 /// Which slots a read takes.
 #[derive(Debug, Clone, Copy)]
-enum ReadKind {
+pub(crate) enum ReadKind {
     Search,
     Other,
 }
@@ -461,6 +471,10 @@ impl AnalyticsStore for DuckDb {
             .map_err(search_err)
     }
 
+    async fn log_values(&self, q: &LogQuery, sources: &[ValueSource], limit: u32) -> DomainResult<ValueCounts> {
+        self.value_counts(q, sources, limit).await
+    }
+
     /// Runs on the writer, between batches (see [`jobs::purge_logs`]).
     async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> DomainResult<u64> {
         let (tx, rx) = oneshot::channel();
@@ -475,14 +489,14 @@ impl AnalyticsStore for DuckDb {
     }
 }
 
-fn search_timeout(q: &LogQuery) -> Duration {
+pub(crate) fn search_timeout(q: &LogQuery) -> Duration {
     match q.limits.timeout_secs {
         0 => READ_TIMEOUT,
         s => Duration::from_secs(u64::from(s)),
     }
 }
 
-fn search_err(e: Error) -> DomainError {
+pub(crate) fn search_err(e: Error) -> DomainError {
     match e {
         Error::Timeout => DomainError::Internal("analytics: the search took longer than its time limit".into()),
         e => domain(e),
@@ -492,12 +506,12 @@ fn search_err(e: Error) -> DomainError {
 /// Free space on the volume holding `dir`. `None` when it can't be read:
 /// the stat is informational, so an unknown value is shown as unknown.
 #[cfg(unix)]
-fn free_disk_bytes(dir: &std::path::Path) -> Option<u64> {
+pub(crate) fn free_disk_bytes(dir: &std::path::Path) -> Option<u64> {
     rustix::fs::statvfs(dir).ok().map(|s| s.f_bavail.saturating_mul(s.f_frsize))
 }
 
 /// Not reported on Windows yet (no statvfs); the console shows it as unknown.
 #[cfg(not(unix))]
-fn free_disk_bytes(_dir: &std::path::Path) -> Option<u64> {
+pub(crate) fn free_disk_bytes(_dir: &std::path::Path) -> Option<u64> {
     None
 }

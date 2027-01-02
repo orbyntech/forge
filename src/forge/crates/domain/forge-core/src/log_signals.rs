@@ -17,7 +17,7 @@ pub const MAX_SIGNALS: usize = 50;
 /// Longest signal name, in characters.
 pub const MAX_NAME_CHARS: usize = 60;
 /// Longest search text a signal keeps, in characters.
-pub const MAX_QUERY_CHARS: usize = 500;
+pub const MAX_QUERY_CHARS: usize = crate::log_filter::MAX_FILTER_CHARS;
 /// Most entries in each id list of a filter.
 pub const MAX_LIST: usize = 100;
 
@@ -46,7 +46,7 @@ pub struct LogSignalFilter {
     /// Only lines of this compose stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<String>,
-    /// Search text: free words and `Property="value"` filters.
+    /// Search text: free words and conditions (`crate::log_filter`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<String>,
 }

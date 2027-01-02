@@ -63,8 +63,8 @@ const dotFor: Partial<Record<AgentStatus, string>> = { online: "bg-ok", offline:
 
 /** Node status bullets for pinned nodes, from the (shared) servers query. */
 function useNodeDots(): (id: string) => { cls: string; status: string } | undefined {
-  const fleet = useMyCapabilities().data?.fleet_view === true;
-  const servers = useServers(fleet).data;
+  const nodes = useMyCapabilities().data?.nodes_view === true;
+  const servers = useServers(nodes).data;
   return (id) => {
     const s = Array.isArray(servers) ? servers.find((x) => x?.id === id) : undefined;
     const cls = s ? dotFor[s.status] : undefined;

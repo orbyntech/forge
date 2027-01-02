@@ -64,6 +64,10 @@ impl ServerConfig {
             cfg.names.suffix = v;
         }
 
+        if let Ok(v) = std::env::var("FORGE_AUDIT_CHECKPOINT_DIR") {
+            cfg.audit.checkpoint_dir = (!v.trim().is_empty()).then(|| v.trim().into());
+        }
+
         if let Ok(v) = std::env::var("FORGE_ENVIRONMENT") {
             cfg.environment = v.parse()?;
         }
@@ -139,6 +143,10 @@ impl ServerConfig {
 
         if !(1..=365).contains(&self.security.refresh_token_days) {
             anyhow::bail!("[security] refresh_token_days must be 1 to 365");
+        }
+
+        if self.security.privileged_approval_days > 3650 {
+            anyhow::bail!("[security] privileged_approval_days must be 0 (no limit) to 3650");
         }
 
         if let Some(u) = &self.public_url {
@@ -223,6 +231,10 @@ impl ServerConfig {
 
         if !(1..=300).contains(&self.container_shell_open_secs) {
             anyhow::bail!("container_shell_open_secs must be 1 to 300");
+        }
+
+        if !(1..=3650).contains(&self.audit.command_days) {
+            anyhow::bail!("[audit] command_days must be 1 to 3650");
         }
 
         let k = &self.agent_tls;

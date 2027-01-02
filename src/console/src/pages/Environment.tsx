@@ -17,7 +17,10 @@ import { TagEditor } from "../components/TagEditor";
 import { DeleteEnvironmentConfirm, MoveEnvironmentDrawer, NewEnvironmentDrawer, RenameEnvironmentDrawer, SetProjectDrawer } from "../components/EnvironmentDialogs";
 import { Confirm, Drawer, ErrorNote, Select, Skeleton } from "../components/ui";
 import { Card, FEmpty, Hint, PageHead, Pill, TabBar } from "../components/ui/forge";
-import { AddServiceCard, DeployTimeline, ModeBadge, ServiceCard, ServicesTable, Toggle, schedulerOf, svcStatus } from "../components/workloads/bits";
+import { AddServiceCard, DeployTimeline, ModeBadge, ServiceCard, ServicesTable, Toggle, schedulerOf } from "../components/workloads/bits";
+import { needsAttention } from "../components/workloads/status";
+import { STATE_LABEL, serviceState, serviceWhy } from "../lib/overview";
+import { shortId } from "../lib/shortId";
 
 type Tab = (typeof ENV_TABS)[number];
 type View = "cards" | "table";
@@ -155,7 +158,7 @@ function EnvironmentPage({ projectId, envId }: { projectId: string; envId: strin
 
 function ServicesTab({ rows, envId }: { rows: WorkloadRow[]; envId: string }) {
   const [view, setView] = usePref<View>("forge.env.view", decodeView);
-  const bad = rows.filter((r) => ["failed", "degraded"].includes(svcStatus(r.s)));
+  const bad = rows.filter((r) => needsAttention(r.s));
   return (
     <>
       <div className="row mb">
@@ -179,11 +182,10 @@ function ServicesTab({ rows, envId }: { rows: WorkloadRow[]; envId: string }) {
               <Card title={<h2>Needs attention <span className="badge b-warn">{bad.length}</span></h2>}>
                 <div className="col" style={{ gap: 8 }}>
                   {bad.map((r) => (
-                    <Hint key={r.s.id} tone={svcStatus(r.s) === "failed" ? "bad" : "warn"}>
+                    <Hint key={r.s.id} tone={serviceState(r.s) === "down" ? "bad" : "warn"}>
                       <div className="row wrap">
                         <span className="grow">
-                          <b>{r.s.name}</b> is {svcStatus(r.s)}
-                          {r.s.placements.find((p) => p.instance.last_error)?.instance.last_error ? `: ${r.s.placements.find((p) => p.instance.last_error)?.instance.last_error}` : "."}
+                          <b>{r.s.name}</b> is {STATE_LABEL[serviceState(r.s)].toLowerCase()}: {r.s.placements.find((p) => p.instance.last_error)?.instance.last_error || serviceWhy(r.s)}
                         </span>
                         <Link to="/services/$serviceId" params={{ serviceId: r.s.id }} search={{ tab: "deployments" }} className="btn sm">
                           Deployments
@@ -337,7 +339,7 @@ function PromoteDrawer({ target, targetId, sources, onClose }: { target: string;
       {
         onSuccess: (r) => {
           if (dry) return setState((s) => (s.from === from ? { ...s, plan: r, step: null } : s));
-          toast(`Promoting ${sources.find((x) => x.id === from)?.name ?? "the source"} → ${target}${r.job_id ? ` (job ${r.job_id.slice(0, 8)})` : ""}`);
+          toast(`Promoting ${sources.find((x) => x.id === from)?.name ?? "the source"} → ${target}${r.job_id ? ` (job ${shortId(r.job_id)})` : ""}`);
           onClose();
         },
         onError: (e) => setState((s) => (s.from === from ? { ...s, err: errorText(e), step: null } : s)),

@@ -6,6 +6,14 @@ use forge_proto::Command;
 
 use crate::error::{AgentError, AgentResult};
 
+/// The allowlist as the control plane shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommandLists {
+    pub allowed: Vec<String>,
+    /// Kinds this release knows that the operator does not allow.
+    pub refused: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct LocalPolicy {
     allowed: HashSet<String>,

@@ -16,6 +16,37 @@ use super::docker_error;
 pub const SOCKET: &str = "/var/run/docker.sock";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
+/// The Engine API version of every call.
+const API: &str = "v1.43";
+
+/// The first version that keeps a health check's start interval (Engine
+/// 25). An older one drops the field without a word.
+const API_START_INTERVAL: &str = "v1.44";
+
+/// The API version to send `body` with: [`API`], unless it sets a start
+/// interval and the engine is new enough to keep it.
+async fn api_for(socket: &std::path::Path, body: Option<&Value>) -> &'static str {
+    let sets = |b: &Value| {
+        ["/Healthcheck/StartInterval", "/TaskTemplate/ContainerSpec/Healthcheck/StartInterval"]
+            .iter()
+            .any(|p| b.pointer(p).and_then(Value::as_u64).is_some_and(|n| n > 0))
+    };
+
+    if !body.is_some_and(sets) {
+        return API;
+    }
+
+    // Boxed: this is a call made by a call.
+    let answer = Box::pin(call_at(socket, "GET", "/version", None, Duration::from_secs(10))).await;
+
+    let minor = answer
+        .ok()
+        .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["ApiVersion"].as_str()?.strip_prefix("1.")?.parse::<u32>().ok());
+
+    if minor.is_some_and(|m| m >= 44) { API_START_INTERVAL } else { API }
+}
+
 pub(super) async fn call(method: &str, path: &str, timeout: Duration) -> AgentResult<(u16, Bytes)> {
     call_with(method, path, None, timeout).await
 }
@@ -51,12 +82,13 @@ pub(crate) async fn call_with_registry_auth(
     timeout: Duration,
 ) -> AgentResult<(u16, Bytes)> {
     let run = async {
+        let version = api_for(socket, body).await;
         let stream = tokio::net::UnixStream::connect(socket).await.map_err(|e| unavailable(socket, &e))?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(conn);
         let mut req = Request::builder()
             .method(method)
-            .uri(format!("http://docker/v1.43{path}"))
+            .uri(format!("http://docker/{version}{path}"))
             .header("Host", "docker")
             .header("Content-Type", "application/json");
 
@@ -98,7 +130,7 @@ pub(crate) async fn call_lines(
         tokio::spawn(conn);
         let mut req = Request::builder()
             .method(method)
-            .uri(format!("http://docker/v1.43{path}"))
+            .uri(format!("http://docker/{API}{path}"))
             .header("Host", "docker")
             .header("Content-Type", "application/json");
 
@@ -171,7 +203,7 @@ pub(crate) async fn stream_at(
         tokio::spawn(conn);
         let req = Request::builder()
             .method("GET")
-            .uri(format!("http://docker/v1.43{path}"))
+            .uri(format!("http://docker/{API}{path}"))
             .header("Host", "docker")
             .body(Full::new(Bytes::new()))?;
         sender.send_request(req).await.map_err(AgentError::from)

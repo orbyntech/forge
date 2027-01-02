@@ -7,7 +7,7 @@
 //! * `GET  /api/v1/package-releases` — vendor release lines (LTS, latest, EOL).
 //! * `POST /api/v1/package-updates/check` — ask every node for fresh facts.
 //! * `POST /api/v1/installations/{id}/update` — `{build}`: upgrade to exactly
-//!   that build (it must be the node's current candidate).
+//!   that build (the node's candidate, or a newer one of its version list).
 //! * `PUT  /api/v1/installations/{id}/policy` — `{update_policy}`: `notify` or
 //!   `auto_patch` (patch and revision updates applied automatically).
 //!
@@ -35,8 +35,16 @@ pub async fn list(State(state): State<NodesState>, caller: Caller) -> ApiResult<
     let all = state.installations.list_installations(None).await?;
     let allowed = caller.can_many(Action::View, all.iter().map(|i| EntityRef::server(i.server_id)).collect()).await;
     let releases = state.package_updates.releases_by_product().await?;
+    let notices = state.package_updates.notices().await?;
+    let now = state.platform.clock.now();
 
-    Ok(Json(all.iter().zip(allowed).filter(|(_, ok)| *ok).filter_map(|(i, _)| row(i, &releases)).collect()))
+    Ok(Json(
+        all.iter()
+            .zip(allowed)
+            .filter(|(_, ok)| *ok)
+            .filter_map(|(i, _)| row(i, &releases, notices.get(&i.id), now))
+            .collect(),
+    ))
 }
 
 /// Asks every node the caller manages for fresh build facts.
@@ -66,7 +74,7 @@ pub async fn update(
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let inst = state.packages.installation(id).await?;
     caller.authorize(Action::PackageManage, EntityRef::server(inst.server_id)).await?;
-    let job = state.package_updates.start_update(&inst, &req.build, run_as(&caller)).await?;
+    let job = state.package_updates.start_update(&inst, &req.build, req.accept_major, run_as(&caller)).await?;
     caller
         .audit(
             forge_core::audit_actions::PACKAGE_UPDATE,

@@ -16,6 +16,7 @@
 //! Environment values may not contain newlines or NUL, so one file works for
 //! systemd and Docker alike without quoting rules.
 
+mod mesh_ports;
 mod paths;
 mod reserved;
 mod spec;
@@ -25,5 +26,6 @@ mod validate;
 mod tests;
 
 pub use crate::container_opts::{Device, RestartPolicy, Tmpfs, Ulimit};
+pub use mesh_ports::MESH_HOST;
 pub use spec::*;
 pub use validate::*;

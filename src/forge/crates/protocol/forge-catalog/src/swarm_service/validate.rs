@@ -21,17 +21,17 @@ impl ServiceDef {
         }
     }
 
-    /// The definition for `slot`, publishing each container port on the
-    /// slot's own port from `ports` (container port → published port), so
-    /// two slots run side by side. The edge sends traffic to those ports.
+    /// The definition for `slot`, publishing each port on the slot's own
+    /// port from `ports` (service port, see [`PortDef::service_port`] → slot
+    /// port), so two slots run side by side. The edge sends traffic there.
     pub fn into_slot(mut self, slot: &str, ports: &std::collections::BTreeMap<u16, u16>) -> Result<Self, String> {
         if !slot_ok(slot) || slot.is_empty() {
             return Err("a slot is `a` or `b`".into());
         }
 
         for p in &mut self.ports {
-            p.published =
-                Some(*ports.get(&p.target).ok_or_else(|| format!("no slot port for container port {}", p.target))?);
+            let port = p.service_port();
+            p.published = Some(*ports.get(&port).ok_or_else(|| format!("no slot port for port {port}"))?);
         }
 
         self.slot = slot.to_owned();

@@ -5,7 +5,7 @@ import { revealServiceEnv } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 
 import type { CatalogPackage, ServiceInput } from "../../api/types";
-import { Badge, Button, IconButton, Input, Modal, Mono } from "../ui";
+import { Badge, Button, IconButton, Input, Modal, Mono, SecretInput } from "../ui";
 import { KEY_RE, SEALED, looksSecret, parseDotenv } from "./sections";
 import { CodeField } from "../CodeField";
 
@@ -48,7 +48,10 @@ const REVEAL_MS = 30_000;
 
 export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { value: ServiceInput; set: (p: Partial<ServiceInput>) => void; mode: "grid" | "text"; onMode: (m: "grid" | "text") => void; packages: CatalogPackage[]; serviceId?: string }) {
   const rows = value.env;
-  const [text, setText] = useState(() => toText(rows));
+  // Only while the text is edited: otherwise it shows the form, also after Discard.
+  const [draft, setText] = useState<string>();
+  const saved = toText(rows);
+  const text = draft ?? saved;
   const [shown, setShown] = useState<Set<number>>(new Set());
   const [paste, setPaste] = useState<string | null>(null);
   const setRows = (env: EnvRow[]) => set({ env });
@@ -65,10 +68,14 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
     }
     setRows(env);
   };
+  // Leaving the text unedited must not rewrite the variables.
+  const applyText = () => {
+    if (text !== saved) setRows(fromText(text, rows));
+    setText(undefined);
+  };
   const switchTo = (m: "grid" | "text") => {
     if (m === mode) return;
-    if (m === "text") setText(toText(rows));
-    else setRows(fromText(text, rows));
+    applyText();
     onMode(m);
   };
   const toast = useToast();
@@ -123,7 +130,7 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
             minLines={8}
             value={text}
             onChange={setText}
-            onBlur={() => setRows(fromText(text, rows))}
+            onBlur={applyText}
             placeholder={"DATABASE_URL=postgres://…\nDEBUG=false"}
           />
           <p className="text-xs text-faint">
@@ -161,14 +168,12 @@ export function EnvSection({ value, set, mode, onMode, packages, serviceId }: { 
                       />
                     </td>
                     <td className="px-2 py-1">
-                      <Input
+                      <SecretInput
                         aria-label={`Value of ${e.key || `variable ${i + 1}`}`}
                         className="h-7 py-0 font-mono text-xs"
-                        type={e.secret && !shown.has(i) && !(stored && e.key in revealed) ? "password" : "text"}
-                        autoComplete="off"
+                        shown={!e.secret || shown.has(i) || (stored && e.key in revealed)}
                         value={e.value ?? (stored ? (revealed[e.key] ?? "") : "")}
                         placeholder={stored ? "•••••• stored; type to replace" : "value"}
-                        spellCheck={false}
                         onChange={(ev) => setRow(i, { value: ev.target.value })}
                       />
                     </td>

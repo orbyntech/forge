@@ -260,6 +260,7 @@ async fn main() -> anyhow::Result<()> {
             println!("created platform admin {login} ({}) and default org {}", r.user_id, r.workspace_id);
         }
         Cmd::Config => println!("{config:#?}"),
+        Cmd::Audit(cmd) => audit_command(config, cmd).await?,
         Cmd::Mfa { action } => mfa(config, cli.config.as_deref(), action).await?,
         Cmd::ElevatedTokens { action } => {
             let path = cli.config.as_deref().ok_or_else(|| {

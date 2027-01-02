@@ -109,7 +109,7 @@ export function ClusterGroupsTab({ nodes, services }: { nodes: Node[]; services:
                 <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>
                   {svcs.length ? (
                     svcs.map(({ s, n }) => {
-                      const env = envs.find((e) => e.id === s.environment_id)?.name;
+                      const env = envs.find((e) => e.id === s.environment_id)?.name ?? s.environment_name;
                       return (
                         <Link key={s.id} to="/services/$serviceId" params={{ serviceId: s.id }} className="badge b-acc trunc" style={{ maxWidth: "100%" }} title={`${s.name}${env ? ` · ${env}` : ""}: ${n} replica${n === 1 ? "" : "s"} in this group`}>
                           {s.name}

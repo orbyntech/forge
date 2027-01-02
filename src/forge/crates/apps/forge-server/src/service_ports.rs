@@ -4,7 +4,7 @@
 //!
 //! | Source | Ports | Dial address |
 //! | --- | --- | --- |
-//! | Native app (`spec.listen_port`) | one | loopback |
+//! | Native app (`spec.listen_port`, or its slot's port) | one | loopback |
 //! | Container app (`spec.ports` `[ip:]host:container`) | host ports | the bound address, else loopback |
 //! | Stack service (the node plan's published ports) | published | the bound address (`0.0.0.0` → loopback) |
 //! | App Store package (`installations` + the package's ports or `port` params) | package ports | loopback |
@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 
 use forge_catalog::names::published_port;
+use forge_core::deploy::DeploymentRepository;
 use forge_core::model::{AgentStatus, Environment, Server};
 use forge_core::ports::{
     InstallationRepository, ServerRepository, ServiceRepository, SshEndpointRepository, TenancyRepository,
@@ -64,6 +65,7 @@ pub async fn catalogue(
     // Services: active instances, ports from the stored spec.
     let instances = state.store.list_all_instances(None).await.map_err(e)?;
     let mut apps = HashMap::new();
+    let mut copies = HashMap::new();
 
     for i in instances
         .iter()
@@ -71,10 +73,15 @@ pub async fn catalogue(
     {
         if let std::collections::hash_map::Entry::Vacant(v) = apps.entry(i.service_id) {
             v.insert(state.store.get_service(i.service_id).await.map_err(e)?);
+            copies.insert(i.service_id, state.store.list_slots(i.service_id).await.map_err(e)?);
         }
 
         let Some(Some(app)) = apps.get(&i.service_id) else { continue };
         let Some(ns) = environments.get(&app.environment_id) else { continue };
+
+        // A rolled out copy listens on its slot's ports.
+        let slots = copies.get(&i.service_id).map_or(&[][..], Vec::as_slice);
+        let here = |port: u16| forge_core::deploy::port_on(slots, i.server_id, port);
         let entry = |port: u16, proto: &str, role: &str, dial_ip: String| ServicePort {
             kind: TunnelTargetKind::App,
             id: app.id.to_string(),
@@ -97,13 +104,13 @@ pub async fn catalogue(
             app.spec.get("listen_port").and_then(serde_json::Value::as_u64).and_then(|p| u16::try_from(p).ok())
             && p > 0
         {
-            out.push(entry(p, "tcp", "http", LOOPBACK.to_owned()));
+            out.push(entry(here(p), "tcp", "http", LOOPBACK.to_owned()));
         }
 
         for p in app.spec.get("ports").and_then(serde_json::Value::as_array).into_iter().flatten() {
             if let Some(pp) = p.as_str().and_then(published_port) {
                 let dial = pp.bind.map_or_else(|| LOOPBACK.to_owned(), |b| b.to_canonical().to_string());
-                out.push(entry(pp.port, &pp.proto, role_for_target(pp.target), dial));
+                out.push(entry(here(pp.port), &pp.proto, role_for_target(pp.target), dial));
             }
         }
     }

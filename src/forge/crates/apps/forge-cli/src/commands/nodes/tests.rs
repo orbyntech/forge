@@ -41,7 +41,7 @@ mod body_tests {
     use serde_json::json;
 
     use super::super::node_extra::{priority_body, signal_body};
-    use super::super::run::{dns_name_body, rename_body, revoke_body, tags_body};
+    use super::super::run::{dns_name_body, rename_body, renamed_note, revoke_body, tags_body};
 
     #[test]
     fn node_bodies_keep_their_wire_form() {
@@ -51,6 +51,13 @@ mod body_tests {
         assert_eq!(rename_body(String::new()).ok(), Some(json!({ "name": "" })));
         assert_eq!(dns_name_body("web-1".into()).ok(), Some(json!({ "label": "web-1" })));
         assert_eq!(dns_name_body(String::new()).ok(), Some(json!({ "label": "" })));
+    }
+
+    #[test]
+    fn a_renamed_machine_is_noted() {
+        let note = renamed_note(&json!({ "hostname": "lab-a", "reported_hostname": "lab-z" })).unwrap();
+        assert!(note.contains("lab-z") && note.ends_with("accept-hostname lab-a`"), "{note}");
+        assert_eq!(renamed_note(&json!({ "hostname": "lab-a" })), None);
     }
 
     #[test]
@@ -125,4 +132,32 @@ fn connectivity_takes_a_node_or_a_cluster() {
     assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "lab-b", "--probe"]).is_ok());
     assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "--probe"]).is_err());
     assert!(crate::Cli::try_parse_from(["forge", "nodes", "connectivity", "lab-b", "--cluster", "lab"]).is_err());
+}
+
+#[test]
+fn a_rule_is_built_from_flags() {
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        cmd: ExecRulesCmd,
+    }
+
+    let parse = |words: &[&str]| Cli::try_parse_from(["x", "add", "Restarts"].iter().chain(words));
+
+    let body = |words: &[&str]| match parse(words).map(|c| c.cmd) {
+        Ok(ExecRulesCmd::Add(a)) => rule_body(*a, "workspace:w1".into()).unwrap(),
+        _ => Value::Null,
+    };
+
+    let v = body(&["--result", "approve", "--program", "systemctl", "--arguments", "^stop ", "--protected"]);
+    assert_eq!(v["matches"], json!({"kind": "program", "names": ["systemctl"], "arguments": "^stop "}));
+    assert_eq!((&v["protected_only"], &v["enabled"]), (&json!(true), &json!(true)));
+
+    let v = body(&["--result", "block", "--any", "--hours", "18:00-08:00", "--zone", "UTC", "--days", "sat-sun"]);
+    assert_eq!((&v["matches"]["kind"], &v["hours"]["days"]), (&json!("any"), &json!(["sat", "sun"])));
+
+    assert!(parse(&["--result", "block"]).is_err(), "it must match something");
+    assert!(parse(&["--result", "block", "--any", "--shells"]).is_err(), "and only one thing");
 }

@@ -143,7 +143,7 @@ the user's roles. They appear in listings with a lock.
 
 | OS | Protected |
 | --- | --- |
-| Linux | `/proc`, `/sys`, `/dev`, `/run`, `/etc/forge` (including package credentials in `/etc/forge/pkgs`), `/var/lib/forge`, `/var/lib/forge-agent`, `/var/lib/forge-app-store` (the trash and revisions of app roots), `/root/.ssh`, `/home/*/.ssh`, `/etc/shadow`, `/etc/gshadow` and their backups, `/etc/ssh/ssh_host_*_key` |
+| Linux | `/proc`, `/sys`, `/dev`, `/run`, `/etc/forge` (including package credentials in `/etc/forge/pkgs`), `/var/lib/forge`, `/var/lib/forge-agent`, `/var/lib/forge-app-store` (the trash and revisions of app roots), every `.ssh` folder, `/etc/shadow`, `/etc/gshadow` and their backups, `/etc/ssh/ssh_host_*_key` |
 | Windows | `C:\ProgramData\OrbynForge` (the agent's data: key, identity, WireGuard keys, package settings and file store), `C:\ProgramData\Forge`, `C:\Windows\System32\config`, `pagefile.sys`, `hiberfil.sys` and `swapfile.sys` at a drive root, `C:\Users\*\.ssh` |
 | Containers | The Linux list, inside the container |
 
@@ -159,6 +159,22 @@ delete the folder's other contents one by one instead.
 | --- | --- |
 | Linux | `/home`, `/home/<user>`, `/root`, `/etc`, `/etc/ssh`, `/var`, `/var/lib`, and every other parent of a protected path |
 | Windows | A drive, `C:\ProgramData`, `C:\Windows`, `C:\Windows\System32`, `C:\Users`, `C:\Users\<user>` |
+
+### System folders are read-only
+
+On Linux nodes these paths can be opened and read, but not changed, whatever
+the user's roles. What is written there runs as root, or decides who may
+become root, so such a change belongs in a terminal, where it is recorded as
+a command.
+
+| Kind | Paths |
+| --- | --- |
+| `sudo` | `/etc/sudoers`, `/etc/sudoers.d`, `/etc/sudo.conf` |
+| Scheduled jobs | `/etc/crontab`, `/etc/anacrontab`, `/etc/cron.d`, `/etc/cron.hourly`, `/etc/cron.daily`, `/etc/cron.weekly`, `/etc/cron.monthly`, `/var/spool/cron` |
+| systemd | `/etc/systemd`, `/usr/lib/systemd`, `/lib/systemd`, `/usr/local/lib/systemd` |
+| Sign-in and libraries | `/etc/profile`, `/etc/profile.d`, `/etc/pam.d`, `/etc/passwd`, `/etc/group`, `/etc/ld.so.preload`, `/etc/ld.so.conf`, `/etc/ld.so.conf.d` |
+
+The list does not apply inside containers.
 
 ## App roots
 

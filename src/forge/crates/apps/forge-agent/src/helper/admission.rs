@@ -203,6 +203,7 @@ impl HelperRequest {
                     agent_sha256: u.agent_sha256.clone(),
                     helper_sha256: u.helper_sha256.clone(),
                     allow_downgrade: u.allow_downgrade,
+                    dns_sha256: Some(u.dns_sha256.clone()).filter(|s| !s.is_empty()),
                 };
                 crate::updates::self_update::validate(&update)?;
                 Self::UpdateAgent { update }
@@ -276,12 +277,17 @@ impl HelperRequest {
             Self::ConfirmUpdate {}
                 | Self::ServerPins { .. }
                 | Self::LoginAccounts {}
+                | Self::PrivilegedAccounts {}
+                | Self::DirectLogins {}
                 | Self::Capabilities {}
                 | Self::ContainerState { .. }
                 | Self::HealthCheck { .. }
                 | Self::ContainerTelemetry { .. }
                 | Self::StackStates {}
+                | Self::EdgeTraffic {}
                 | Self::AppStates {}
+                | Self::ContainerExits { .. }
+                | Self::SessionCommands { .. }
         )
     }
 }

@@ -39,6 +39,7 @@ placeholders.
 | [`forge deploy releases`](#forge-deploy-releases) | A service's releases, newest first |
 | [`forge deploy release`](#forge-deploy-release) | One release, with the document it was made from |
 | [`forge deploy slots`](#forge-deploy-slots) | The copies of a service on each node, their slot, release and weight |
+| [`forge deploy strategy`](#forge-deploy-strategy) | Shows or sets whether ordinary deploys use the release strategy, and which |
 | [`forge deploy redeploy`](#forge-deploy-redeploy) | Rolls out an earlier release again |
 | [`forge deploy rollback`](#forge-deploy-rollback) | Goes back to the release before the current one |
 | [`forge deploy pause`](#forge-deploy-pause) | Holds a running deployment before its next step |
@@ -84,18 +85,21 @@ of the [deployment object](/docs/reference/rest-api/#releases-and-deployments).
 ### forge deploy validate
 
 Checks a document without contacting nodes or changing anything: the
-schema, the artifact and the rollout policy, with the `overrides` entry of
-the target environment merged in. It does not check that the environment,
+schema, the artifact, the rollout policy and the health checks, with the
+`overrides` entry of the target environment merged in. A health check on a port
+that the container does not publish gets a `warning:` line on standard error
+(`notes` with `-o json`); the exit code stays `0`. It does not check that the environment,
 nodes or secrets exist; `plan` does.
 
 ```sh
-forge deploy validate [-f <file>] [--environment <slug>]
+forge deploy validate [-f <file>] [--environment <slug>] [--image <image>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f deploy/web.yaml` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Validate for this environment; its `overrides` entry is merged in | `--environment prod` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
 
 ```
 $ forge -o yaml deploy validate -f forge.deploy.yaml --environment prod
@@ -118,13 +122,14 @@ artifact, the nodes (added and removed), whether it causes downtime and
 each step. Needs the same permissions as `apply`.
 
 ```sh
-forge deploy plan [-f <file>] [--environment <slug>]
+forge deploy plan [-f <file>] [--environment <slug>] [--image <image>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f -` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Plan for this environment; its `overrides` entry is merged in | `--environment staging` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
 
 ```
 $ forge deploy plan
@@ -138,7 +143,7 @@ Steps
    1. start the release on <node-1> (slot b)
    2. wait until <node-1> (slot b) is ready and stable
    3. route traffic: <node-1> slot b 100%, <node-1> slot a 0%
-   4. wait 30s (the old copies finish their requests)
+   4. wait 10s (the old copies finish their requests)
    5. stop <node-1> (slot a)
    6. start the release on <node-2> (slot b)
    ...
@@ -156,13 +161,15 @@ is live, `10` when the rollout failed, was aborted or was rolled back, and
 `8` when `--timeout` passes first. Audited as `deployment.apply`.
 
 ```sh
-forge deploy apply [-f <file>] [--environment <slug>] [--wait] [--timeout <minutes>]
+forge deploy apply [-f <file>] [--environment <slug>] [--image <image>] [--allow-name-change] [--wait] [--timeout <minutes>]
 ```
 
 | Flag | Type | Default | Meaning | Example |
 | --- | --- | --- | --- | --- |
 | `-f`, `--file <FILE>` | path | `forge.deploy.yaml` | The document. `-` reads standard input | `-f deploy/web.yaml` |
 | `--environment <SLUG>` | environment slug | `metadata.environment` | Apply to this environment; its `overrides` entry is merged in | `--environment prod` |
+| `--image <IMAGE>` | image reference | the document's image | Release this image instead of the one in the document | `--image ghcr.io/<org>/web:1.4.3` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` (at least 1) | `--timeout 30` |
 
@@ -174,7 +181,7 @@ Release      8  ghcr.io/<org>/web:1.4.2@sha256:0123456789ab
 Deployment <deployment-id>
 · rolling out release 8 (canary, 9 steps)
 · starting release 8 on <node-1> (slot b)
-· <node-1> (slot b) is ready
+· <node-1> (slot b) is ready: healthy after 6.2s
 ! waiting for approval: forge deploy approve <deployment-id>
 · route traffic: <node-1> slot b 10%, <node-1> slot a 90%
 · canary at 10%: 412 requests, 0 errors, p95 87 ms
@@ -188,12 +195,17 @@ The final row uses the [deployment table](#deployment-table) columns, but
 columns print `-`. Use [`forge deploy status`](#forge-deploy-status) for the
 full row.
 
-Exit `7` means the service already has a deployment running.
+Exit `7` means the service already has a deployment running, or other
+services use the container name that this release takes away.
 
 ### forge deploy status
 
 Shows one deployment: the table row, each step (done steps marked `✓`)
-and its events. With `--follow` it prints events as they happen and exits
+with its start and how long it took, and its events. The event
+`… is ready: healthy after 6.2s` says how long a new copy took from its start
+to its last change to healthy; the step itself also waits for the
+stabilization period. Deployments made before this was recorded show no step
+times. With `--follow` it prints events as they happen and exits
 like `apply --wait` (no time limit).
 
 ```sh
@@ -211,14 +223,14 @@ ID               RELEASE  FROM  KIND   STRATEGY  STATE    STEP  ERROR
 <deployment-id>  8        7     apply  rolling   running  3     -
 
 Steps
-  ✓  1. start the release on <node-1> (slot b)
-  ✓  2. wait until <node-1> (slot b) is ready and stable
-  ✓  3. route traffic: <node-1> slot b 100%, <node-1> slot a 0%
-     4. wait 30s (the old copies finish their requests)
+  ✓  1. start the release on <node-1> (slot b) (2026-11-14 18:20:01 UTC, 4.8 s)
+  ✓  2. wait until <node-1> (slot b) is ready and stable (2026-11-14 18:20:06 UTC, 11.4 s)
+  ✓  3. route traffic: <node-1> slot b 100%, <node-1> slot a 0% (2026-11-14 18:20:17 UTC, 420 ms)
+     4. wait 10s (the old copies finish their requests) (2026-11-14 18:20:18 UTC, running)
      ...
 
 Events
-  info rolling out release 8 (rolling, 10 steps)
+  2026-11-14 18:20:01 UTC info rolling out release 8 (rolling, 10 steps)
   ...
 ```
 
@@ -313,6 +325,35 @@ NODE       SLOT  RELEASE  WEIGHT  STATE  PORTS
 <node-id>  b     8        100     ready  {"8080":20005}
 ```
 
+### forge deploy strategy
+
+Shows or sets whether **Deploy**, webhooks and watched tags roll the service
+out with its release strategy, or replace its copy in place, and which
+strategy they use. What you leave out stays as it is. See [Which
+deploys use the strategy](/docs/concepts/deployments/#which-deploys-use-the-strategy).
+Turning it on is refused with the reason when the strategy cannot run.
+Audited as `service.deploy_strategy`.
+
+```sh
+forge deploy strategy <service> [on|off] [--type <type>] [--startup-timeout <seconds>] [--stabilization <seconds>] [--drain <seconds>] [-n <environment>] [--allow-name-change]
+```
+
+| Argument or flag | Type | Default | Meaning | Example |
+| --- | --- | --- | --- | --- |
+| `<service>` | name or id, required | — | The service | `web` |
+| `<set>` | `on` or `off` | — | The new setting. Without it and `--type`, the command shows the current one | `on` |
+| `--type <TYPE>` | `rolling`, `blue-green`, `canary`, `manual` or `recreate` | the last release's, or `rolling` | The strategy from now on. `canary` moves 10 %, 50 %, then all of the traffic, a minute apart | `--type blue-green` |
+| `--startup-timeout <SECONDS>` | integer, 1–10800 | the last release's, or `300` | Longest wait for a new copy to become ready | `--startup-timeout 120` |
+| `--stabilization <SECONDS>` | integer, 0–3600 | the last release's, or `5` | How long it must then stay ready before it gets traffic | `--stabilization 10` |
+| `--drain <SECONDS>` | integer, 0–3600 | the last release's, or `10` | How long the old copy keeps running to finish its requests | `--drain 20` |
+| `-n`, `--environment <SLUG>` | environment slug | — | The environment when the name is not unique | `-n prod` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
+
+```
+$ forge deploy strategy web on --type blue-green
+On: deploys roll out with the blue-green strategy
+```
+
 ### forge deploy redeploy
 
 Rolls out an existing release again, with that release's own rollout
@@ -327,6 +368,7 @@ forge deploy redeploy <service> <number> [-n <environment>] [--wait] [--timeout 
 | `<service>` | name or id, required | — | The service | `web` |
 | `<number>` | integer, required | — | Release number | `6` |
 | `-n`, `--environment <ENVIRONMENT>` | environment name or id | — | The environment, when the name is not unique | `-n prod` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` | `--timeout 20` |
 
@@ -352,6 +394,7 @@ forge deploy rollback <service> [-n <environment>] [--to <number>] [--wait] [--t
 | `<service>` | name or id, required | — | The service | `web` |
 | `-n`, `--environment <ENVIRONMENT>` | environment name or id | — | The environment, when the name is not unique | `-n prod` |
 | `--to <TO>` | integer | the previous release | Release number to go back to; not the current one | `--to 5` |
+| `--allow-name-change` | flag | off | Go on although other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) | `--allow-name-change` |
 | `--wait` | flag | off | Follow the rollout until it ends | `--wait` |
 | `--timeout <MINUTES>` | integer, minutes | `60` | Longest wait with `--wait` | `--timeout 15` |
 
@@ -457,7 +500,7 @@ forge deployments list [OPTIONS]
 | `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
 | `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |
 | `--service <SERVICE>` | service id | none | no | Only this service | `--service <service-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only deployments created at or after this time | `--since 7d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only deployments created at or after this time | `--since 7d` |
 | `--before <MS>` | integer, epoch milliseconds | none | no | Only deployments created before this time: a cursor, the `created_at` of the last row you have | `--before 1794590525506` |
 | `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
@@ -547,7 +590,7 @@ forge deployments stats [OPTIONS]
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--since <SINCE>` | duration (`48h`, `30d`) or epoch milliseconds | 48 hours back for `hour`, 30 days for `day` | no | Start of the window | `--since 14d` |
+| `--since <SINCE>` | duration (`48h`, `30d`), RFC 3339, or epoch milliseconds | 48 hours back for `hour`, 30 days for `day` | no | Start of the window | `--since 14d` |
 | `--bucket <BUCKET>` | enum: `hour`, `day` | `day` | no | The bucket width | `--bucket hour` |
 | `--project <PROJECT>` | project id | none | no | Only services in this project | `--project <project-id>` |
 | `--environment <ENVIRONMENT>` | environment id | none | no | Only services in this environment | `--environment <environment-id>` |

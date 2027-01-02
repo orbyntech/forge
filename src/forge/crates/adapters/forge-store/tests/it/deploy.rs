@@ -46,6 +46,7 @@ fn deployment(app: ServiceId, rel: &Release) -> Deployment {
         job_id: None,
         plan: json!({ "steps": [] }),
         step: 0,
+        step_times: Vec::new(),
         error: None,
         created_by: rel.created_by.clone(),
         created_at: Timestamp(2),
@@ -114,6 +115,31 @@ async fn one_active_deployment_per_service() {
     assert_eq!(s.list_deployments(app, 10).await.unwrap().len(), 2);
 }
 
+/// The job starts before its id is on the deployment, so both write at once.
+#[tokio::test]
+async fn a_deployment_keeps_its_job_and_its_progress_in_any_order() {
+    let (s, _d) = store().await;
+    let app = ServiceId::new();
+    let mut rel = release(app);
+    rel.number = s.create_release(&rel).await.unwrap();
+    let created = deployment(app, &rel);
+    s.create_deployment(&created).await.unwrap();
+    let job = JobId::new();
+
+    let mut seen_by_job = created.clone();
+    seen_by_job.state = DeploymentState::Running;
+    seen_by_job.step = 1;
+    s.put_deployment(&seen_by_job).await.unwrap();
+    s.set_deployment_job(created.id, job).await.unwrap();
+    let now = s.get_deployment(created.id).await.unwrap().unwrap();
+    assert_eq!((now.state, now.step, now.job_id), (DeploymentState::Running, 1, Some(job)), "the progress stays");
+
+    seen_by_job.state = DeploymentState::Succeeded;
+    s.put_deployment(&seen_by_job).await.unwrap();
+    let done = s.get_deployment(created.id).await.unwrap().unwrap();
+    assert_eq!((done.state, done.job_id), (DeploymentState::Succeeded, Some(job)), "and so does the job");
+}
+
 #[tokio::test]
 async fn events_append_in_order() {
     let (s, _d) = store().await;
@@ -137,6 +163,27 @@ async fn events_append_in_order() {
         [(1, "one"), (2, "two"), (3, "three")]
     );
     assert_eq!(s.list_events(id, 2, 10).await.unwrap().len(), 1);
+}
+
+/// Nodes of one service start their copy at the same time and ask for the
+/// same slot's ports: all get the same ones, none runs out.
+#[tokio::test]
+async fn nodes_that_ask_at_once_get_the_same_slot_ports() {
+    let (s, _d) = store().await;
+    let a = ServiceId::new();
+
+    for slot in ["a", "b"] {
+        let mut asked = tokio::task::JoinSet::new();
+
+        for _ in 0..8 {
+            let s = s.clone();
+            asked.spawn(async move { s.slot_ports(a, slot, 3, (20_000, 20_005)).await.unwrap() });
+        }
+
+        let got = asked.join_all().await;
+
+        assert!(got.iter().all(|p| p.len() == 3 && *p == got[0]), "{got:?}");
+    }
 }
 
 #[tokio::test]

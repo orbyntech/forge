@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use forge_core::model::SshEndpoint;
+use forge_core::model::{SshEndpoint, User};
 use forge_core::{Action, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,6 +30,16 @@ pub(crate) const RECHECK: Duration = Duration::from_secs(30);
 /// nodes set up before that.
 pub(crate) fn cert_principal(server_id: &str, login: &str, bound: bool) -> String {
     if bound { format!("forge.{server_id}.{login}") } else { login.to_owned() }
+}
+
+/// Who a person is in a certificate's key id, which `sshd` writes to its own
+/// log at the login: their user name or address, else the name shown. Only
+/// characters that cannot split the id or a line of the log.
+pub(crate) fn name_in_key(user: &User) -> String {
+    let name = user.username.as_deref().or(user.email.as_deref()).unwrap_or(&user.display_name);
+    let safe = |c: char| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@' | '+') { c } else { '_' };
+
+    name.chars().take(64).map(safe).collect()
 }
 
 /// Logins refused on nodes without node-bound certificates: a certificate
@@ -120,4 +130,29 @@ pub async fn put_ssh(
 
 pub async fn ca(State(state): State<RemoteState>, _caller: Caller) -> Json<serde_json::Value> {
     Json(json!({ "public_key": state.ssh_ca.public_openssh() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_cannot_break_out_of_the_key_id() {
+        let mut user = User {
+            id: forge_core::UserId::new(),
+            username: Some("ann".into()),
+            email: Some("ann@example.com".into()),
+            display_name: "Ann: a\nb".into(),
+            password_hash: None,
+            totp_secret_sealed: None,
+            oidc_subject: None,
+            disabled: false,
+            created_at: forge_core::Timestamp(0),
+        };
+        assert_eq!(name_in_key(&user), "ann");
+        user.username = None;
+        assert_eq!(name_in_key(&user), "ann@example.com");
+        user.email = None;
+        assert_eq!(name_in_key(&user), "Ann__a_b");
+    }
 }

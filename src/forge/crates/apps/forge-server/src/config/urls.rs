@@ -101,6 +101,12 @@ impl ServerConfig {
         format!("https://{host}:{port}")
     }
 
+    /// The key that signs the audit log.
+    #[must_use]
+    pub fn audit_key_path(&self) -> PathBuf {
+        self.data_dir.join("keys/audit.key")
+    }
+
     #[must_use]
     pub fn agent_dist_dir(&self) -> PathBuf {
         // A release package keeps the agent binaries in `dist/` next to the server.

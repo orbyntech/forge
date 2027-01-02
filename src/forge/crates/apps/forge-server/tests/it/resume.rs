@@ -151,3 +151,45 @@ async fn job_survives_control_plane_kill_and_resumes() {
     assert_eq!(after[0]["started_at"], before[0]["started_at"], "completed step 0 was not re-run");
     assert_ne!(after[1]["started_at"], before[1]["started_at"], "interrupted step 1 was re-run after restart");
 }
+
+/// The whole server refuses to start when the audit log has entries and its
+/// key is gone, makes no new key, and starts again with the old one.
+#[tokio::test]
+async fn a_missing_audit_key_stops_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let (inst, base) = Instance::new(dir.path());
+    inst.init();
+    let mut first = inst.serve(&base).await;
+    first.kill().unwrap();
+    first.wait().unwrap();
+
+    let key = dir.path().join("data/keys/audit.key");
+    let away = dir.path().join("audit.key.away");
+    std::fs::rename(&key, &away).unwrap();
+    let mut child = inst.command().arg("serve").stderr(Stdio::piped()).spawn().unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+
+        if tokio::time::Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("the server kept running without its audit key");
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    let mut said = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut said).unwrap();
+    assert!(!status.success());
+    assert!(said.contains("backup") && said.contains("audit new-key"), "it names the way out: {said}");
+    assert!(!key.exists(), "no replacement was made");
+
+    std::fs::rename(&away, &key).unwrap();
+    let mut again = inst.serve(&base).await;
+    again.kill().unwrap();
+    let _ = again.wait();
+}

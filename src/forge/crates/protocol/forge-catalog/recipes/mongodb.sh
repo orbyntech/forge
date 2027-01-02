@@ -3,8 +3,7 @@ PROC=/usr/bin/mongod
 OS_PKG=mongodb-org-server
 UPGRADE_WITH="mongodb-org mongodb-org-database mongodb-org-mongos mongodb-org-tools mongodb-org-database-tools-extra"
 pkg_running() { mongod --version | sed -n 's/^db version v//p'; }
-pkg_install() {
-  need_supported
+pkg_repo() {
   case "$(os_family)" in
     deb)
       case "$OS_ID" in
@@ -18,6 +17,10 @@ pkg_install() {
         "https://pgp.mongodb.com/server-$VERSION.asc"
       ;;
   esac
+}
+pkg_install() {
+  need_supported
+  pkg_repo
   if [ -n "$BUILD" ]; then
     # Keep server, shell and tools on the same build.
     os_install "$(pinned mongodb-org-server)" "$(pinned mongodb-org-mongos)" mongodb-mongosh mongodb-database-tools

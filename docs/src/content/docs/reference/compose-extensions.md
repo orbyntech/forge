@@ -169,6 +169,7 @@ approved root such as `/var` cannot make `./` reach `/var/lib/docker`.
 | Paths with `..` or starting with `~` | path escapes |
 | `env_file` or `label_file` outside the stack folder | must be a file inside the stack folder |
 | `provider:` | runs a program on the node |
+| The labels `forge.slot` and `forge.release` | reserved: they mark containers Forge deploys. `forge.app` is allowed, to [attribute logs](/docs/concepts/container-logs/) to a service |
 | Service keys that are not part of the Compose specification (`x-…` extensions are fine) | unknown service key |
 | A bind source, `env_file`, `label_file` or config or secret `file` inside another read-write bind mount of the stack | lies inside the read-write bind mount; mount a separate folder |
 | A read-write bind mount of the stack folder or a folder that contains it | contains the stack folder (compose.yaml, .env) |

@@ -52,13 +52,13 @@ forge audit list [OPTIONS]
 | `--actor <ACTOR>` | string, substring | none | no | Only actors that contain this, such as `user:<id>` or `system:forge` | `--actor user:<user-id>` |
 | `--outcome <OUTCOME>` | enum: `success`, `denied`, `failure` | none | no | Only entries with this outcome | `--outcome denied` |
 | `--resource <RESOURCE>` | string, substring | none | no | Only resources that contain this, such as `server:<id>` | `--resource server:<node-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only entries at or after this time. A duration counts back from now | `--since 1d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only entries at or after this time. A duration counts back from now | `--since 1d` |
 | `--workspace <WORKSPACE>` | workspace id | none (all entries) | no | Only this workspace's entries. Needs `audit.read` on that workspace instead of the platform | `--workspace <workspace-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
 | `--all` | flag | off | no | Every row on one page (same as `--limit 0`). Cannot be combined with `--page` | `--all` |
 | `--before <SEQ>` | integer (sequence number) | none | no | Only entries older than this one: a cursor, the `SEQ` of the last row you have | `--before 5120` |
-| `--until <UNTIL>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only entries before this time. A duration counts back from now | `--until 7d` |
+| `--until <UNTIL>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only entries before this time. A duration counts back from now | `--until 7d` |
 
 :::note
 With any filter, the server searches only the newest 10,000 entries, so
@@ -177,14 +177,15 @@ forge audit export [OPTIONS] --out <OUT>
 | `--actor <ACTOR>` | string, substring | none | no | Only actors that contain this | `--actor user:<user-id>` |
 | `--outcome <OUTCOME>` | enum: `success`, `denied`, `failure` | none | no | Only entries with this outcome | `--outcome denied` |
 | `--resource <RESOURCE>` | string, substring | none | no | Only resources that contain this | `--resource server:<node-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only entries at or after this time | `--since 30d` |
-| `--until <UNTIL>` | duration or epoch milliseconds | none | no | Only entries before this time | `--until 1d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only entries at or after this time | `--since 30d` |
+| `--until <UNTIL>` | duration, RFC 3339, or epoch milliseconds | none | no | Only entries before this time | `--until 1d` |
 | `--workspace <WORKSPACE>` | workspace id | none (all entries) | no | Only this workspace's entries. Needs `audit.read` on that workspace instead of the platform | `--workspace <workspace-id>` |
 
 The CSV columns are `seq`, `id`, `at`, `actor`, `action`, `resource`,
 `workspace_id`, `outcome`, `source_ip`, `details` (JSON) and `hash`. A field
 that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in
-front, so a spreadsheet does not run it as a formula. Each NDJSON line is one
+front, so a spreadsheet does not run it as a formula. A CSV file starts with a
+UTF-8 byte order mark for Excel; `--out -` leaves it out. Each NDJSON line is one
 entry, as in [`forge audit list`](#forge-audit-list) with `-o json`.
 
 **Examples**

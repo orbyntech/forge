@@ -11,6 +11,7 @@ pub mod crypto;
 mod envelope;
 pub mod pow;
 mod provider;
+pub mod redact;
 
 pub use envelope::Envelope;
 pub use provider::{KeyProvider, LocalKeyProvider, write_private};

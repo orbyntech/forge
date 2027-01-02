@@ -6,7 +6,7 @@ PROC=/usr/bin/redis-server
 pkg_running() { redis-server --version | sed -n 's/.* v=\([^ ]*\).*/\1/p'; }
 pkg_install() {
   need_supported
-  os_install "$(pinned "$OS_PKG")"
+  os_install "$(pinned "$OS_PKG")" $(siblings)
   # Older RHEL packages keep the file at /etc/redis.conf.
   [ -f "$CONF" ] || CONF=/etc/redis.conf
   pw=$(pkg_secret PASSWORD)

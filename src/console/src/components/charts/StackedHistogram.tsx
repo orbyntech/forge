@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { ChevronDown, ChevronRight, ZoomOut } from "lucide-react";
+import { type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
 
-import { ErrorNote, time } from "../ui";
 import { readPref, writePref } from "../../app/prefs";
+import { rangeLabel } from "../filters/TimeRange";
+import { ErrorNote, time } from "../ui";
 
 const nf = new Intl.NumberFormat();
 
@@ -28,9 +29,63 @@ function useChartShown(storageKey: string): [boolean, (v: boolean) => void] {
   return [shown, set];
 }
 
+const DAY = 86_400_000;
+const compact = new Intl.NumberFormat(undefined, { notation: "compact" });
+
+/** Labels under the chart: how far along each is, in percent, and its time. */
+function ticks(from: number, to: number): { at: number; label: string }[] {
+  const span = to - from;
+  const parts: Intl.DateTimeFormatOptions =
+    span <= 1.5 * DAY ? { hour: "2-digit", minute: "2-digit" } : span <= 4 * DAY ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" };
+  const fmt = new Intl.DateTimeFormat(undefined, { ...parts, hour12: false });
+  return [0, 25, 50, 75, 100].map((at) => ({ at, label: fmt.format(from + (span * at) / 100) }));
+}
+
+/** The bars from the one the pointer went down on to the one it is on, in order; none while it stays on one. */
+const dragged = (start: number, end: number) => (start === end ? undefined : { first: Math.min(start, end), last: Math.max(start, end) });
+
+/** Picks a range of `count` bars by dragging. A press that stays on one bar is left to that bar's click. */
+function useBarDrag(count: number, onPick: (first: number, last: number) => void) {
+  // A ref, not state: press, move and release can all arrive before the next render.
+  const start = useRef<number>(undefined);
+  const [range, setRange] = useState<{ first: number; last: number }>();
+  const barAt = (e: PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - box.left) / Math.max(1, box.width)) * count)));
+  };
+  const stop = () => {
+    start.current = undefined;
+    setRange(undefined);
+  };
+  return {
+    range,
+    handlers: {
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        if (e.button === 0 && e.isPrimary) start.current = barAt(e);
+      },
+      onPointerMove: (e: PointerEvent<HTMLElement>) => {
+        if (start.current === undefined) return;
+        // The button was let go outside the window.
+        if (e.buttons === 0) return stop();
+        const next = dragged(start.current, barAt(e));
+        // Only now: a captured pointer would take the click from the bar.
+        if (next) e.currentTarget.setPointerCapture(e.pointerId);
+        if (next?.first !== range?.first || next?.last !== range?.last) setRange(next);
+      },
+      onPointerUp: (e: PointerEvent<HTMLElement>) => {
+        const picked = start.current === undefined ? undefined : dragged(start.current, barAt(e));
+        stop();
+        if (picked) onPick(picked.first, picked.last);
+      },
+      onPointerCancel: stop,
+    },
+  };
+}
+
 /**
- * Counts per time bucket as stacked bars, under a "Chart" toggle that hides
- * it (remembered in `storageKey`). Series stack bottom-up in the given order.
+ * Counts per time bucket as stacked bars, under a header with the total and
+ * the window that also hides them (remembered in `storageKey`). Series stack
+ * bottom-up in the given order.
  */
 export function StackedHistogram({
   storageKey,
@@ -43,6 +98,9 @@ export function StackedHistogram({
   noun = "events",
   empty,
   total: totalOverride,
+  legend,
+  onPick,
+  onReset,
 }: {
   storageKey: string;
   series: readonly HistogramSeries[];
@@ -56,55 +114,88 @@ export function StackedHistogram({
   empty?: ReactNode;
   /** The count in the header; defaults to the sum of the buckets. */
   total?: number;
+  /** At the right of the header, for example what each colour means. */
+  legend?: ReactNode;
+  /** Makes each bar a button that picks its slice of time; dragging over bars picks all of them. */
+  onPick?: (from: number, to: number) => void;
+  /** Shows "Reset zoom" beside the window. */
+  onReset?: () => void;
 }) {
   const [shown, setShown] = useChartShown(storageKey);
   const id = useId();
+  const step = buckets.length > 1 ? buckets[1]!.t - buckets[0]!.t : (to ?? 0) - (from ?? 0);
+  const slice = (first: number, last: number) => ({ from: buckets[first]?.t ?? 0, to: (buckets[last]?.t ?? 0) + step });
+  const { range, handlers } = useBarDrag(buckets.length, (first, last) => {
+    const s = slice(first, last);
+    onPick?.(s.from, s.to);
+  });
+  const over = range && slice(range.first, range.last);
   if (error) return <ErrorNote error={error} />;
   const totals = buckets.map((b) => series.reduce((s, x) => s + (b.counts[x.key] ?? 0), 0));
   const max = Math.max(1, ...totals);
   const total = totalOverride ?? totals.reduce((a, b) => a + b, 0);
+  const quiet = loading || !!empty || buckets.length === 0;
   return (
-    <div className={`mb-3 rounded-lg border border-line bg-panel px-3 ${shown ? "pt-2 pb-1.5" : "py-1.5"}`}>
-      <div className={`flex min-w-0 items-center gap-2 text-2xs text-faint ${shown ? "mb-1" : ""}`}>
-        <button
-          type="button"
-          aria-expanded={shown}
-          aria-controls={id}
-          title={shown ? "Hide the chart" : "Show the chart"}
-          onClick={() => setShown(!shown)}
-          className="press -ml-1 inline-flex shrink-0 items-center gap-1 rounded px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          {shown ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
-          Chart
+    <div className="shist">
+      <div className="shist-h">
+        <button type="button" className="shist-t" aria-expanded={shown} aria-controls={id} title={shown ? "Hide the chart" : "Show the chart"} onClick={() => setShown(!shown)}>
+          {shown ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+          <b>{loading ? "…" : nf.format(total)}</b> {noun}
         </button>
-        <span className="min-w-0 truncate">
-          {from ? time(from) : "—"} → {to ? time(to) : "now"}
-        </span>
-        <span className="ml-auto shrink-0 font-mono tabular-nums">{loading ? "…" : `${nf.format(total)} ${noun}`}</span>
+        <span className={`shist-w ${over ? "on" : ""}`}>{over ? rangeLabel(over.from, over.to) : rangeLabel(from, to)}</span>
+        {onReset && (
+          <button type="button" className="shist-r" title="Back to the time range before zooming" onClick={onReset}>
+            <ZoomOut aria-hidden /> Reset zoom
+          </button>
+        )}
+        {legend}
       </div>
       {shown && (
-        <div id={id} className="flex h-14 items-end gap-px" aria-label={`${noun} per interval by ${series.map((s) => s.label).join(", ")}`} role="img">
-          {empty ? (
-            <div className="w-full self-center text-center text-xs text-faint">{empty}</div>
-          ) : loading ? (
-            Array.from({ length: 48 }, (_, i) => <div key={i} className="h-1/3 flex-1 animate-pulse rounded-sm bg-panel-2" />)
-          ) : buckets.length === 0 ? (
-            <div className="w-full self-center text-center text-xs text-faint">No {noun} in this window</div>
-          ) : (
-            buckets.map((b, i) => (
-              <div
-                key={b.t}
-                className="flex h-full min-w-0 flex-1 flex-col-reverse"
-                title={`${time(b.t)}\n${series.filter((s) => b.counts[s.key]).map((s) => `${s.label}: ${nf.format(b.counts[s.key] ?? 0)}`).join("\n") || `No ${noun}`}`}
-              >
-                {series.map((s) => {
-                  const n = b.counts[s.key] ?? 0;
-                  return n ? <div key={s.key} className={`${s.bar} w-full first:rounded-b-sm last:rounded-t-sm`} style={{ height: `${(n / max) * 100}%` }} /> : null;
-                })}
-                {totals[i] === 0 && <div className="h-px w-full bg-line" />}
-              </div>
-            ))
-          )}
+        <div id={id}>
+          <div className="shist-p">
+            {!quiet && (
+              <span className="shist-m" aria-hidden>
+                {compact.format(max)}
+              </span>
+            )}
+            <div className={`shist-b ${onPick && !quiet ? "zoomable" : ""}`} {...(onPick && !quiet ? handlers : {})} aria-label={`${noun} per interval by ${series.map((s) => s.label).join(", ")}`} role={onPick ? "group" : "img"}>
+              {empty ? (
+                <div className="shist-e">{empty}</div>
+              ) : loading ? (
+                Array.from({ length: 48 }, (_, i) => <i key={i} className="load" />)
+              ) : buckets.length === 0 ? (
+                <div className="shist-e">No {noun} in this window</div>
+              ) : (
+                buckets.map((b, i) => {
+                  const Bar = onPick ? "button" : "div";
+                  const n = totals[i] ?? 0;
+                  const pick = onPick && { type: "button" as const, onClick: () => onPick(b.t, b.t + step), "aria-label": `Show ${time(b.t)}, ${nf.format(n)} ${noun}` };
+                  const parts = series.filter((s) => b.counts[s.key]);
+                  return (
+                    <Bar key={b.t} {...pick} className={`shist-c ${range && i >= range.first && i <= range.last ? "sel" : ""}`} title={`${time(b.t)}\n${parts.map((s) => `${s.label}: ${nf.format(b.counts[s.key] ?? 0)}`).join("\n") || `No ${noun}`}`}>
+                      {/* A few events next to thousands still show: 3 px at least. */}
+                      {n > 0 && (
+                        <span className="shist-s" style={{ height: `max(3px, ${(n / max) * 100}%)` }}>
+                          {parts.map((s) => (
+                            <span key={s.key} className={s.bar} style={{ flexGrow: b.counts[s.key] }} />
+                          ))}
+                        </span>
+                      )}
+                    </Bar>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          {!quiet && from && to ? (
+            <div className="shist-x" aria-hidden>
+              {ticks(from, to).map((t) => (
+                <span key={t.at} style={{ left: `${t.at}%` }}>
+                  {t.label}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

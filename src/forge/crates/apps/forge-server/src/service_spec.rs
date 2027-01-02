@@ -94,7 +94,7 @@ pub struct AppInput {
     pub mesh: Option<bool>,
     /// What the service reconciler does when the node is lost: `move` or
     /// `alert` (D-177). Absent: move a container without local data,
-    /// alert otherwise.
+    /// alert otherwise. An update without it keeps the stored one.
     #[serde(default)]
     #[schemars(with = "Option<String>")]
     pub on_node_failure: Option<forge_core::model::NodeFailurePolicy>,
@@ -145,6 +145,23 @@ pub fn injects_log_key(app: &Service) -> bool {
 }
 
 pub use forge_core::logs::{COLLECT_LOGS, collects_logs};
+
+/// The stored spec key of [`AppInput::on_node_failure`].
+pub const ON_NODE_FAILURE: &str = "on_node_failure";
+
+impl AppInput {
+    /// Keeps what `app` stores for a setting this input does not mention.
+    /// An editor that has no field for it must not reset it: without the
+    /// policy, a container that only alerted would start to move.
+    #[must_use]
+    pub fn keeping_unmentioned(mut self, app: &Service) -> Self {
+        if self.on_node_failure.is_none() {
+            self.on_node_failure = app.spec.get(ON_NODE_FAILURE).and_then(|v| serde_json::from_value(v.clone()).ok());
+        }
+
+        self
+    }
+}
 
 /// Copies the settings a deployment template has no field for
 /// ([`INJECT_LOG_KEY`], [`COLLECT_LOGS`]) from the stored service `from`

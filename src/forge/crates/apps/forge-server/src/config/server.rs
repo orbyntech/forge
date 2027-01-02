@@ -84,6 +84,8 @@ pub struct ServerConfig {
     pub dns: DnsSettings,
     /// Alert rules and alarms (D-087).
     pub alerts: AlertSettings,
+    /// The audit log's checkpoints (D-303).
+    pub audit: AuditSettings,
     /// Port tunnels from the CLI (D-091, D-100).
     pub tunnels: TunnelSettings,
     /// The control-plane key agents pin and its rotation (D-167).
@@ -156,6 +158,7 @@ impl Default for ServerConfig {
             names: NameSettings::default(),
             dns: DnsSettings::default(),
             alerts: AlertSettings::default(),
+            audit: AuditSettings::default(),
             tunnels: TunnelSettings::default(),
             agent_tls: AgentTlsSettings::default(),
             config_path: None,

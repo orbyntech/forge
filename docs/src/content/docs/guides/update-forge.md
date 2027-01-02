@@ -22,16 +22,23 @@ release. To bring the agents on your nodes up to that version afterwards, see
 
 ## Update from the console
 
-1. Platform administrators see **Update to x.y.z** at the top right of the
-   console when a newer release is out. Forge checks every six hours; select
-   **Check again** to check now.
-2. Select it to read the release notes, then select **Update now** and enter
-   your MFA code.
-3. The console waits while the server restarts and reloads on the new
-   version.
+1. Open **Admin → Updates**, or select **Update to x.y.z** at the top right
+   of the console, which appears when a newer release is out. Forge checks
+   every six hours; select **Check now** to check at once.
+2. In the **This update** card, pick the release under **Update to**. The
+   newest is preselected; the list appears only when there is more than one.
+3. Read **What's new**. It shows the notes of every release after yours, up
+   to the one you picked. Commands for a manual install are folded under
+   **Manual install, files and verification**; you don't need them here.
+4. Check what the update touches: this server, the agent downloads and the
+   agents on your nodes. To leave the agents alone, turn off **Update agents
+   after the server**. Otherwise set the **Batch size**, from 1 to 100; the
+   first batch is the test. When nodes of a protected environment are among
+   them, the card and the confirmation name them.
+5. Select **Update to x.y.z**, type the version to confirm, and select
+   **Update now**. Enter your MFA code if Forge asks for it.
+6. Wait while the server restarts. The page reloads on the new version.
 
-**Admin → Updates** lists every release newer than the one
-running, newest first, so you can also pick one that is not the latest.
 Forge only upgrades; older versions are never offered. A pre-release
 (`X.Y.Z-rc-NN`) is offered only to installs that run a pre-release.
 
@@ -44,7 +51,9 @@ forge system apply --version <version>   # update, then roll the agents
 
 By default the agents follow: once the new server serves, it rolls every
 outdated Linux agent to the new version in canary batches. Add
-`--agents none` to skip that. See
+`--agents none` to skip that. When this reaches nodes of a protected
+environment, the command names them before it starts, and a script that passes
+`--yes` must also pass `--agents rollout` or `--agents none`. See
 [`forge system apply`](/docs/reference/cli/system/#forge-system-apply).
 
 ## Update with the installer
@@ -67,7 +76,8 @@ packages you downloaded yourself.
 2. Runs the new version against your configuration and checks that it knows
    every database migration already applied (`forge-server check-migrations`).
 3. Backs up the SQLite database to `<data_dir>/backups/forge-<old>-<time>.db`.
-4. Installs the new binaries and agent binaries, keeping the current ones as
+4. Installs the new binaries and the agent folder's binaries (agent, helper
+   and forge-dns), keeping the current ones as
    `*.prev`. The agent folder's `MANIFEST.json` names the version nodes are
    offered.
 5. Restarts in place from the installed path (for example
@@ -75,7 +85,7 @@ packages you downloaded yourself.
 
 ## Verify
 
-- **Admin → Updates** shows the new version.
+- **Admin → Updates** shows the new version under **Running**.
 - The audit log has `system.update` and `system.update.completed`.
 - On Linux: `/opt/forge/forge-server --version`.
 
@@ -86,6 +96,7 @@ packages you downloaded yourself.
 | The update status shows **failed**, and the server runs the old version | The new version failed to start three times, so Forge restored the `*.prev` binaries | Read the reason in the status and `journalctl -u forge-server`; fix it and update again |
 | **failed**: the server restarted into the old version | The service restarted the old binary | Restart the `forge-server` service to start the installed version |
 | **failed**: cannot determine where forge-server is installed | The server was started through a relative path | Restart it through the service; Forge never guesses a binary from `PATH` |
+| After an update the log warns `agent binary does not match MANIFEST.json; not handed out` for `forge-dns-linux-…` | Forge 0.0.6 and older do not update forge-dns in the agent folder | Run the installer of the version you now run. See [Upgrade notes](/docs/reference/upgrade-notes/#forge-dns-after-a-self-update) |
 | No update is offered | The newer release is a pre-release, or `[update] enabled = false`, or the server cannot reach GitHub | Install the pre-release with the installer; check `[update]` and outbound HTTPS |
 
 ## Turn updates off, or use a mirror

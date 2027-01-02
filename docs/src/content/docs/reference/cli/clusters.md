@@ -1218,6 +1218,9 @@ whole profile as JSON, and
 under `ingress` are refused with exit `2`. For what each setting does on the
 edges, see [Ingress](/docs/guides/ingress/).
 
+The Nginx settings go into Forge's endpoints on each edge; see
+[What a profile changes on a node](/docs/guides/ingress/#what-a-profile-changes-on-a-node).
+
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `ingress.mode` | `standalone`, `active_standby` or `active_active` | — (required) | How the edges share the traffic |
@@ -1230,17 +1233,17 @@ edges, see [Ingress](/docs/guides/ingress/).
 | `ingress.vrrp.vips` | list of IPv4 addresses, `a.b.c.d` or `a.b.c.d/nn` (`/8` to `/32`) | — | The virtual IPs: exactly one for `active_standby`, one per edge for `active_active` |
 | `ingress.vrrp.interface` | string, up to 15 characters | — | The interface that carries the virtual IP, such as `eth0` |
 | `ingress.vrrp.router_id` | integer, 1 to 255 | — | The first VRRP router id; each further virtual IP uses the next one |
-| `ingress.nginx.worker_connections` | integer, 64 to 1000000 | `4096` | Nginx `worker_connections` |
+| `ingress.nginx.worker_connections` | integer, 64 to 1000000 | `4096` | Nginx `worker_connections`, set in `/etc/nginx/nginx.conf` of each edge |
 | `ingress.nginx.keepalive_timeout_s` | integer, seconds, 0 to 3600 | `65` | Nginx `keepalive_timeout` |
-| `ingress.nginx.proxy_read_timeout_s` | integer, seconds, 1 to 86400 | `300` | Nginx `proxy_read_timeout` |
-| `ingress.nginx.client_max_body_mb` | integer, MB, 1 to 10240 | `25` | Nginx `client_max_body_size` |
+| `ingress.nginx.proxy_read_timeout_s` | integer, seconds, 1 to 86400 | `300` | Nginx `proxy_read_timeout` for paths in a custom configuration. Endpoints have their own |
+| `ingress.nginx.client_max_body_mb` | integer, MB, 1 to 10240 | `25` | Without effect: each endpoint has its own `max_body_mb`. Still read, so older files keep working |
 | `ingress.nginx.gzip` | bool | `true` | Compress responses |
 | `ingress.nginx.server_tokens` | bool | `false` | Show the Nginx version |
-| `ingress.nginx.hsts` | bool | `true` | Send `Strict-Transport-Security` on HTTPS |
+| `ingress.nginx.hsts` | bool | `true` | Whether new endpoints of the cluster start with HSTS. Existing ones keep their own `hsts` |
 | `ingress.nginx.real_ip_from` | list of IPv4 addresses or CIDRs | `[]` | Proxies in front of the edges whose `X-Forwarded-For` is trusted |
 | `ingress.nginx.rate_limit` | integer, requests per second per client IP | `0` (off) | A global rate limit. Sites can add their own |
 | `ingress.nginx.access_log` | `combined`, `json` or `off` | `combined` | The access log format |
-| `ingress.nginx.custom` | string | `""` | Directives added at `http {}` level. Needs `server.command` (MFA) on every edge. See [Custom blocks](/docs/guides/ingress/#custom-configuration) for the allowed directives |
+| `ingress.nginx.custom` | string | `""` | Directives added at `http {}` level, so they also apply to sites on the edge that Forge does not manage. Needs `server.command` (MFA) on every edge. See [Custom blocks](/docs/guides/ingress/#custom-configuration) for the allowed directives |
 | `ingress.dns` | object | none | Lets Forge keep DNS records for the endpoints on a PowerDNS node |
 | `ingress.dns.server_id` | node id | — (required in `dns`) | The PowerDNS node that holds the zones |
 | `ingress.dns.ttl` | integer, seconds, 30 to 86400 | `60` | The record TTL. Lower values fail over faster |

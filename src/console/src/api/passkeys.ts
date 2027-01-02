@@ -28,6 +28,9 @@ export interface PasskeyList {
   error?: string;
 }
 
+/** Options for `getPasskey` before anyone is signed in: a sign-in or a password reset. */
+export const beginPasskey = () => post<unknown>("/api/v1/auth/passkey/begin");
+
 const PASSKEYS_KEY = ["me", "passkeys"] as const;
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);

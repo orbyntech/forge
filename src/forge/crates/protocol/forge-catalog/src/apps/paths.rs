@@ -27,13 +27,6 @@ impl AppSpec {
         crate::secret_files::host_dir(&self.environment, &self.name, &self.slot_suffix())
     }
 
-    /// The container that runs this service now: the adopted one until the
-    /// first deploy (D-180), otherwise [`Self::unit`].
-    #[must_use]
-    pub fn current_container(&self) -> String {
-        if self.adopted_container.is_empty() { self.unit() } else { self.adopted_container.clone() }
-    }
-
     /// The systemd unit (without `.service`) that runs this service: the
     /// adopted unit (D-186), otherwise [`Self::unit`].
     #[must_use]

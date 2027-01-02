@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_core::alerts::{Alarm, AlarmFilter, AlarmState, AlertRepository, RuleScope, Severity};
+use forge_core::node_volumes::{NodeVolume, NodeVolumes};
 use forge_core::notifications::SmtpTls;
 use forge_core::notifications::{
     Channel, ChannelKind, Delivery, DeliveryEvent, DeliveryFilter, DeliveryStatus, FailureClass,
@@ -25,6 +26,7 @@ use serde_json::json;
 use super::target::TargetRules;
 use super::*;
 
+mod background;
 mod email;
 mod people;
 mod retry;
@@ -104,6 +106,10 @@ impl MailTransport for Mailer {
         }
     }
 
+    fn message_id(&self, delivery: DeliveryId) -> String {
+        format!("<{delivery}@forge.example.com>")
+    }
+
     async fn send(&self, mail: &OutboundMail) -> SendOutcome {
         self.seen.lock().unwrap().push(mail.clone());
         let mut a = self.answers.lock().unwrap();
@@ -153,13 +159,28 @@ impl ResourceNames for Names {
     }
 }
 
+/// A node whose disk is 97.5% full.
+#[derive(Debug)]
+struct Volumes;
+
+impl NodeVolumes for Volumes {
+    fn node_volumes(&self, _: ServerId) -> Vec<NodeVolume> {
+        vec![NodeVolume { mount_point: "/".into(), total_bytes: 200 << 30, used_bytes: 195 << 30 }]
+    }
+}
+
 /// Allows `alert.view` to the users it holds, nobody else.
 #[derive(Debug, Default)]
-struct Access(Mutex<HashSet<UserId>>);
+struct Access(Mutex<HashSet<UserId>>, Mutex<Vec<EntityRef>>);
 
 impl Access {
     fn allow(&self, user: UserId) {
         self.0.lock().unwrap().insert(user);
+    }
+
+    /// What was asked about, in order.
+    fn asked(&self) -> Vec<EntityRef> {
+        self.1.lock().unwrap().clone()
     }
 }
 
@@ -167,6 +188,7 @@ impl Access {
 impl forge_core::ports::Authorizer for Access {
     async fn authorize(&self, request: &forge_core::AccessRequest) -> DomainResult<()> {
         let Principal::User(u) = &request.principal;
+        self.1.lock().unwrap().push(request.resource.clone());
 
         if request.action == forge_core::Action::AlertView && self.0.lock().unwrap().contains(u) {
             Ok(())
@@ -204,13 +226,23 @@ async fn env() -> Env {
     });
     let access = Arc::new(Access::default());
     let n = Notifier {
+        brand: Arc::new(forge_core::mail_brand::MailBrand::FORGE),
         store: store.clone(),
         alerts: store.clone(),
         transport: receiver.clone(),
         mail: mailer.clone(),
         secrets: secrets.clone(),
         names: Arc::new(Names),
+        sources: crate::notify::background::Sources {
+            servers: store.clone(),
+            services: store.clone(),
+            environments: store.clone(),
+            projects: store.clone(),
+            clusters: store.clone(),
+            volumes: Arc::new(Volumes),
+        },
         clock: clock.clone(),
+        times: Arc::new(forge_core::shown_time::UtcTime),
         config: NotifyConfig {
             max_attempts: 3,
             retry: Backoff::new(Duration::from_secs(30), Duration::from_secs(300)),

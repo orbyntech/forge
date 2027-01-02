@@ -73,6 +73,7 @@ pub(crate) fn apply_container_options(body: &mut Value, spec: &AppSpec) {
             "Timeout": ns(hc.timeout_secs),
             "Retries": hc.retries,
             "StartPeriod": ns(hc.start_period_secs),
+            "StartInterval": ns(hc.start_interval_secs),
         });
     }
 }
@@ -159,27 +160,12 @@ pub(crate) fn file_binds(dir: &str, files: &[forge_catalog::secret_files::Mounte
     files.iter().map(|f| format!("{dir}/{}:{}:ro", f.name, f.target)).collect()
 }
 
-/// Replaces container `name` with a new one built from `spec` and starts it.
+/// Replaces the service's container `name` with a new one built from `spec`
+/// and starts it. Someone else's container of that name is never touched.
 pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) -> AppsResult<()> {
     let (_, _, image_ref) = pull_ref(&spec.image);
-    let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await;
-    let mut bindings = serde_json::Map::new();
-    let mut exposed = serde_json::Map::new();
-
-    for p in &spec.ports {
-        let (body, proto) = p.split_once('/').unwrap_or((p, "tcp"));
-        let parts: Vec<&str> = body.split(':').collect();
-        let (ip, host, ctr) = match parts.as_slice() {
-            [h, c] => ("", *h, *c),
-            [ip, h, c] => (*ip, *h, *c),
-            _ => continue,
-        };
-
-        let key = format!("{ctr}/{proto}");
-        exposed.insert(key.clone(), json!({}));
-        bindings.insert(key, json!([{ "HostIp": ip, "HostPort": host }]));
-    }
-
+    make_way(Path::new(docker::SOCKET), spec, t).await?;
+    let (exposed, bindings) = super::ports::port_bindings(&spec.ports);
     let mut owner: Option<Option<(u32, Option<u32>)>> = None;
 
     // Host folders: the policy again (Docker socket, system and
@@ -246,6 +232,11 @@ pub(crate) async fn create_and_start(spec: &AppSpec, name: &str, t: Duration) ->
     }
 
     apply_container_options(&mut body, spec);
+
+    // Without an answer the image's own timings apply: slower, not wrong.
+    let image = docker::api("GET", &format!("/images/{image_ref}/json"), None, Duration::from_secs(15)).await;
+    super::first_check::check_early(&mut body, image.ok().flatten().as_ref());
+
     docker::api("POST", &format!("/containers/create?name={name}"), Some(&body), t).await?;
 
     // From here the container exists: a failure removes it again, so a
@@ -334,18 +325,19 @@ pub(crate) async fn container(
     tail: u32,
     auth: Option<&RegistryAuth>,
 ) -> AppsResult<Value> {
-    // A deploy makes the service's own container; everything else acts on
-    // the one that runs it now (an adopted container until the first deploy).
-    let name = if action == "deploy" { spec.unit() } else { spec.current_container() };
+    let socket = Path::new(docker::SOCKET);
     let t = Duration::from_secs(90);
 
     match action {
         // Containers keep their files in volumes: nothing to prepare.
         "prepare" => return Ok(json!({ "state": "prepared" })),
         "deploy" => {
+            // Refused before anything is written, pulled or stopped.
+            deployed_container(socket, spec, t).await?;
+
+            let name = spec.unit();
             write(&spec.env_path(), &spec.env_file(), 0o600)?;
-            let (from, tag, _) = pull_ref(&spec.image);
-            pull(Path::new(docker::SOCKET), &from, &tag, auth).await?;
+            fetch(socket, &spec.image, auth).await?;
 
             // An adopted container (D-180) holds the ports and volumes: it
             // stops first, goes once the new one runs, and starts again if
@@ -353,7 +345,7 @@ pub(crate) async fn container(
             let adopted = Some(spec.adopted_container.as_str()).filter(|c| !c.is_empty() && *c != name);
 
             if let Some(old) = adopted {
-                let _ = docker::api("POST", &format!("/containers/{old}/stop"), None, t).await;
+                let _ = change_state(socket, old, "stop", t).await;
             }
 
             if let Err(e) = create_and_start(spec, &name, t).await {
@@ -371,49 +363,68 @@ pub(crate) async fn container(
             }
         }
         "start" | "stop" | "restart" => {
-            docker::api("POST", &format!("/containers/{name}/{action}"), None, t)
-                .await?
-                .ok_or(AppsError::ContainerNotFound)?;
+            let id = current_container(socket, spec, t).await?.ok_or(AppsError::ContainerNotFound)?;
+            change_state(socket, &id, action, t).await?.ok_or(AppsError::ContainerNotFound)?;
         }
-        "remove" => {
-            let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
+        "remove" | "retire" => {
+            remove_current(socket, spec, t).await?;
             let _ = std::fs::remove_file(spec.env_path());
 
             if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
                 tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
             }
 
-            return Ok(json!({ "state": "removed" }));
+            return Ok(json!({ "state": if action == "remove" { "removed" } else { "retired" } }));
         }
-        "retire" => {
-            let _ = docker::api("DELETE", &format!("/containers/{name}?force=1"), None, t).await?;
-            let _ = std::fs::remove_file(spec.env_path());
+        "probe" => {
+            let ready = match current_container(socket, spec, t).await {
+                Ok(Some(id)) => container_ready(&id).await,
+                Ok(None) => Ready::no("the container does not exist"),
+                Err(e) => Ready::no(e.to_string()),
+            };
 
-            if let Err(e) = crate::apps::secret_files::remove(&crate::apps::secret_files::dir_of(spec)) {
-                tracing::warn!(app = %spec.key(), error = %e, "secret files left in place");
-            }
-
-            return Ok(json!({ "state": "retired" }));
+            return Ok(probe(spec, ready).await);
         }
-        "probe" => return Ok(probe(spec, container_ready(&name).await).await),
         "status" | "logs" => {}
         other => return Err(AppsError::UnknownAction { action: other.to_owned() }),
     }
 
-    let state = match docker::api("GET", &format!("/containers/{name}/json"), None, t).await? {
+    // After a deploy the service runs in its own container, no longer in an
+    // adopted one.
+    let id = if action == "deploy" {
+        deployed_container(socket, spec, t).await?
+    } else {
+        current_container(socket, spec, t).await?
+    };
+
+    let found = match &id {
+        Some(id) => docker::api("GET", &format!("/containers/{id}/json"), None, t).await?,
+        None => None,
+    };
+
+    let state = match &found {
         Some(v) => v.pointer("/State/Status").and_then(Value::as_str).unwrap_or("unknown").to_owned(),
         None => "not-deployed".to_owned(),
     };
 
-    let logs = if action == "logs" { Some(docker::logs(&name, tail.clamp(1, 5000)).await?) } else { None };
+    let logs = if action == "logs" {
+        let id = id.ok_or(AppsError::ContainerNotFound)?;
+        Some(docker::logs(&id, tail.clamp(1, 5000)).await?)
+    } else {
+        None
+    };
 
     // The digest the image resolved to: a release pinned by tag records it,
     // and every other node then pulls exactly that (#73).
     let digest = if action == "deploy" { image_digest(&spec.image).await } else { None };
 
+    // The server goes on watching a new copy that says what it does.
+    let program = found.filter(|_| action == "deploy").and_then(|v| container_state(&v).program);
+
     Ok(json!({
         "state": state,
         "logs": logs,
         "image_digest": digest,
+        "program": program,
     }))
 }

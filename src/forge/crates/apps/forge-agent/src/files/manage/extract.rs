@@ -5,7 +5,7 @@ use std::io::Read;
 use forge_core::files::{ARCHIVE_MAX_ENTRIES, ARCHIVE_MAX_RATIO, ArchiveFormat, FilePath, UPLOAD_PREFIX};
 use serde_json::{Value, json};
 
-use crate::files::{FileIo, FilesError, FilesResult, Fs, Kind, Meta, Ops, c, protected, random_id, remove_tree, with};
+use crate::files::{FileIo, FilesError, FilesResult, Fs, Kind, Meta, Ops, c, random_id, remove_tree, with, writable};
 
 use super::{Caps, Reader, safe_entry};
 
@@ -203,7 +203,7 @@ impl<F: Fs> Ops<'_, F> {
 
         for (i, comp) in comps.iter().enumerate() {
             p.push(comp.clone());
-            protected(self.spec, &dest.append(&FilePath::from_components(&comps[..=i])))?;
+            writable(self.spec, &dest.append(&FilePath::from_components(&comps[..=i])))?;
 
             match self.fs.mkdir(&p) {
                 Ok(()) | Err(FilesError::DestinationExists) => {}
@@ -229,7 +229,7 @@ impl<F: Fs> Ops<'_, F> {
     ) -> FilesResult<()> {
         let (name, parents) = comps.split_last().ok_or(FilesError::EmptyEntry)?;
         self.mkdirs(tmp, parents, dest)?;
-        protected(self.spec, &dest.append(&FilePath::from_components(comps)))?;
+        writable(self.spec, &dest.append(&FilePath::from_components(comps)))?;
         let mut p = tmp.to_vec();
         p.extend(comps.iter().cloned());
 

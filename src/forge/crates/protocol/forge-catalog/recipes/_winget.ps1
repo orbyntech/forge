@@ -2,6 +2,7 @@
 # (LocalSystem) with a clean set of FORGE_* variables; the action is $env:FORGE_ACTION.
 #
 #   FORGE_PKG_ID, FORGE_PKG_VERSION  validated package and release line
+#   FORGE_PKG_CHANNELS               for `available`: every release line, comma-separated
 #   FORGE_WINGET                     candidate ids, '|'-separated; {line}, {major}, {flavor} expanded
 #   FORGE_WINGET_SERVICE             Windows service name ('' for runtimes); {line} expanded
 #   FORGE_PKG_BUILD                  exact build to install or upgrade to (validated)
@@ -189,7 +190,26 @@ function Versions {
   $r = Resolve-Id
   $inst = Installed $r.Id
   '{"manager":"winget","package":' + (Json-Str $r.Id) + ',"installed":' + (Json-Str $inst) +
-    ',"candidate":' + (Json-Str $r.Versions[0]) + ',"running":' + (Json-Str $(if ($inst) { Running-Version } else { '' })) + '}'
+    ',"candidate":' + (Json-Str $r.Versions[0]) + ',"running":' + (Json-Str $(if ($inst) { Running-Version } else { '' })) +
+    ',"available":[' + (@($r.Versions | Select-Object -First 40 | ForEach-Object { Json-Str $_ }) -join ',') + ']}'
+}
+
+# The versions each release line offers, for the version list.
+function Available {
+  $lines = @()
+  foreach ($l in ($env:FORGE_PKG_CHANNELS -split ',')) {
+    $script:Line = $l
+    $script:Major = ($l -split '\.')[0]
+    $script:Prefixes = @("$l.", "$l-")
+    $found = @()
+    foreach ($t in ($env:FORGE_WINGET -split '\|')) {
+      $found = @(Line-Versions (Expand $t))
+      if ($found.Count -gt 0) { break }
+    }
+    $items = @($found | Select-Object -First 40 | ForEach-Object { Json-Str $_ }) -join ','
+    $lines += (Json-Str $l) + ':[' + $items + ']'
+  }
+  '{"manager":"winget","channels":{' + ($lines -join ',') + '}}'
 }
 
 function Winget-Install([string]$verb) {
@@ -215,7 +235,7 @@ function Winget-Install([string]$verb) {
 }
 
 switch ($Action) {
-  'install' { Winget-Install 'install'; After-Install; Log "installed $Id $Line"; Status }
+  'install' { Winget-Install 'install'; After-Install; Log "installed $Id $Line"; Log "versions: $(Versions)"; Status }
   'upgrade' {
     $r = Resolve-Id
     if (-not (Installed $r.Id)) { Die "$($r.Id) is not installed" }
@@ -235,5 +255,6 @@ switch ($Action) {
   'restart' { $s = Service-Name; if ($s) { Restart-Service -Name $s }; Status }
   'status' { Status }
   'versions' { Versions }
+  'available' { Available }
   default { Die "unknown action $Action" }
 }

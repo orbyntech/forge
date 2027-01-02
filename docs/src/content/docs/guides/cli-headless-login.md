@@ -104,7 +104,7 @@ no approval. The CLI solves the server's login challenge itself.
    ```
 
 `--password-stdin` refuses a terminal, because a typed password would echo.
-An account with only passkeys, and a sign-in that the server holds for the
+An account that has a passkey, and a sign-in that the server holds for the
 image CAPTCHA after failed attempts, need the browser or `--device`. See
 [`forge auth login`](/docs/reference/cli/auth/#forge-auth-login) for every flag
 and exit code.
@@ -143,6 +143,7 @@ or run them in the console. See [MFA](/docs/guides/mfa/).
 | `... is now a different deployment` (exit `7`) | The context's server was reinstalled or points to another Forge | If intended, run `forge contexts remove <name>`, add it again and sign in |
 | `interactive sign-in is disabled by --non-interactive` | Device sign-in needs a person | Run it without `--non-interactive`. For scripts, use an API key in `FORGE_TOKEN` |
 | `pass the code with --code (no terminal to ask on)` (exit `5`) | `forge auth step-up` without a terminal | Run `forge auth step-up --code <code>` |
+| `this account signs in with a passkey` (exit `5`) | A password sign-in for an account that has a passkey | Run `forge auth login --device`, or use an API key |
 | `this account needs a one-time code` (exit `5`) | A password sign-in for an account with MFA, without a code | Add `--totp <code>` or `--totp-stdin` |
 | `--password-stdin reads a pipe or a file, not a terminal` (exit `2`) | Standard input is the terminal | Redirect the password from a file or pipe it from a secret manager. To type it, run `forge auth login` |
 | `the server asks for an image CAPTCHA` (exit `3`) | Several failed sign-ins for this name or from this address | Sign in with the browser or `--device`, or wait 15 minutes |

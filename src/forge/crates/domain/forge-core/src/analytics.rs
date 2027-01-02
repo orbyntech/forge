@@ -6,6 +6,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::log_filter::{ValueCounts, ValueSource};
 use crate::{DomainResult, ServerId, Timestamp};
 
 /// One node's resources aggregated over one minute.
@@ -237,6 +238,14 @@ pub trait AnalyticsStore: Send + Sync {
     /// Event counts per level in buckets of `step_ms` over `q.from..q.to`.
     async fn log_histogram(&self, q: &crate::logs::LogQuery, step_ms: i64)
     -> DomainResult<Vec<crate::logs::LogBucket>>;
+    /// How often each value of `sources` occurs in the events `q` selects,
+    /// the `limit` most frequent ones.
+    async fn log_values(
+        &self,
+        q: &crate::logs::LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> DomainResult<ValueCounts>;
     /// Deletes the stored log events `p` selects; returns how many.
     async fn purge_logs(&self, p: LogPurge) -> DomainResult<u64>;
 }
@@ -254,8 +263,6 @@ pub struct LogPurge {
 pub const MAX_WINDOW_MS: i64 = 400 * 24 * 3_600_000;
 /// Most containers in one history answer.
 pub const MAX_HISTORY_CONTAINERS: u32 = 200;
-/// Widest log histogram window.
-pub const MAX_HISTOGRAM_WINDOW_MS: i64 = 31 * 24 * 3_600_000;
 
 /// A node's history in a window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -320,6 +327,13 @@ pub const MAX_MAP_ENTRIES: usize = 100_000;
 pub struct KeyService {
     pub token_hash: String,
     pub service_id: crate::ServiceId,
+}
+
+/// When an ingest key was last used on a node, by its token's hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyUse {
+    pub token_hash: String,
+    pub at: Timestamp,
 }
 
 /// A service placed on a node, by its `forge.app` label value
@@ -405,7 +419,7 @@ pub enum AnalyticsError {
     #[error("the analytics database is low on disk space")]
     DiskLow,
     /// Every search slot is in use; retry shortly.
-    #[error("too many log searches are running; retry shortly")]
+    #[error("too many log searches or exports are running; retry shortly")]
     SearchBusy,
     /// The request itself is wrong (window, filter).
     #[error("{0}")]
@@ -445,6 +459,13 @@ pub trait AnalyticsReader: Send + Sync + std::fmt::Debug {
     async fn query_logs(&self, q: &crate::logs::LogQuery) -> Result<Vec<crate::logs::LogEvent>, AnalyticsError>;
     /// Counts per level over `q.from..q.to` (default: the last 24 hours).
     async fn log_histogram(&self, q: &crate::logs::LogQuery) -> Result<Histogram, AnalyticsError>;
+    /// The `limit` most frequent values of `sources` in the events `q` selects.
+    async fn log_values(
+        &self,
+        q: &crate::logs::LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> Result<ValueCounts, AnalyticsError>;
     /// Deletes the stored log events `p` selects; returns how many.
     async fn purge_logs(&self, p: LogPurge) -> Result<u64, AnalyticsError>;
 }
@@ -464,6 +485,8 @@ pub trait TelemetrySink: Send + Sync + std::fmt::Debug {
     /// Stores a heartbeat's metrics and container lines; returns the
     /// container batch `seq` to acknowledge (0: none stored).
     async fn forward_telemetry(&self, t: NodeTelemetry<'_>) -> Result<u64, AnalyticsError>;
+    /// The ingest keys used on nodes since the last call, each once.
+    async fn take_key_uses(&self) -> Result<Vec<KeyUse>, AnalyticsError>;
 }
 
 /// One resource sample of a node, folded into a [`MinuteBucket`].

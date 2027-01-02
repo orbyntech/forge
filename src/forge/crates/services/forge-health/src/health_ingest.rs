@@ -63,7 +63,42 @@ pub fn apply_spec(app: &Service) -> Option<ApplySpec> {
         } else {
             String::new()
         },
+        published: published(app),
     })
+}
+
+/// The addresses the container's ports are published on (none for a native
+/// service).
+fn published(app: &Service) -> std::collections::BTreeMap<u16, std::net::IpAddr> {
+    let ports: Vec<String> = app
+        .spec
+        .get("ports")
+        .filter(|_| app.runtime == forge_core::model::Runtime::Container)
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect();
+
+    forge_catalog::health::published_addresses(&ports)
+}
+
+/// Whether the node needs the policy again while it reports, although the
+/// revision matches: it has command checks or a remote target (D-111), or a
+/// probe without a host of a port that is not published on `127.0.0.1`
+/// (a node that was updated to an agent that knows the address).
+fn needs_refresh(spec: &ApplySpec) -> bool {
+    use forge_catalog::health::Probe;
+
+    spec.policy.runs_code()
+        || spec.policy.checks().any(|(_, c)| {
+            c.probe.remote_host().is_some()
+                || match &c.probe {
+                    Probe::Http(h) => h.host.is_empty() && spec.published.contains_key(&h.port),
+                    Probe::Tcp(t) => t.host.is_empty() && spec.published.contains_key(&t.port),
+                    Probe::Exec(_) | Probe::Shell(_) => false,
+                }
+        })
 }
 
 /// [`apply_spec`] for the copy that serves on a node (#73): a slot's
@@ -80,6 +115,7 @@ pub fn node_apply_spec(app: &Service, serving: Option<&forge_core::deploy::SlotR
     }
 
     forge_catalog::deploy::retarget(&mut spec.policy, &map);
+    spec.published = spec.published.into_iter().map(|(p, ip)| (map.get(&p).copied().unwrap_or(p), ip)).collect();
     spec.slot.clone_from(&slot.slot);
 
     Some(spec)
@@ -108,7 +144,7 @@ pub struct Ports {
 /// heartbeat as observations and sends a service's policy to its nodes.
 #[derive(Debug)]
 pub struct HealthIngest {
-    p: Ports,
+    pub(crate) p: Ports,
     pushes: Mutex<Pushes>,
 }
 
@@ -431,8 +467,7 @@ impl HealthIngest {
             for ((ns, name), app) in &by_slug {
                 let Some(spec) = apply_spec(app) else { continue };
                 let reporting = || reports.iter().filter(|r| r.environment == *ns && r.app == *name);
-                let refresh =
-                    spec.policy.runs_code() || spec.policy.checks().any(|(_, c)| c.probe.remote_host().is_some());
+                let refresh = needs_refresh(&spec);
 
                 if reporting().any(|r| r.policy_revision != spec.revision) || (refresh && reporting().next().is_some())
                 {

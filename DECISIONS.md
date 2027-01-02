@@ -129,7 +129,7 @@ many of them read:
 | D-097 | Elevated tokens: per-token MFA powers for automation (amends D-021, D-064, D-086) | In force |
 | D-098 | Version choice for self-update, upgrades only, agents follow, migration guard (amends D-037) | In force |
 | D-099 | `forge-server enroll-token`: local enrollment for the installer | In force |
-| D-100 | Service-scoped port tunnels replace WireGuard remote access | In force |
+| D-100 | Service-scoped port tunnels replace WireGuard remote access | Amended by D-332 |
 | D-101 | Container page: shell inside a container without MFA, environment values with MFA | In force |
 | D-102 | Applications group environments (app_groups) | In force |
 | D-103 | Replica or standby when a service runs on several nodes; ingress from the service page | In force |
@@ -143,7 +143,7 @@ many of them read:
 | D-111 | Command health checks run in the root helper by reference; vault header values are fetched per check; target rules hold at probe time (issue #12, slice 3b-3) | In force |
 | D-112 | Silences and maintenance windows hold back notifications, never evaluation (issue #11, slice 4) | In force |
 | D-113 | Email notifications via lettre; allow 0BSD for quoted_printable only (issue #11) | In force |
-| D-114 | Container shells run through the agent link and the root helper | In force |
+| D-114 | Container shells run through the agent link and the root helper | Amended by D-332 |
 | D-115 | Postgres runs a patched copy of migration 1, with the original checksum | In force |
 | D-116 | Local-names sync: debounced passes, shared lists, batched reads (amends D-084) | In force |
 | D-117 | Policy recipients: email people by user and role, resolved per alarm (issue #11) | In force |
@@ -205,7 +205,7 @@ many of them read:
 | D-174 | forge.stack.yaml and the stack.rollout job | In force |
 | D-175 | Cluster names for stack services and replicas, served by forge-dns on every fabric node | In force |
 | D-176 | Service orchestration in native mode, step 1: a complete, typed container spec | In force |
-| D-177 | Service orchestration in native mode, step 2: the service reconciler and node drain | In force |
+| D-177 | Service orchestration in native mode, step 2: the service reconciler and node drain | Amended by D-329 |
 | D-178 | Service orchestration in native mode, step 3: Compose / Swarm format services files | In force |
 | D-179 | Service orchestration in native mode, step 3a: secrets and configs as files from the credential vault | In force |
 | D-180 | Object Storage removed; any running container can be adopted as a service | In force |
@@ -246,6 +246,12 @@ many of them read:
 | D-216 | REST bodies shared by the server and the CLI live in `forge-api-types` | In force |
 | D-280 | The console's linter runs from its own package, `src/console/lint` | In force |
 | D-281 | Console unit tests run with Vitest in Node | In force |
+| D-292 | A Swarm service cannot publish a port on one address | In force |
+| D-293 | A changed machine hostname is shown, and a person accepts it | In force |
+| D-294 | Applying a site warns about outside certificates it can stop from renewing | In force |
+| D-295 | An agent update refreshes forge-dns where it is installed | In force |
+| D-296 | A service acts only on a container Forge deployed for it | In force |
+| D-297 | Admins query the analytics store with SQL | In force |
 
 ## Entries
 
@@ -416,7 +422,7 @@ many of them read:
 
 ## D-025 Step-up MFA, confirmed revocation, display names
 
-**Status.** In force.
+**Status.** In force. Extended later by D-293.
 **Decision.** Denials caused only by the MFA guardrail are reported as `step_up_required`. `POST /auth/step-up` verifies a TOTP code and replaces the session with an MFA-verified one (throttled and audited), and the console retries the request. Revoking a node requires the exact machine hostname and, for users with an authenticator, a fresh code; the server checks both. Nodes get an optional `display_name` (migration 0010).
 **Why.** The hostname stays the identity used for probes and SSH, so a display name is kept separate from it.
 
@@ -958,7 +964,7 @@ many of them read:
 
 ## D-100 Service-scoped port tunnels replace WireGuard remote access
 
-**Status.** In force. Replaces the WireGuard remote access of D-045 and D-092 and reworks the tunnels of D-091.
+**Status.** In force. Amended by D-332. Replaces the WireGuard remote access of D-045 and D-092 and reworks the tunnels of D-091.
 **Decision.**
 - Remote access is removed: tables `remote_access` and `access_profiles` (migration `0003_tunnel_grants`), `forge_core::remote_access`, `forge_catalog::access`, proto `AccessAction` (tag 23 retired), the helper's `access-watchdog`, and Cedar actions `network.connect`, `network.access` and `network.manage`. `[remote_access]` is ignored with a warning. The cluster network (D-030) stays.
 - A tunnel targets an `app`, a `stack` service, a `package`, a node's `ssh` port or a `raw` port. `forge-server/src/service_ports.rs` (`GET /service-ports`, `GET /servers/{id}/service-ports`) gives each port's `dial_ip`, which the agent dials only when it is loopback or its own address (`TunnelOpen` tag 7).
@@ -1126,7 +1132,7 @@ many of them read:
 
 ## D-114 Container shells run through the agent link and the root helper
 
-**Status.** In force.
+**Status.** In force. Amended by D-332.
 **Decision.**
 - A signed `ContainerExecOpen` (proto tag 39; 35 stays reserved, 36 and 37 are skipped) asks the agent for a shell. Its allow-list name is `container_exec`: new enrollments allow it, existing agents must add it.
 - The agent forwards the signed command to the root helper, which verifies it with its own pin, refuses replays by operation id, and enforces `idle_secs`, `lifetime_secs` and `expires_at_ms` itself. A helper without a pin refuses.
@@ -1537,7 +1543,7 @@ many of them read:
 
 ## D-166 Faster release builds: native Alpine builds and a prebuilt DuckDB
 
-**Status.** In force. Amended by D-210 and D-211.
+**Status.** In force. Amended by D-210, D-211, D-318 and D-319.
 **Decision.** Both Linux release targets build natively in one pinned Alpine image set in `scripts/ci/alpine.sh`: `x86_64-unknown-linux-musl` on `ubuntu-latest` and `aarch64-unknown-linux-musl` on `ubuntu-24.04-arm`. `release.yml` no longer uses `cross`; `Cross.toml` stays for local builds. `.github/workflows/duckdb-prebuilt.yml` compiles the release dependencies in the same image and publishes them as `ghcr.io/orbyntech/forge-duckdb:<libduckdb-sys version>-<rustc version>-<target>`; the release build restores that artifact first. `[profile.release]` keeps `lto = "fat"` and `codegen-units = 1`. The `forge` CLI keeps its own cargo invocation so its keyring dependencies do not reach the server and agent.
 **Why.** Compiling DuckDB's bundled C++ took 20 to 23 of about 33 minutes per Linux target, and tag builds cannot reuse GitHub caches.
 **Notes.** A missing or mismatched artifact only makes the release slower. To revert, delete the restore step in `release.yml` or point the Linux matrix back at `cross`.
@@ -1647,7 +1653,7 @@ many of them read:
 
 ## D-177 Service orchestration in native mode, step 2: the service reconciler and node drain
 
-**Status.** In force.
+**Status.** Amended by D-329.
 **Decision.** A `ServiceReconciler` (`src/forge/crates/apps/forge-server/src/reconcile.rs`, ports and the `Clock` only) keeps native services in their desired state.
 - Agents push native service containers (label `forge.app`) in `Heartbeat.app_states` (tag 13) on change and report the fact `app_states`.
 - Migration 0006 adds `service_instances.desired` (`running`/`stopped`), `deployed_release`, `exit_code` and `servers.drained`.
@@ -1899,7 +1905,7 @@ many of them read:
 
 ## D-210 The prebuilt DuckDB artifact also holds the CLI's dependencies
 
-**Status.** In force. Amends D-166.
+**Status.** In force. Amends D-166. Amended by D-318.
 **Decision.** `duckdb-prebuilt.yml` runs both release cargo commands of `scripts/ci/alpine.sh build`: the server, agent and services, then `forge-cli`. The packed artifact keeps every dependency of both, so a Linux release build of the CLI compiles workspace crates only. The CLI keeps its own cargo invocation (D-166).
 **Why.** The CLI build recompiled about 100 dependencies missing from the artifact, 7.5 of the 29 minutes of the v0.0.3-rc-04 `x86_64-unknown-linux-musl` build (refactor plan step B1).
 **Notes.** The artifact and the prebuilt run grow by the CLI's dependencies. The Windows CLI build does not use the artifact. Verified in release dry run 47089016337: the x86_64 CLI build compiled forge-* crates only and took 3 min 52 s.
@@ -2031,6 +2037,493 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Why.** Profile-only users were treated as strangers, and workspace Admins got 403 from platform-only lookups.
 **Notes.** Each list still filters rows by `view`. `/access/effective` checks permission before revealing whether a login exists.
 
+## D-292 A Swarm service cannot publish a port on one address
+
+**Status.** In force.
+**Decision.** Saving or deploying a container service in a Swarm cluster refuses a port entry with a host address (`127.0.0.1:8080:80`). `0.0.0.0` is accepted, as it means every address. On other nodes one container port may be published on several addresses and host ports; entries that share a host port share a deployment slot port.
+**Why.** Swarm has no per-address publishing. The address was dropped silently, so a port meant for loopback opened on every address of the nodes.
+**Notes.** Existing services keep running; their next save or deploy is refused until the address is removed. Compose stacks on Swarm are not checked.
+
+## D-293 A changed machine hostname is shown, and a person accepts it
+
+**Status.** In force. Extends D-025.
+**Decision.** When a node's facts report another hostname than the stored one, node reads carry `reported_hostname`, and the console and `forge nodes list` say so. `PUT /servers/{id}/hostname` (`server.manage`, audited as `server.hostname.accept`) stores it, only when it equals the reported name and no other node of the workspace has it.
+**Why.** The hostname confirms a revoke, and stacks and tunnels find a node by it. Following a node's own claim would let a node take another one's name.
+**Notes.** The display name and the DNS label stay (D-084). Nodes enrolled with `--hostname` show the notice too.
+
+## D-294 Applying a site warns about outside certificates it can stop from renewing
+
+**Status.** In force. Extends D-022.
+**Decision.** On apply, the node helper reads certbot's `webroot_map` entries in `/etc/letsencrypt/renewal` and returns a warning for each certificate that renews one of the site's domains through a webroot other than Forge's. The server keeps the warnings in `edge_status`; the console and CLI show them. The apply still succeeds.
+**Why.** The site's port 80 block takes over those challenges, and the failure would show only weeks later.
+**Notes.** Only the webroot method is checked, and only for sites on port 80.
+
+## D-295 An agent update refreshes forge-dns where it is installed
+
+**Status.** In force. Extends D-052, D-053 and D-173.
+**Decision.** The signed `AgentUpdate` command also carries the SHA-256 of `forge-dns` (`dns_sha256`). The node's helper puts it through the same download, check, dry run, swap and rollback as the agent and helper, and restarts the unit only if it runs. A node without forge-dns does not get it. The server's self-update takes every binary handed to nodes.
+**Why.** Nodes kept the forge-dns they were installed with, whatever version the agent reached.
+**Notes.** The helper already on the node carries out the update, so it first takes effect on the update after the one to 0.0.8. A bad forge-dns build stops the whole update.
+
+## D-296 A service acts only on a container Forge deployed for it
+
+**Status.** In force. Extends D-111 and D-180.
+**Decision.** Before the node's helper replaces, starts, stops, removes, probes or reads a service's container, it inspects the container of that name. It goes on only if the labels `forge.app` and `forge.slot` both match the service and slot, and removes it by id. Otherwise a deploy fails before anything is pulled or stopped, and a removal leaves the container alone. An adopted container is used by its recorded name. Compose stacks may not set `forge.slot` or `forge.release`.
+**Why.** Environment `a-b` with service `c` and environment `a` with service `b-c` share a container name, so deploying one deleted the other's container.
+**Notes.** `forge.app` alone proves nothing: people set it to attribute logs. Every release has written all three labels.
+
+## D-297 Admins query the analytics store with SQL
+
+**Status.** In force. Extends D-141 and D-143.
+**Decision.** `analytics.query`, held by Admin and Platform admin, shows the store's sizes and runs one `SELECT` or `DELETE` in the engine's own dialect. A `DELETE` is counted first and needs a confirmation. Running needs an MFA-verified session and is audited with its SQL. Saved queries live in the operational database and are shared.
+**Why.** Retention cannot remove selected rows, and the DuckDB files are locked while the worker runs.
+**Notes.** The engine is the boundary, not the parser: DuckDB runs with external access off and may open only its own folder, and ClickHouse reads run with `readonly=1`. Minutes are rolled up before they are deleted, so the hourly history stays right. Log exports (text, TSV, Parquet) are written by the engine and passed on in 256 KiB chunks; DuckDB writes under its folder with the `parquet` feature of the bundled crate, worker only.
+
+## D-298 Adopted systemd units are checked and followed like deployed ones
+
+**Status.** In force. Extends D-085, D-177 and D-186.
+**Decision.** An adopted unit's first health policy creates its descriptor on the node. The agent sends the adopted units it checks with their state (`Heartbeat.unit_states`); the server records the state and sends the policy of any unit missing from the list. For alerts, a systemd service that is stopped while Forge wants it running counts as `failed`. A probe without a host connects to the address the container's port is published on.
+**Why.** Only a deploy wrote a descriptor, and an adopted unit is never deployed: its health stayed unknown, its state stayed as adopted, and no alert could fire.
+**Notes.** The list backfills units adopted by older versions once the agent is updated. Vault headers still go only to loopback or over verified HTTPS.
+
+## D-299 The console's name and logo are a public server setting
+
+**Status.** Amended by D-305. Extends D-120.
+**Decision.** A platform administrator sets the app name, tagline, browser title, sign-in message and logo under **Settings → Branding**, with MFA like every server setting. They are one runtime setting (`server.branding`), kept in memory. Reading them needs no sign-in. The server writes the title and icon into the page itself, so a tab shows them before any script runs.
+**Why.** Teams that run Forge for others want their own name on it, on the sign-in page too.
+**Notes.** The logo is served from its own URL with a `sandbox` content security policy, because an uploaded SVG could otherwise run scripts on the console's origin. Emails, the CLI and the version line keep the Forge name.
+
+## D-300 The scope of `view` decides which console pages open
+
+**Status.** In force.
+**Decision.** The console no longer gates its pages on `view` at any scope. Service pages need `view` on a service or wider, project pages on an environment or wider, and cluster pages on a node, a cluster or wider. Logs needs `log.read`. Jobs needs more than read access to single services. Approvals shows once the user has an AI connector or a request. A user whose only page is Logs starts there.
+**Why.** Someone allowed to read one service's logs saw eleven menu entries, most of them empty.
+**Notes.** The flags are hints, as before: every endpoint authorizes each request. A node assigned to an environment is visible through it, so it opens Nodes and Docker for that environment's members.
+
+## D-301 A passkey, once set up, is needed to sign in
+
+**Status.** Amended by D-306. Extends D-064 and D-285.
+**Decision.** An account with a passkey cannot sign in with a password alone or with a password and a code, and cannot finish a password reset that way: both answer `passkey_required`. Step-up in an open session still takes either factor, because the CLI can only ask for a code. A person who lost their passkeys is helped by an administrator or `forge-server reset-mfa`.
+**Why.** An account is as strong as its weakest way in, and a password with a code can be phished.
+**Notes.** The rule holds whether or not the server requires MFA: having a passkey is the user's own choice. Passkeys belong to one host name, so people who use several add one on each, from sessions opened there before the first passkey.
+
+## D-302 An approval remembers whether a second factor was verified
+
+**Status.** In force. Extends D-285.
+**Decision.** The approval of a service's privileged settings records whether its session had verified a factor. While MFA is required, webhooks, tag watches and the service reconciler reuse only verified approvals, and the reconciler deploys privileged settings only as approved; a move takes the approval along. Approvals from before this change count as unverified. An automatic redeploy's audit entry names the approving jobs.
+**Why.** An approval given while MFA was off kept working after it was turned on.
+**Notes.** Jobs already queued, restarts and certificate renewals keep the MFA state they were submitted with. Downgrading them would stop running services; the MFA guide lists them for review.
+
+## D-303 Signed checkpoints of the audit log outside the database
+
+**Status.** In force.
+**Decision.** Every hour the server signs the newest entry's number and hash into a file in the data directory, and into a second folder if `[audit] checkpoint_dir` names one. Verification expects that entry in the log. On a mismatch, or a line the audit key did not sign, no further checkpoint is written, and platform administrators are told by mail and audit entry; the same goes for a copy that fails. A missing audit key stops the start when there are entries or checkpoints.
+**Why.** A hash chain without its newest entries is still valid, and a silently replaced key hid that old entries could not be verified.
+**Notes.** The second folder is never created, so an unmounted share is noticed. `forge-server audit accept` and `audit new-key` cover a restored backup and a lost key: they append a signed `restart` checkpoint, so the files can be append-only.
+
+## D-304 Emails show times in a set time zone and in UTC
+
+**Status.** In force. Extends D-119 and D-120.
+**Decision.** A platform administrator sets one IANA time zone for the server (`server.timezone`, UTC by default). Emails write each time in it, with its name and offset, followed by UTC. Services write times through the `ShownTime` port. The zone data is compiled in (`jiff`, MIT or Unlicense, already in the lockfile).
+**Why.** People had to convert the times in alert mails, and an offset alone does not follow daylight saving.
+**Notes.** Webhook payloads, the API and logs keep epoch milliseconds or UTC. The console uses each browser's own zone.
+
+## D-305 Emails carry the administrator's name and logo
+
+**Status.** In force. Amends D-299; extends D-119.
+**Decision.** Every email uses the app name and logo from **Settings → Branding**, read through the `MailBranding` port for each message. The console stores a square PNG of the logo beside it, attached inline as Forge's own mark is. Without a picture that mail clients show, the email has the name only. Reset links, notices and test messages get an HTML part too.
+**Why.** People got mail from "Orbyn Forge" for a console with another name, which looks like phishing.
+**Notes.** The PNG is made in the browser, so the server needs no SVG renderer. Webhook and Slack messages and the CLI keep the Forge name.
+
+## D-306 Security settings show what they rest on, and some can be tightened
+
+**Status.** In force. Amends D-301; extends D-097, D-302 and D-303.
+**Decision.** An approval records its proof: a person's factor or an elevated key. `[security] privileged_approval_days` can make approvals expire for webhooks and tag watches (off by default). A platform administrator chooses which second factors people may set up; existing ones keep working, but where codes are off, an account with a passkey cannot step up with a code. The CLI steps up through the browser. Raw port tunnels need a reason. Nodes report their own allowlist.
+**Why.** Operators could not see these facts, or could not demand more.
+**Notes.** Repair ignores the expiry: an old approval must not keep a service down. The main checkpoint file failing is now told like the copy.
+
+## D-307 The server state is a trait object, and tests run with an optimised Cedar and SQLite
+
+**Status.** In force.
+**Decision.** `AppState` wraps `Arc<dyn AsRef<Services> + Send + Sync>` instead of being `Arc<Services>`, and is used the same way through `Deref`. Development builds optimise `cedar-policy`, `cedar-policy-core`, `libsqlite3-sys`, `ring` and `forge-secrets`, as they already did for password hashing.
+**Why.** To prove that a handler is `Send`, the compiler walked every type in the server, about 12 ms for each of 20,000 checks: more than half the build time of `forge-server`. Each test server spent 4 of its 6 seconds validating access policies with unoptimised code.
+**Notes.** No validation was removed. `cargo nextest run` is faster than `cargo test` here, because tests in one process share limits such as password hashing.
+
+## D-308 A rollout records the copy that serves, and the console shows every pod
+
+**Status.** In force. Extends D-177.
+**Decision.** Before a side-by-side rollout starts a new copy, the unslotted instance it replaces gets its own slot row with all the traffic. When traffic moves, the instance's `deployed_release` follows. A new copy that cannot start leaves the instance `deployed` while another copy serves. `GET /services` returns the `slots`, and the console shows one circle per copy instead of separate status and replica columns.
+**Why.** An endpoint applied during a service's first rollout lost its working upstream. A failed new copy marked a healthy service as failed, and the reconciler stopped looking after it.
+**Notes.** The deployment still carries the error of a failed rollout.
+
+## D-309 A rollout has its service to itself, and Forge looks after what it leaves
+
+**Status.** In force. Extends D-177 and D-308.
+**Decision.** While a rollout runs, an in-place deploy or a removal of the same service answers `409`; a watched tag waits. When a copy takes the traffic, the instance records the rollout's job and is meant to run, as after an in-place deploy. A node that a release leaves out drops to 0% and out of the endpoints, and is drained, before the service is removed there.
+**Why.** On a lab, a deploy during a rollout replaced the serving copy. A service released only by rollouts was not restarted after a crash, because no job said as whom. Edges kept removed nodes as upstreams.
+
+## D-310 Container reads are answered without a job
+
+**Status.** In force. Amends D-019 and D-206.
+**Decision.** Read-only container operations (`info`, `list`, `images`, `inspect`, `logs`, `stats`, `runtime`) are answered in the API call with one signed command to the node, without a job. The handler authorizes first and denials are audited; successful reads are not. The output is only in the answer of that call. Changes, and `inspect` with `reveal_env` (D-101), stay `agent.command` jobs.
+**Why.** Open pages created several jobs a minute, and a live log one every two seconds, in a table that is never pruned. A read that is answered in the same request needs no retry or resume.
+**Notes.** `GET /jobs` resolves a page of jobs together: 85 queries instead of 2,095 for 500 rows.
+
+## D-311 Path rules carry the weights of a canary
+
+**Status.** In force. Extends D-177.
+**Decision.** A path rule has the same upstream weights as the default rule; the field is left out when empty. When one weight is not 100, every active server gets an explicit weight. Agents report the `rule_weights` fact, and a canary behind a path rule on an edge without it is refused before any copy starts. IP hash with standby targets is refused on save.
+**Why.** Canaries behind a path rule split traffic equally, and Nginx counts a missing weight as 1, not 100. Older agents refuse unknown fields, so the rollout would have stopped halfway.
+**Notes.** Strategies that move all traffic at once need no weights and work with every agent. Docker Swarm rollouts are not checked beforehand.
+
+## D-312 Edges prove that they reach a new copy before it gets traffic
+
+**Status.** In force. Extends D-177.
+**Decision.** Before a slot copy takes its first traffic, every edge of every applied endpoint opens a TCP connection to it, at the address and port the endpoint will use, up to three times. A failed connection stops the rollout and the old copy keeps serving. An older agent, an edge that does not answer, or an edge that is the node itself only gives a warning. The probe command has a TCP-only mode, announced by the `tcp_probe` fact.
+**Why.** The readiness gate runs on the service's own node, so a firewall that closes 20000-29999 showed only as failed requests after the switch. A ping does not prove that a port is open.
+
+## D-313 A switch per service makes ordinary deploys follow the release strategy
+
+**Status.** In force. Amends D-177.
+**Decision.** `service.deploy_strategy.<id>` is `off`, `on` or `auto`. With it, **Deploy**, webhooks and watched tags change only the image, create a release and roll it out. Existing services are off; new ones are `auto`: on once an endpoint routes to them and they mount no writable volume. A strategy that cannot run is refused, never replaced by an in-place deploy. A webhook's `status_url` follows the rollout job to its end. An in-place deploy corrects the serving copy's ports and release (`0`: no release describes it).
+**Why.** Webhooks replaced the running copy, about a second of failed requests, although the service had a strategy.
+**Notes.** Privileged approvals carry over between both ways, tag aside.
+
+## D-314 The first side-by-side release is refused while others use the container name
+
+**Status.** In force. Extends D-177.
+**Decision.** Slots rename the container once. Before a service's first slotted release, Forge searches the plain variables, commands and entrypoints of the workspace's other services for the old name. A match answers `409` `container_name_in_use` until `allow_name_change` is sent. The caller sees only the names of services they may view. An endpoint is the stable name.
+**Why.** Pipelines never read the notes of a plan, and the services that used the name broke only after the old copy had gone.
+**Notes.** Sealed values, mounted files and stacks are not searched. A stable name on the node can come later.
+
+## D-315 `private` in an endpoint's allow list keeps it inside the network
+
+**Status.** In force.
+**Decision.** `private` in `access.allow` is replaced on save by loopback, the private IPv4 ranges, 100.64.0.0/10 and the IPv6 unique local addresses. There is no separate kind of internal endpoint and no listen address.
+**Why.** Nginx listens on every address, so a private name or node does not keep others out. The allow list does, on agents of every version, and the stored addresses show exactly who is admitted.
+**Notes.** It does not close the service's own ports or identify callers; the ingress guide says so.
+
+## D-316 Rollouts wait less, and an update keeps what it does not name
+
+**Status.** In force.
+**Decision.** Health gates ask every second, a copy must stay ready for 5 s and drains for 10 s unless a document says otherwise. The agent sets Docker's start period (at least 60 s) and start interval (2 s) on containers with a health check; requests that carry one use Engine API 1.44 where the engine has it, because older versions drop it. An image named by digest that the node has is not pulled. An update or document without `on_node_failure` keeps the stored one; a services file still resets it.
+**Why.** Most of a rollout was waiting: Docker runs the first check after a whole interval. A lost policy changed behaviour silently.
+**Notes.** Releases keep the timings stored with them.
+
+## D-317 The release strategy can be picked for a service
+
+**Status.** In force. Adds to D-313.
+**Decision.** The deploy setting holds an optional strategy, startup timeout, stabilization period and drain timeout. **Deploy**, webhooks and watched tags use what is set, and the last release's for the rest. A deployment document uses the one it names and does not change the setting. Another strategy keeps the last release's timings and approvals; a canary gets the steps 10, 50 and 100.
+**Why.** Choosing blue-green took a YAML document, and turning the switch on silently meant rolling.
+**Notes.** Forge does not go back to the last release's strategy by itself once one is picked.
+
+## D-318 Prebuilt release dependencies are named by their content
+
+**Status.** In force. Amends D-166 and D-210. Amended by D-319.
+**Decision.** The prebuilt artifact's name ends in a hash of the external packages, manifests, Cargo configuration and image. `duckdb-prebuilt.yml` also runs on `develop`, does nothing when the hash is published, and otherwise adds to the newest artifact; it does not compile the `forge-*` crates. Releases link `forge-server` apart from the other binaries, with the same package selection. CI runs lint and tests in parallel, and only pushes save caches.
+**Why.** Every version bump rebuilt DuckDB for up to an hour. The old name ignored features, so v0.0.9, which added `parquet`, compiled DuckDB during the release and took 44 minutes.
+**Notes.** Seven releases, v0.0.6 to v0.1.1, had three different hashes. Fat LTO and one codegen unit stay (D-212): 16 units for the server and agent cut the x86_64 server build from 17 to 11 minutes but made binaries 20 to 40 % larger.
+
+## D-319 Releases are built on the release branch, before the tag
+
+**Status.** In force. Amends D-166 and D-318.
+**Decision.** A push to `chore/release-<version>` runs `release.yml` without signing or publishing. A tag or dry run takes those binaries when the run was a push to that branch in this repository, succeeded, and its commit has the same Git tree; it waits for a matching run that is still going, and builds in every other case. Release builds no longer use a Rust cache on Windows.
+**Why.** After tagging, a release took about 20 minutes to build what its pull request had already fixed.
+**Notes.** The trigger is `push`, not `pull_request`: a push run uses the workflow file of its own commit, so an equal tree also proves how the binaries were built. Nothing is signed on the release branch. The server's build id is the release branch's commit.
+
+## D-320 A container is stopped before it is removed
+
+**Status.** In force.
+**Decision.** Before the agent replaces, retires or removes a service's container, it calls Docker's `stop`, which honours the container's own `StopTimeout`; the removal stays forced, so a failed stop never blocks a deploy. The agent's and the server's waits grow by the stop timeout. The server takes the longest of the settings and the releases on that node, because a running copy keeps the timeout it was created with.
+**Why.** The forced removal sent `SIGKILL` at once: apps lost work in progress and `stop_timeout_secs` had no effect on deploys. **Stop** and **Restart** gave up after 90 seconds, whatever the timeout.
+**Notes.** An app that ignores the signal adds its stop timeout to an in-place deploy. **Remove** on a node's Docker page still removes at once.
+
+## D-321 The agent's helper keeps the node's Docker events
+
+**Status.** In force.
+**Decision.** The root helper follows Docker's `/events` and keeps the last 1000 in memory, without `exec_*`; reading a node's events answers from that list, or asks Docker directly while it is not followed. The server narrows the answer by action and container, so nodes with older agents filter too.
+**Why.** Docker remembers only 256 events and each command health check makes three, so starts and stops were gone within minutes. A filter alone cannot bring them back.
+**Notes.** The list is lost when the helper restarts, except what Docker still has. Rollout step times are stored on the deployment (`step_times`, migration 0024).
+
+## D-322 Secret fields are masked text fields
+
+**Status.** In force.
+**Decision.** In the console, a secret that is not the password of a Forge account (a variable, a registry token, a node's SSH password) uses `SecretInput`: a text field masked with `-webkit-text-security`. `type="password"` is only for account passwords; a test checks it.
+**Why.** Browsers put the saved Forge login into any password field and ignore `autocomplete="off"`, so opening a service's settings replaced a stored secret in the form, and saving would have kept it.
+**Notes.** A browser that cannot mask text gets a password field with `autocomplete="new-password"`.
+
+## D-323 Exact versions come from the nodes and registries, and stay where they are
+
+**Status.** In force. Extends D-035 and D-195.
+**Decision.** A package's versions are what each node's repositories offer, including the vendor's repository the recipe would add (read from a scratch folder; the node is not changed), or the tags of its image. Lists are stored, read again daily and on demand, and kept when a read fails. An install names a listed version; each node gets its own build of it. The catalog channel (`17`, `stable`) stays the installation's key. An exactly installed OS package is held (`apt-mark hold`, `dnf versionlock`); Forge's own update moves it. Only packages without data go back a version.
+**Why.** The release feed knows only each line's newest version, not what a node can install. Holding was chosen over reporting because an unrelated upgrade would otherwise move a database.
+**Notes.** Packages installed from a channel, and every earlier installation, are not held. Agents say they can do this with the `package_versions` fact.
+
+## D-324 The server puts events in words, once, and stores them
+
+**Status.** In force.
+**Decision.** The new crate `forge-activity` turns jobs, health changes, alarms, container exits, node changes and a list of audit actions into events with a title, target, environment, actor and short error. Events are stored for 14 days (routine checks one day) in `activity`, and one job stays one event. An event names the resources a reader must be able to view; the socket and the history check each of them. Payloads and output are never copied. Failed checks are shown like any other failure.
+**Why.** The console got job kinds, ids and steps, so it could not say what happened, and a refresh lost everything.
+**Notes.** Audit actions appear only when they are on the list. Agents report container exits, so nodes with older agents send none.
+
+## D-325 Terminal commands are read from the kernel's process events
+
+**Status.** In force.
+**Decision.** The root helper follows the processes of terminals opened through Forge with the kernel's process events, masks secrets and sends the command lines. They are stored apart from the audit log for `[audit] command_days` (90) and read with `audit.read`. Alert rules on terminals and commands hold regular expressions and are compared when the event happens; messages leave out the command unless the rule includes it.
+**Why.** Audit rules would clash with a node's own `auditd` and fill its system log; shell history is easy to turn off; eBPF needs a new toolchain.
+**Notes.** Built-ins, input to programs and Windows are not seen. Root can get around it: this is a record, not a barrier.
+
+## D-326 The agent uses zbus 6.9; the CLI's keyring stays on zbus 5
+
+**Status.** In force.
+**Decision.** The agent moves to `zbus` 6.9, which fixes RUSTSEC-2026-0724: one message with an unknown header field stops a program from reading its bus connection. The CLI's credential store (`keyring`, through `secret-service` 5) still needs `zbus` 5, so the advisory is ignored with a reason, and a ban in `deny.toml` allows the old version there only.
+**Why.** The agent talks to systemd over the system bus, which every local user can reach. The CLI uses the user's own session bus for one lookup. A second major version in the tree was accepted for this.
+**Notes.** Drop the exception when `keyring` ships a store on `secret-service` 6.
+
+## D-327 Console addresses use names; ids keep working
+
+**Status.** In force.
+**Decision.** The console's router shows `/nodes/lab-a` and `/services/shop/production/api` instead of ids, in the address bar, links and filters. It translates in one place (`src/console/src/lib/entityUrls.ts`), from lists the console already reads; pages and the API still use ids. Services and stacks carry their project and environment, because names repeat between environments. Of two equal names the oldest keeps the plain one. An address with an id always works.
+**Why.** Ids cannot be read, typed or recognised in a chat. A slug column would need rules for renames and clashes in every table.
+**Notes.** A rename breaks saved links that use the former name.
+
+## D-328 A removed copy leaves the endpoints, and site logs are rotated
+
+**Status.** In force.
+**Decision.** Removing a service from a node re-applies its endpoints, unless a release drained the node first (D-309). The removal succeeds even when an edge cannot be reached. A copy that was placed but never deployed gets no local name. The helper writes a logrotate rule for `/var/log/nginx/forge` once, when it applies a site, and never changes an existing one.
+**Why.** Edges kept a removed copy until the next deploy and hid it by retrying. The nginx package rotates the files in `/var/log/nginx`, not in its folders, so site logs grew without limit.
+**Notes.** The endpoint keeps its last configuration when the only copy is removed. Rotation reaches a node when a site is next applied there with a current agent.
+
+## D-329 The reconciler follows the restart policy
+
+**Status.** In force. Amends D-177.
+**Decision.** The service reconciler reads the service's restart policy. `no` leaves a stopped or missing copy alone, `on-failure` starts one that ended with an error, and `always`, `unless-stopped` or no policy start it again as before. Containers and systemd services are treated alike.
+**Why.** Docker obeyed the policy and Forge undid it 15 seconds later, so a job that should run once ran again and again.
+**Notes.** Moving copies off a lost or drained node does not depend on the policy.
+
+## D-330 Unhealthy copies leave the endpoints, per service
+
+**Status.** In force. Extends D-309 and D-328.
+**Decision.** A switch per service, off by default, takes a copy whose health checks fail out of the service's endpoints and puts it back when they pass. A loop in `forge-ingress` compares the reports every 10 seconds, changes a service at most once in 30 seconds and applies the sites again. It never takes out the last healthy copy, and a copy without a fresh report stays as it is.
+**Why.** nginx only notices refused connections. Off by default, because a wrong check would otherwise remove working copies after an update.
+**Notes.** The held copies are stored (`service_traffic_holds`), so every later apply leaves them out too.
+
+## D-331 A deploy checks the node's networks and addresses; `mesh:` ports
+
+**Status.** In force.
+**Decision.** Before anything changes, a deploy asks each node for its Docker networks and addresses and is refused when the service names one the node lacks; placing a service only warns. `mesh:8080:80` publishes on the node's own cluster network address and on `127.0.0.1`. The server fills the address in per node, so agents need no change for it.
+**Why.** A service with one node's address in its ports, or a network made by hand, failed on the second node halfway through a release. Creating networks stays manual, because Forge cannot know their driver or subnet.
+**Notes.** A node that does not answer is not refused. The agent reports every address in the fact `addresses`; the older `interfaces` fact leaves out bridges and IPv6.
+
+## D-332 Container shells need MFA, system folders are read-only, and nothing runs unaudited
+
+**Status.** In force. Amends D-100 and D-114.
+**Decision.** `container.exec` joins the MFA guardrail. File operations read `sudo`, cron, systemd, sign-in and library-loading files on Linux nodes but never change them, whatever the role; `.ssh` is protected in every folder. A terminal, a single command and a container shell start only after their audit entry is stored.
+**Why.** A shell in many containers is root on the node, so it deserves the same check as a terminal. What is written to the system folders runs as root later, without a trace; a terminal records it as a command.
+**Notes.** The list is in `forge-core/src/files/system_paths.rs`; the server and the agent both check it. It does not apply inside containers.
+
+## D-333 Login grants say who may use which account on a node
+
+**Status.** In force. Extends D-078 and D-100.
+**Decision.** `terminal.open` says who may connect to a node; a login grant narrows it to accounts on a scope, for a person or group, with an optional command list and expiry. The server checks it when a terminal opens, per command, on every recheck and for tunnels to the SSH port. A wildcard never covers accounts the agent reports as privileged. Updated installations start in a mode that only reports; new ones enforce.
+**Why.** Every operator could be `root` everywhere. Grants are data in `forge-remote-policy`, not Cedar, because accounts are strings a node reports, not entities.
+**Notes.** Reports come from `sudo -l` and the groups; a node that says nothing counts as fully privileged.
+
+## D-334 The history keeps the command as it was sent and how it ended
+
+**Status.** In force. Extends D-325; reading it needs `remote.history` instead of `audit.read`.
+**Decision.** A session's record also holds the source address, the login grant, the command sent (masked, cut at 4,000 characters, with length and SHA-256), and its outcome: exit status, bytes, reason. An exec or attach through the Docker API is recorded too. Kept 180 days.
+**Why.** Nodes report what ran, not what somebody asked for or whether it worked. An unknown result stays unknown: no exit status, never "failed".
+**Notes.** The hash is of the masked command, and an input under 1 KiB is not hashed at all, because a hash lets somebody test guesses of a password. The masking code moved to `forge-secrets`, shared by agent and server.
+
+## D-335 An access window belongs to an assignment and is decided in the engine
+
+**Status.** In force. Extends D-086.
+**Decision.** An assignment can carry a window: days, start, end, IANA zone, first and last day. The authorization engine links the assignment only while the window is open, so every enforcement point follows it. A shell is warned 10 and 1 minutes before and then closed; a single command may finish within the window's minutes (15 by default). Only a closed window gives those minutes, never access that was taken away.
+**Why.** A check in the terminal alone would leave deploys and the API open. The engine already unlinks expired assignments the same way.
+**Notes.** Other access is not limited; the effective view and `--at` show both. Changing a window means a new assignment, so the audit log shows both.
+
+## D-336 Rules look at the text of a command and never replace access control
+
+**Status.** In force. Extends D-333.
+**Decision.** Before a command or shell starts, the strictest matching rule decides: allow, reason, approve or block. What the parser cannot be sure of is unknown and only an exact rule allows it. An approval covers one person, node, account, command and input, is used once in one SQL statement, and access and rules are checked again. Requester, their service accounts, API keys and connectors cannot approve. Break-glass goes past approvals, not blocks, and stays open until somebody else reviews it. Clients opt in with `ask=true`; others are refused.
+**Why.** Text matching stops mistakes, not attackers, so grants and accounts stay the boundary.
+**Notes.** No rules by default.
+
+## D-337 Recordings hold what a shell showed, never what was typed
+
+**Status.** In force. Extends D-325.
+**Decision.** The server records the output and size changes of shells, and of single commands with a terminal, as asciicast v2: on nodes with a protected environment by default, 30 days, at most 20 MB. A rule can keep the output of a command, at most 256 KB. Files are written in pieces, each sealed with the master key and bound to its session and place. Watching needs `remote.replay` with MFA and is audited before anything is sent. A failed recording raises an alarm, or refuses the shell when the policy requires recording.
+**Why.** Recorded keystrokes would hold passwords typed at hidden prompts. The relay sees every shell, so agents need no change.
+**Notes.** Whether recording is required is one setting, not one per rule. A full recording counts as failed: otherwise a flood of output would switch it off.
+
+## D-338 Nodes report the accounts that can log in without Forge
+
+**Status.** In force. Extends D-333.
+**Decision.** The helper counts the keys in each login account's `authorized_keys` files and says whether its password works with the node's `sshd` settings. The agent sends this with the node's facts. `GET /remote-access/direct-logins` shows it to those with `user.manage` on the node, and the node facts in the API leave it out. Forge changes nothing.
+**Why.** Grants, rules and recordings cover what goes through Forge. A key placed by hand goes past all of them, so it must at least be visible.
+**Notes.** No key, comment or hash leaves the node. `Match` blocks, `AllowUsers` and `AuthorizedKeysCommand` are not looked at. A node that does not say is shown as not known, never as safe.
+
+## D-339 Recordings are packed and share a limited space
+
+**Status.** In force. Extends D-337.
+**Decision.** Each piece of a recording is packed with zstd before it is sealed; pieces written by 0.1.6 are read as they are. All recordings together take at most 10 GB (1 to 10,000). Every five minutes Forge measures the files and deletes the recordings that ended first until the rest fits, never one of an open shell. The audit log gets one entry with the number, the size and up to which end they are gone.
+**Why.** Without a limit a few busy shells could fill the server's data disk, which stops everything else.
+**Notes.** The other choice was to stop recording when the space is used up. Then a flood of output would switch recording off, or lock everybody out when recording is required. The size is measured, not stored, so it also counts recordings a crash cut.
+
+## D-340 A node's environments are its own and those of what runs on it
+
+**Status.** In force. Extends D-336 and D-337.
+**Decision.** Rules, recordings, approvals and the command log ask one port, `NodeEnvironments`: the node's own environment, those of its services and stacks, and in a Swarm cluster those of everything in the cluster. A rule that asks or blocks holds when any of them is in its scope. A rule that allows vouches for a command only when its scope covers all of them.
+**Why.** Nodes of a cluster usually have no environment of their own, while a shell on a node reaches everything that runs there.
+**Notes.** Roles and login grants still follow the node's own place. Giving access to a node because one service of an environment runs there would also open the other environments on it.
+
+## D-341 The Windows CLI passes on what the console sends, and recordings play at one pace
+
+**Status.** In force. Extends D-337.
+**Decision.** In a terminal, `forge` on Windows turns on virtual terminal input and passes the characters of the console's key records on, as `ssh` does. It keeps no key table of its own. Recordings play at an even pace in the console and the CLI: about three lines a second, pauses of one second at most, 20 seconds at most for one long output. The original timing is a choice, and so is plain text.
+**Why.** The console answers questions of a remote program with characters that have no key code. A reader that goes by keys loses the Escape, and `vi` writes the rest into the file. With the original timing, a short session is over before anybody can read it.
+**Notes.** Tried in a ConPTY console on Windows Server 2022 and 2025. The rules for the pace exist twice, `pace.ts` and `pace.rs`, with the same test cases.
+
+## D-342 The task manager shows apps, and watching a node costs it little
+
+**Status.** In force. Extends D-080.
+**Decision.** The console groups processes by app: Forge service, container, systemd unit or Orbyn Forge. The agent reads container and unit from `/proc/<pid>/cgroup`. CPU is shown as part of the machine; the API keeps percent of one core. The live list and the minute history keep their own last reading. Heartbeats measure CPU and network over a second at least, count hardware interfaces only, and look at the containers' states every 10 seconds at most, or right after a command that may change them.
+**Why.** Sharing one reading gave 8% for a busy core. Every heartbeat listed all containers, which costs Docker a fifth of a core at one a second: watching a node loaded it, and the list showed that.
+**Notes.** A process of a container shows the uid, since the node's names do not apply there.
+
+## D-343 A failed release without a document rolls back too
+
+**Status.** In force. Extends D-313.
+**Decision.** Deploys that follow the release strategy without a document have automatic rollback on, as a document does by default. A document's `rollback.automatic: false` is kept by the deploys after it. Nothing is rolled back when the node refused the new container before it stopped the old one: the running copy goes back on record instead. A copy counts as stable only while its program does not restart.
+**Why.** With `recreate` the old copy stops first, so a failure left the service down until a person acted. A container that ended at once passed the readiness gate, because Docker calls one that waits for its next restart running.
+**Notes.** Releases from before 0.1.9 do not say whether someone chose the setting. Without a document, they count as not chosen.
+
+## D-344 An in-place deploy fails when the new copy keeps ending
+
+**Status.** In force. Extends D-313 and D-343.
+**Decision.** Agents say what the program of a copy does: it runs, restarts or has ended. After an in-place deploy the server asks once a second. The deploy succeeds when the same start was seen for five seconds, or when the program ended with exit code 0 for good. It fails when the program ended with an error, or still restarts after 30 looks. The failed copy stays on record as deployed. Nothing is rolled back.
+**Why.** The node only reported that the container started, so a crashing service counted as deployed.
+**Notes.** Marking the copy `failed` would stop the reconciler from looking after a service that only waited for its database. Health checks are not asked: an in-place deploy never waited for them.
+
+## D-345 Log searches are words and SQL-like conditions
+
+**Status.** In force. Extends D-128.
+**Decision.** The search of `GET /logs` is parsed once, in `forge_core::log_filter`, into an expression that every analytics engine compiles or evaluates. `LogExpr::matches` defines what an expression means; the engines are tested against it. Plain words must all occur, in any order. `=` is exact, `NOT (…)` also finds events without the property, and dates without an offset are the reader's. The names of services, environments and projects resolve only among services the caller may read.
+**Why.** The old filter knew eight exact property matches and one phrase, so a second word often found nothing and there was no way to say or, not or greater than.
+**Notes.** It is not SQL: nothing of the text reaches an engine except as a bound value. The language needs no new dependency.
+
+## D-346 A service names its environment and project
+
+**Status.** In force.
+**Decision.** `GET /services` and `GET /services/{id}` carry `environment_name` and `project_name`, also for a caller who may view neither. Nothing else about them opens.
+**Why.** With grants on single services, two services of the same name could not be told apart. Granting `view` on the environment to get a label would open much more than the label.
+**Notes.** Where names are missing, the console shows enough of the id to be unique.
+
+## D-347 An application's own level name is kept beside the six levels
+
+**Status.** In force. Extends D-128. Amended by D-349.
+**Decision.** Events keep one of six levels. A name Forge does not know (`Audit`, `SEVERE`, pino's `35`) is stored as the property `@l`, returned as `level_name`, and counts as the nearest level. `@Level = 'Audit'` finds the name; order comparisons use the six.
+**Why.** Unknown names became Information and the name was lost. A free-form level column would break colours, counts, alerts and ordering in every engine.
+**Notes.** The property needs no migration: services cannot send a name that starts with `@` by accident. Names such as `audit` stay out of the plain-text reader, where a sentence may start with them.
+
+## D-348 Counting and exporting logs needs no more rights than reading them
+
+**Status.** In force. Extends D-345.
+**Decision.** `GET /logs/values` counts the values of one name inside the engine, over every event the search selects. `GET /logs/export` reads the search page by page and streams at most 100,000 events as CSV or JSON lines. Both take the filters of `GET /logs` and `log.read`, without a second factor, and an export is audited with its search. `now()` in a search is the server's time when it is read.
+**Why.** Counting what the page has loaded would mislead. The same events can be read page by page, so a step-up would only be in the way. The export of the whole store (D-297) passes by the rights on services and keeps its MFA.
+**Notes.** Long exports give their search slot back between pages. The panel with the events around one uses the existing cursors.
+
+## D-349 Notice, Alert and Emergency keep their names
+
+**Status.** In force. Amends D-347.
+**Decision.** `notice`, `alert`, `emergency` and `emerg` still count as Information and Fatal, and are now kept as the event's own level name, also when a plain line has them in its prefix. `@Level = 'Notice'` finds the name; `>=` and the like use the level it counts as. `trace`, `critical` and `crit` stay spellings of Verbose and Fatal.
+**Why.** Syslog-style loggers use these beside `info` and `critical`, so searching for Notice returned every Information event. `Critical` is what .NET and Python call their highest level: a name of its own would split Fatal in two.
+**Notes.** Stored events do not change. The syslog receiver still stores one of the six.
+
+## D-350 Log ingest keys go with their service
+
+**Status.** In force. Extends D-128.
+**Decision.** Deleting a service deletes its log ingest keys, first of all its rows, and tells the nodes and the analytics worker at once. A key is accepted only while its service exists. Migration 0034 removes the keys of services deleted earlier.
+**Why.** A key names a service, and the right to revoke it is checked on that service. Without the service nobody could list or revoke the key.
+**Notes.** Stored log events stay until their retention ends or somebody purges them.
+
+## D-351 The analytics worker reports which ingest keys nodes used
+
+**Status.** In force. Extends D-128 and D-142.
+**Decision.** The worker remembers when each valid ingest key was last used in the files that nodes upload. `forge-server` asks for these times every 15 seconds (`TakeKeyUses`, control protocol 4) and writes them in one transaction. The time is the node's, never later than the server's, and never moves a key's last use back.
+**Why.** Nodes upload to the worker directly, so `forge-server` never saw these uses. A key in use looked unused, and somebody could have revoked it.
+**Notes.** A reply lost between the two is not repeated; the key's next use reports it.
+
+## D-352 A state counts while its node repeats it
+
+**Status.** In force. Extends D-172, D-177, D-180 and D-298.
+**Decision.** Agents repeat their lists of containers, systemd units and package services every minute. `app.instance.state` and `package.state` count for 5 minutes after a report, then they are unknown. Compose services follow the same lists, and the default health check of adopted containers and compose services is derived from them on the server. A rule shows how many of its resources have current data; saving one with gaps warns and does not refuse.
+**Why.** Rules read the state of the last deploy as if it were current, so they stayed silent about services that were down. Deriving the check needs no redeploy and no new right for the helper.
+**Notes.** A finished one-off compose task is `completed`, not `exited`. Swarm services are not covered. Forge cannot report the failure of its own host.
+
+## D-353 Only a node's report makes a state fresh
+
+**Status.** In force. Extends D-177 and D-352, amends the move rule of D-177.
+**Decision.** The time a node last reported a state is stored apart from the time the record changed. What a failed stack deploy left running is registered. Adopted containers turn `stranded` with their node, but Forge never starts or moves them. A service leaves a lost node only for an empty node or one of the same kind, protected or not. `forge system apply` names the nodes of protected environments, and a script must choose with `--agents`.
+**Why.** Marking a service stranded made its old state look new, so alarms ended by themselves. A staging service could move to production, and one command changed production agents unasked.
+**Notes.** A silence on a node does not cover the services there: they can belong to an environment its author has no role on.
+
+## D-354 An alert email tells one story in plain words
+
+**Status.** In force. Extends D-113, amends the content of D-119.
+**Decision.** The subject, the plain-text part and the HTML part are written from one story per kind of alarm: what happened, what it means, pictures, facts and at most three steps. Facts around the alarm (copies, last contact, earlier alarms, the rule's limit) are read when the mail is sent, are optional, and stay out of the webhook payload. **I'm on it** and **Silence** open the alarm in the console, which asks first.
+**Why.** Readers did not understand mails made of rule names, subjects and ids. Mail scanners open links, so a link must not change anything.
+**Notes.** Other services are named only from the alarm's own environment, because `alert.view` covers one resource. The severity left the subject.
+
+## D-355 The ingress changes only what belongs to Forge
+
+**Status.** In force. Extends D-169.
+**Decision.** A cluster profile's Nginx settings go into the `server` blocks of Forge's endpoints, not to `http {}` level; only the custom block and `worker_connections` stay global. Names no endpoint serves get no answer, unless the node has its own `default_server` or an endpoint has `default_site`. New endpoints mask secrets in their access log; existing ones keep their setting. A certificate that misses a name or could not be renewed is shown and can raise an alarm, under the id `<site>@<edge>`.
+**Why.** Nodes also serve sites Forge does not manage, and applying a profile changed them. Nginx answers unknown names with whichever site comes first.
+**Notes.** Agents tell with the fact `site_options` that they read the new fields; an endpoint without them still applies on older agents.
+
+## D-356 A check asks about something the access rules know
+
+**Status.** Amended by D-357. Extends D-117, D-118, D-353 and D-355.
+**Decision.** Access to an alarm, its deliveries, its emails and its live event is checked on `seen_through`: the node of an installation, the workspace of a certificate, otherwise the resource itself. The helper answers one more unsigned request, `edge_traffic`: sums of the last minute from the fixed traffic log. A stack deploy waits for its one-off tasks to end, for a limited time when only the restart policy says that they are tasks.
+**Why.** Installations and certificates are no Cedar entities, so every such check refused everybody and policies emailed nobody. The agent may not read Nginx's logs and reported no traffic instead of an error, which also left the gates of canary releases without data. A failed migration looked like a good release.
+**Notes.** A cluster's HSTS setting still applies to all of its endpoints; the editor says so.
+
+## D-357 The endpoint decides about HSTS, and an alarm says that it recovers
+
+**Status.** In force. Amends D-355 and D-356.
+**Decision.** `hsts` of an endpoint always decides. The cluster's setting is the default for new endpoints, settled by the server when a request leaves it out. `GET /alarms` adds `recovering` (`since`, `until`) to a firing alarm whose problem is over while the recovery hold runs; its state stays `firing`. An email delivery shows its `Message-ID`.
+**Why.** A switch in the endpoint that did nothing misled people. A node that was back for minutes still looked offline. A mail server that accepts a message says nothing about the mailbox, so people need something to search for.
+**Notes.** `recovering` is read from the evaluator's stored state, not kept with the alarm.
+
+## D-358 Administrators see the main data store and clear finished history
+
+**Status.** In force.
+**Decision.** **Settings → Data store** shows the engine, its size and the tables by area. Clearing takes a kind of history and an age, never a table or SQL. It keeps what is still referred to: last jobs, the job behind a privileged approval, the current release's deployment, alarms with unsent messages. The audit log, the terminal command log and configuration have no clear action in any API. All of it, reading included, takes the platform administrator role itself; an access profile cannot grant it. A running Forge compacts at most 200 MiB; `forge-server db compact` does the rest offline.
+**Why.** Jobs, deployments and alarms were kept for ever. Reconciling runs as the principal of a resource's last job, so deleting by age alone would stop it.
+**Notes.** `VACUUM` took 1.7 s for 100 MB and 12 s for 500 MB; writers give up after 5 s.
+
+## D-359 Expensive analytics work is logged, and the server has a soft memory limit
+
+**Status.** In force. Extends D-140 and D-141.
+**Decision.** The worker logs a request or export that takes 1 s or during which its memory grows by 64 MiB, a DuckDB job that takes 1 s, and a jump of 64 MiB between two usage samples. The lines name the kind of work and figures, never search text, SQL or an engine's message. The installer's unit has `MemoryHigh=75%`, which slows and never kills.
+**Why.** A memory burst on a server could not be explained afterwards. The unit had no limit at all.
+**Notes.** The limit is a share because the embedded engine runs in the same unit with a budget of its own. `rows` are those found; DuckDB does not tell how many it read. Existing units change only when the installer runs again.
+
+## D-360 A failed release is the service's failure, once
+
+**Status.** In force. Extends D-118.
+**Decision.** `app.deploy.status` has a series for each service that is deployed as releases: how its newest rollout ended, leaving out rollbacks Forge started itself. Failed and rolled back both read `failed`; a deploy in place that came later ends it. An instance that failed in that rollout is left out, so one failed release is one alarm. It names the service and no node.
+**Why.** A new copy that fails next to one that serves leaves the instance `deployed`, which the reconciler needs, so "Deployment failed" stayed silent.
+**Notes.** A subject of its own would have left every existing rule silent.
+
+## D-361 The registry check tries to pull
+
+**Status.** In force. Extends D-158.
+**Decision.** After signing in, the check asks for the manifests of up to three images in use from that registry, each from another repository. A refusal is `unauthorized` and names the image. "Not found", or no image to ask for, keeps `ok` and says that pulling was not tested. It uses the pinned connections of the sign-in.
+**Why.** A token without the right to read packages signs in like a good one, and the next deploy failed.
+
 ## D-362 One MCP endpoint speaks the legacy and 2026-07-28 protocol eras
 
 **Status.** In force.
@@ -2048,7 +2541,7 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 ## D-364 Auto mode never changes a protected or unknown environment directly
 
 **Status.** In force.
-**Decision.** An MCP change in `auto` mode runs directly only when Forge resolves its target, from its own records, to one environment whose `protected` flag is off. A protected environment, a stack or service Forge has no record of, a malformed id, and tools with no environment (`forge_cancel_job`) queue an approval instead. The approval stores the resolved target; approving resolves it again and refuses with `409` when it changed. The per-connection pending cap (10) is checked and the row written in one transaction that first writes the connection row, so racing calls serialise on SQLite and PostgreSQL. A server-wide bound of 256 tool calls at once joins the per-connection limits. The rules live in the new service crate `forge-agents` (`AgentPolicy`); the MCP handlers call it (D-208).
+**Decision.** An MCP change in `auto` mode runs directly only when Forge resolves its target, from its own records, to one environment whose `protected` flag is off. A protected environment, a stack or service Forge has no record of, and tools with no environment (`forge_cancel_job`) queue an approval instead. A malformed id is refused. The approval stores the resolved target; approving resolves it again and refuses with `409` when it changed. The per-connection pending cap (10) is checked and the row written in one transaction that first writes the connection row, so racing calls serialise on SQLite and PostgreSQL. A server-wide bound of 256 tool calls at once joins the per-connection limits. The rules live in the new service crate `forge-agents` (`AgentPolicy`); the MCP handlers call it (D-208).
 **Why.** `protected` is the administrator's own production marker. Reading production from the agent's arguments or from names would let an agent decide its own risk. Count-then-insert let racing calls pass the cap.
 **Trade-offs.** Some changes that ran in `auto` (cancelling a job, refreshing a stack that does not exist) now wait for a person. Limits are per process.
 

@@ -2,12 +2,21 @@
 //! of what goes, read from the controlling terminal, never from standard
 //! input. A pipe, a here-document or `--yes` cannot answer it, so a script
 //! cannot delete through the CLI; it asks a person or uses the console.
+//!
+//! A program can start the command with a terminal that nobody sees (a
+//! hidden console window on Windows). So the question also goes to standard
+//! error when that is not a terminal, and the command stops waiting after
+//! [`UNATTENDED_WAIT`] when standard input is not one.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
+use std::time::Duration;
 
 use crate::Global;
 use crate::error::{CliError, Exit, Result};
+
+/// Longest wait for the answer when standard input is not a terminal.
+const UNATTENDED_WAIT: Duration = Duration::from_secs(60);
 
 /// What a delete asks before it runs.
 pub(crate) struct DeletePrompt<'a> {
@@ -31,14 +40,25 @@ pub(crate) fn confirm_delete(g: &Global, p: &DeletePrompt<'_>) -> Result<()> {
         return Err(no_terminal(p.what));
     }
 
-    let Ok((mut input, mut output)) = open_terminal() else {
+    let Ok((input, mut output)) = open_terminal() else {
         return Err(no_terminal(p.what));
     };
 
+    let stdin = std::io::stdin();
+    let wait = (!stdin.is_terminal()).then_some(UNATTENDED_WAIT);
+
+    if !std::io::stderr().is_terminal() {
+        crate::errln!("{}\nType `{}` at the terminal to confirm.", p.what, p.expected);
+    }
+
     write!(output, "{}\nType `{}` to confirm: ", p.what, p.expected)?;
     output.flush()?;
-    let mut line = String::new();
-    input.read_line(&mut line)?;
+
+    let Some(line) = read_answer(input, wait)? else {
+        // The next prompt of the shell starts on its own line.
+        writeln!(output)?;
+        return Err(unanswered(p.what));
+    };
 
     if typed_matches(&line, p.expected) {
         Ok(())
@@ -49,6 +69,23 @@ pub(crate) fn confirm_delete(g: &Global, p: &DeletePrompt<'_>) -> Result<()> {
         )
         .with_code("cancelled"))
     }
+}
+
+/// One line from `input`, or `None` when none came within `wait` (`None`:
+/// waits as long as it takes). The reading thread then ends with the process.
+fn read_answer(mut input: impl BufRead + Send + 'static, wait: Option<Duration>) -> std::io::Result<Option<String>> {
+    let mut read = move || {
+        let mut line = String::new();
+        input.read_line(&mut line).map(|_| line)
+    };
+
+    let Some(wait) = wait else { return read().map(Some) };
+    let (tx, rx) = std::sync::mpsc::channel();
+
+    // Nobody listens any more after the wait: the answer is dropped.
+    std::thread::spawn(move || drop(tx.send(read())));
+
+    rx.recv_timeout(wait).ok().transpose()
 }
 
 /// Whether the line the person typed names `expected`: the same text, with
@@ -67,9 +104,17 @@ fn no_terminal(what: &str) -> CliError {
     .with_code("confirmation_needs_terminal")
 }
 
+fn unanswered(what: &str) -> CliError {
+    CliError::usage(format!(
+        "{what}: nobody typed the name within {} seconds; nothing was deleted. Run it in a terminal or use the console",
+        UNATTENDED_WAIT.as_secs()
+    ))
+    .with_code("confirmation_needs_terminal")
+}
+
 /// The controlling terminal: a reader and a writer.
 #[cfg(unix)]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty")?;
     let out = tty.try_clone()?;
 
@@ -78,7 +123,7 @@ fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
 
 /// The console of this process: `CONIN$` to read, `CONOUT$` to write.
 #[cfg(windows)]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     let input = std::fs::OpenOptions::new().read(true).write(true).open("CONIN$")?;
     let out = std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$")?;
 
@@ -86,13 +131,27 @@ fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
+pub(crate) fn open_terminal() -> std::io::Result<(BufReader<File>, File)> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no terminal"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::typed_matches;
+    use std::io::{BufReader, Cursor};
+    use std::time::Duration;
+
+    use super::{read_answer, typed_matches};
+
+    #[test]
+    fn an_answer_is_read_and_silence_ends_the_wait() {
+        let typed = || Cursor::new(b"shop\n".to_vec());
+        assert_eq!(read_answer(typed(), None).unwrap().as_deref(), Some("shop\n"));
+        assert_eq!(read_answer(typed(), Some(Duration::from_secs(30))).unwrap().as_deref(), Some("shop\n"));
+
+        // A pipe that stays open and never gets a line.
+        let (silent, _open) = std::io::pipe().unwrap();
+        assert_eq!(read_answer(BufReader::new(silent), Some(Duration::from_millis(20))).unwrap(), None);
+    }
 
     #[test]
     fn only_the_exact_name_confirms() {

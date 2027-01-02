@@ -49,8 +49,8 @@ anywhere else, and don't add new top-level folders for code.
 | Path | Contents |
 | --- | --- |
 | `src/forge/crates/domain/forge-core` | Types, typed ids, access vocabulary, **ports** (traits). No I/O. |
-| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-rules`, `forge-remote`, `forge-ingress`, `forge-nodes`, `forge-stacks`, `forge-deploy-log`, `forge-agents`. Feature logic belongs here, one crate per product area |
-| `src/forge/crates/adapters/*` | `forge-store` (sqlx repositories and migrations; SQLite default, `postgres` feature), `forge-docker`, `forge-ssh`, `forge-analytics*` |
+| `src/forge/crates/services/*` | `forge-authz` (Cedar), `forge-audit`, `forge-identity`, `forge-telemetry`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-remote`, `forge-remote-policy`, `forge-command-log`, `forge-datastore`, `forge-ingress`, `forge-nodes`, `forge-stacks`, `forge-deploy-log`, `forge-agents`. Feature logic belongs here, one crate per product area |
+| `src/forge/crates/adapters/*` | `forge-store` (sqlx repositories and migrations; SQLite default, `postgres` feature), `forge-docker`, `forge-registry`, `forge-ssh`, `forge-analytics*` |
 | `src/forge/crates/protocol/*` | `forge-proto` (agent wire protocol), `forge-sdk` (WIT, manifest, signing, release feed), `forge-api-types` (REST bodies shared by the server and the CLI, D-216), `forge-catalog` |
 | `src/forge/crates/apps/*` | `forge-server` (HTTP API, agent hub, start-up and the composition root `src/state.rs`), `forge-agent` (+ helper), `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` |
 | `src/forge/tools/fleet-sim` | Fleet benchmark (never shipped) |
@@ -81,6 +81,7 @@ docker run --rm -v "$PWD":/repo zricethezav/gitleaks:v8.21.2 dir /repo --no-bann
 # While iterating (in src/forge)
 cargo ck                          # check, no linking
 cargo check -p <crate> && cargo test -p <crate>
+cargo nextest run -p forge-server                       # the same tests, one process each: faster on many cores
 
 # Builds (in src/forge)
 cargo build --profile perf -p forge-server             # optimised local build
@@ -300,6 +301,14 @@ pub fn process_orders(orders: &[Order], limit: usize) -> Result<Summary, Error> 
   - CI runs, in full, on every PR into either branch and every push to them.
   - Releases are tags on `master`; a tag runs the release pipeline. Only
     the maintainer cuts a release.
+  - **Every new tag needs release notes.** Before tagging, write
+    `scripts/packaging/release-notes/<tag>.md` in the version bump PR: one or
+    two sentences on what the release is for, then short lists under `## New`,
+    `## Improved`, `## Fixed` and `## Before you update` (leave out empty
+    ones). Cover everything merged since the last tag, in words an operator
+    understands, and never describe a security gap that is still open. GitHub
+    and **Settings → Updates** in the console show them; the release workflow
+    refuses to publish a stable tag without the file.
 - Work in that one clone. Don't create git worktrees or sibling copies.
 - Make small commits with imperative subjects.
 - Keep `DECISIONS.md` current for significant choices.

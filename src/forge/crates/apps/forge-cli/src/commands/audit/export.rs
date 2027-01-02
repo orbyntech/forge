@@ -1,17 +1,15 @@
 //! `forge audit export`: streams `GET /api/v1/audit/export` into a file or
 //! stdout.
 
-use std::io::Write as _;
 use std::path::Path;
 
 use clap::{Args, ValueEnum};
-use serde_json::Value;
 
 use super::{parse_since, parse_time_back};
+use crate::Global;
 use crate::api::Api;
-use crate::error::{CliError, Exit, Result};
-use crate::support::enc;
-use crate::{Global, out};
+use crate::error::Result;
+use crate::support::{enc, save_export};
 
 /// The file format of an export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -44,10 +42,11 @@ pub struct ExportFilter {
     /// Resource containing this, such as `server:<id>`.
     #[arg(long)]
     pub resource: Option<String>,
-    /// Only newer entries: a duration (`30m`, `12h`, `7d`) or epoch milliseconds.
+    /// Only newer entries: a duration (`30m`, `12h`, `7d`), a time such as
+    /// `2026-11-20T02:00Z`, or epoch milliseconds.
     #[arg(long)]
     pub since: Option<String>,
-    /// Only older entries: a duration back from now or epoch milliseconds.
+    /// Only older entries: like `--since`.
     #[arg(long)]
     pub until: Option<String>,
     /// Only this workspace's entries (id). Needs `audit.read` on that
@@ -83,9 +82,7 @@ pub(super) fn export_path(format: ExportFormat, f: ExportFilter) -> Result<Strin
     Ok(path)
 }
 
-/// Downloads the export to `dest` (`-`: stdout). A file is written through
-/// a `.forge-part` file and renamed when complete, so a cut-short export
-/// never looks finished.
+/// Downloads the export to `dest` (`-`: stdout).
 pub(super) async fn run(
     g: &Global,
     api: &mut Api,
@@ -93,66 +90,7 @@ pub(super) async fn run(
     dest: &Path,
     filter: ExportFilter,
 ) -> Result<()> {
-    let path = export_path(format, filter)?;
-    let to_stdout = dest.as_os_str() == "-";
-
-    if !to_stdout && dest.exists() {
-        return Err(CliError::new(Exit::Conflict, format!("{} exists; refusing to overwrite", dest.display())));
-    }
-
-    let mut resp = api.send(reqwest::Method::GET, &path, None).await?;
-
-    if to_stdout {
-        let mut stdout = std::io::stdout().lock();
-
-        while let Some(chunk) = resp.chunk().await.map_err(|e| CliError::new(Exit::Transport, e.to_string()))? {
-            stdout.write_all(&chunk)?;
-        }
-
-        stdout.flush()?;
-
-        return Ok(());
-    }
-
-    let tmp = dest.with_extension("forge-part");
-
-    // Audit records name people and addresses: owner-only, like credentials.
-    let mut file = crate::ctx::create_private(&tmp)?;
-    let mut bytes = 0u64;
-    let mut lines = 0u64;
-
-    let res: Result<()> = async {
-        while let Some(chunk) = resp.chunk().await.map_err(|e| CliError::new(Exit::Transport, e.to_string()))? {
-            file.write_all(&chunk)?;
-            bytes += chunk.len() as u64;
-            lines += chunk.iter().filter(|b| **b == b'\n').count() as u64;
-        }
-
-        file.sync_all()?;
-        Ok(())
-    }
-    .await;
-    drop(file);
-
-    if let Err(e) = res {
-        // Best effort: the error that stopped the export is what matters.
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-
-    std::fs::rename(&tmp, dest)?;
-
-    // A CSV file starts with its header line.
-    let rows = if format == ExportFormat::Csv { lines.saturating_sub(1) } else { lines };
-    let summary = serde_json::Map::from_iter([
-        ("file".to_owned(), Value::from(dest.display().to_string())),
-        ("format".to_owned(), Value::from(format.as_str())),
-        ("rows".to_owned(), Value::from(rows)),
-        ("bytes".to_owned(), Value::from(bytes)),
-    ]);
-    out::result(g.output, &Value::Object(summary), None);
-
-    Ok(())
+    save_export(g, api, &export_path(format, filter)?, format.as_str(), dest).await
 }
 
 #[cfg(test)]

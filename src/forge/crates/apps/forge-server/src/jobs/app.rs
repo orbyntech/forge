@@ -33,11 +33,15 @@ use forge_core::ports::{ServerRepository, ServiceRepository};
 use forge_core::tags::{ADOPTED_FACT, ADOPTED_UNITS_FACT, LOG_FILES_FACT};
 use forge_core::{Action, Clock, EntityKind, EntityRef, ServerId, ServiceId, WorkspaceId};
 use forge_jobs::{JobHandler, StepContext, StepError};
+use forge_nodes::node_fit::Needs;
 use forge_proto::messages::AppAction;
 use forge_proto::{Command, CommandSigner};
 use forge_secrets::Envelope;
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+mod result;
+mod watch;
 
 const COMMAND_TTL: Duration = Duration::from_secs(120);
 
@@ -207,6 +211,7 @@ pub struct AppJob {
     pub clock: Arc<dyn Clock>,
     /// Which copy (slot) of a service serves on each node (#73).
     pub deploys: Arc<dyn forge_core::deploy::DeploymentRepository>,
+    pub releases: Arc<dyn forge_core::deploy::ReleaseRepository>,
     /// Cluster networks and node facts: whether a container joins the
     /// node's cluster container network (D-172).
     pub fabrics: Arc<dyn forge_core::ports::FabricRepository>,
@@ -215,6 +220,10 @@ pub struct AppJob {
     pub registries: Arc<crate::registries::RegistryService>,
     /// Managed log keys of services that inject theirs (D-187).
     pub logs: Arc<forge_telemetry::logs::Logs>,
+    /// Asks a node whether it has what a service names (D-331).
+    pub fit: forge_nodes::node_fit::NodeFit,
+    /// Re-applies endpoints when a copy goes; set once the API exists.
+    pub effects: Arc<std::sync::OnceLock<Arc<dyn crate::deploy::RolloutEffects>>>,
 }
 
 /// Whether `action` on a node pulls the image of `spec`: only a container
@@ -726,7 +735,20 @@ impl AppJob {
             return Err(StepError::Fatal("server is revoked".into()));
         }
 
+        // Also for a tag watch or the reconciler, which do not ask first.
+        if p.action == "deploy" {
+            crate::deploy::copies::refuse_during_rollout(self.deploys.as_ref(), app.id)
+                .await
+                .map_err(|e| StepError::Fatal(e.to_string()))?;
+        }
+
         let mut spec = self.resolved_spec(&app, &ctx.job.principal.to_string()).await?;
+
+        if p.action == "deploy"
+            && let Some(r) = self.unchanged_release(&app, p.server_id).await.map_err(retry)?
+        {
+            spec.release = r.number.to_string();
+        }
 
         // A tag watch's deploy runs the digest it read, on every node.
         if let (true, Some(d)) = (p.action == "deploy", p.pinned_digest.as_deref()) {
@@ -742,6 +764,12 @@ impl AppJob {
 
         self.serving_slot(&mut spec, app.id, p.server_id).await?;
         self.attach_mesh(&app, &mut spec, p.server_id).await?;
+
+        if p.action == "deploy" {
+            self.require_fit(&Needs::of(&spec), p.server_id, &ctx.job.principal.to_string()).await?;
+        }
+
+        self.bind_mesh_ports(&mut spec, p.server_id).await?;
         self.ensure_agent_takes(&spec, p.server_id).await?;
 
         if p.action == "deploy" {
@@ -790,98 +818,6 @@ impl AppJob {
         })
         .await
     }
-
-    /// The state the node reported in `out`, in the service runtime's own
-    /// words (Docker's for a container, systemd's for a native service).
-    async fn reported_state(&self, service: ServiceId, out: &Value) -> Result<Option<String>, StepError> {
-        let Some(reported) = out.get("state").and_then(Value::as_str) else { return Ok(None) };
-        let app = self.apps.get_service(service).await.map_err(retry)?;
-
-        let state = match app.as_ref().and_then(|a| a.runtime.known()) {
-            Some(runtime) => runtime.instance_state(reported),
-            None => reported.to_owned(),
-        };
-
-        Ok(Some(state))
-    }
-
-    async fn await_result(&self, ctx: &mut StepContext) -> Result<(), StepError> {
-        let p = payload(ctx)?;
-
-        let op = match ctx.state_value("operation_id").and_then(Value::as_str).map(str::to_owned) {
-            Some(op) if self.hub.is_tracked(&op) => op,
-            _ => {
-                self.dispatch(ctx).await?;
-                ctx.state_value("operation_id").and_then(Value::as_str).unwrap_or_default().to_owned()
-            }
-        };
-
-        let wait =
-            if matches!(p.action.as_str(), "deploy") { Duration::from_secs(35 * 60) } else { Duration::from_secs(90) };
-        let result = self.hub.wait(&op, wait).await.ok_or_else(|| retry("the node did not report a result in time"))?;
-        if !result.ok {
-            let message = result.error.clone();
-            let deploy = p.action == "deploy";
-            self.update(&p, ctx, |i| {
-                if deploy {
-                    i.status = forge_core::model::InstanceStatus::Failed;
-                } else if i.status.as_str().ends_with("ing") || i.status.as_str() == "running-job" {
-                    i.status = forge_core::model::InstanceStatus::Deployed;
-                }
-
-                i.last_error = Some(message.clone());
-            })
-            .await?;
-
-            return Err(StepError::Fatal(message));
-        }
-
-        let out: Value = serde_json::from_str(&result.output).unwrap_or(Value::Null);
-        ctx.set_state("output", out.clone());
-
-        if p.action == "remove" {
-            self.sync_app_root(ctx, &p, false).await?;
-            return self.apps.delete_instance(p.service_id, p.server_id).await.map_err(retry);
-        }
-
-        if matches!(p.action.as_str(), "deploy" | "prepare") {
-            if let Some(user) = out.get("user").and_then(Value::as_str) {
-                self.audit_account(ctx, &p, user).await;
-            }
-
-            self.sync_app_root(ctx, &p, true).await?;
-        }
-
-        // The node now has the vault values as they were when the job
-        // started; a rotation after that keeps the service marked (D-179).
-        if p.action == "deploy" {
-            self.apps.clear_secrets_changed(p.service_id, ctx.job.created_at).await.map_err(retry)?;
-
-            // The node replaced the adopted container (D-180).
-            self.apps.clear_adopted(p.service_id).await.map_err(retry)?;
-
-            // A watched tag compares the registry with what runs now (issue
-            // #94). Best effort: the watch falls back to the last answer.
-            if let Some(d) = out.get("image_digest").and_then(Value::as_str).filter(|d| d.starts_with("sha256:"))
-                && let Err(e) =
-                    crate::tag_watch::deployed(self.settings.as_ref(), p.service_id, d, self.clock.now()).await
-            {
-                tracing::warn!(service = %p.service_id, error = %e, "recording the deployed digest failed");
-            }
-        }
-
-        let state = self.reported_state(p.service_id, &out).await?;
-        let release = ctx.state_value("release").and_then(Value::as_str).map(str::to_owned);
-
-        self.update(&p, ctx, |i| {
-            settle(i, &p.action, state);
-
-            if p.action == "deploy" {
-                i.deployed_release = release;
-            }
-        })
-        .await
-    }
 }
 
 /// What an instance should be doing after `action` (D-177); `None` for
@@ -894,26 +830,6 @@ pub fn desired_after(action: &str) -> Option<forge_core::model::InstanceDesired>
         "deploy" | "start" | "restart" => Some(InstanceDesired::Running),
         "stop" => Some(InstanceDesired::Stopped),
         _ => None,
-    }
-}
-
-/// Records a successful action on the instance. `reported` is the state the
-/// node answered with. Not every answer has one (a container's `follow`
-/// segment only carries log lines): the last known state then stays, so
-/// reading logs never makes a running instance look stopped (issue #64).
-/// Reading status or logs keeps a `drifted` or `stranded` mark: only a
-/// change made on the node clears it (D-177).
-fn settle(i: &mut forge_core::model::ServiceInstance, action: &str, reported: Option<String>) {
-    let read = matches!(action, "status" | "logs" | "follow");
-    let marked =
-        matches!(i.status, forge_core::model::InstanceStatus::Drifted | forge_core::model::InstanceStatus::Stranded);
-
-    if (i.status != forge_core::model::InstanceStatus::Pending || action == "deploy") && !(read && marked) {
-        i.status = forge_core::model::InstanceStatus::Deployed;
-    }
-
-    if reported.is_some() {
-        i.state = reported;
     }
 }
 
@@ -979,6 +895,9 @@ impl JobHandler for AppJob {
 
 #[cfg(test)]
 mod tests {
+    use forge_core::Timestamp;
+
+    use super::result::settle;
     use super::*;
 
     /// Found on the lab: `forge services adopt` read the stored facts and
@@ -1020,6 +939,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::from_name(status),
             state: state.map(str::to_owned),
+            observed_at: Some(forge_core::Timestamp(0)),
             last_job_id: None,
             last_error: None,
             updated_at: forge_core::Timestamp(0),
@@ -1036,18 +956,20 @@ mod tests {
     #[test]
     fn an_answer_without_a_state_keeps_the_last_known_one() {
         let mut i = instance("deploying", None);
-        settle(&mut i, "deploy", Some("active".into()));
+        settle(&mut i, "deploy", Some("active".into()), Timestamp(7));
+        assert_eq!(i.observed_at, Some(Timestamp(7)));
         assert_eq!((i.status.as_str(), i.state.as_deref()), ("deployed", Some("active")));
-        settle(&mut i, "follow", None);
+        settle(&mut i, "follow", None, Timestamp(8));
+        assert_eq!(i.observed_at, Some(Timestamp(7)), "logs say nothing about the state");
         assert_eq!(i.state.as_deref(), Some("active"), "following logs changes nothing");
 
         // A reported state still replaces it.
-        settle(&mut i, "stop", Some("exited".into()));
+        settle(&mut i, "stop", Some("exited".into()), Timestamp(9));
         assert_eq!(i.state.as_deref(), Some("exited"));
 
         // A placement that was never deployed stays pending for read-only actions.
         let mut p = instance("pending", None);
-        settle(&mut p, "status", Some("not-deployed".into()));
+        settle(&mut p, "status", Some("not-deployed".into()), Timestamp(9));
         assert_eq!(p.status, forge_core::model::InstanceStatus::Pending);
     }
 
@@ -1062,6 +984,7 @@ mod tests {
             params: std::collections::BTreeMap::new(),
             status: forge_core::model::InstallationStatus::from_name(status),
             state: None,
+            observed_at: None,
             env: std::collections::BTreeMap::new(),
             last_job_id: None,
             last_error: error.map(str::to_owned),

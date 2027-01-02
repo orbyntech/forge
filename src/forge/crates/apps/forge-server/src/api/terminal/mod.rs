@@ -7,7 +7,7 @@
 //!   — WebSocket: a shell inside a container (`container.exec`, D-100).
 //!
 //! Security: `terminal.open` is authorized on the server (MFA guardrail in
-//! Cedar). Changing the endpoint or pinned host key needs `server.command`
+//! Cedar), and a login grant must cover the account and the command (D-333). Changing the endpoint or pinned host key needs `server.command`
 //! (MFA) and is refused when the host or key belongs to another node or the
 //! node's own agent reports other host keys. A terminal closes after
 //! [`MAX_LIFETIME`], or within [`RECHECK`] of its sign-in session ending or
@@ -40,7 +40,7 @@
 //! instead: Forge connects over SSH as that account and runs
 //! `sudo -n docker exec -it <container> …` on the PTY. Either way the
 //! frames are the terminal's (the closing frame may add `exit_code`), it
-//! authorizes `container.exec` (no MFA guardrail; D-100) and audits
+//! authorizes `container.exec` (MFA; D-332) and audits
 //! `container.exec` / `container.exec_close`. Every open session is listed
 //! in [`super::remote_sessions`] and can be revoked there.
 
@@ -48,19 +48,31 @@ use super::{containers, sites};
 
 mod agent_shell;
 mod container;
+mod frames;
+mod gate;
+mod granted;
 mod open;
 mod reach;
+mod recording;
 mod relay;
 mod session;
 mod ssh;
+mod taped;
+mod watch;
 
 pub(crate) use agent_shell::*;
 pub use container::*;
+pub(crate) use frames::*;
+pub(crate) use gate::{Gate, Passed, Stop, Want};
+pub(crate) use granted::granted;
 pub use open::*;
 pub use reach::PlatformReach;
+pub(crate) use recording::*;
 pub(crate) use relay::*;
 pub(crate) use session::*;
 pub use ssh::*;
+pub(crate) use taped::*;
+pub(crate) use watch::*;
 
 #[cfg(test)]
 mod exec_tests {

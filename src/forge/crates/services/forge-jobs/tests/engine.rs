@@ -19,12 +19,14 @@ use forge_store::Store;
 use serde_json::json;
 
 #[derive(Debug, Default)]
-struct NullAudit(AtomicUsize);
+struct NullAudit(AtomicUsize, std::sync::Mutex<Vec<AuditEvent>>);
 
 #[async_trait]
 impl AuditRecorder for NullAudit {
     async fn record(&self, e: AuditEvent) -> DomainResult<AuditEntry> {
         self.0.fetch_add(1, Ordering::SeqCst);
+        self.1.lock().unwrap().push(e.clone());
+
         Ok(AuditEntry {
             seq: 0,
             id: String::new(),
@@ -151,13 +153,23 @@ fn job_engine_at(
     lease: Duration,
     clock: Arc<dyn Clock>,
 ) -> Arc<JobEngine> {
+    job_engine_audited(f, handler, worker, lease, (clock, Arc::new(NullAudit::default())))
+}
+
+fn job_engine_audited(
+    f: &Fixture,
+    handler: Arc<ThreeSteps>,
+    worker: &str,
+    lease: Duration,
+    (clock, audit): (Arc<dyn Clock>, Arc<NullAudit>),
+) -> Arc<JobEngine> {
     let mut reg = JobRegistry::new();
     reg.register(handler);
 
     Arc::new(JobEngine::new(
         Arc::new(f.store.clone()),
         f.authz.clone(),
-        Arc::new(NullAudit::default()),
+        audit,
         reg,
         clock,
         EngineConfig {
@@ -302,7 +314,8 @@ async fn runner_denies_when_role_revoked_after_submission() {
     let f = fixture().await;
     let (user, binding) = operator(&f);
     let h = Arc::new(ThreeSteps::default());
-    let e = job_engine(&f, h.clone(), "w", Duration::from_secs(5));
+    let audit = Arc::new(NullAudit::default());
+    let e = job_engine_audited(&f, h.clone(), "w", Duration::from_secs(5), (Arc::new(SystemClock), audit.clone()));
     let job = e.submit(new_job(&f, user)).await.unwrap();
 
     f.engine.unlink_binding(&binding.id.to_string()).unwrap();
@@ -312,6 +325,13 @@ async fn runner_denies_when_role_revoked_after_submission() {
     assert_eq!(done.status, JobStatus::Failed);
     assert!(done.last_error.unwrap().contains("denied"));
     assert_eq!(h.runs.iter().map(|r| r.load(Ordering::SeqCst)).sum::<usize>(), 0, "no step ran");
+
+    // The audit entry names the step that was refused.
+    let events = audit.1.lock().unwrap();
+    let denied = events.iter().find(|e| e.action == "job.step").unwrap();
+    assert_eq!(denied.outcome, forge_core::model::AuditOutcome::Denied);
+    assert_eq!(denied.details["kind"], "test.three");
+    assert!(denied.details["step"].as_str().is_some_and(|s| !s.is_empty()), "{:?}", denied.details);
 }
 
 #[tokio::test]

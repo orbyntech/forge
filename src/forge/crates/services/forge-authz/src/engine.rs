@@ -8,7 +8,7 @@ use cedar_policy::{
 };
 use forge_core::model::RoleBinding;
 use forge_core::{Action, AuthzContext, EntityKind, EntityRef, Principal, ResourceRef};
-use forge_core::{GroupId, ProfileAssignmentId, UserId};
+use forge_core::{GroupId, UserId};
 use thiserror::Error;
 
 use crate::liveness::{INACTIVE_GUARD, Liveness};
@@ -16,6 +16,7 @@ use crate::uids::{action_uid, annotated_id, entity_uid, group_uid, principal_uid
 use crate::{GUARDRAILS_SRC, ROLE_TEMPLATES_SRC, SCHEMA_SRC};
 
 mod profiles;
+mod timed;
 
 pub(crate) const NAMESPACE: &str = "Forge";
 
@@ -55,11 +56,9 @@ pub struct PolicyEngine {
     schema: Schema,
     policies: RwLock<PolicySet>,
     engine: CedarEngine,
-    /// Expiry (epoch ms) of each linked assignment that has one. Every
-    /// decision first unlinks those whose time has come, so an expired
-    /// assignment never grants, whatever the sweeper does (D-086).
-    expiries: std::sync::Mutex<std::collections::BTreeMap<(i64, String), ProfileAssignmentId>>,
-    /// The time expiry is judged by (the server's clock).
+    /// The assignments that expire or have an access window.
+    timed: std::sync::Mutex<timed::Timed>,
+    /// The time those are judged by (the server's clock).
     clock: std::sync::Arc<dyn forge_core::Clock>,
     /// The groups of each user (#13). Becomes the parents of the principal
     /// entity, so a link to a group (`principal in ?principal`) grants every
@@ -113,7 +112,7 @@ impl PolicyEngine {
             schema,
             policies: RwLock::new(set),
             engine: CedarEngine::new(),
-            expiries: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+            timed: std::sync::Mutex::default(),
             clock,
             memberships: RwLock::new(HashMap::new()),
             liveness: Liveness::default(),
@@ -217,14 +216,9 @@ impl PolicyEngine {
             return Ok(Decision::inactive());
         }
 
-        self.drop_expired(self.clock.now().0);
-        let p_uid = principal_uid(principal)?;
-        let a_uid = action_uid(action)?;
-        let r_uid = entity_uid(&resource.entity)?;
-        let entities = self.entities_for(principal, &p_uid, resource)?;
-        let context = mfa_context(ctx)?;
-        let request = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))
-            .map_err(|e| AuthzError::Request(e.to_string()))?;
+        self.turn(self.clock.now());
+        let entities = self.entities_for(principal, &principal_uid(principal)?, resource)?;
+        let request = self.request(principal, action, resource, ctx)?;
 
         let set = self.policies.read().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
 
@@ -248,12 +242,9 @@ impl PolicyEngine {
             return Ok(Decision::inactive());
         }
 
-        self.drop_expired(self.clock.now().0);
-        let p_uid = principal_uid(principal)?;
-        let entities = self.entities_for(principal, &p_uid, resource)?;
-        let context = mfa_context(ctx)?;
-        let request = Request::new(p_uid, action_uid(action)?, entity_uid(&resource.entity)?, context, None)
-            .map_err(|e| AuthzError::Request(e.to_string()))?;
+        self.turn(self.clock.now());
+        let entities = self.entities_for(principal, &principal_uid(principal)?, resource)?;
+        let request = self.request_over(principal, action, resource, ctx)?;
         let set = self.policies.read().map_err(|_| AuthzError::Policy("lock poisoned".into()))?;
 
         Ok(self.decide(&request, &set, &entities))
@@ -273,7 +264,7 @@ impl PolicyEngine {
             return Ok(vec![Decision::inactive(); resources.len()]);
         }
 
-        self.drop_expired(self.clock.now().0);
+        self.turn(self.clock.now());
         let p_uid = principal_uid(principal)?;
         let a_uid = action_uid(action)?;
         let mut merged: Vec<(EntityRef, Vec<EntityRef>)> = Vec::new();
@@ -322,6 +313,33 @@ impl PolicyEngine {
         }
 
         Ok(out)
+    }
+
+    fn request(
+        &self,
+        principal: &Principal,
+        action: Action,
+        resource: &ResourceRef,
+        ctx: AuthzContext,
+    ) -> Result<Request, AuthzError> {
+        let (who, what) = (principal_uid(principal)?, action_uid(action)?);
+
+        Request::new(who, what, entity_uid(&resource.entity)?, mfa_context(ctx)?, Some(&self.schema))
+            .map_err(|e| AuthzError::Request(e.to_string()))
+    }
+
+    /// The request of [`Self::holds_over`], which is not held to the schema.
+    fn request_over(
+        &self,
+        principal: &Principal,
+        action: Action,
+        resource: &ResourceRef,
+        ctx: AuthzContext,
+    ) -> Result<Request, AuthzError> {
+        let (who, what) = (principal_uid(principal)?, action_uid(action)?);
+
+        Request::new(who, what, entity_uid(&resource.entity)?, mfa_context(ctx)?, None)
+            .map_err(|e| AuthzError::Request(e.to_string()))
     }
 
     /// Evaluates a built request. Any evaluation error denies.

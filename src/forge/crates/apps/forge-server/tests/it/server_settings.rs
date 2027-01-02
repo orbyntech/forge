@@ -143,3 +143,75 @@ async fn a_platform_admin_switches_the_mfa_policy_at_runtime() {
     assert_eq!(on["details"]["from"], false, "{on}");
     h.app.stop().await;
 }
+
+/// D-299: the branding is public to read, changed by a platform admin with
+/// MFA, audited without the image, and can be reset. The logo is served so
+/// that an SVG opened by itself runs nothing.
+#[tokio::test]
+async fn the_branding_is_public_and_a_platform_admin_changes_it() {
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let anyone = Client::anonymous(&h.base);
+
+    let (s, v) = anyone.get("/api/v1/branding").await;
+    assert_eq!((s, v["app_name"].as_str(), v["custom"].as_bool()), (StatusCode::OK, Some("Orbyn Forge"), Some(false)));
+    let logo = format!("{}/api/v1/branding/logo", h.base);
+    assert_eq!(reqwest::get(&logo).await.unwrap().status(), StatusCode::NOT_FOUND);
+
+    // `<svg xmlns="http://www.w3.org/2000/svg"/>`
+    let svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+    let body = json!({ "app_name": "Acme Cloud", "tagline": "platform", "logo": svg });
+    let (s, _) = anyone.put("/api/v1/server/branding", body.clone()).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, e) = admin.put("/api/v1/server/branding", body.clone()).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+
+    step_up(&mut admin).await;
+    let (s, _) = admin.put("/api/v1/server/branding", json!({ "logo": "data:text/html;base64,PGI+" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = admin.put("/api/v1/server/branding", body).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["browser_title"].as_str(), v["custom"].as_bool()), (Some("Acme Cloud"), Some(true)), "{v}");
+    assert_eq!(anyone.get("/api/v1/branding").await.1, v);
+
+    let r = reqwest::get(&logo).await.unwrap();
+    assert_eq!(r.headers()["content-type"], "image/svg+xml");
+    assert!(r.headers()["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+
+    let (_, log) = admin.get("/api/v1/audit?action=server.branding.update").await;
+    assert!(log.to_string().contains("Acme Cloud") && !log.to_string().contains("PHN2Zy"), "{log}");
+    let (_, all) = admin.get("/api/v1/settings").await;
+    assert!(!all.to_string().contains("PHN2Zy"), "the generic settings leave the image out");
+
+    let (s, v) = admin.call(reqwest::Method::DELETE, "/api/v1/server/branding", None).await;
+    assert_eq!((s, v["custom"].as_bool()), (StatusCode::OK, Some(false)), "{v}");
+    assert_eq!(reqwest::get(&logo).await.unwrap().status(), StatusCode::NOT_FOUND);
+}
+
+/// D-304: the time zone of emails is set by a platform admin with MFA,
+/// checked, audited and can go back to UTC.
+#[tokio::test]
+async fn a_platform_admin_sets_the_time_zone_of_emails() {
+    const PATH: &str = "/api/v1/server/timezone";
+    let h = start().await;
+    let mut admin = Client::login(&h.base, ADMIN_EMAIL, PASSWORD).await;
+    let (_, v) = admin.get("/api/v1/server/settings").await;
+    assert_eq!(v["timezone"]["name"], "UTC", "{v}");
+
+    let (s, e) = admin.put(PATH, json!({ "name": "Asia/Karachi" })).await;
+    assert_eq!((s, e["title"].as_str()), (StatusCode::FORBIDDEN, Some("step_up_required")), "{e}");
+    step_up(&mut admin).await;
+    let (s, _) = admin.put(PATH, json!({ "name": "Mars/Base" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = admin.put(PATH, json!({ "name": "Asia/Karachi" })).await;
+    assert_eq!((s, v["name"].as_str()), (StatusCode::OK, Some("Asia/Karachi")), "{v}");
+    let example = v["example"].as_str().unwrap();
+    assert!(example.contains("Asia/Karachi (UTC+05:00)") && example.ends_with(" UTC"), "{example}");
+    assert_eq!(admin.get("/api/v1/server/settings").await.1["timezone"]["name"], "Asia/Karachi");
+
+    let (_, log) = admin.get("/api/v1/audit?action=server.timezone.update").await;
+    assert_eq!(log[0]["details"], json!({ "from": "UTC", "to": "Asia/Karachi" }), "{log}");
+    assert_eq!(log[1]["outcome"], "failure", "{log}");
+    let (s, v) = admin.call(reqwest::Method::DELETE, PATH, None).await;
+    assert_eq!((s, v["name"].as_str()), (StatusCode::OK, Some("UTC")), "{v}");
+}

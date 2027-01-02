@@ -99,14 +99,11 @@ jobs:
         run: |
           curl -fsSL -o forge "<forge-cli-download-url>/forge-cli-x86_64-unknown-linux-musl"
           chmod +x forge
-      - name: Set the image
-        run: |
-          sed -i "s|image: .*|image: ghcr.io/<org>/web:${GITHUB_SHA}|" forge.deploy.yaml
       - name: Deploy
         env:
           FORGE_SERVER: ${{ secrets.FORGE_SERVER }}
           FORGE_TOKEN: ${{ secrets.FORGE_TOKEN }}
-        run: ./forge --non-interactive deploy apply -f forge.deploy.yaml --environment prod --wait --timeout 30
+        run: ./forge --non-interactive deploy apply -f forge.deploy.yaml --image "ghcr.io/<org>/web:${GITHUB_SHA}" --environment prod --wait --timeout 30
 ```
 
 **GitLab CI**
@@ -122,15 +119,15 @@ deploy:
     - apk add --no-cache curl
     - curl -fsSL -o forge "<forge-cli-download-url>/forge-cli-x86_64-unknown-linux-musl"
     - chmod +x forge
-    - sed -i "s|image: .*|image: registry.gitlab.com/<group>/web:${CI_COMMIT_SHA}|" forge.deploy.yaml
-    - ./forge --non-interactive deploy apply -f forge.deploy.yaml --environment prod --wait --timeout 30
+    - ./forge --non-interactive deploy apply -f forge.deploy.yaml --image "registry.gitlab.com/<group>/web:${CI_COMMIT_SHA}" --environment prod --wait --timeout 30
 ```
 
 In GitLab, set `FORGE_SERVER` and `FORGE_TOKEN` as masked, protected CI/CD
 variables.
 
-`--non-interactive` makes the CLI fail with a typed error instead of waiting
-for input. `--timeout 30` stops waiting after 30 minutes; the rollout goes on
+`--image` releases that image instead of the one in the document, so the file
+in the repository stays unchanged. `--non-interactive` makes the CLI fail with
+a typed error instead of waiting for input. `--timeout 30` stops waiting after 30 minutes; the rollout goes on
 in Forge.
 
 :::caution
@@ -158,7 +155,7 @@ The exit status tells the pipeline what happened:
 | `0` | The release is live |
 | `10` | The rollout failed, was aborted or was rolled back |
 | `8` | `--timeout` passed; the rollout goes on in Forge |
-| `7` | The service already has a deployment running |
+| `7` | The service already has a deployment running, or other services use the [container name that goes away](/docs/concepts/deployments/#the-container-name-changes-once) (`--allow-name-change` confirms it) |
 | `5` | An MFA-guarded action was needed and the token is not elevated |
 | `4` | The token may not deploy this service |
 | `3` | `FORGE_TOKEN` or `FORGE_SERVER` is missing, or the token expired |

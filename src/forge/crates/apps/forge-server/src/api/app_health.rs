@@ -20,7 +20,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use forge_catalog::health::{FieldError, HealthPolicy, Probe, Purpose, summary};
-use forge_core::model::Service;
+use forge_core::model::{COMPOSE_SERVICE_RUNTIME, Runtime, Service, ServiceRuntime};
 use forge_core::{Action, EntityKind, EntityRef, ServiceId, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,12 +67,22 @@ fn default_summaries(app: &Service, p: &HealthPolicy) -> Vec<CheckSummary> {
 
     let port = app.spec.get("listen_port").and_then(Value::as_u64);
 
+    // Forge checks these from the node's list of containers (D-352).
+    let listed = app.runtime == ServiceRuntime::ComposeService || app.adopted_from.is_some();
+    let every = if listed && app.runtime != Runtime::Systemd {
+        "read from the node's container list, on a change and every minute."
+    } else {
+        "every 10 s; unhealthy after 3 failures."
+    };
+
     let what = match app.runtime.as_str() {
         "systemd" => match port {
             Some(port) => format!("systemd unit active and TCP connect to port {port}"),
             None => "systemd unit active".to_owned(),
         },
-        "container" => "container running, plus its image HEALTHCHECK if it has one".to_owned(),
+        "container" | COMPOSE_SERVICE_RUNTIME => {
+            "container running, plus its image HEALTHCHECK if it has one".to_owned()
+        }
         _ => return Vec::new(),
     };
 
@@ -83,7 +93,7 @@ fn default_summaries(app: &Service, p: &HealthPolicy) -> Vec<CheckSummary> {
         summary,
         default: true,
     };
-    let mut out = vec![line(Purpose::Liveness, format!("{what}, every 10 s; unhealthy after 3 failures."))];
+    let mut out = vec![line(Purpose::Liveness, format!("{what}, {every}"))];
 
     if p.readiness.is_empty() {
         out.push(line(Purpose::Readiness, "Same as the default liveness check.".into()));
@@ -101,7 +111,8 @@ pub struct HealthView {
     /// converted. The console offers to import it as a liveness check.
     pub legacy_healthcheck: Option<Value>,
     pub updated_at: Timestamp,
-    /// The caller may save HTTP and TCP checks (`health.configure`).
+    /// The caller may save HTTP and TCP checks (`health.configure`); never
+    /// those of a compose service, whose checks belong to the stack.
     pub can_configure: bool,
     /// The caller may save exec and shell checks (`health.command`; with
     /// MFA required, only from an MFA-verified session).
@@ -114,15 +125,16 @@ pub struct HealthView {
 async fn view(state: &HealthArea, caller: &Caller, app: &Service, policy: HealthPolicy) -> ApiResult<HealthView> {
     let mut sums = summaries(&policy);
     sums.extend(default_summaries(app, &policy));
+    let own = app.runtime != ServiceRuntime::ComposeService;
 
     Ok(HealthView {
         summaries: sums,
         legacy_healthcheck: app.spec.get("healthcheck").cloned().filter(|v| !v.is_null()),
         updated_at: app.updated_at,
-        can_configure: caller.can(Action::HealthConfigure, app_ref(app.id)).await,
-        can_command: caller.can(Action::HealthCommand, app_ref(app.id)).await,
+        can_configure: own && caller.can(Action::HealthConfigure, app_ref(app.id)).await,
+        can_command: own && caller.can(Action::HealthCommand, app_ref(app.id)).await,
         instances: state.checks.instances(app, &policy).await?,
-        warnings: state.checks.warnings(app).await?,
+        warnings: state.checks.warnings(app, &policy).await?,
         policy,
     })
 }
@@ -132,7 +144,8 @@ pub async fn get(
     caller: Caller,
     Path(id): Path<ServiceId>,
 ) -> ApiResult<Json<HealthView>> {
-    let app = super::services::load_own_from(state.services.as_ref(), id).await?;
+    // Reading works for a compose service too; its checks change with the stack.
+    let app = state.services.get_service(id).await?.ok_or_else(|| ApiError::not_found("service not found"))?;
     caller.authorize(Action::HealthView, app_ref(id)).await?;
     let policy = forge_health::app_health_status::policy_of(&app);
 

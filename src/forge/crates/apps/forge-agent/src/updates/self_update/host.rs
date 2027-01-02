@@ -16,6 +16,8 @@ use super::*;
 pub struct Layout {
     pub agent_bin: PathBuf,
     pub helper_bin: PathBuf,
+    /// Updated only where it is installed already.
+    pub dns_bin: PathBuf,
     /// Root-only state of the helper ([`HELPER_STATE`]).
     pub state: PathBuf,
     /// The agent's state folder (its copy of the pending marker).
@@ -28,13 +30,14 @@ impl Layout {
         Self {
             agent_bin: PathBuf::from(AGENT_BIN),
             helper_bin: PathBuf::from(HELPER_BIN),
+            dns_bin: PathBuf::from(DNS_BIN),
             state: PathBuf::from(HELPER_STATE),
             agent_dir: agent_dir.to_path_buf(),
         }
     }
 
-    pub(crate) fn bins(&self) -> [&Path; 2] {
-        [&self.agent_bin, &self.helper_bin]
+    pub(crate) fn bins(&self) -> [&Path; 3] {
+        [&self.agent_bin, &self.helper_bin, &self.dns_bin]
     }
 }
 
@@ -57,6 +60,9 @@ pub trait UpdateHost {
     /// # Errors
     /// When the restart cannot be scheduled.
     fn restart(&self) -> UpdatesResult<()>;
+    /// Restarts forge-dns if it runs, after its binary changed. Best effort:
+    /// the hosts file still serves the cluster names.
+    fn restart_dns(&self);
     /// systemd's restart counter of the agent unit.
     fn agent_restarts(&self) -> Option<u32>;
 }
@@ -122,6 +128,18 @@ impl UpdateHost for SystemHost {
         restart_later()
     }
 
+    fn restart_dns(&self) {
+        // `try-restart` leaves a stopped or missing unit alone.
+        let r = std::process::Command::new("/bin/systemctl")
+            .args(["try-restart", "--no-block", "forge-dns.service"])
+            .stdin(std::process::Stdio::null())
+            .status();
+
+        if !r.as_ref().is_ok_and(std::process::ExitStatus::success) {
+            eprintln!("forge-agent-helper: self-update: restarting forge-dns failed: {r:?}");
+        }
+    }
+
     fn agent_restarts(&self) -> Option<u32> {
         agent_restarts()
     }
@@ -130,7 +148,7 @@ impl UpdateHost for SystemHost {
 /// Checks the spec before anything touches the disk.
 pub fn validate(u: &UpdateSpec) -> UpdatesResult<()> {
     let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
-    if !hex64(&u.agent_sha256) || !hex64(&u.helper_sha256) {
+    if !hex64(&u.agent_sha256) || !hex64(&u.helper_sha256) || !u.dns_sha256.as_deref().is_none_or(hex64) {
         return Err(UpdatesError::BadChecksums);
     }
 

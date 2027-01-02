@@ -1,7 +1,7 @@
 //! `forge settings`: settings, the system email and the public address.
 
 use clap::Subcommand;
-use forge_api_types::server_setting::{PublicAddressRequest, SystemEmailTest};
+use forge_api_types::server_setting::{PublicAddressRequest, SystemEmailTest, TimezoneRequest};
 use forge_api_types::setting::SettingValue;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -38,6 +38,9 @@ pub enum SettingsCmd {
     /// The public address links use (alert emails, webhooks, approvals).
     #[command(subcommand)]
     PublicAddress(PublicAddressCmd),
+    /// The time zone emails show times in, beside UTC.
+    #[command(subcommand)]
+    Timezone(TimezoneCmd),
     /// The SMTP server Forge sends account mail through (password reset
     /// links and notices).
     #[command(subcommand)]
@@ -118,6 +121,26 @@ pub enum PublicAddressCmd {
     },
 }
 
+#[derive(Subcommand, Debug)]
+pub enum TimezoneCmd {
+    /// Shows the time zone and how an email writes a time.
+    Get,
+    /// Sets it: an IANA name such as `Europe/Amsterdam`. Needs an
+    /// MFA-verified session.
+    Set {
+        name: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Back to UTC only.
+    Clear {
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+const TIMEZONE_COLUMNS: &[(&str, &str)] = &[("TIMEZONE", "/name"), ("EXAMPLE", "/example")];
+
 pub(crate) const ADDRESS_COLUMNS: &[(&str, &str)] =
     &[("EFFECTIVE", "/effective"), ("SOURCE", "/source"), ("SETTING", "/setting"), ("CONFIGURED", "/configured")];
 
@@ -163,8 +186,27 @@ pub async fn settings(g: &Global, cmd: SettingsCmd) -> Result<()> {
             let v = api.call(Method::DELETE, "/api/v1/server/public-address", None).await?;
             show(g, &v, Some(ADDRESS_COLUMNS))
         }
+        SettingsCmd::Timezone(cmd) => timezone(g, &t, &mut api, cmd).await,
         SettingsCmd::SystemEmail(cmd) => system_email(g, &t, &mut api, cmd).await,
     }
+}
+
+async fn timezone(g: &Global, t: &Target, api: &mut Api, cmd: TimezoneCmd) -> Result<()> {
+    const PATH: &str = "/api/v1/server/timezone";
+
+    let v = match cmd {
+        TimezoneCmd::Get => api.get("/api/v1/server/settings").await?["timezone"].take(),
+        TimezoneCmd::Set { name, yes } => {
+            confirm(g, yes, &format!("Show times in emails from {} in {name}?", t.server))?;
+            api.call(Method::PUT, PATH, Some(&timezone_body(name)?)).await?
+        }
+        TimezoneCmd::Clear { yes } => {
+            confirm(g, yes, &format!("Show times in emails from {} in UTC only?", t.server))?;
+            api.call(Method::DELETE, PATH, None).await?
+        }
+    };
+
+    show(g, &v, Some(TIMEZONE_COLUMNS))
 }
 
 pub(crate) async fn system_email(g: &Global, t: &Target, api: &mut Api, cmd: SystemEmailCmd) -> Result<()> {
@@ -208,6 +250,11 @@ pub(super) fn setting_body(value: String) -> Result<Value> {
 /// The body of `PUT /api/v1/server/public-address`.
 pub(super) fn public_address_body(url: String) -> Result<Value> {
     Ok(serde_json::to_value(PublicAddressRequest { value: url })?)
+}
+
+/// The body of `PUT /api/v1/server/timezone`.
+pub(super) fn timezone_body(name: String) -> Result<Value> {
+    Ok(serde_json::to_value(TimezoneRequest { name })?)
 }
 
 /// The body of `POST /api/v1/server/system-email/test`.

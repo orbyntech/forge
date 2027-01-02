@@ -23,6 +23,8 @@ mod present;
 pub mod process;
 pub mod project;
 pub mod registry;
+pub mod remote_access;
+pub mod remote_rules;
 pub mod server_setting;
 pub mod service;
 pub mod service_account;

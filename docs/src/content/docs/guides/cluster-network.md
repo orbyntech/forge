@@ -340,7 +340,7 @@ type the cluster when it asks. The API equivalent is
 | **retrying** with `network forge-… has <n> containers on subnet <old>; redeploy stacks to move to <new>` | The subnet changed while containers use the old block | Redeploy the stacks on that node |
 | The preview says `update its agent to put services on the cluster network` | The agent does not report the `mesh_network` fact | [Update the agent](/docs/guides/update-agents/), then redeploy |
 | **Not on the cluster network** on a stack | The stack was deployed before the node's network was `ok` | Select **Redeploy** |
-| `forge_dns: missing` | The node was installed from a package without forge-dns | Reinstall the agent package; agent self-update does not install forge-dns yet |
+| `forge_dns: missing` | The node was installed from a package without forge-dns | Reinstall the agent package; an agent update refreshes forge-dns but does not install it |
 | `forge_dns: stopped` | The node has no `names.json` yet, or forge-dns failed | Wait for the next names pass; else read `journalctl -u forge-dns` |
 | A stack service has no name | It has no port in `ports:` or `expose:`, is off the cluster network, or no replica is healthy | Add `expose:`, redeploy onto the network, or fix the health check. The replica names `<svc>-<n>` still resolve |
 | The subnet is refused | Not a private IPv4 range between /16 and /24, or it overlaps | Pick another range, or keep the suggestion |

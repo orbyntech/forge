@@ -162,6 +162,22 @@ pub struct SiteSpec {
     /// More query keys to mask with `masked`, besides [`SECRET_QUERY_KEYS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub access_log_mask_keys: Vec<String>,
+    /// Also answers names no endpoint serves, and the bare address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_site: bool,
+    /// Drop request headers with dots or other unusual characters; turn off
+    /// for apps that need them, such as object storage.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub ignore_invalid_headers: bool,
+    /// Security headers on every answer.
+    #[serde(default, skip_serializing_if = "SecurityHeaders::is_default")]
+    pub headers: SecurityHeaders,
+    /// Answer every request with 503 and the page of `unavailable`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance: bool,
+    /// The page for a stopped app; `None` shows Nginx's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<UnavailablePage>,
 }
 
 /// What a site's access log keeps of the query string.

@@ -17,6 +17,7 @@ import {
 } from "../api/analyticsSettings";
 import { ApiError } from "../api/client";
 import { errorText, useToast } from "../app/toast";
+import { AnalyticsStore } from "../components/analytics/AnalyticsStore";
 import { SettingsTabs } from "../components/SettingsTabs";
 import { ago, Badge, bytes, Button, Confirm, duration, ErrorNote, Input, Modal, Skeleton, time, UnsavedBar } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
@@ -126,6 +127,7 @@ export function AnalyticsSettings() {
   const q = useAnalyticsSettings();
   const caps = useMyCapabilities();
   const canEdit = caps.data?.analytics_configure === true;
+  const canQuery = caps.data?.analytics_query === true;
   const denied = q.error instanceof ApiError && q.error.status === 403;
   const missing = q.error instanceof ApiError && q.error.status === 404;
   const s = q.data;
@@ -133,7 +135,11 @@ export function AnalyticsSettings() {
     <>
       <PageHead title="Settings" sub="Settings of this Forge server. Your own account and preferences are under Profile." />
       <SettingsTabs />
-      {denied ? (
+      {denied && canQuery ? (
+        <div className="space-y-4">
+          <AnalyticsStore />
+        </div>
+      ) : denied ? (
         <Card flush title="Analytics">
           <p className="p-4 text-sm-dense text-muted">Only platform administrators can see analytics settings.</p>
         </Card>
@@ -150,16 +156,17 @@ export function AnalyticsSettings() {
           <Skeleton rows={6} />
         </Card>
       ) : (
-        <AnalyticsBody s={s} canEdit={canEdit} />
+        <AnalyticsBody s={s} canEdit={canEdit} canQuery={canQuery} />
       )}
     </>
   );
 }
 
-function AnalyticsBody({ s, canEdit }: { s: Settings; canEdit: boolean }) {
+function AnalyticsBody({ s, canEdit, canQuery }: { s: Settings; canEdit: boolean; canQuery: boolean }) {
   return (
     <div className="space-y-4">
       <StatusPanel s={s} />
+      {canQuery && s.engine !== "off" && s.ready && <AnalyticsStore />}
       {s.engine !== "off" && <WorkerPanel w={s.worker} />}
       {s.jobs.length > 0 && <JobsPanel jobs={s.jobs} />}
       {s.engine !== "off" && (s.pending_restart || s.restart_at) && <RestartBanner s={s} canEdit={canEdit} />}
@@ -229,7 +236,7 @@ function StatusPanel({ s }: { s: Settings }) {
         </div>
       )}
       {s.engine !== "off" && (
-        <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 divide-line sm:grid-cols-3 lg:grid-cols-7">
           <Cell label="CPU" title={s.engine === "duckdb" ? "vCPU the analytics worker uses / DuckDB threads" : "vCPU in use / CPUs the engine may run on"}>
             {u.cpu_vcpu === null ? "—" : `${u.cpu_vcpu.toFixed(2)} vCPU`}
             {u.allowed_cpus ? <span className="text-muted"> / {u.allowed_cpus}</span> : null}
@@ -249,6 +256,12 @@ function StatusPanel({ s }: { s: Settings }) {
           <Cell label="Ingest queue" title={`${s.queue.queued_requests} queued request(s)`}>
             {bytes(s.queue.queued_bytes)}
             {s.queue.oldest_ms !== null && <span className="text-muted"> · {duration(Date.now() - s.queue.oldest_ms)} old</span>}
+          </Cell>
+          <Cell
+            label="Rows not stored"
+            title={`Since the analytics worker started. Skipped: ${s.skipped_rows.toLocaleString()} (unreadable, or with an application key not valid on that node). Dropped: ${s.dropped_rows.toLocaleString()} (the buffer was full).`}
+          >
+            <span className={s.dropped_rows + s.skipped_rows > 0 ? "text-warn" : ""}>{(s.dropped_rows + s.skipped_rows).toLocaleString()}</span>
           </Cell>
           <Cell label="Last apply" title={s.last_apply ? time(s.last_apply.at) : undefined}>
             {s.last_apply ? ago(s.last_apply.at) : "—"}

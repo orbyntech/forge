@@ -61,7 +61,7 @@ spec:
     checks:
       readiness:
         - name: http
-          probe: { type: http, port: 80, path: /healthz }
+          probe: { type: http, port: 8080, path: /healthz }
 ```
 
 - `metadata.name` is the service. If it does not exist yet in the
@@ -69,7 +69,9 @@ spec:
 - `artifact.image` is what the release runs. Forge pins the tag to a digest
   on the first pull, so a redeploy of this release runs the same bytes.
 - `health.checks.readiness` decides when a new copy may take traffic. Without
-  it, a broken release can go live.
+  it, a broken release can go live. Its port is the one on the node: 8080 with
+  `8080:80`. In a [slot](/docs/concepts/deployments/#slots) Forge asks the
+  slot's own port instead.
 
 Every field is listed in [Deployment YAML](/docs/reference/deployment-yaml/).
 Put secret values on the service (its environment variables), never in the file;
@@ -192,9 +194,10 @@ schema changes backward compatible.
 ### Do the same in the console
 
 1. Open the service page: **Workloads → Services**, then the service.
-2. Select the **Deployments** tab. It shows the **Current release** and three
-   sections: **Copies** (each node's slots, release and traffic weight),
-   **Deployments** and **Releases**.
+2. Select the **Deployments** tab. It lists every deploy of the
+   service. Below it, **Releases** names the current release and lists the
+   earlier ones, and **Copies** shows each node's slots, release and traffic
+   weight once a release runs.
 3. Select **Apply YAML**, paste the document and select **Plan**. Review
    **Service**, **Environment**, **Release**, **Strategy**, **Downtime**,
    **Nodes** and **What happens**.
@@ -203,10 +206,10 @@ schema changes backward compatible.
 5. In the drawer, use **Approve** or **Reject** when the deployment waits for
    an approval (shown only to people who may approve), and **Pause**,
    **Resume** or **Abort** while it runs.
-6. To go back, select **Roll back** at the top of the tab, or **Roll out
-   again** on a row of **Releases**.
+6. To go back, select **Roll back** in **Releases**, or **Roll out again** on
+   one of its rows.
 
-Select a row of **Deployments** to open its drawer, or a release number to
+Select a deploy to open its drawer, or a release number to
 see the YAML it was made from.
 
 ![The Apply YAML drawer of the storefront service after Plan: the summary shows the rolling strategy, Downtime no, and the numbered What happens steps](../../../assets/screenshots/deploy-with-yaml-plan.webp)
@@ -241,7 +244,8 @@ see the YAML it was made from.
 
 - **No endpoint for a side-by-side strategy.** The new copy starts on a
   slot port only an endpoint routes to; the plan refuses it. Add an endpoint,
-  or use stop-first.
+  or use stop-first. For a private API, add
+  [an endpoint only your network reaches](/docs/guides/ingress/#serve-an-endpoint-only-inside-your-network).
 - **No readiness check.** Forge cannot tell a broken release from a good
   one and moves traffic anyway. Add `health.checks.readiness`.
 - **Secrets in the document.** The document is stored with the release and
@@ -263,8 +267,11 @@ see the YAML it was made from.
 | `… did not become ready and stable within 300s: …` | The new copy fails its readiness checks | Read the failing check in the message, fix the release, or raise `health.startupTimeout` |
 | `… cannot probe copies: update its agent` | The node's agent is too old | [Update the agent](/docs/guides/update-agents/) |
 | `someone other than its author approves a deployment` | You started the deployment | Ask another person with `deploy.approve` |
-| A side-by-side copy is ready but gets no traffic | The edge cannot reach port 20000–29999 on the node | Open those ports from the edge nodes to the service's nodes |
-| The deployment ends `rolled_back` | It failed after the new release took traffic | Read the error with `forge deploy status <id>`; the automatic rollback is listed in the history |
+| `edge … cannot connect to the new copy on node … at …` | The edge cannot reach the new copy's port. No traffic was moved to it, and the old copy still serves | Open TCP 20000–29999 from the edge to the node, then deploy again |
+| `could not check that edge … reaches the new copy`, as a warning | The edge's agent is too old for the check, or did not answer. The rollout goes on | [Update the agent](/docs/guides/update-agents/) on the edge |
+| `… is too old to split a path rule's traffic between two releases` | A canary behind a path rule, on an edge with an older agent. Nothing was started | Update the agent on that edge, or use `type: blue-green` |
+| `… the container keeps ending and restarting (exit code 1); see its logs` | The program ends right after it starts | Read the container's logs, fix the release and deploy again |
+| The deployment ends `rolled_back` | It failed after the new release took traffic or replaced the old copy | Read the error with `forge deploy status <id>`; the automatic rollback is listed in the history |
 | Exit `8`, `the deployment is still …; follow it with …` | `--timeout` passed | Follow it with `forge deploy status <id> --follow` |
 
 ## Next steps

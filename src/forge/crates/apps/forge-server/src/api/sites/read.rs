@@ -141,6 +141,7 @@ pub async fn preview(
 ) -> ApiResult<Json<Preview>> {
     caller.authorize(Action::View, EntityRef::workspace(ws)).await?;
     check_targets_ws(&state, ws, &input).await?;
+    input.settle(None);
     resolve(&state, ws, &mut input).await?;
 
     if let Some(auth) = input.spec.access.basic_auth.as_mut() {
@@ -150,7 +151,7 @@ pub async fn preview(
         }
     }
 
-    let custom_error = input.spec.check_custom().err();
+    let custom_error = input.spec.check_custom().err().or_else(|| input.spec.unreachable_access_rule());
     let mut checked = input.spec.clone();
     checked.custom.clear();
     checked.validate().map_err(ApiError::bad_request)?;

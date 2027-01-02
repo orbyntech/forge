@@ -4,6 +4,7 @@
 // change: `system.update` on the platform with an MFA-verified session.
 import { useQuery } from "@tanstack/react-query";
 
+import type { AssertionBody } from "../lib/webauthn";
 import { ApiError, api, get, post } from "./client";
 import { useAction } from "./hooks";
 import { keys } from "./keys";
@@ -91,6 +92,20 @@ interface MfaPolicyView {
   setting: boolean | null;
 }
 
+/** Which second factors people may set up (D-306). */
+export interface MfaMethods {
+  totp: boolean;
+  passkey: boolean;
+}
+
+/** The time zone of the times in emails (D-304). */
+export interface TimezoneView {
+  /** IANA name, such as `Europe/Amsterdam`. */
+  name: string;
+  /** The time of the answer, as an email shows it. */
+  example: string;
+}
+
 export interface ServerSettings {
   public_address: PublicAddressView;
   allowed_hosts: AllowedHostsView;
@@ -98,6 +113,10 @@ export interface ServerSettings {
   system_email?: SystemEmailView;
   /** Absent on older servers. */
   mfa?: MfaPolicyView;
+  /** Absent on older servers. */
+  mfa_methods?: MfaMethods;
+  /** Absent on older servers. */
+  timezone?: TimezoneView;
   config: ServerConfigView;
 }
 
@@ -121,6 +140,13 @@ export const useSetPublicAddress = () =>
       api<PublicAddressView>("PUT", "/api/v1/server/public-address", { value }),
     [serverKeys.all],
   );
+
+export const useSetTimezone = () =>
+  useAction((name: string) => api<TimezoneView>("PUT", "/api/v1/server/timezone", { name }), [serverKeys.all]);
+
+/** Back to UTC. */
+export const useClearTimezone = () =>
+  useAction(() => api<TimezoneView>("DELETE", "/api/v1/server/timezone"), [serverKeys.all]);
 
 export const useClearPublicAddress = () =>
   useAction(
@@ -148,6 +174,10 @@ export const useSetMfaPolicy = () =>
     [serverKeys.all, settingsKeys.doc, keys.caps, keys.me],
   );
 
+/** Which second factors people may set up; applies at once. */
+export const useSetMfaMethods = () =>
+  useAction((methods: MfaMethods) => api<MfaMethods>("PUT", "/api/v1/server/mfa/methods", methods), [serverKeys.all, keys.caps]);
+
 export const useSetSystemEmail = () =>
   useAction(
     (body: SystemEmailBody) => api<SystemEmailView>("PUT", "/api/v1/server/system-email", body),
@@ -174,6 +204,8 @@ export interface ResetLinkInfo {
   login: string;
   /** A code from the authenticator app is needed too. */
   mfa: boolean;
+  /** The account's passkey is needed too (then no code is). */
+  passkey?: boolean;
 }
 
 /** Asks for a reset link; always the same answer, whether or not the account exists. */
@@ -191,5 +223,5 @@ export const useResetLink = (token: string) =>
     refetchOnWindowFocus: false,
   });
 
-export const confirmPasswordReset = (body: { token: string; new_password: string; totp?: string }) =>
+export const confirmPasswordReset = (body: { token: string; new_password: string; totp?: string; passkey?: AssertionBody }) =>
   post<void>("/api/v1/auth/password-reset/confirm", body);

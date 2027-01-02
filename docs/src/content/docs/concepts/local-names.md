@@ -16,7 +16,7 @@ node, whether the node is in a cluster or not.
 | What | Name in a cluster | Name outside a cluster | Addresses |
 | --- | --- | --- | --- |
 | A node | `<node>.<cluster>.local` | `<node>.local` | One |
-| A service (a service with an active instance) | `<app>.<environment>.<cluster>.local` | `<app>.<environment>.local` | One per node it runs on |
+| A service (a service with an active instance) | `<app>.<environment>.<cluster>.local` | `<app>.<environment>.local` | One per node it is deployed on; a node it was only placed on has none |
 | A compose stack service | `<svc>.<stack>.<environment>.<cluster>.local` | none | One per running container that is healthy or has no health check |
 | One replica of a compose stack service | `<svc>-<n>.<stack>.<environment>.<cluster>.local` | none | The address of container number `<n>`, whatever its health |
 
@@ -252,8 +252,11 @@ A node's facts report `forge_dns` as `running`, `stopped` or `missing`.
 Windows nodes and nodes outside a cluster network use the hosts file only.
 
 :::note
-Agent self-update does not update the forge-dns binary yet. Reinstall with
-the package to get a newer forge-dns.
+[Updating the agent](/docs/guides/update-agents/#what-happens-on-the-node)
+also updates forge-dns on nodes that have it, once the node's helper is 0.0.8
+or newer. With an older helper, reinstall the agent on the node. Updating Forge
+refreshes the forge-dns that the server hands out, but not the server's own
+copy: run the server installer for that.
 :::
 
 ## Ports

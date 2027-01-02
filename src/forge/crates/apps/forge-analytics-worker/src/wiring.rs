@@ -12,17 +12,20 @@ use forge_analytics_proto::config::{StoreSelection, WorkerConfig};
 use forge_analytics_proto::{Reply, Request, Response, WorkerError};
 use forge_core::Clock;
 use forge_core::analytics::{AnalyticsStore, PerTableSpoolWriter, SpoolFileWriter};
+use forge_core::analytics_sql::AnalyticsSql;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::analytics::Analytics;
 use crate::batcher::LogBatcher;
 use crate::control::{Control, ControlDeps};
+use crate::cost::Cost;
 use crate::embedded::{self, EngineConfig, ManagedEngine};
 use crate::ingest::{FREE_DISK_UNKNOWN, Ingest, IngestDeps};
 use crate::maps::Maps;
 use crate::memory::MemoryStore;
 use crate::search::Search;
+use crate::sql::Sql;
 
 /// Every service of the worker.
 #[derive(Debug)]
@@ -33,6 +36,7 @@ pub struct Worker {
     /// The agent listener's TLS, when it runs (D-145).
     listener_tls: std::sync::OnceLock<Arc<crate::ingest::upload::ListenerTls>>,
     search: Search,
+    sql: Sql,
     control: Arc<Control>,
     maps: Arc<Maps>,
     managed: Option<Arc<ManagedEngine>>,
@@ -51,6 +55,8 @@ pub struct Stores {
     pub managed: Option<Arc<ManagedEngine>>,
     /// The in-process DuckDB store: its limits and hourly jobs.
     pub duck: Option<Arc<DuckDb>>,
+    /// Runs administrators' SQL; `None`: the store has none.
+    pub sql: Option<Arc<dyn AnalyticsSql>>,
 }
 
 impl std::fmt::Debug for Stores {
@@ -63,7 +69,7 @@ impl Stores {
     /// Only `store`.
     #[must_use]
     pub fn of(store: Arc<dyn AnalyticsStore>) -> Self {
-        Self { store, spool: None, managed: None, duck: None }
+        Self { store, spool: None, managed: None, duck: None, sql: None }
     }
 }
 
@@ -93,7 +99,13 @@ async fn store(config: &WorkerConfig, password: Option<&str>, clock: Arc<dyn Clo
             let cfg = DuckDbConfig { dir: dir.clone(), limits: duck_limits(&config.tuning), batch_rows };
             let duck = tokio::task::spawn_blocking(move || DuckDb::open(&cfg, clock)).await??;
 
-            return Ok(Stores { store: duck.clone(), spool: Some(duck.clone()), managed: None, duck: Some(duck) });
+            return Ok(Stores {
+                store: duck.clone(),
+                spool: Some(duck.clone()),
+                managed: None,
+                sql: Some(duck.clone()),
+                duck: Some(duck),
+            });
         }
         StoreSelection::Clickhouse { url } => ClickHouseTarget::from_url(url, password, "clickhouse"),
         StoreSelection::Embedded { paths, port, database } => {
@@ -120,7 +132,9 @@ async fn store(config: &WorkerConfig, password: Option<&str>, clock: Arc<dyn Clo
 /// A ClickHouse store with its group-commit spool writer (D-145).
 fn clickhouse(store: ClickHouse, batch_rows: usize) -> Stores {
     let spool = Arc::new(ClickHouseSpoolWriter::start(store.clone(), batch_rows));
-    Stores { spool: Some(spool), ..Stores::of(Arc::new(store)) }
+    let store = Arc::new(store);
+
+    Stores { spool: Some(spool), sql: Some(store.clone()), ..Stores::of(store) }
 }
 
 impl Worker {
@@ -145,7 +159,7 @@ impl Worker {
     /// Builds the worker around `stores`.
     #[must_use]
     pub fn with_stores(config: &WorkerConfig, stores: Stores, clock: Arc<dyn Clock>) -> Self {
-        let Stores { store, spool, managed, duck } = stores;
+        let Stores { store, spool, managed, duck, sql } = stores;
         let spool = spool.unwrap_or_else(|| Arc::new(PerTableSpoolWriter(store.clone())));
         let analytics = Arc::new(Analytics::new(store, config.tuning.retention()));
         let (tuning_tx, tuning) = watch::channel(config.tuning);
@@ -161,6 +175,7 @@ impl Worker {
             spool,
         }));
         let search = Search::new(analytics.clone(), tuning.clone());
+        let sql = Sql::new(analytics.clone(), sql, tuning.clone());
         let control = Arc::new(Control::new(ControlDeps {
             analytics: analytics.clone(),
             batcher,
@@ -176,6 +191,7 @@ impl Worker {
             uploads: std::sync::OnceLock::new(),
             listener_tls: std::sync::OnceLock::new(),
             search,
+            sql,
             control,
             maps,
             managed,
@@ -244,8 +260,32 @@ impl Worker {
         tasks
     }
 
-    /// Answers one request.
+    /// Starts a log export; the permit is its slot.
+    pub(crate) async fn export(
+        &self,
+        q: forge_core::analytics_sql::LogExport,
+    ) -> Result<(Box<dyn forge_core::analytics_sql::ExportChunks>, tokio::sync::SemaphorePermit<'_>), WorkerError> {
+        self.sql.export(q).await
+    }
+
+    /// Answers one request, and logs it when it was expensive.
     pub async fn handle(&self, req: Request, blob: Vec<u8>) -> Response {
+        let cost = Cost::of(&*self.clock, &req).await;
+        let r = self.answer(req, blob).await;
+
+        if let Some(cost) = cost {
+            cost.answered(&r).await;
+        }
+
+        r
+    }
+
+    /// Starts measuring work that is no request.
+    pub(crate) async fn cost(&self, kind: &'static str) -> Cost<'_> {
+        Cost::start(&*self.clock, kind).await
+    }
+
+    async fn answer(&self, req: Request, blob: Vec<u8>) -> Response {
         match req {
             Request::Hello { .. } => Err(WorkerError::Protocol { reason: "already authenticated".into() }),
             Request::Ping => Ok(Reply::Pong { pid: std::process::id() }),
@@ -301,7 +341,16 @@ impl Worker {
             )),
             Request::QueryLogs { query, now } => Ok(Reply::Logs(self.search.query(query, now).await?)),
             Request::LogHistogram { query, now } => Ok(Reply::Histogram(self.search.histogram(query, now).await?)),
+            Request::LogValues { query, now, sources, limit } => {
+                Ok(Reply::Values(self.search.values(query, now, &sources, limit).await?))
+            }
             Request::PurgeLogs(p) => Ok(Reply::Purged { rows: self.search.purge(p).await? }),
+            Request::LogServices => Ok(Reply::LogServices(self.sql.log_services().await?)),
+            Request::Storage => Ok(Reply::Storage(self.sql.storage().await?)),
+            Request::RunSql(q) => Ok(Reply::Sql(self.sql.run(q).await?)),
+            // The connection task streams it (`server::export`).
+            Request::TakeKeyUses => Ok(Reply::KeyUses(self.ingest.take_key_uses())),
+            Request::ExportLogs(_) => Err(WorkerError::Protocol { reason: "an export answers in chunks".into() }),
         }
     }
 }

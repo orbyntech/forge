@@ -118,5 +118,10 @@ pub async fn adopt(
         )
         .await;
 
+    // No deploy follows for a unit: its checks start with this (D-298).
+    if !body.unit.is_empty() {
+        state.health.ingest.push(&service, instance.server_id, true);
+    }
+
     Ok((StatusCode::CREATED, Json(Adopted { service, instance })))
 }

@@ -5,16 +5,13 @@ use serde::{Deserialize, Serialize};
 /// Where every edge logs one line per proxied request, for throughput.
 pub const TRAFFIC_LOG: &str = "/var/log/nginx/forge-traffic.log";
 /// The traffic log line, quoted for `log_format`. Each Forge site defines its
-/// own format from it, so edges without a cluster profile log traffic too.
+/// own format from it.
 pub const TRAFFIC_LOG_FORMAT: &str = "'$msec $server_name $upstream_addr $request_length $bytes_sent \
      $upstream_bytes_sent $upstream_bytes_received us=$upstream_status rt=$upstream_response_time'";
 /// The JSON access log line, quoted for `log_format … escape=json`.
 pub const JSON_LOG_FORMAT: &str = "'{\"time\":\"$time_iso8601\",\"host\":\"$host\",\"remote\":\"$remote_addr\",\
      \"request\":\"$request\",\"status\":$status,\"bytes\":$body_bytes_sent,\"upstream\":\"$upstream_addr\",\
      \"rt\":$request_time}'";
-pub(super) const TRAFFIC_LOG_CONF: &str = "log_format forge_traffic '$msec $server_name $upstream_addr $request_length $bytes_sent \
-     $upstream_bytes_sent $upstream_bytes_received us=$upstream_status rt=$upstream_response_time';\n\
-     access_log /var/log/nginx/forge-traffic.log forge_traffic;\n";
 
 /// Traffic through one upstream (bytes per second over the window).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -4,26 +4,37 @@
 //! some subjects itself on every pass (D-118): each node's agent status
 //! (`node.agent.status`) and agent certificate (`node.cert.expires_in_days`),
 //! each service instance's state and deployment status
-//! (`app.instance.state`, `app.deploy.status`), each package installation's
-//! state and status (`package.state`, `package.status`) and each ingress
-//! certificate's expiry (`tls.cert.expires_in_days`). Every other subject
+//! (`app.instance.state`, `app.deploy.status`, the latter also for each
+//! service's newest release rollout), each package installation's
+//! state, status and offered update (`package.state`, `package.status`,
+//! `package.update`) and each ingress
+//! certificate's expiry and state (`tls.cert.*`). Every other subject
 //! comes from observations (D-085): health states and node measurements
 //! such as `node.cpu.percent`.
+//!
+//! The states of instances and packages are what a node reported last, so
+//! they count for [`STATE_FRESH_MS`] after that and are unknown later
+//! (D-352): a state nobody confirms any more proves nothing.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::catalog::{
-    APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, SERVICE_INSTANCE_STATE,
-    TAG_WATCH_FAILURES, TLS_CERT_EXPIRES,
+    APP_DEPLOY_STATUS, NODE_AGENT_STATUS, NODE_CERT_EXPIRES, PACKAGE_STATE, PACKAGE_STATUS, PACKAGE_UPDATE,
+    SERVICE_INSTANCE_STATE, TAG_WATCH_FAILURES, TLS_CERT_EXPIRES, TLS_CERT_STATE,
 };
-use crate::{Evaluator, SeriesSample, SeriesSource};
+use crate::certificates::{Watched, WatchedCertificates};
+use crate::{Evaluator, SeriesSample, SeriesSource, rollouts};
 use async_trait::async_trait;
-use forge_core::alerts::TagWatchFailures;
-use forge_core::model::{AgentStatus, Installation, Server, ServiceInstance, TlsCertificate};
+use forge_catalog::versions::UpdateKind;
+use forge_core::alerts::{NewestRollouts, TagWatchFailures};
+use forge_core::model::{AgentStatus, Installation, InstanceDesired, Server, Service, ServiceInstance};
 use forge_core::observation::ObservationQuery;
-use forge_core::ports::{CertificateRepository, InstallationRepository, ServerRepository, ServiceRepository};
-use forge_core::{Clock, DomainResult, EntityKind, EntityRef, Timestamp};
+use forge_core::package_versions::{PackageVersionRepository, UpdateNotice};
+use forge_core::ports::{InstallationRepository, ServerRepository, ServiceRepository};
+use forge_core::service_copies::{STATE_FRESH_MS, STATE_MISSING};
+use forge_core::{Clock, DomainResult, EntityKind, EntityRef, ServiceId, Timestamp};
 use forge_rules::{Sample, Value};
 use tokio::sync::watch;
 
@@ -35,9 +46,12 @@ pub struct ControlPlaneSource {
     pub servers: Arc<dyn ServerRepository>,
     pub services: Arc<dyn ServiceRepository>,
     pub installations: Arc<dyn InstallationRepository>,
-    pub certificates: Arc<dyn CertificateRepository>,
+    /// Which updates somebody skipped or put off.
+    pub update_notices: Arc<dyn PackageVersionRepository>,
+    pub certificates: WatchedCertificates,
     pub observations: Arc<dyn ObservationQuery>,
     pub tag_watch: Arc<dyn TagWatchFailures>,
+    pub rollouts: Arc<dyn NewestRollouts>,
     pub clock: Arc<dyn Clock>,
     /// Time between two evaluation passes.
     pub interval: Duration,
@@ -45,14 +59,44 @@ pub struct ControlPlaneSource {
 
 /// One pass's time and how long its evidence counts.
 #[derive(Debug, Clone, Copy)]
-struct Pass {
+pub(crate) struct Pass {
     now: i64,
     valid_ms: i64,
 }
 
 impl Pass {
-    fn sample(self, resource: EntityRef, server: Option<forge_core::ServerId>, value: Option<Value>) -> SeriesSample {
+    #[cfg(test)]
+    pub(crate) const fn at(now: i64) -> Self {
+        Self { now, valid_ms: 30_000 }
+    }
+
+    pub(crate) fn sample(
+        self,
+        resource: EntityRef,
+        server: Option<forge_core::ServerId>,
+        value: Option<Value>,
+    ) -> SeriesSample {
         SeriesSample { resource, server, sample: Sample { at: self.now, valid_until: self.now + self.valid_ms, value } }
+    }
+
+    /// A state a node reported at `at`: current for a while, then only what
+    /// was last known, with the time it ended.
+    fn reported(
+        self,
+        resource: EntityRef,
+        server: forge_core::ServerId,
+        at: Option<Timestamp>,
+        value: Option<Value>,
+    ) -> SeriesSample {
+        // The node never reported one.
+        let Some(at) = at else { return self.sample(resource, Some(server), None) };
+        let until = at.0 + STATE_FRESH_MS;
+
+        if self.now < until {
+            return self.sample(resource, Some(server), value);
+        }
+
+        SeriesSample { resource, server: Some(server), sample: Sample { at: at.0, valid_until: until, value } }
     }
 
     fn days_until(self, t: Timestamp) -> Value {
@@ -63,7 +107,7 @@ impl Pass {
 }
 
 /// A recorded state as evidence: missing or empty is unknown.
-fn state_value(s: Option<&str>) -> Option<Value> {
+pub(crate) fn state_value(s: Option<&str>) -> Option<Value> {
     s.filter(|s| !s.is_empty()).map(|s| Value::State(s.to_owned()))
 }
 
@@ -86,16 +130,41 @@ fn server_samples(servers: &[Server], subject: &str, p: Pass) -> Vec<SeriesSampl
         .collect()
 }
 
-/// `app.instance.state` and `app.deploy.status`: one series per instance
-/// (the service on one node).
-fn instance_samples(instances: &[ServiceInstance], subject: &str, p: Pass) -> Vec<SeriesSample> {
+/// Whether systemd says the unit is stopped although Forge wants it running.
+fn stopped_behind(i: &ServiceInstance) -> bool {
+    matches!(i.state.as_deref(), Some("inactive" | "not_found")) && i.desired == InstanceDesired::Running
+}
+
+/// The state rules compare. systemd calls a unit that was stopped by hand
+/// `inactive`, as one Forge stopped; when Forge wants the service running it
+/// counts as `failed`, so "Instance failed" fires for it too (D-298), unless
+/// it is a task that ends (`tasks`). A container that is gone, or that never
+/// started, counts as `exited` like one that stopped (D-352).
+fn instance_state<'a>(i: &'a ServiceInstance, tasks: &HashSet<ServiceId>) -> Option<&'a str> {
+    match i.state.as_deref() {
+        Some(_) if stopped_behind(i) => Some(if tasks.contains(&i.service_id) { "inactive" } else { "failed" }),
+        Some(STATE_MISSING | "dead" | "created" | "removing") => Some("exited"),
+        s => s,
+    }
+}
+
+/// `app.instance.state`: one series per instance (the service on one node).
+fn instance_samples(instances: &[ServiceInstance], tasks: &HashSet<ServiceId>, p: Pass) -> Vec<SeriesSample> {
     instances
         .iter()
         .map(|i| {
-            let v = if subject == SERVICE_INSTANCE_STATE { i.state.as_deref() } else { Some(i.status.as_str()) };
-            p.sample(EntityRef::new(EntityKind::Service, i.service_id), Some(i.server_id), state_value(v))
+            let resource = EntityRef::new(EntityKind::Service, i.service_id);
+            p.reported(resource, i.server_id, i.observed_at, state_value(instance_state(i, tasks)))
         })
         .collect()
+}
+
+/// Whether the service's restart policy leaves it stopped after a clean end.
+fn is_task(app: &Service) -> bool {
+    match app.spec["restart_policy"].as_str() {
+        Some(policy) => matches!(policy, "no" | "on-failure"),
+        None => app.spec["restart"].as_bool() == Some(false),
+    }
 }
 
 /// `package.state` and `package.status`: one series per installation.
@@ -103,18 +172,62 @@ fn installation_samples(installs: &[Installation], subject: &str, p: Pass) -> Ve
     installs
         .iter()
         .map(|i| {
-            let v = if subject == PACKAGE_STATE { i.state.as_deref() } else { Some(i.status.as_str()) };
-            p.sample(EntityRef::new(EntityKind::Installation, i.id), Some(i.server_id), state_value(v))
+            let resource = EntityRef::new(EntityKind::Installation, i.id);
+
+            if subject == PACKAGE_STATE {
+                p.reported(resource, i.server_id, i.observed_at, state_value(i.state.as_deref()))
+            } else {
+                p.sample(resource, Some(i.server_id), state_value(Some(i.status.as_str())))
+            }
         })
         .collect()
 }
 
-/// `tls.cert.expires_in_days`: one series per uploaded certificate.
-fn certificate_samples(certs: &[TlsCertificate], p: Pass) -> Vec<SeriesSample> {
-    certs
+/// `package.update`: one series per installation whose versions are known.
+fn update_samples(installs: &[Installation], notices: &[UpdateNotice], p: Pass) -> Vec<SeriesSample> {
+    installs
         .iter()
-        .map(|c| p.sample(EntityRef::new(EntityKind::Certificate, c.id), None, Some(p.days_until(c.not_after))))
+        .filter_map(|i| {
+            let (pkg, v) = (forge_catalog::find(&i.package)?, i.versions.as_ref()?);
+            let quiet = notices.iter().any(|n| n.installation_id == i.id && n.is_quiet(&v.candidate, Timestamp(p.now)));
+            let kind = forge_catalog::update_kind(pkg, &v.installed, &v.candidate).filter(|_| !quiet);
+            let state = state_value(Some(kind.map_or("none", UpdateKind::as_str)));
+
+            Some(p.sample(EntityRef::new(EntityKind::Installation, i.id), Some(i.server_id), state))
+        })
         .collect()
+}
+
+/// `tls.cert.expires_in_days` and `tls.cert.state`: one series for each
+/// certificate. One that is not there yet has no days left to count.
+fn certificate_samples(certs: Vec<Watched>, subject: &str, p: Pass) -> Vec<SeriesSample> {
+    certs
+        .into_iter()
+        .map(|c| {
+            let value = match subject {
+                TLS_CERT_STATE => state_value(Some(c.state.as_str())),
+                _ => c.ends_at.map(|t| p.days_until(t)),
+            };
+
+            p.sample(c.resource, c.server, value)
+        })
+        .collect()
+}
+
+impl ControlPlaneSource {
+    /// The state of every instance as its node reported it.
+    async fn instance_states(&self, p: Pass) -> DomainResult<Vec<SeriesSample>> {
+        let instances = self.services.list_all_instances(None).await?;
+        let stopped: Vec<ServiceId> = instances.iter().filter(|i| stopped_behind(i)).map(|i| i.service_id).collect();
+
+        let tasks: HashSet<ServiceId> = if stopped.is_empty() {
+            HashSet::new()
+        } else {
+            self.services.get_services(&stopped).await?.iter().filter(|a| is_task(a)).map(|a| a.id).collect()
+        };
+
+        Ok(instance_samples(&instances, &tasks, p))
+    }
 }
 
 #[async_trait]
@@ -129,13 +242,23 @@ impl SeriesSource for ControlPlaneSource {
             NODE_AGENT_STATUS | NODE_CERT_EXPIRES => {
                 Ok(server_samples(&self.servers.list_servers(None).await?, subject, p))
             }
-            SERVICE_INSTANCE_STATE | APP_DEPLOY_STATUS => {
-                Ok(instance_samples(&self.services.list_all_instances(None).await?, subject, p))
-            }
+            SERVICE_INSTANCE_STATE => self.instance_states(p).await,
+            APP_DEPLOY_STATUS => Ok(rollouts::deploy_samples(
+                &self.services.list_all_instances(None).await?,
+                &self.rollouts.newest_rollouts().await?,
+                p,
+            )),
             PACKAGE_STATE | PACKAGE_STATUS => {
                 Ok(installation_samples(&self.installations.list_installations(None).await?, subject, p))
             }
-            TLS_CERT_EXPIRES => Ok(certificate_samples(&self.certificates.list_certificates(None).await?, p)),
+            PACKAGE_UPDATE => Ok(update_samples(
+                &self.installations.list_installations(None).await?,
+                &self.update_notices.update_notices().await?,
+                p,
+            )),
+            TLS_CERT_EXPIRES | TLS_CERT_STATE => {
+                Ok(certificate_samples(self.certificates.list(None, Timestamp(p.now)).await?, subject, p))
+            }
             TAG_WATCH_FAILURES => Ok(self
                 .tag_watch
                 .tag_watch_failures()
@@ -185,6 +308,8 @@ async fn observed(observations: &dyn ObservationQuery, subject: &str) -> DomainR
 #[derive(Debug, Clone)]
 pub struct AlertLoop {
     pub evaluator: Evaluator,
+    /// Resolves the alarms of terminal rules.
+    pub terminal: crate::terminal::TerminalRules,
     pub clock: Arc<dyn Clock>,
     pub interval: Duration,
 }
@@ -206,17 +331,24 @@ pub async fn run(l: AlertLoop, mut shutdown: watch::Receiver<bool>) {
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, "alert pass failed"),
         }
+
+        if let Err(e) = l.terminal.settle().await {
+            tracing::warn!(error = %e, "resolving terminal alarms failed");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use forge_core::ingress::CertificateState;
     use forge_core::model::NodeRole;
-    use forge_core::{CertificateId, InstallationId, Principal, ServerId, ServiceId, UserId, WorkspaceId};
+    use forge_core::{InstallationId, ServerId, ServiceId, WorkspaceId};
+
+    use forge_core::model::PackageVersions;
 
     use super::*;
 
-    const P: Pass = Pass { now: 1_000_000, valid_ms: 30_000 };
+    const P: Pass = Pass::at(1_000_000);
 
     fn node(status: AgentStatus, cert: Option<i64>) -> Server {
         Server {
@@ -267,6 +399,7 @@ mod tests {
             role: forge_core::model::InstanceRole::Active,
             status: forge_core::model::InstanceStatus::Failed,
             state: None,
+            observed_at: None,
             last_job_id: None,
             last_error: None,
             updated_at: Timestamp(1),
@@ -274,17 +407,72 @@ mod tests {
             deployed_release: None,
             exit_code: None,
         };
-        let st = instance_samples(std::slice::from_ref(&i), SERVICE_INSTANCE_STATE, P);
+        let st = instance_samples(std::slice::from_ref(&i), &HashSet::new(), P);
         assert_eq!(values(&st), vec![None], "no reported state is unknown");
         assert_eq!(st[0].resource, EntityRef::new(EntityKind::Service, i.service_id));
         assert_eq!(st[0].server, Some(i.server_id));
-        let dep = instance_samples(&[i], APP_DEPLOY_STATUS, P);
+        let dep = rollouts::deploy_samples(&[i], &[], P);
         assert_eq!(values(&dep), vec![Some(Value::State("failed".into()))]);
     }
 
+    /// D-298: stopped behind Forge's back is a failure; stopped by Forge is not.
     #[test]
-    fn installations_give_state_and_status() {
-        let i = Installation {
+    fn a_unit_that_should_run_but_is_stopped_counts_as_failed() {
+        let i = |state: &str, desired| ServiceInstance {
+            service_id: ServiceId::new(),
+            server_id: ServerId::new(),
+            role: forge_core::model::InstanceRole::Active,
+            status: forge_core::model::InstanceStatus::Deployed,
+            state: Some(state.into()),
+            observed_at: Some(Timestamp(1)),
+            last_job_id: None,
+            last_error: None,
+            updated_at: Timestamp(1),
+            desired,
+            deployed_release: None,
+            exit_code: None,
+        };
+        let all = [
+            i("inactive", InstanceDesired::Running),
+            i("not_found", InstanceDesired::Running),
+            i("inactive", InstanceDesired::Stopped),
+            i("active", InstanceDesired::Running),
+        ];
+        let want = ["failed", "failed", "inactive", "active"].map(|s| Some(Value::State(s.into())));
+        assert_eq!(values(&instance_samples(&all, &HashSet::new(), P)), want);
+
+        // A task that ended did what it should.
+        let tasks = HashSet::from([all[0].service_id]);
+        assert_eq!(values(&instance_samples(&all[..1], &tasks, P)), [Some(Value::State("inactive".into()))]);
+
+        // D-352: a container that is gone is not running either.
+        let gone = [i("missing", InstanceDesired::Running), i("dead", InstanceDesired::Running)];
+        let want = ["exited", "exited"].map(|s| Some(Value::State(s.into())));
+        assert_eq!(values(&instance_samples(&gone, &HashSet::new(), P)), want);
+    }
+
+    /// D-352: a state nobody confirmed for a while is unknown.
+    #[test]
+    fn a_reported_state_counts_for_a_while_only() {
+        let now = Pass { now: 10 * STATE_FRESH_MS, ..P };
+        let mut i = installation();
+        let at = |i: &Installation| installation_samples(std::slice::from_ref(i), PACKAGE_STATE, now).remove(0).sample;
+
+        // Forge's own writes do not make it younger (D-353).
+        i.updated_at = Timestamp(now.now);
+        i.observed_at = Some(Timestamp(now.now - STATE_FRESH_MS + 1));
+        assert_eq!(at(&i).valid_until, now.now + now.valid_ms);
+        i.observed_at = Some(Timestamp(now.now - STATE_FRESH_MS));
+        assert_eq!((at(&i).at, at(&i).valid_until), (now.now - STATE_FRESH_MS, now.now));
+        assert_eq!(
+            installation_samples(&[i], PACKAGE_STATUS, now)[0].sample.at,
+            now.now,
+            "the status is Forge's own record"
+        );
+    }
+
+    fn installation() -> Installation {
+        Installation {
             id: InstallationId::new(),
             workspace_id: WorkspaceId::new(),
             server_id: ServerId::new(),
@@ -293,6 +481,7 @@ mod tests {
             params: Default::default(),
             status: forge_core::model::InstallationStatus::Installed,
             state: Some("stopped".into()),
+            observed_at: Some(Timestamp(1)),
             env: Default::default(),
             last_job_id: None,
             last_error: None,
@@ -300,7 +489,12 @@ mod tests {
             update_policy: forge_core::model::UpdatePolicy::Notify,
             created_at: Timestamp(1),
             updated_at: Timestamp(1),
-        };
+        }
+    }
+
+    #[test]
+    fn installations_give_state_and_status() {
+        let i = installation();
         let st = installation_samples(std::slice::from_ref(&i), PACKAGE_STATE, P);
         assert_eq!(values(&st), vec![Some(Value::State("stopped".into()))]);
         assert_eq!(st[0].resource, EntityRef::new(EntityKind::Installation, i.id));
@@ -312,24 +506,41 @@ mod tests {
     }
 
     #[test]
+    fn an_offered_update_is_a_state_until_it_is_skipped() {
+        let mut i = installation();
+        assert!(update_samples(std::slice::from_ref(&i), &[], P).is_empty(), "no report yet");
+
+        i.versions = Some(PackageVersions {
+            installed: "17.6-1".into(),
+            candidate: "17.7-1".into(),
+            ..PackageVersions::unknown()
+        });
+        let offered = |n: &[UpdateNotice]| values(&update_samples(std::slice::from_ref(&i), n, P));
+        assert_eq!(offered(&[]), vec![Some(Value::State("patch".into()))]);
+
+        let skipped = UpdateNotice { skipped: Some("17.7-1".into()), ..UpdateNotice::new(i.id) };
+        assert_eq!(offered(&[skipped]), vec![Some(Value::State("none".into()))]);
+    }
+
+    #[test]
     fn certificates_count_days_and_go_negative_once_expired() {
-        let cert = |not_after| TlsCertificate {
-            id: CertificateId::new(),
-            workspace_id: WorkspaceId::new(),
+        let cert = |ends_at: Option<i64>, state| Watched {
+            resource: EntityRef::new(EntityKind::Certificate, "c1"),
+            workspace: WorkspaceId::new(),
             name: "www".into(),
-            domains: vec!["www.example.com".into()],
-            issuer: "CA".into(),
-            not_before: Timestamp(0),
-            not_after: Timestamp(not_after),
-            fingerprint: String::new(),
-            chain_pem: String::new(),
-            sealed_key: String::new(),
-            created_by: Principal::User(UserId::new()),
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
+            server: None,
+            ends_at: ends_at.map(Timestamp),
+            state,
         };
-        let s = certificate_samples(&[cert(P.now + 36 * 3_600_000), cert(P.now - 86_400_000)], P);
-        assert_eq!(values(&s), vec![Some(Value::Num(1.5)), Some(Value::Num(-1.0))]);
+        let all = vec![
+            cert(Some(P.now + 36 * 3_600_000), CertificateState::Incomplete),
+            cert(Some(P.now - 86_400_000), CertificateState::Expired),
+            cert(None, CertificateState::RenewalFailed),
+        ];
+        let states = values(&certificate_samples(all.clone(), TLS_CERT_STATE, P));
+        assert_eq!(states[0], Some(Value::State("incomplete".into())));
+        let s = certificate_samples(all, TLS_CERT_EXPIRES, P);
+        assert_eq!(values(&s), vec![Some(Value::Num(1.5)), Some(Value::Num(-1.0)), None]);
         assert_eq!(s[0].resource.kind, EntityKind::Certificate);
     }
 }

@@ -24,8 +24,14 @@ pub enum NodeCommand {
     /// A Docker Engine operation. `op` is passed on as given; the job
     /// refuses an operation it does not know.
     Container { op: String, id: String, image: String, tail: u32, since: String, reveal_env: bool, ids: Vec<String> },
-    /// Reachability checks from the node to `targets`.
-    Probe { targets: Vec<String>, count: u32 },
+    /// Reachability checks from the node to `targets`; `tcp_only` opens a
+    /// TCP connection to each `host:port` and never pings.
+    Probe {
+        targets: Vec<String>,
+        count: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        tcp_only: bool,
+    },
     /// A PowerDNS operation, as JSON: the REST endpoint passes the caller's
     /// operation through unchanged.
     Dns { op: Value },

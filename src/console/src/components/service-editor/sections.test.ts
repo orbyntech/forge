@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { looksSecret, parseDotenv, serviceUser } from "./sections";
+import type { Service } from "../../api/types";
+import { VOL_RE, containerNameOf, looksSecret, outsideHome, parseDotenv, serviceUser } from "./sections";
 
 describe("parseDotenv", () => {
   it("reads KEY=value lines, export prefixes and quotes", () => {
@@ -36,5 +37,32 @@ describe("serviceUser", () => {
   it("is environment-service, shortened with a hash marker past 32 characters", () => {
     expect(serviceUser("prod", "web")).toBe("prod-web");
     expect(serviceUser("production-europe", "payments-gateway")).toBe("production-europe-payment-<hash>");
+  });
+});
+
+describe("containerNameOf", () => {
+  const rustfs = { name: "rustfs", spec: { environment: "platform-production" } } as unknown as Service;
+
+  it("is the original name until the first deploy of an adopted service", () => {
+    expect(containerNameOf({ ...rustfs, adopted_from: "rustfs-old" })).toBe("rustfs-old");
+    expect(containerNameOf({ ...rustfs, adopted_from: null })).toBe("forge-app-platform-production-rustfs");
+  });
+
+  it("falls back to the environment's name", () => {
+    expect(containerNameOf({ name: "api", spec: {} } as unknown as Service, "prod")).toBe("forge-app-prod-api");
+  });
+});
+
+describe("volumes", () => {
+  const home = "/srv/forge/apps/staging/shop";
+
+  it("takes host folders and named volumes", () => {
+    for (const v of ["/srv/data:/data", "/srv/data:/data:ro", "shop-data:/data", "pg_data.1:/var/lib/postgresql/data:rw"]) expect(VOL_RE.test(v), v).toBe(true);
+    for (const v of ["", "/data", "./data:/data", "-x:/data", "data:data", "data:/data:z", "a b:/data", `${"v".repeat(65)}:/data`]) expect(VOL_RE.test(v), v).toBe(false);
+  });
+
+  it("only host folders outside the home folder need a privilege", () => {
+    expect(outsideHome("/opt/app:/data", home)).toBe(true);
+    for (const v of ["shop-data:/data", `${home}:/data`, `${home}/data:/data`, "/opt/app"]) expect(outsideHome(v, home), v).toBe(false);
   });
 });

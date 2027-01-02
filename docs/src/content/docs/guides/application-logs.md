@@ -114,7 +114,7 @@ ID        NAME        PREFIX      CREATED                  LAST USED
 ```
 
 `forge services log-keys revoke <key-id>` asks you to type the key id;
-`--yes` cannot skip it. See
+`--yes` cannot skip it. Deleting the service deletes its keys too. See
 [`forge services log-keys`](/docs/reference/cli/services/#forge-services-log-keys-create).
 
 ![A service page's Log ingest keys panel with one active key](../../../assets/screenshots/application-logs-ingest-keys.webp)
@@ -177,8 +177,8 @@ that you set yourself wins over the injected one.
    `%20` to a space; a plain space works in most SDKs too.
 4. Save and deploy the service.
 
-The node accepts a key only for services placed on that node. It learns
-new keys with its next heartbeat, within a few seconds.
+The node accepts a key only for services placed on that node. Forge sends it
+a new key at once, which takes a second or two while the node is connected.
 
 **An app outside the fleet.** Use the Forge server's base URL, for example
 `https://<forge-server>`, and pass the key in the same variables:
@@ -962,10 +962,18 @@ for every format's answer.
 ### 4. Read the logs
 
 1. Go to **Observe → Logs**, or select **Open log stream** on the
-   service's page to open it filtered to that service.
+   service's page to open it filtered to that service. Choose the time to
+   look at first: **15 m**, **1 h**, **6 h**, **24 h**, **7 d**, **All**, or
+   **Custom** for a start and end date. Every other filter and the search
+   work inside that time. Select a bar of the chart to zoom into it, or
+   drag over several to zoom into all of them. **Reset zoom** goes back to
+   the range you had before.
 2. Open the **Service** filter, or keep **All services** to see every
    service you may read. Services are grouped by project, then environment,
    so services with the same name in different environments stay apart.
+   You see the project and environment names of every service in the list,
+   also when your access covers only that service, and the filter shows a
+   selected service with both (`shop/staging/api`).
    Tick a project or an environment to select all its services, or tick
    single services. For a service that runs on two or more nodes, expand it
    and tick single nodes to see only what those nodes sent. Ticking a whole
@@ -989,13 +997,17 @@ for every format's answer.
    `source` is `ingest`, `container`, `journal`, `file`, `syslog` or `gelf`.
    `node` takes comma-separated node ids. Container lines, syslog and GELF
    messages that belong to no service need `view` on their node.
-4. Select levels in the level group to show only those levels.
-5. Type in the search box and press Enter or select **Run**. **Run** with
-   an unchanged or empty search loads the logs again:
-   - Free text matches the message and the exception, ignoring case.
-   - `Name="value"` or `Name=value` matches a property exactly, for example
-     `Customer="acme" timeout`. Up to 8 property filters apply; free text is
-     cut at 500 characters.
+
+   **Reset** beside the filters clears all of it: the time range, the services,
+   these filters, the levels and the search. It also stops **Live**.
+4. Select levels above the chart to show only those levels. Each shows how
+   many events it has in the chosen time. An application can also have
+   [levels of its own](#levels-of-your-own).
+5. Type in the search box and press Enter or select **Run**. Words find
+   events that contain all of them; conditions such as
+   `Customer = 'acme' AND StatusCode >= 500` compare properties. See
+   [Search the logs](#search-the-logs). **Run** with an unchanged or empty
+   search loads the logs again.
 6. Rows are grouped by day under a header (**Today**, **Yesterday**, or the
    date), so each row shows only the time. Each row puts the message first:
    - The coloured stripe on the left and a badge after the time show the
@@ -1020,12 +1032,14 @@ for every format's answer.
    `container · stdout|stderr`, `journal`, `file`, `syslog` or `gelf`), the
    **Container** (a link to its page; the unit name for a journal line), the
    **Container id** and the **Stack**, the properties, the exception, the
-   trace and span ids and when Forge ingested the event. Select **Find**
-   next to a property to add it to the search.
+   trace and span ids and when Forge ingested the event. Select
+   **= filter** next to a property to find only events with that value, or
+   **≠ hide** to leave them out. Both add a condition to the search.
 7. Scroll down to load older events, or select **Load more**.
 8. Select **Live**, next to **Run**, to show new events as they arrive.
-   The page asks for new events every 2 seconds. Select **Live** again, or
-   **Run**, to stop.
+   The page asks for new events every 2 seconds. While nothing new arrives
+   it asks less often, down to every 10 seconds, and it is back at 2 seconds
+   with the next event. Select **Live** again, or **Run**, to stop.
 
 ![The Logs page filtered to one service, with the level histogram, the filters and one expanded event showing its properties](../../../assets/screenshots/application-logs-logs-page.webp)
 
@@ -1044,31 +1058,169 @@ TIME                     LEVEL  SERVICE  NODE   MESSAGE
 ```
 
 Add `-f` to keep printing new events, one line each, until you press
-<kbd>Ctrl</kbd>+<kbd>C</kbd>. `-q 'Customer="acme" timeout'` searches like
-the search box, `--source container` shows container output, and
+<kbd>Ctrl</kbd>+<kbd>C</kbd>. `-q "Customer = 'acme' AND timeout"` searches
+like the search box, `--source container` shows container output, and
 `-o json` gives every field of each event. With no matching events the
 table prints `no rows`.
 
-The histogram above the stream counts events per level over the window
-(the last 24 hours by default). Select **Chart** to hide or show it; the
+The histogram above the stream counts the events per level that the filters
+and the time range select, the same events as in the list. With **All** it
+starts on the day of the first one. Select the number of events to hide or show it; the
 browser remembers your choice.
+
+### Search the logs
+
+The search box takes words, conditions, or both:
+
+| Search | Finds |
+| --- | --- |
+| `payment failed` | Events whose message or exception contains both words, in any order and any case |
+| `"payment failed"` | The phrase as written, in any case |
+| `Customer = 'acme'` | Events whose property `Customer` is exactly `acme` |
+| `StatusCode >= 500 AND ElapsedMs > 1000` | Numbers compare as numbers |
+| `DueDate >= '2026-10-16'` | Dates compare as times. A date without an offset is in your time zone |
+| `Customer = 'acme' AND (StatusCode >= 500 OR NOT Path LIKE '/health%')` | Brackets group; `NOT` turns a condition around |
+| `@Timestamp > now() - 1h` | The last hour, counted from when the search runs, so a saved search stays current |
+| `@Environment = 'staging' AND timeout` | A field of the event together with a word |
+
+Conditions:
+
+| Condition | Meaning |
+| --- | --- |
+| `=`, `!=` (or `<>`), `<`, `<=`, `>`, `>=` | Compare. `=` on text is exact, including case |
+| `IN ('a', 'b')`, `NOT IN (…)` | One of the values, or none of them |
+| `LIKE 'pattern'`, `NOT LIKE` | `%` stands for any text and `_` for one character; any case. `\%` and `\_` mean the character itself |
+| `CONTAINS`, `STARTS WITH`, `ENDS WITH` | Part of the text, any case; each also with `NOT` |
+| `BETWEEN 500 AND 599` | From the first value to the second, both included |
+| `IS NULL`, `IS NOT NULL` | The event does not have the property, or has it |
+
+`AND` binds before `OR`, as in SQL. Words and conditions next to each other
+combine with `AND`. `!=` and `NOT IN` find only events that have the
+property; `NOT (Customer = 'acme')` also finds events without it.
+
+Names that start with `@` are fields of the event itself: `@Level`,
+`@Message`, `@MessageTemplate`, `@Exception`, `@Timestamp`, `@Ingested`,
+`@Service`, `@Environment`, `@Project`, `@Node`, `@Source`, `@Stream`,
+`@Container`, `@ContainerId`, `@Stack`, `@TraceId`, `@SpanId` and
+`@EventType`. Levels are ordered, so `@Level >= 'Warning'` works. Write a
+nested property with dots (`User.Address.City`) and a name with spaces or
+other characters in double quotes (`"Order Id" = 7`).
+
+`now()` is the time the search runs. Take time off it with `-`, or add with
+`+`: `now() - 30m`, `now() - 1h30m`, `now() - 7d`. The units are `s`, `m`,
+`h`, `d` and `w`. It works wherever a date does, also on your own
+properties: `DueDate < now()`.
+
+While you type:
+
+- The box suggests property names from recent events, the conditions, and
+  the values a property had. When one service writes most of the events, the
+  names of the others are suggested too. <kbd>Tab</kbd> takes the marked suggestion,
+  the arrow keys choose another one and <kbd>Esc</kbd> closes the list.
+- <kbd>Enter</kbd> runs the search and leaves the cursor in the box, so you
+  can go on typing; <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. The box grows with the text. The buttons on its right clear
+  it, lay a long search out over lines, and make the box larger.
+- In an empty box, the list also offers your recent searches. The browser
+  keeps them; use a signal to keep one for good.
+
+A search Forge cannot read changes nothing: the page marks the place and
+says what is wrong. **Search for it as text** finds the same characters as
+plain text instead, for example `status=500` inside a container's output.
+A search has at most 4000 characters and 100 conditions.
+
+### Count the values of a property
+
+To see which customers, paths or status codes are behind a group of events:
+
+1. Filter the logs, for example search `StatusCode >= 500`.
+2. Select an event to open it, and point at the property, for example
+   `Customer`.
+3. Select **top values**. The list shows the ten most frequent values, how
+   many events have each, and how many different values there are.
+4. Select a value to filter by it, or **≠ hide** to leave it out.
+
+Forge counts every event the filters select, not only those loaded on the
+page. It works for `Service`, `Environment`, `Node` and the other fields of
+an event too. From the command line, use
+[`forge logs --top Customer`](/docs/reference/cli/logs/#forge-logs).
+
+### See what happened around an event
+
+A search finds the error; what led to it is often in events the search
+leaves out. Open the event and select **events around this one** beside its
+time. A panel shows the 15 events just before and just after it, newest
+first, with the event marked. The search and the other filters do not apply
+there.
+
+Choose **Same service**, **Same container**, **Same node** or **Everything**
+at the top, and **Show more** at either end. The panel looks up to 24 hours
+to each side and shows only what you may read.
+
+### Export the events
+
+**Export** at the top of the page saves the events that match the filters,
+newest first, up to 100,000:
+
+- **CSV** for a spreadsheet. Times are in UTC, and the properties are one
+  column of JSON. Text that a spreadsheet would run as a formula gets a `'`
+  in front. Excel shows only minutes and seconds of the time until you give
+  the column a format such as `yyyy-mm-dd hh:mm:ss.000`.
+- **JSON lines** for scripts: one event per line, with the fields of the
+  [event object](/docs/reference/rest-api/#event-object).
+
+The export needs no more rights than the page itself, and each one is in the
+[audit log](/docs/guides/search-audit-log/) as `logs.export`, with the search. From the command
+line, use [`forge logs --export errors.csv`](/docs/reference/cli/logs/#forge-logs).
+To copy the whole store instead, use the export in
+[Settings → Analytics](/docs/guides/analytics-settings/).
+
+### Levels of your own
+
+Forge has six levels: Verbose, Debug, Information, Warning, Error and Fatal.
+When an application sends another one, such as `Audit` or `Security`, Forge
+keeps that name and counts the event under the nearest of the six:
+
+| The application sends | Counts as |
+| --- | --- |
+| `notice` | Information |
+| `alert`, `emergency`, `emerg` | Fatal |
+| `finest`, `finer`, `silly`, `all`, or a number below 20 | Verbose |
+| `fine`, `config`, `http`, or 20 to 29 | Debug |
+| `success`, `audit`, or 30 to 39 | Information |
+| 40 to 49 | Warning |
+| `severe`, `failure`, `failed`, or 50 to 59 | Error |
+| `panic`, `dpanic`, or 60 and above | Fatal |
+| Any other name | Information; Warning for a line a container writes to stderr |
+
+The row shows the application's own name, and `@Level = 'Audit'` finds
+exactly those events. The colour, the counts above the chart and searches
+such as `@Level >= 'Warning'` go by the level it counts as. Names are kept
+up to 40 characters. Events stored before Forge 0.1.10 do not have them, and
+`notice`, `alert` and `emergency` are kept from Forge 0.1.11 on.
+
+Other spellings of the six, such as `warn`, `trace` or `critical`, are not
+names of their own: `trace` is Verbose and `critical` is Fatal.
 
 ### 5. Save filters as signals
 
 A signal is a named filter you apply with one click, like a signal in Seq.
 It keeps everything the page filters on: services, nodes, levels, source,
-container, stack and the search text, including property filters. For
+container, stack and the search text with its conditions. For
 example, when a service's workers each log their name in a `Worker`
 property, one signal per worker gives quick filtering:
 
 1. Filter the logs, for example select the service and search
-   `Worker="pm-rotation"`, and select **Warning** and **Error**.
-2. In the **Signals** row above the filters, select **Save filter**.
+   `Worker = 'pm-rotation'`, and select **Warning** and **Error**.
+2. In the **Signals** row below the search box, select **Save filter**.
 3. Enter a **Name**, for example `Rotation worker problems`, and select
    **Save signal**. The dialog lists what the signal keeps.
 4. Select the signal's chip to apply it. The chip of the applied signal is
    highlighted; select it again to clear the filter.
-5. To delete a signal, select the cross on its chip and confirm.
+5. Open the menu (**…**) on a chip for the rest: **Add to the current
+   filter** joins the signal's search to yours with `AND` and takes over its
+   other filters, **Save the current
+   filter here** replaces what it keeps, and **Rename…** and **Delete…** do
+   what they say. The time range is not part of a signal.
 
 Signals are personal: only you see yours, and no role can read another
 user's. A signal stores the filter, not the events, so applying it shows

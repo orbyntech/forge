@@ -755,3 +755,35 @@ fn dns_goes_only_on_meshed_services_without_their_own() {
     assert_eq!(t.pointer("/services/own/dns").unwrap(), &json!(["192.0.2.53"]));
     assert!(t.pointer("/services/off/dns").is_none());
 }
+
+/// `forge.slot` and `forge.release` tell a service's own container from
+/// others on the node, so a stack may not set them. `forge.app` stays
+/// allowed: it attributes a container's logs to a service.
+#[test]
+fn labels_that_mark_forge_containers_are_reserved() {
+    for labels in [json!({ "forge.slot": "" }), json!(["team=core", "forge.release=4"]), json!(["forge.slot"])] {
+        let found = blocked(&svc(json!({ "labels": labels })));
+        assert!(found.iter().any(|m| m.contains("is reserved")), "{labels}: {found:?}");
+    }
+
+    for labels in [json!({ "forge.app": "prod/api", "team": "core" }), json!(["forge.app=prod/api"])] {
+        assert!(blocked(&svc(json!({ "labels": labels }))).is_empty(), "{labels}");
+    }
+}
+
+#[test]
+fn a_task_is_told_from_a_service_that_ended() {
+    let tree = json!({ "services": {
+        "web": { "depends_on": {
+            "migrate": { "condition": "service_completed_successfully" }, "db": { "condition": "service_started" },
+        } },
+        "migrate": {},
+        "db": {},
+        "seed": { "restart": "no" },
+        "sync": { "restart": "on-failure:3" },
+        "old": { "depends_on": ["db"], "restart": "always" },
+    }});
+    let tasks: Vec<&str> =
+        ["web", "migrate", "db", "seed", "sync", "old"].into_iter().filter(|s| is_one_off(&tree, s)).collect();
+    assert_eq!(tasks, ["migrate", "seed", "sync"]);
+}

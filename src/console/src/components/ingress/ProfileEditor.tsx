@@ -6,9 +6,13 @@ import { useApplyClusterProfile, useSaveClusterProfile } from "../../api/ingress
 import { useNeedsMfaStepUp } from "../../api/mfa";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Badge, Button, Input, Select, UnsavedBar } from "../ui";
-import { type ClusterProfile, defaultNginx, type IngressMode, type IngressSpec, MODES, type Member, type NginxSettings, type ProfileResponse } from "./types";
+import { Badge, Button, Confirm, Input, Select, UnsavedBar } from "../ui";
+import { type ClusterProfile, defaultNginx, type IngressMode, type IngressSpec, type LiveResponse, MODES, type Member, type NginxSettings, type ProfileResponse } from "./types";
 import { CodeField } from "../CodeField";
+import { HstsOff } from "./HstsOff";
+import { ProfileNotes } from "./ProfileNotes";
+import { othersTouched } from "./othersTouched";
+import { shortId } from "../../lib/shortId";
 
 /** A collapsible section: one line of title + summary, the body underneath. */
 function Section({ title, summary, open, children }: { title: string; summary?: ReactNode; open?: boolean; children: ReactNode }) {
@@ -37,9 +41,9 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+function Toggle({ checked, onChange, title, children }: { checked: boolean; onChange: (v: boolean) => void; title?: string; children: ReactNode }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-sm-dense">
+    <label className="inline-flex items-center gap-1.5 text-sm-dense" title={title}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}
     </label>
   );
@@ -68,7 +72,7 @@ function ModeDiagram({ mode }: { mode: IngressMode }) {
 const csv = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 const blankIngress = (mode: IngressMode = "standalone"): IngressSpec => ({ mode, edges: [], failover: "dns", vrrp: null, nginx: defaultNginx() });
 
-export function ProfileEditor({ clusterId, data }: { clusterId: string; data: ProfileResponse; name?: string }) {
+export function ProfileEditor({ clusterId, data, live }: { clusterId: string; data: ProfileResponse; live?: LiveResponse }) {
   const toast = useToast();
   const installs = useInstallations().data ?? [];
   const install = useInstallPackage();
@@ -98,7 +102,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
   const setIngress = (i: Partial<IngressSpec>) => setP((x) => ({ ingress: { ...(x.ingress ?? blankIngress()), ...i } }));
   const setNginx = (n: Partial<NginxSettings>) => ingress && setIngress({ nginx: { ...ingress.nginx, ...n } });
   const has = (server: string, pkg: string) => installs.some((i) => i.server_id === server && i.package === pkg && i.status === "installed");
-  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? id.slice(0, 8);
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? shortId(id);
 
   const ha = !!ingress && ingress.mode !== "standalone";
   const needsVrrp = ha && ingress.failover === "vrrp";
@@ -133,11 +137,20 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       if (failed.length) toast(`Failed on ${failed.map(([id]) => nameOf(id)).join(", ")}: ${failed[0]![1].error ?? ""}`, "error");
       else if (r.dns && (r.dns.error || r.dns.records.some((x) => x.status !== "succeeded")))
         toast(`Edges applied; DNS: ${r.dns.error ?? r.dns.records.find((x) => x.status !== "succeeded")?.error ?? "not finished"}`, "error");
-      else toast(`Applied to ${n} edge node${n === 1 ? "" : "s"}${r.dns ? ` · ${r.dns.records.length} DNS record${r.dns.records.length === 1 ? "" : "s"} published` : ""}`);
+      else toast(`Applied to ${n} edge node${n === 1 ? "" : "s"}${r.dns ? ` · ${r.dns.records.length} DNS record${r.dns.records.length === 1 ? "" : "s"} published` : ""}${Object.values(r.edges).some((e) => e.warnings?.length) ? ", with warnings" : ""}`);
       setAdoptNext(true);
     },
     onError: (e) => toast(errorText(e), "error"),
   });
+
+  // The custom block acts on every site of the node, so those that are not Forge's are named first.
+  const [asking, setAsking] = useState(false);
+  const others = othersTouched(ingress, live, nameOf);
+  const applyNow = () => {
+    setAsking(false);
+    apply.mutate(p);
+  };
+  const askApply = () => (others.length ? setAsking(true) : applyNow());
 
   const missing = (ingress?.edges ?? []).flatMap((e) => [
     ...(has(e.server_id, "nginx") ? [] : [{ server: e.server_id, pkg: "nginx" }]),
@@ -191,9 +204,9 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
             {members.map((m) => {
               const edge = ingress.edges.find((e) => e.server_id === m.id);
               return (
-                <div key={m.id} className={`flex items-center gap-2.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
+                <div key={m.id} className={`flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-2.5 py-1.5 text-sm-dense ${edge ? "bg-accent-soft/40" : ""}`}>
                   <input type="checkbox" checked={!!edge} onChange={() => toggleEdge(m)} aria-label={`Use ${m.name} as an edge`} />
-                  <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                  <span className="min-w-28 flex-1 truncate font-medium" title={m.name}>{m.name}</span>
                   {edge ? (
                     <Input
                       className="h-7 w-36 py-0 font-mono text-xs"
@@ -313,20 +326,23 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
       )}
 
       {ingress && (
-        <Section title="Nginx tuning" summary={`${ingress.nginx.worker_connections} connections · ${ingress.nginx.client_max_body_mb} MB body${ingress.nginx.gzip ? " · gzip" : ""}`}>
+        <Section title="Nginx tuning" summary={`${ingress.nginx.worker_connections} connections${ingress.nginx.gzip ? " · gzip" : ""}`}>
+          <p className="text-xs text-muted">These settings go into Forge's own endpoints; other sites on the node keep theirs. The largest request body is set on each endpoint.</p>
           <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
             {(
               [
-                ["Worker connections", "worker_connections", 64],
-                ["Keep-alive (s)", "keepalive_timeout_s", 0],
-                ["Upstream timeout (s)", "proxy_read_timeout_s", 1],
-                ["Max body (MB)", "client_max_body_mb", 1],
-                ["Rate limit (req/s per IP, 0 = off)", "rate_limit", 0],
+                ["Worker connections", "worker_connections", 64, "For the whole Nginx of the node."],
+                ["Keep-alive (s)", "keepalive_timeout_s", 0, undefined],
+                ["Read timeout (s)", "proxy_read_timeout_s", 1, "Only for paths in a custom configuration; endpoints have their own."],
+                ["Rate limit (req/s per IP, 0 = off)", "rate_limit", 0, undefined],
               ] as const
-            ).map(([label, key, min]) => (
+            ).map(([label, key, min, hint]) => (
               <label key={key} className="flex items-center justify-between gap-3 text-sm-dense">
-                <span className="text-muted">{label}</span>
-                <Input className="h-8 w-28" type="number" min={min} value={ingress.nginx[key]} onChange={(e) => setNginx({ [key]: Number(e.target.value) })} />
+                <span className="min-w-0 text-muted">
+                  {label}
+                  {hint && <span className="block text-2xs text-faint">{hint}</span>}
+                </span>
+                <Input className="h-8 w-28 shrink-0" type="number" min={min} value={ingress.nginx[key]} onChange={(e) => setNginx({ [key]: Number(e.target.value) })} />
               </label>
             ))}
             <label className="flex items-center justify-between gap-3 text-sm-dense">
@@ -340,9 +356,10 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             <Toggle checked={ingress.nginx.gzip} onChange={(v) => setNginx({ gzip: v })}>gzip</Toggle>
-            <Toggle checked={ingress.nginx.hsts} onChange={(v) => setNginx({ hsts: v })}>HSTS on HTTPS</Toggle>
+            <Toggle checked={ingress.nginx.hsts} onChange={(v) => setNginx({ hsts: v })} title="Each endpoint can change it. Existing endpoints keep what they have.">HSTS for new endpoints</Toggle>
             <Toggle checked={ingress.nginx.server_tokens} onChange={(v) => setNginx({ server_tokens: v })}>Show Nginx version</Toggle>
           </div>
+          {ingress.nginx.hsts && <HstsOff clusterId={clusterId} />}
           <details className="rounded-md border border-line">
             <summary className="cursor-pointer px-2.5 py-1.5 text-xs text-muted">Advanced</summary>
             <div className="space-y-3 border-t border-line p-2.5">
@@ -352,7 +369,7 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
               <div className="space-y-1">
                 <span className="text-sm-dense">Custom http {"{}"} directives</span>
                 <CodeField lang="nginx" minLines={4} value={ingress.nginx.custom} onChange={(custom) => setNginx({ custom })} placeholder="proxy_buffers 16 16k;" />
-                <p className="text-2xs text-faint">Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
+                <p className="text-2xs text-faint">For the whole Nginx of the node, other sites included. Checked with nginx -t on every edge; the previous config comes back if the check fails.</p>
               </div>
             </div>
           </details>
@@ -369,12 +386,14 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
         </div>
       )}
 
+      <ProfileNotes status={data.status.edges} live={live} nameOf={nameOf} />
+
       {!dirty && (
         <div className="flex items-center gap-2 border-t border-line pt-3">
           <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted">
             <Shield className="size-3.5 shrink-0" /> {stepUp ? "Applying needs an MFA session; changes are audited." : "Changes are audited."}
           </span>
-          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
+          <Button variant="primary" disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={askApply}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Apply"}
         </Button>
         </div>
@@ -385,10 +404,33 @@ export function ProfileEditor({ clusterId, data }: { clusterId: string; data: Pr
         onDiscard={() => setP(saved)}
         saving={save.isPending}
         onSave={() => save.mutate(p)}
-        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={() => apply.mutate(p)}>
+        extra={<Button  disabled={apply.isPending || !ingress?.edges.length} title={ingress?.edges.length ? undefined : "Choose at least one edge node"} onClick={askApply}>
           {apply.isPending ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />} {apply.isPending ? "Applying…" : "Save & apply"}
         </Button>}
       />
+      {asking && (
+        <Confirm
+          open
+          onOpenChange={(o) => !o && setAsking(false)}
+          title="Apply the custom directives?"
+          body={
+            <>
+              <p>They are for the whole Nginx of a node, so they also act on sites that are not Forge's:</p>
+              <ul className="my-2 list-disc space-y-0.5 pl-4">
+                {others.map((o) => (
+                  <li key={o.edge} className="[overflow-wrap:anywhere]">
+                    <b className="font-medium text-fg">{o.edge}</b>: {o.sites}
+                  </li>
+                ))}
+              </ul>
+              <p>Nginx checks the config first. If the check fails, the previous config stays.</p>
+            </>
+          }
+          confirmLabel="Apply"
+          confirmVariant="primary"
+          onConfirm={applyNow}
+        />
+      )}
     </div>
   );
 }

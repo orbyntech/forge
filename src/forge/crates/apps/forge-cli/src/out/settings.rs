@@ -50,6 +50,12 @@ pub(super) struct Settings {
 pub(super) static SETTINGS: OnceLock<Settings> = OnceLock::new();
 pub(super) static OFFSET: OnceLock<Option<time::UtcOffset>> = OnceLock::new();
 
+/// Minutes the local clock is ahead of UTC; 0 when it cannot be read, as
+/// times are then printed in UTC too.
+pub fn local_offset_minutes() -> i16 {
+    settings().offset.map_or(0, time::UtcOffset::whole_minutes)
+}
+
 /// Reads the local UTC offset. Call before any other thread starts (on Unix
 /// the offset can only be read safely while the process is single-threaded).
 pub fn capture_local_offset() {

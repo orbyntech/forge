@@ -1,6 +1,7 @@
 //! Check periods, app descriptors and the files they are kept in.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -55,6 +56,10 @@ pub struct Descriptor {
     /// An adopted systemd unit (D-186), checked instead of Forge's own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub adopted_unit: String,
+    /// Published ports `127.0.0.1` does not reach, with their address: where
+    /// a probe without a host connects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub published: BTreeMap<u16, IpAddr>,
 }
 
 impl Descriptor {
@@ -73,6 +78,7 @@ impl Descriptor {
             fleet: Vec::new(),
             slot: spec.slot.clone(),
             adopted_unit: spec.adopted_unit.clone(),
+            published: forge_catalog::health::published_addresses(&spec.ports),
         }
     }
 
@@ -90,6 +96,7 @@ impl Descriptor {
             fleet: a.fleet,
             slot: a.slot,
             adopted_unit: a.unit,
+            published: a.published,
         }
     }
 
@@ -157,7 +164,8 @@ pub(crate) fn save(dir: &Path, d: &Descriptor) -> std::io::Result<()> {
 
 /// The signed app command `health`: replaces the health policy of an app
 /// that is deployed on this node, without a redeploy. `spec_json` is a
-/// [`ApplySpec`]; the policy is validated again here.
+/// [`ApplySpec`]; the policy is validated again here. An adopted systemd
+/// unit (D-186) is never deployed: its first policy creates the descriptor.
 pub fn apply(spec_json: &str) -> AgentResult<serde_json::Value> {
     let dir = DIR.get().ok_or(HealthError::NotSetUp)?;
 
@@ -175,7 +183,11 @@ pub(crate) fn apply_in(dir: &Path, spec_json: &str) -> HealthResult<serde_json::
         return Err(HealthError::BadPolicy { field: e.field.clone(), message: e.message.clone() });
     }
 
-    if !file_of(dir, &a.environment, &a.name).exists() {
+    if !valid_adopted_unit(a.runtime, &a.unit) {
+        return Err(HealthError::BadUnit);
+    }
+
+    if a.unit.is_empty() && !file_of(dir, &a.environment, &a.name).exists() {
         return Err(HealthError::NotDeployed { environment: a.environment, name: a.name });
     }
 
@@ -221,6 +233,11 @@ pub fn on_removed(spec: &AppSpec) {
     }
 }
 
+/// No adopted unit, or one Forge may adopt, of a native service.
+fn valid_adopted_unit(runtime: Runtime, unit: &str) -> bool {
+    unit.is_empty() || (runtime == Runtime::Systemd && forge_catalog::apps::valid_adoptable_unit(unit))
+}
+
 pub(crate) fn load_all(dir: &Path) -> Vec<Descriptor> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
@@ -228,8 +245,10 @@ pub(crate) fn load_all(dir: &Path) -> Vec<Descriptor> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| serde_json::from_slice::<Descriptor>(&std::fs::read(e.path()).ok()?).ok())
         // The agent wrote these itself, but a damaged or planted file must not
-        // name a unit or container outside the app's own (orge-app-<ns>-<app>).
+        // name a unit or container outside the app's own (forge-app-<ns>-<app>)
+        // or an adoptable unit.
         .filter(|d| forge_catalog::apps::valid_slug(&d.environment, 40) && forge_catalog::apps::valid_slug(&d.name, 40))
+        .filter(|d| valid_adopted_unit(d.runtime, &d.adopted_unit))
         .collect()
 }
 

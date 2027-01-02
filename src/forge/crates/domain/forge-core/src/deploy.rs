@@ -98,6 +98,36 @@ impl DeploymentState {
     }
 }
 
+/// How a release replaces the one that serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Strategy {
+    /// Stop every copy, then start the new release everywhere: downtime.
+    Recreate,
+    /// Node by node (or batch by batch).
+    #[default]
+    Rolling,
+    /// New release on every node next to the old, then all traffic at once.
+    BlueGreen,
+    /// New release next to the old, traffic shifted in weighted steps.
+    Canary,
+    /// Rolling, but each batch waits for an approval.
+    Manual,
+}
+
+impl Strategy {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Recreate => "recreate",
+            Self::Rolling => "rolling",
+            Self::BlueGreen => "blue-green",
+            Self::Canary => "canary",
+            Self::Manual => "manual",
+        }
+    }
+}
+
 /// Why a deployment was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -188,11 +218,42 @@ pub struct Deployment {
     pub plan: serde_json::Value,
     /// Steps of the plan done so far.
     pub step: i64,
+    /// When each step reached so far started and ended, in the plan's order.
+    /// Empty for deployments older than this record.
+    #[serde(default)]
+    pub step_times: Vec<StepTime>,
     pub error: Option<String>,
     pub created_by: Principal,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub finished_at: Option<Timestamp>,
+}
+
+/// When a step of a rollout ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepTime {
+    pub started_at: Timestamp,
+    /// `None` while it runs, and for the step a rollout failed on.
+    pub finished_at: Option<Timestamp>,
+}
+
+impl Deployment {
+    /// Records that step `index` starts at `now`. A step repeated after a
+    /// crash keeps its first start.
+    pub fn step_started(&mut self, index: usize, now: Timestamp) {
+        if self.step_times.len() == index {
+            self.step_times.push(StepTime { started_at: now, finished_at: None });
+        }
+    }
+
+    /// Records that step `index` is done at `now`.
+    pub fn step_done(&mut self, index: usize, now: Timestamp) {
+        self.step = i64::try_from(index + 1).unwrap_or(i64::MAX);
+
+        if let Some(t) = self.step_times.get_mut(index) {
+            t.finished_at = Some(now);
+        }
+    }
 }
 
 /// Something that happened during a deployment.
@@ -246,9 +307,13 @@ pub trait DeploymentRepository: Send + Sync + std::fmt::Debug {
     /// Inserts the deployment. `Conflict` when the service already has an
     /// active one (the lock).
     async fn create_deployment(&self, d: &Deployment) -> DomainResult<()>;
-    /// Writes state, job, plan, step, error and times; never `request`,
-    /// which only [`Self::request_deployment`] and [`Self::clear_request`] set.
+    /// Writes state, plan, step, error and times; never `request`, which
+    /// only [`Self::request_deployment`] and [`Self::clear_request`] set,
+    /// and never the job, which only [`Self::set_deployment_job`] sets.
     async fn put_deployment(&self, d: &Deployment) -> DomainResult<()>;
+    /// Records the job that carries the deployment out, and nothing else:
+    /// the job may already have moved the deployment on.
+    async fn set_deployment_job(&self, id: DeploymentId, job: JobId) -> DomainResult<()>;
     async fn get_deployment(&self, id: DeploymentId) -> DomainResult<Option<Deployment>>;
     /// Newest first, at most `limit`.
     async fn list_deployments(&self, app: ServiceId, limit: u32) -> DomainResult<Vec<Deployment>>;
@@ -298,6 +363,13 @@ pub fn port_map(s: &SlotRecord) -> std::collections::BTreeMap<u16, u16> {
         .flatten()
         .filter_map(|(k, v)| Some((k.parse().ok()?, u16::try_from(v.as_u64()?).ok()?)))
         .collect()
+}
+
+/// Where a service's published port `port` listens on `server`: the serving
+/// copy's own port, or `port` itself for a service deployed only in place.
+#[must_use]
+pub fn port_on(slots: &[SlotRecord], server: ServerId, port: u16) -> u16 {
+    serving(slots, server).and_then(|s| port_map(s).get(&port).copied()).unwrap_or(port)
 }
 
 #[cfg(test)]

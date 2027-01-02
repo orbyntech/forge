@@ -68,8 +68,9 @@ pub struct TemplateFlags {
     /// template watches the installation's node.
     #[arg(long = "package", value_name = "PACKAGE")]
     pub packages: Vec<String>,
-    /// Watch these ingress certificates (id or name; repeatable).
-    /// Certificate templates.
+    /// Watch these ingress certificates: the id or name of an uploaded one,
+    /// or the name of a site with Let's Encrypt (`shop`: on every edge,
+    /// `shop@lab-a`: on that one; repeatable). Certificate templates.
     #[arg(long = "certificate", value_name = "CERT")]
     pub certificates: Vec<String>,
     /// The health check a service template watches (fills `{check}`).
@@ -260,11 +261,59 @@ pub async fn resolve(api: &mut Api, flags: &TemplateFlags) -> Result<Targets> {
                 .flatten()
                 .filter(|x| x["id"].as_str() == Some(c) || x["name"].as_str() == Some(c))
                 .collect();
+
+            if m.is_empty() {
+                t.certificates.extend(site_certificates(api, c).await?);
+                continue;
+            }
+
             t.certificates.push(one("certificate", c, &m)?["id"].as_str().unwrap_or_default().to_owned());
         }
     }
 
     Ok(t)
+}
+
+/// The Let's Encrypt certificates `key` names: `<site>` on every edge that
+/// serves it, or `<site>@<node>` on one.
+async fn site_certificates(api: &mut Api, key: &str) -> Result<Vec<String>> {
+    let (site, node) = key.rsplit_once('@').map_or((key, None), |(s, n)| (s, Some(n)));
+
+    let node = match node {
+        Some(n) => Some(resolve_node(api, n).await?["id"].as_str().unwrap_or_default().to_owned()),
+        None => None,
+    };
+
+    served_certificates(&api.get("/api/v1/sites").await?, key, (site, node.as_deref()))
+}
+
+/// The ids of the certificates of `site` in the answer of `GET /sites`.
+fn served_certificates(sites: &Value, key: &str, (site, node): (&str, Option<&str>)) -> Result<Vec<String>> {
+    let named: Vec<&Value> = sites
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["id"].as_str() == Some(site) || s["name"].as_str() == Some(site))
+        .filter(|s| s["config"]["spec"]["tls"] == "acme")
+        .collect();
+    let id = one("certificate", key, &named)?["id"].as_str().unwrap_or(site);
+
+    let served: Vec<String> = named[0]["edge_status"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(edge, e)| e["cert"].is_object() && e["status"] != "removed" && node.is_none_or(|n| n == *edge))
+        .map(|(edge, _)| format!("{id}@{edge}"))
+        .collect();
+
+    if served.is_empty() {
+        return Err(CliError::new(
+            Exit::NotFound,
+            format!("no edge serves the certificate `{key}` yet: apply the site first (`forge sites apply {site}`)"),
+        ));
+    }
+
+    Ok(served)
 }
 
 #[cfg(test)]
@@ -276,6 +325,22 @@ mod tests {
             "id": "t", "name": "T", "description": "d", "severity": "warning",
             "scope": scope, "subject": subject, "spec": { "trigger": {}, "mode": {}, "recovery": {} },
         })
+    }
+
+    #[test]
+    fn a_site_names_its_certificate_on_every_edge() {
+        let cert = json!({ "status": "applied", "cert": { "days_left": 60 } });
+        let sites = json!([
+            { "id": "s1", "name": "shop", "config": { "spec": { "tls": "acme" } },
+              "edge_status": { "_applied_by": {}, "n1": cert, "n2": cert, "n3": { "status": "removed" } } },
+            { "id": "s2", "name": "docs", "config": { "spec": { "tls": "off" } }, "edge_status": {} },
+            { "id": "s3", "name": "new", "config": { "spec": { "tls": "acme" } }, "edge_status": {} },
+        ]);
+        assert_eq!(served_certificates(&sites, "shop", ("shop", None)).unwrap(), ["s1@n1", "s1@n2"]);
+        assert_eq!(served_certificates(&sites, "s1@n2", ("s1", Some("n2"))).unwrap(), ["s1@n2"]);
+        let refused = |key: &str| served_certificates(&sites, key, (key, None)).unwrap_err().message;
+        assert!(refused("docs").contains("no certificate `docs`"));
+        assert!(refused("new").contains("forge sites apply new"));
     }
 
     #[test]

@@ -12,6 +12,8 @@ import { Tag } from "./AddPopover";
 import { publishKey, unassignKey, type AccessModel, type Principal, type Staging } from "./model";
 import { PermissionPicker } from "./PermissionPicker";
 import { ScopeLabel, type ScopeIndex } from "./scopes";
+import { WindowPill } from "./WindowParts";
+import { shortId } from "../../lib/shortId";
 
 const same = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
 
@@ -101,7 +103,7 @@ export function RolePane({
           <ul className="divide-y divide-line rounded-md border border-line">
             {uses.map((a) => {
               const p: Principal = a.user_id ? { kind: "user", id: a.user_id } : { kind: "group", id: a.group_id ?? "" };
-              const name = p.kind === "user" ? userName(p.id) : (model.groupById.get(p.id)?.name ?? p.id.slice(0, 8));
+              const name = p.kind === "user" ? userName(p.id) : (model.groupById.get(p.id)?.name ?? shortId(p.id));
               const k = unassignKey(a.id);
               const removing = staging.has(k);
               return (
@@ -114,6 +116,7 @@ export function RolePane({
                   <span className="min-w-0 flex-1">
                     <ScopeLabel idx={idx} scope={a.scope} />
                   </span>
+                  <WindowPill a={a} />
                   {a.expires_at && (
                     <span className="shrink-0 rounded-full bg-grant-narrow-soft px-1.5 text-2xs font-medium text-grant-narrow" title={time(a.expires_at)}>
                       expires {ago(a.expires_at)}

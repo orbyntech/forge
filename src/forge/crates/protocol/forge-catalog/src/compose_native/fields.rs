@@ -185,8 +185,14 @@ pub(crate) fn short_volume(s: &str, path: &str) -> Res<String> {
 
 pub(crate) fn healthcheck(v: &Value, path: &str) -> Res<Option<HealthCheck>> {
     let m = v.as_object().ok_or_else(|| err(path, "a mapping"))?;
-    let mut hc =
-        HealthCheck { command: String::new(), interval_secs: 30, timeout_secs: 5, retries: 3, start_period_secs: 0 };
+    let mut hc = HealthCheck {
+        command: String::new(),
+        interval_secs: 30,
+        timeout_secs: 5,
+        retries: 3,
+        start_period_secs: 0,
+        start_interval_secs: 0,
+    };
     let mut disabled = false;
 
     for (k, x) in m {
@@ -221,6 +227,7 @@ pub(crate) fn healthcheck(v: &Value, path: &str) -> Res<Option<HealthCheck>> {
             "timeout" => hc.timeout_secs = duration_secs(x, &p)?,
             "retries" => hc.retries = uint(x, &p)?,
             "start_period" => hc.start_period_secs = duration_secs(x, &p)?,
+            "start_interval" => hc.start_interval_secs = duration_secs(x, &p)?,
             "disable" => disabled = boolean(x, &p)?,
             _ => return Err(err(&p, "unknown key; see the services file reference")),
         }

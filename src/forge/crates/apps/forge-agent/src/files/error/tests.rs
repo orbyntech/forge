@@ -26,6 +26,11 @@ fn cases() -> Vec<(FilesError, &'static str, String)> {
             s("protected path (it contains protected files: /etc)"),
         ),
         (
+            FilesError::SystemFolder { why: "sudo rules" },
+            "Denied",
+            s("read-only system folder (sudo rules): change it in a terminal"),
+        ),
+        (
             FilesError::LinkOrNotFolder { path: s("/a/b") },
             "Invalid",
             s("`/a/b` is a link or not a folder; Forge does not follow links"),

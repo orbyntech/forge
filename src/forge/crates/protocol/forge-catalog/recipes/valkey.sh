@@ -7,15 +7,14 @@ esac
 PROC=valkey-server
 CONF=/etc/valkey/valkey.conf
 pkg_running() { valkey-server --version | sed -n 's/.* v=\([^ ]*\).*/\1/p'; }
+pkg_repo() { if [ "$(os_family)" = rpm ]; then epel_enable; fi; }
 pkg_install() {
   need_supported
   port_free "$FORGE_P_PORT"
-  case "$(os_family)" in
-    rpm) epel_enable ;;
-    deb) apt_update ;;
-  esac
+  pkg_repo
+  if [ "$(os_family)" = deb ]; then apt_update; fi
   [ -n "$(os_candidate "$OS_PKG")" ] || die "Valkey is not packaged for ${PRETTY_NAME:-this distribution} (Debian 13+, Ubuntu 24.10+ and RHEL-likes with EPEL have it)"
-  os_install "$(pinned "$OS_PKG")"
+  os_install "$(pinned "$OS_PKG")" $(siblings)
   pw=$(pkg_secret PASSWORD)
   sed -i "s/^port .*/port $FORGE_P_PORT/; s/^bind .*/bind $(bind_addr)/; s/^# *requirepass .*/requirepass $pw/; s/^requirepass .*/requirepass $pw/" "$CONF"
   grep -q "^requirepass " "$CONF" || echo "requirepass $pw" >> "$CONF"

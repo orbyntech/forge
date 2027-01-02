@@ -63,7 +63,10 @@ async fn subjects_and_templates_are_listed_and_subjects_validated() {
     let find = |name: &str| list.iter().find(|x| x["subject"] == name).cloned().unwrap();
     assert_eq!(find("package.state")["scopes"], json!(["installations"]));
     assert_eq!(find("node.disk.max_used_percent")["unit"], "percent");
-    assert_eq!(find("app.instance.state")["states"], json!(["active", "inactive", "failed", "running", "exited"]));
+    assert_eq!(
+        find("app.instance.state")["states"],
+        json!(["active", "inactive", "failed", "running", "exited", "completed"])
+    );
     assert_eq!(find("health.readiness.{check}")["pattern"], true);
     assert!(subjects["seen_health"].is_array());
 
@@ -134,13 +137,14 @@ async fn the_database_stopped_template_fires_on_a_stopped_installation() {
         params: BTreeMap::new(),
         status: forge_core::model::InstallationStatus::Installed,
         state: Some(state.into()),
+        observed_at: Some(h.app.state.clock.now()),
         env: BTreeMap::new(),
         last_job_id: None,
         last_error: None,
         versions: None,
         update_policy: forge_core::model::UpdatePolicy::Notify,
         created_at: Timestamp(0),
-        updated_at: Timestamp(0),
+        updated_at: h.app.state.clock.now(),
     };
     let stopped = install("stopped");
     let running = Installation { package: "redis".into(), ..install("running") };

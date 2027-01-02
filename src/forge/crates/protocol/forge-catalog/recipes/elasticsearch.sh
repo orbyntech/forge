@@ -8,14 +8,17 @@ pkg_running() {
   curl -sk -m 5 -u "elastic:$(pkg_env_get FORGE_PKG_ELASTICSEARCH_PASSWORD)" "https://127.0.0.1:$FORGE_P_PORT" \
     | sed -n 's/.*"number" *: *"\([^"]*\)".*/\1/p'
 }
-pkg_install() {
-  need_supported
-  need_systemd
-  port_free "$FORGE_P_PORT"
+pkg_repo() {
   case "$(os_family)" in
     deb) apt_repo elastic https://artifacts.elastic.co/GPG-KEY-elasticsearch "https://artifacts.elastic.co/packages/$VERSION.x/apt stable main" ;;
     rpm) rpm_repo elastic "https://artifacts.elastic.co/packages/$VERSION.x/yum" https://artifacts.elastic.co/GPG-KEY-elasticsearch ;;
   esac
+}
+pkg_install() {
+  need_supported
+  need_systemd
+  port_free "$FORGE_P_PORT"
+  pkg_repo
   os_install "$(pinned elasticsearch)"
   printf -- '-Xms%s\n-Xmx%s\n' "$FORGE_P_HEAP" "$FORGE_P_HEAP" > /etc/elasticsearch/jvm.options.d/90-forge.options
   conf=/etc/elasticsearch/elasticsearch.yml

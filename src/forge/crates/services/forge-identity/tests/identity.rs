@@ -27,7 +27,7 @@ async fn fx(auto_provision: bool) -> Fx {
     let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
     let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
     let config = IdentityConfig { oidc_auto_provision: auto_provision, ..IdentityConfig::default() };
-    let svc = IdentityService::new(store.clone(), store, envelope, clock.clone(), config);
+    let svc = IdentityService::new(store.clone(), store.clone(), store, envelope, clock.clone(), config);
 
     Fx { svc, clock, _dir: dir }
 }
@@ -283,7 +283,14 @@ async fn a_used_authenticator_code_stays_used_after_a_restart() {
     let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
     let service = || {
         let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
-        IdentityService::new(store.clone(), store.clone(), envelope, clock.clone(), IdentityConfig::default())
+        IdentityService::new(
+            store.clone(),
+            store.clone(),
+            store.clone(),
+            envelope,
+            clock.clone(),
+            IdentityConfig::default(),
+        )
     };
 
     let svc = service();
@@ -335,8 +342,15 @@ async fn password_reset_links_are_single_use_and_expire() {
     let store = Arc::new(Store::open_sqlite(&dir.path().join("i.db")).await.unwrap());
     let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
     let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
-    let svc = IdentityService::new(store.clone(), store.clone(), envelope, clock.clone(), IdentityConfig::default())
-        .with_password_resets(store);
+    let svc = IdentityService::new(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        envelope,
+        clock.clone(),
+        IdentityConfig::default(),
+    )
+    .with_password_resets(store);
     let ttl = Duration::from_secs(1800);
     let new = "another long password";
 
@@ -349,11 +363,17 @@ async fn password_reset_links_are_single_use_and_expire() {
     let tokens = svc.create_web_session(u.id, false).await.unwrap();
     let (_, token) = svc.issue_password_reset("P@example.com", ttl).await.unwrap().unwrap();
     assert_eq!(svc.password_reset_user(&token).await.unwrap().id, u.id);
-    assert!(matches!(svc.complete_password_reset(&token, "short", None).await, Err(IdentityError::InvalidRequest(_))));
-    svc.complete_password_reset(&token, new, None).await.unwrap();
+    assert!(matches!(
+        svc.complete_password_reset(&token, "short", FactorProof::None).await,
+        Err(IdentityError::InvalidRequest(_))
+    ));
+    svc.complete_password_reset(&token, new, FactorProof::None).await.unwrap();
     assert!(svc.login_password("p@example.com", new, None).await.is_ok());
     assert!(svc.authenticate(&tokens.session_token, SessionKind::Web).await.unwrap().is_none(), "sessions end");
-    assert!(matches!(svc.complete_password_reset(&token, PW, None).await, Err(IdentityError::InvalidGrant(_))));
+    assert!(matches!(
+        svc.complete_password_reset(&token, PW, FactorProof::None).await,
+        Err(IdentityError::InvalidGrant(_))
+    ));
 
     // Expired.
     let (_, old) = svc.issue_password_reset("p@example.com", ttl).await.unwrap().unwrap();
@@ -365,4 +385,67 @@ async fn password_reset_links_are_single_use_and_expire() {
     let u = svc.password_reset_user(&live).await.unwrap();
     svc.change_password(&u, new, "yet another long password").await.unwrap();
     assert!(matches!(svc.password_reset_user(&live).await, Err(IdentityError::InvalidGrant(_))));
+}
+
+/// D-301: once an account has a passkey, neither the password nor a code
+/// signs it in or resets its password.
+#[tokio::test]
+async fn an_account_with_a_passkey_needs_it_for_password_sign_in_and_reset() {
+    use forge_core::passkey::{Passkey, PasskeyRepository};
+    use forge_identity::totp;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open_sqlite(&dir.path().join("i.db")).await.unwrap());
+    let clock = Arc::new(ManualClock::new(Timestamp(1_700_000_000_000)));
+    let envelope = Envelope::new(Arc::new(LocalKeyProvider::from_bytes(&[1; 32]).unwrap()));
+    let config = IdentityConfig::default();
+    let svc = IdentityService::new(store.clone(), store.clone(), store.clone(), envelope, clock.clone(), config)
+        .with_password_resets(store.clone());
+    let u = svc.create_local_user("k@example.com", "K", PW).await.unwrap();
+    let other = svc.create_local_user("o@example.com", "O", PW).await.unwrap();
+    let (secret, _) = svc.new_totp_secret(&u);
+    let raw = totp::base32_decode(&secret).unwrap();
+    let code = || format!("{:06}", totp::code_at(&raw, clock.now().0 / 1000));
+    svc.confirm_totp(u.id, &secret, &code()).await.unwrap();
+    clock.advance(Duration::from_secs(60));
+    let key = Passkey {
+        id: "p1".into(),
+        user_id: u.id,
+        credential_id: "cred".into(),
+        public_key: "{}".into(),
+        sign_count: 0,
+        name: "Key".into(),
+        created_at: clock.now(),
+        last_used_at: None,
+    };
+    store.add_passkey(&key).await.unwrap();
+
+    let login = |code: Option<String>| {
+        let svc = svc.clone();
+        async move { svc.login_password("k@example.com", PW, code.as_deref()).await }
+    };
+    assert!(matches!(login(None).await, Err(IdentityError::PasskeyRequired)));
+    assert!(matches!(login(Some(code())).await, Err(IdentityError::PasskeyRequired)), "a code does not replace it");
+    assert!(
+        matches!(
+            svc.login_password("k@example.com", "wrong password!!", None).await,
+            Err(IdentityError::InvalidCredentials)
+        ),
+        "only the right password learns about the passkey"
+    );
+
+    let new = "another long password";
+    let (_, token) = svc.issue_password_reset("k@example.com", Duration::from_secs(1800)).await.unwrap().unwrap();
+    let current = code();
+
+    for proof in [FactorProof::None, FactorProof::Code(&current), FactorProof::Passkey(other.id)] {
+        assert!(matches!(svc.complete_password_reset(&token, new, proof).await, Err(IdentityError::PasskeyRequired)));
+    }
+
+    svc.complete_password_reset(&token, new, FactorProof::Passkey(u.id)).await.unwrap();
+
+    // Without passkeys the code is asked for again.
+    store.delete_user_passkeys(u.id).await.unwrap();
+    assert!(matches!(svc.login_password("k@example.com", new, None).await, Err(IdentityError::MfaRequired)));
+    assert!(svc.login_password("k@example.com", new, Some(&code())).await.is_ok());
 }

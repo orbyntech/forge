@@ -14,6 +14,7 @@ use clap::CommandFactory;
 pub fn page_of(path: &[&str]) -> &'static str {
     match path {
         ["nodes", "files", ..] => "nodes-files",
+        ["nodes", "exec-rules" | "requests" | "extend" | "break-glass", ..] => "nodes-approvals",
         ["tenants" | "environments", ..] => "tenants-environments",
         ["sites" | "certificates", ..] => "sites-certificates",
         ["version" | "capabilities" | "completion" | "commands", ..] => "index",

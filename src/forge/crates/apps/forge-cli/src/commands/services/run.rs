@@ -1,8 +1,11 @@
 //! Running `forge services`.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::appspec::{self, Changes, Role};
+use crate::commands::deploy::rollback::with_rollback;
 use crate::error::{CliError, Exit, Result};
 use crate::out::{self};
 use crate::support::{DeletePrompt, confirm, confirm_delete, resolve_node};
@@ -10,6 +13,7 @@ use crate::{Global, connect, target};
 
 use crate::support::bodies::*;
 use crate::support::jobs::*;
+use crate::support::lookup::node_names;
 use crate::support::resolve::*;
 
 use super::*;
@@ -64,7 +68,8 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 let inst = a["instances"].as_array().cloned().unwrap_or_default();
                 a["instances_summary"] = json!(format!("{}/{}", running_count(&inst), inst.len()));
                 let ns = a["environment_id"].as_str().unwrap_or_default().to_owned();
-                a["environment"] = json!(ns_names.get(&ns).cloned().unwrap_or(ns));
+                let named = ns_names.get(&ns).cloned().or_else(|| a["environment_name"].as_str().map(str::to_owned));
+                a["environment"] = json!(named.unwrap_or(ns));
             }
 
             out::list_value(
@@ -130,7 +135,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             }
 
             let secrets = secrets_for(&flags, file.as_deref())?;
-            let base = file.as_deref().map(crate::support::input::read_json).transpose()?;
+            let base = file.as_deref().map(crate::support::input::read_json).transpose()?.map(appspec::from_file);
 
             let ns = match &environment {
                 Some(ns) => Some(resolve_environment(&mut api, ns).await?),
@@ -157,9 +162,10 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             // definition that was just read.
             let mut body = match &file {
                 Some(f) if merge => {
-                    appspec::merge_definition(appspec::definition(&a), crate::support::input::read_json(f)?)?
+                    let patch = appspec::from_file(crate::support::input::read_json(f)?);
+                    appspec::merge_definition(appspec::definition(&a), patch)?
                 }
-                Some(f) => crate::support::input::read_json(f)?,
+                Some(f) => appspec::from_file(crate::support::input::read_json(f)?),
                 None => appspec::definition(&a),
             };
 
@@ -216,6 +222,9 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 )
                 .await?;
 
+            let nodes: Vec<String> = placements.iter().map(|(sid, _)| sid.clone()).collect();
+            crate::commands::services::warn_about_gaps(&mut api, &id, &nodes).await;
+
             if g.output.is_machine() {
                 return show(g, &v, None);
             }
@@ -253,12 +262,16 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
         ServicesCmd::Remove { app, node, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = service_id(&a);
+            let app = service_name(&a, &app);
+
+            let names = node_names(&mut api).await;
 
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
-                None => only_node(&a, &app)?,
+                None => only_node(&a, &app, &names)?,
             };
 
+            let node = names.get(&server).cloned().or(node);
             let node = node.unwrap_or_else(|| server.clone());
             let what = format!(
                 "Remove {app} from {node} ({})? It stops there and its unit or container is removed.",
@@ -281,6 +294,12 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 .with_code("action_failed"));
             }
 
+            if a["runtime"].as_str().or_else(|| a["app"]["runtime"].as_str()).is_some_and(|r| r != "container") {
+                crate::errln!(
+                    "The service's folder and its system account stay on {node}; Forge does not delete them."
+                );
+            }
+
             show(g, &v, None)
         }
         ServicesCmd::Files { app, node, environment, op } => {
@@ -288,33 +307,10 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
             app_files(g, &mut api, &a, &node, op).await
         }
         ServicesCmd::Health { app, environment } => {
-            let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
-            let id = a["id"].as_str().unwrap_or_default().to_owned();
-            let v = api.get(&format!("/api/v1/services/{id}/health")).await?;
-
-            if g.output.is_machine() {
-                return show(g, &v, None);
-            }
-
-            let rows: Vec<Value> = v["summaries"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| {
-                    json!({
-                        "purpose": s["purpose"],
-                        "name": s["name"],
-                        "enabled": if s["enabled"] == true { "yes" } else { "no" },
-                        "summary": s["summary"],
-                    })
-                })
-                .collect();
-            show(
-                g,
-                &Value::Array(rows),
-                Some(&[("PURPOSE", "/purpose"), ("NAME", "/name"), ("ENABLED", "/enabled"), ("SUMMARY", "/summary")]),
-            )
+            crate::commands::services::health(g, &mut api, &app, environment.as_deref()).await
         }
+        ServicesCmd::SetHealth(a) => crate::commands::services::set_health(g, &mut api, &a).await,
+        ServicesCmd::Traffic(a) => crate::commands::services::traffic(g, &mut api, &a).await,
         ServicesCmd::Action { app, action, node, environment, yes } => {
             if !matches!(action.as_str(), "start" | "stop" | "restart" | "status" | "prepare") {
                 return Err(CliError::usage("action: start, stop, restart, status or prepare"));
@@ -325,7 +321,7 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
 
             let server = match &node {
                 Some(n) => resolve_node(&mut api, n).await?["id"].as_str().unwrap_or_default().to_owned(),
-                None => only_node(&a, &app)?,
+                None => only_node(&a, &app, &node_names(&mut api).await)?,
             };
 
             let node = node.unwrap_or_else(|| server.clone());
@@ -437,11 +433,22 @@ pub async fn services(g: &Global, cmd: ServicesCmd) -> Result<()> {
                 crate::errln!("{note}");
             }
 
-            jobs_result(g, &mut api, started, wait, wait_timeout_secs).await
+            let ids = job_ids(&started);
+
+            match jobs_result(g, &mut api, started, wait, wait_timeout_secs).await {
+                Err(e) => Err(with_rollback(&mut api, &id, &ids, e, Duration::from_secs(wait_timeout_secs)).await),
+                done => done,
+            }
         }
         ServicesCmd::Delete { app, environment, yes } => {
             let a = resolve_app(&mut api, &app, environment.as_deref()).await?;
             let id = a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned();
+            let app = service_name(&a, &app);
+
+            if let Some(e) = not_deletable(&a, &app, &node_names(&mut api).await) {
+                return Err(e);
+            }
+
             confirm_delete(
                 g,
                 &DeletePrompt { what: &format!("Delete service {app} ({})?", t.server), expected: &app, yes },

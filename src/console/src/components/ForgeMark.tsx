@@ -1,7 +1,8 @@
 /**
  * The Forge mark: the hexagon from `design/branding/forge-mark.svg`, drawn in
  * `currentColor` so it takes the colour of the tile it sits in (the accent
- * gradient behind `.brand .logo`) instead of the brand file's fixed blues.
+ * gradient behind `.brand .logo`). The brand file and the favicons show the
+ * same logo with the light theme's colours; change them together.
  */
 export function ForgeMark({ className = "i" }: { className?: string }) {
   return (

@@ -7,7 +7,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::access::{AccessRequest, EntityRef, ResourceRef};
+use crate::access::{AccessRequest, Action, AuthzContext, EntityRef, Principal, ResourceRef};
+use crate::access_windows::AccessTimes;
 use crate::clock::Timestamp;
 use crate::error::DomainResult;
 use crate::ids::*;
@@ -47,6 +48,27 @@ pub trait Authorizer: Send + Sync + std::fmt::Debug {
     /// [`Authorizer::is_allowed_many`].
     async fn holds_over(&self, requests: &[AccessRequest]) -> Vec<bool> {
         self.is_allowed_many(requests).await
+    }
+
+    /// Which of `actions` `principal` will hold over `resource` at `at`, as
+    /// [`Authorizer::holds_over`] with MFA. Default: what it holds now.
+    async fn holds_over_at(
+        &self,
+        principal: Principal,
+        actions: &[Action],
+        resource: &EntityRef,
+        _at: Timestamp,
+    ) -> DomainResult<Vec<bool>> {
+        let mfa = AuthzContext { mfa: true };
+        let ask = |a: &Action| AccessRequest::new(principal.clone(), *a, resource.clone(), mfa);
+
+        Ok(self.holds_over(&actions.iter().map(ask).collect::<Vec<_>>()).await)
+    }
+
+    /// When the access begins and ends (D-335), as if signed in with MFA.
+    /// Default: it has no end.
+    async fn access_times(&self, request: &AccessRequest) -> DomainResult<AccessTimes> {
+        Ok(AccessTimes { standing: self.is_allowed(request).await, ..AccessTimes::default() })
     }
 }
 
@@ -159,6 +181,11 @@ pub trait UserRepository: Send + Sync + std::fmt::Debug {
     /// owns service accounts, holds access profile assignments or is in an
     /// access group; `NotFound` when there is no such person.
     async fn delete_user(&self, id: UserId) -> DomainResult<()>;
+    /// Deletes a service account with its tokens, sessions, role bindings,
+    /// access profile assignments and group memberships, in one
+    /// transaction. `Conflict`, naming them, while deploy webhooks run as
+    /// it; `NotFound` when there is no such service account.
+    async fn delete_service_account(&self, id: UserId) -> DomainResult<()>;
 }
 
 #[async_trait]
@@ -330,6 +357,8 @@ pub trait ServerRepository: Send + Sync + std::fmt::Debug {
     async fn get_server(&self, id: ServerId) -> DomainResult<Server>;
     /// Sets (or clears) the console display name.
     async fn rename_server(&self, id: ServerId, display_name: Option<&str>) -> DomainResult<()>;
+    /// Replaces the machine hostname Forge holds (D-293).
+    async fn set_hostname(&self, id: ServerId, hostname: &str) -> DomainResult<()>;
     async fn list_servers(&self, workspace: Option<WorkspaceId>) -> DomainResult<Vec<Server>>;
     async fn find_server_by_hostname(&self, workspace: WorkspaceId, hostname: &str) -> DomainResult<Option<Server>>;
     async fn record_heartbeat(&self, id: ServerId, at: Timestamp, agent_version: &str) -> DomainResult<()>;
@@ -459,6 +488,8 @@ pub trait JobRepository: Send + Sync + std::fmt::Debug {
 #[async_trait]
 pub trait AuditRepository: Send + Sync + std::fmt::Debug {
     async fn last_entry(&self) -> DomainResult<Option<AuditEntry>>;
+    /// Makes sure that the entries so far survive a power cut.
+    async fn flush(&self) -> DomainResult<()>;
     /// Inserts an entry. Must fail with `Conflict` if `seq` already exists,
     /// which keeps the chain linear even with concurrent writers.
     async fn insert_entry(&self, entry: &AuditEntry) -> DomainResult<()>;
@@ -556,6 +587,9 @@ pub trait LogKeyRepository: Send + Sync + std::fmt::Debug {
     async fn delete_log_key(&self, id: LogKeyId) -> DomainResult<()>;
     /// Records use; called at most once a minute per key.
     async fn touch_log_key(&self, id: LogKeyId, at: Timestamp) -> DomainResult<()>;
+    /// Records the use of keys on nodes. A key used later than that, or
+    /// revoked since, is left as it is.
+    async fn touch_log_keys(&self, uses: &[crate::analytics::KeyUse]) -> DomainResult<()>;
     /// Every key's token hash and service, at most `limit`, for the
     /// analytics worker's maps.
     async fn list_log_key_hashes(&self, limit: u32) -> DomainResult<Vec<crate::analytics::KeyService>>;
@@ -705,6 +739,18 @@ pub trait ServiceRepository: Send + Sync + std::fmt::Debug {
         let _ = (app, server, observed);
         Err(crate::error::DomainError::Internal("instance reports are not supported by this store".into()))
     }
+    /// [`Self::observe_instance`] for many services of one node, together.
+    async fn observe_instances(
+        &self,
+        server: ServerId,
+        observed: &[(ServiceId, InstanceObservation)],
+    ) -> DomainResult<()> {
+        for (app, seen) in observed {
+            self.observe_instance(*app, server, seen).await?;
+        }
+
+        Ok(())
+    }
     /// Sets an instance's status to `to` only while it is still `from`
     /// (D-177), so a background change never overwrites a job's. `false`
     /// when it was not `from`.
@@ -771,6 +817,14 @@ pub trait InstallationRepository: Send + Sync + std::fmt::Debug {
     ) -> DomainResult<Option<Installation>>;
     async fn list_installations(&self, server: Option<ServerId>) -> DomainResult<Vec<Installation>>;
     async fn delete_installation(&self, id: InstallationId) -> DomainResult<()>;
+    /// Records the service states a node reported for its installations
+    /// (D-352), and nothing else of them. Ids of other nodes are ignored.
+    async fn observe_installations(
+        &self,
+        server: ServerId,
+        states: &[(InstallationId, String)],
+        at: Timestamp,
+    ) -> DomainResult<()>;
     /// Replaces the stored release lines of one product.
     async fn put_releases(&self, product: &str, releases: &[PackageRelease]) -> DomainResult<()>;
     async fn list_releases(&self) -> DomainResult<Vec<PackageRelease>>;

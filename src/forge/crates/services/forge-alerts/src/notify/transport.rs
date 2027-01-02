@@ -2,8 +2,11 @@
 
 use async_trait::async_trait;
 pub use forge_core::mail::SendOutcome;
+use forge_core::mail_brand::MailMark;
 use forge_core::notifications::SmtpTls;
 use forge_core::{ChannelId, DeliveryId, DomainResult, EntityRef, Timestamp, VaultItemId, WorkspaceId};
+
+use super::email::Icon;
 
 /// One HTTP request to a receiver.
 #[derive(Clone, PartialEq, Eq)]
@@ -54,6 +57,10 @@ pub struct OutboundMail {
     /// The same message as HTML (D-119); sent with `body` as
     /// `multipart/alternative`.
     pub html: Option<String>,
+    /// The icons `html` shows (D-354).
+    pub icons: Vec<Icon>,
+    /// The picture `html` shows as `cid:` + `MARK_CID`.
+    pub mark: MailMark,
     /// The same on every retry; the transport makes it the `Message-ID`, so
     /// a mailbox can drop a repeat.
     pub delivery_id: DeliveryId,
@@ -81,6 +88,9 @@ pub trait MailTransport: Send + Sync + std::fmt::Debug {
     /// Checks one address (`ops@example.com` or `Ops <ops@example.com>`)
     /// and returns it as it is sent. `Invalid` when it is not one.
     fn mailbox(&self, raw: &str) -> DomainResult<String>;
+    /// The `Message-ID` header of a delivery's mail, the same on every
+    /// attempt.
+    fn message_id(&self, delivery: DeliveryId) -> String;
     /// Sends one mail.
     async fn send(&self, mail: &OutboundMail) -> SendOutcome;
 }

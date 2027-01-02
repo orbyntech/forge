@@ -24,7 +24,7 @@ export function CrumbsProvider({ children }: { children: ReactNode }) {
 export const usePageCrumbs = () => useContext(Ctx).crumbs;
 
 /**
- * Publishes the page's breadcrumb trail (e.g. Projects / WorkPilot /
+ * Publishes the page's breadcrumb trail (e.g. Projects / Shop /
  * production / api) to the top bar while the page is mounted. Without it the
  * top bar shows the nav label of the route.
  */

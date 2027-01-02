@@ -67,6 +67,10 @@ pub struct StoreStatus {
     pub pending_rows: usize,
     /// Rows dropped because the buffer was full.
     pub dropped_rows: u64,
+    /// Rows of nodes' files that were not stored since the worker started:
+    /// unreadable, or with an application key not valid on that node.
+    #[serde(default)]
+    pub skipped_rows: u64,
     pub retention: Retention,
 }
 

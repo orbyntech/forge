@@ -3,11 +3,10 @@
 
 use std::sync::Arc;
 
+use crate::certificates::{WatchedCertificates, check_scope_ids};
 use forge_core::alerts::{AlertRepository, AlertRule, MAX_RULE_NAME, RuleScope, Severity};
 use forge_core::observation::ObservationQuery;
-use forge_core::ports::{
-    CertificateRepository, InstallationRepository, ResourceResolver, ServerRepository, TenancyRepository,
-};
+use forge_core::ports::{InstallationRepository, ResourceResolver, ServerRepository, TenancyRepository};
 use forge_core::{AlertRuleId, Clock, DomainError, DomainResult, Principal, WorkspaceId};
 
 use crate::catalog;
@@ -54,7 +53,7 @@ pub struct AlertRules {
     pub tenancy: Arc<dyn TenancyRepository>,
     pub servers: Arc<dyn ServerRepository>,
     pub installations: Arc<dyn InstallationRepository>,
-    pub certificates: Arc<dyn CertificateRepository>,
+    pub certificates: WatchedCertificates,
     pub observations: Arc<dyn ObservationQuery>,
     pub resolver: Arc<dyn ResourceResolver>,
     pub clock: Arc<dyn Clock>,
@@ -113,7 +112,7 @@ impl AlertRules {
         // A typo would never fire: the subject must be one Forge produces,
         // for this scope (D-118).
         catalog::check_subject(&r.subject, r.scope.kind())?;
-        crate::parse_spec(&r.spec).map_err(DomainError::Invalid)?;
+        crate::describe_spec(&r.subject, &r.spec)?;
 
         self.check_scope_ids(ws, &r.scope).await
     }
@@ -124,7 +123,9 @@ impl AlertRules {
             return Err(invalid("at most 500 ids in a scope"));
         }
 
-        catalog::check_scope_ids(self.installations.as_ref(), self.certificates.as_ref(), ws, scope).await?;
+        let at = (ws, self.clock.now());
+        check_scope_ids(self.installations.as_ref(), &self.certificates, at, scope).await?;
+
         if let RuleScope::Servers { ids } = scope {
             for id in ids {
                 // Any failure reads as a missing node, as the API always said.

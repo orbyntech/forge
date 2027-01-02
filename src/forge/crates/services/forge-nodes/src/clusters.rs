@@ -296,23 +296,13 @@ fn valid_abbr(s: &str) -> NodesResult<String> {
     Ok(s)
 }
 
-/// Accept only base64 data URLs of common image types. SVG is allowed: the UI
-/// renders badges with `<img>`, where scripts in an SVG never run.
+/// A badge image, `None` when it is removed.
 fn valid_icon(s: &str) -> NodesResult<Option<String>> {
     if s.is_empty() {
         return Ok(None);
     }
 
-    if s.len() > ICON_MAX {
-        return Err(NodesError::bad_request("image is larger than 128 KB"));
-    }
-
-    let ok =
-        ["png", "jpeg", "webp", "gif", "svg+xml"].iter().any(|t| s.starts_with(&format!("data:image/{t};base64,")));
-    let body = s.split_once(',').map(|(_, b)| b).unwrap_or("");
-    if !ok || !body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=') {
-        return Err(NodesError::bad_request("image must be a PNG, JPEG, WebP, GIF or SVG data URL"));
-    }
+    forge_core::image_data::parse(s, ICON_MAX).map_err(|e| NodesError::bad_request(e.to_string()))?;
 
     Ok(Some(s.to_owned()))
 }

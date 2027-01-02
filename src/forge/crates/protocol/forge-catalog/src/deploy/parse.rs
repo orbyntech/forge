@@ -189,15 +189,15 @@ impl DeploymentDoc {
         }
 
         let h = &self.spec.health;
-        if h.startup_timeout.0 == 0 || h.startup_timeout.0 > 3 * 3_600 {
+        if h.startup_timeout.0 == 0 || h.startup_timeout.0 > super::policy::MAX_STARTUP_SECS {
             return Err(DocError::new("spec.health.startupTimeout", "between 1s and 3h"));
         }
 
-        if h.stabilization_period.0 > 3_600 {
+        if h.stabilization_period.0 > super::policy::MAX_HOLD_SECS {
             return Err(DocError::new("spec.health.stabilizationPeriod", "at most 1h"));
         }
 
-        if self.spec.traffic.drain_timeout.0 > 3_600 {
+        if self.spec.traffic.drain_timeout.0 > super::policy::MAX_HOLD_SECS {
             return Err(DocError::new("spec.traffic.drainTimeout", "at most 1h"));
         }
 
@@ -226,6 +226,7 @@ impl DeploymentDoc {
             stabilization_secs: h.stabilization_period.0,
             drain_secs: self.spec.traffic.drain_timeout.0,
             auto_rollback: self.spec.rollback.automatic,
+            rollback_declined: !self.spec.rollback.automatic,
             retain_releases: self.spec.rollback.retain_releases,
         })
     }

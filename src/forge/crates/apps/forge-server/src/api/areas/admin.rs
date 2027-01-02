@@ -11,10 +11,8 @@ use forge_audit::AuditLog;
 use forge_identity::IdentityService;
 use forge_plugin_host::PluginHost;
 use forge_secrets::Envelope;
-use tokio::sync::broadcast;
 
 use crate::api::areas::{NodesState, SignInState, TenancyState};
-use crate::events::ServerEvent;
 use crate::platform::Platform;
 use crate::state::AppState;
 use forge_remote::remote_sessions::RemoteSessions;
@@ -34,14 +32,20 @@ pub struct AdminArea {
     pub identity: IdentityService,
     /// Seals vault items and settings secrets.
     pub envelope: Envelope,
-    /// Server events the event stream forwards.
-    pub events: broadcast::Sender<ServerEvent>,
+    /// Live events: the event stream and its history.
+    pub activity: Arc<forge_activity::ActivityFeed>,
     /// Signed WASM plugins.
     pub plugins: Arc<PluginHost>,
     /// Per-user pins in the console sidebar.
     pub pins: Arc<crate::pins::PinService>,
     /// The SMTP server Forge sends account mail through (#57).
     pub system_email: forge_identity::system_email::SystemEmail,
+    /// The console's name, titles and logo (D-299).
+    pub branding: forge_identity::branding::Branding,
+    /// The main data store: its figures and clearing it (D-358).
+    pub datastore: forge_datastore::DataStoreAdmin,
+    /// The time zone emails show times in (D-304).
+    pub timezone: forge_identity::timezone::Timezone,
     /// Cross-area: sign-in, for the password-reset rate limit and whether
     /// recovery and SSO are offered (S5 findings).
     pub sign_in: SignInState,

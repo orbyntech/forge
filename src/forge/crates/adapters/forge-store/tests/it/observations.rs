@@ -209,6 +209,7 @@ async fn seeded() -> (Store, tempfile::TempDir, ServerId, ServiceId) {
         role: forge_core::model::InstanceRole::Active,
         status: forge_core::model::InstanceStatus::Deployed,
         state: None,
+        observed_at: None,
         last_job_id: None,
         last_error: None,
         updated_at: Timestamp(1),
@@ -293,7 +294,9 @@ async fn reconciler_columns_round_trip_and_status_swaps_are_conditional() {
     let got = s.list_instances(app).await.unwrap().remove(0);
     assert_eq!((got.status.as_str(), got.last_error.as_deref()), ("stranded", Some("offline")));
     assert!(s.swap_instance_status(app, server, &swap("stranded", "deployed", Some(""))).await.unwrap());
-    assert_eq!(s.list_instances(app).await.unwrap()[0].last_error, None, "an empty error clears it");
+    let got = s.list_instances(app).await.unwrap().remove(0);
+    assert_eq!(got.last_error, None, "an empty error clears it");
+    assert_eq!((got.updated_at, got.observed_at), (Timestamp(6), Some(Timestamp(5))), "a swap is not a report");
 
     s.set_drained(server, true).await.unwrap();
     assert!(s.get_server(server).await.unwrap().drained);

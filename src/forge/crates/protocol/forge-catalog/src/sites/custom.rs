@@ -1,4 +1,4 @@
-//! Checking custom Caddyfile blocks.
+//! Checking custom Nginx configuration.
 
 use super::*;
 
@@ -241,6 +241,17 @@ pub(crate) fn statements(text: &str) -> Result<Vec<Stmt>, CustomError> {
     }
 
     Ok(stmts)
+}
+
+/// The names of the directives directly inside a custom configuration.
+pub(crate) fn custom_directives(text: &str) -> std::collections::BTreeSet<String> {
+    // What Nginx would refuse was refused before it got here.
+    statements(text)
+        .into_iter()
+        .flatten()
+        .filter(|s| s.parent.is_none())
+        .filter_map(|s| s.words.into_iter().next())
+        .collect()
 }
 
 /// Checks a free nginx block (the profile's global block, at `http {}`

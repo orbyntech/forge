@@ -86,6 +86,30 @@ impl Action {
             Action::TerminalOpen => {
                 info("Terminal", "Open terminal", "Open a shell on a node through its terminal account.", Admin)
             }
+            Action::RemoteGrant => info(
+                "Terminal",
+                "Grant accounts",
+                "Say which accounts people may use on nodes, and set access windows.",
+                Admin,
+            ),
+            Action::RemoteRules => {
+                info("Terminal", "Manage command rules", "Change which commands need a reason or an approval.", Admin)
+            }
+            Action::RemoteApprove => {
+                info("Terminal", "Approve commands", "Approve or refuse a command somebody else asked for.", Admin)
+            }
+            Action::RemoteBreakGlass => info(
+                "Terminal",
+                "Break glass",
+                "In an emergency, run a command without the approval it needs. Everybody responsible is told.",
+                Admin,
+            ),
+            Action::RemoteHistory => {
+                info("Terminal", "Read command history", "Search everybody's terminals and commands.", Read)
+            }
+            Action::RemoteReplay => {
+                info("Terminal", "Watch recordings", "Replay recorded terminals. They can show secrets.", Admin)
+            }
             Action::NetworkTunnel => info(
                 "Network",
                 "Open service tunnels",
@@ -222,6 +246,12 @@ impl Action {
                 "Platform",
                 "Configure analytics",
                 "Change analytics retention, resource limits and search and ingest limits; restart the analytics engine.",
+                Admin,
+            ),
+            Action::AnalyticsQuery => info(
+                "Platform",
+                "Query analytics",
+                "See the size of the analytics store and run SQL on it: read every stored log and metric, and delete rows.",
                 Admin,
             ),
         }

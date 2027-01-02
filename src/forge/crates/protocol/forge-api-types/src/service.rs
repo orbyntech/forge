@@ -34,6 +34,26 @@ pub struct ConvertInput {
     pub dry_run: bool,
 }
 
+/// Body of `POST /services/{id}/node-check`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NodeCheckInput {
+    /// The nodes to ask, at most 100.
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub server_ids: Vec<ServerId>,
+}
+
+/// Body of `PUT /services/{id}/traffic`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TrafficInput {
+    /// Send no requests to a copy whose node reports it unhealthy, while
+    /// another copy is healthy.
+    pub take_out_unhealthy: bool,
+}
+
 /// A new node count.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

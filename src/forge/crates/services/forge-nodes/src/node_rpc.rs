@@ -51,6 +51,19 @@ impl NodeRpc {
         command: Command,
         wait: Duration,
     ) -> Result<Value, RpcError> {
+        let text = self.call_text(server, principal, command, wait).await?;
+
+        serde_json::from_str(&text).map_err(|e| RpcError::BadAnswer(e.to_string()))
+    }
+
+    /// Like [`NodeRpc::call`], with the answer as the node wrote it.
+    pub async fn call_text(
+        &self,
+        server: ServerId,
+        principal: &str,
+        command: Command,
+        wait: Duration,
+    ) -> Result<String, RpcError> {
         let (body, signed) = self.signer.issue(&server.to_string(), principal, command, self.clock.now(), wait);
         self.hub
             .enqueue(server, &body.operation_id, signed.into())
@@ -60,6 +73,6 @@ impl NodeRpc {
             return Err(RpcError::Failed(result.error));
         }
 
-        serde_json::from_str(&result.output).map_err(|e| RpcError::BadAnswer(e.to_string()))
+        Ok(result.output)
     }
 }

@@ -19,8 +19,9 @@ behave, see [Alerts](/docs/concepts/alerts/).
   list templates and subjects.
 - Node templates need an enrolled node. Disk, memory, swap and uptime work
   on Linux and Windows nodes; `node-load-high` needs a Linux node.
-- Service health templates need a health check on the service. See
-  [Health checks](/docs/concepts/health-checks/).
+- Service health templates need a health check on the service. Forge's own
+  check, named `default`, runs for every service. See
+  [Health checks](/docs/concepts/health-checks/#default-checks).
 - Database templates need a package installed from the App Store.
 - Certificate templates need an uploaded ingress certificate. Let's Encrypt
   certificates renew themselves and are not covered.
@@ -104,7 +105,8 @@ forge alerts create-rule --template certificate-expires-3d --certificate <certif
 ## Verify
 
 1. Open **Observe → Alerts** and select **Rules**. The new rule is listed
-   with its subject.
+   with its subject. Open it: a line at the top says how many of the resources
+   it watches [have current data](/docs/concepts/alerts/#what-a-rule-sees).
 2. Run `forge alerts rules` to see it from the CLI.
 3. When the condition holds, an alarm appears under **Alarms**. An alarm on
    a package shows as **package on** its node; one on a certificate as
@@ -120,7 +122,7 @@ forge alerts create-rule --template certificate-expires-3d --certificate <certif
 | `create-rule` exits with `2`: "does not apply to template" | A target flag does not fit the template's scope | Use `--node` for node templates, `--app` for service templates, `--package` for database templates and `--certificate` for certificate templates |
 | `--package` answers "matches 2 installations" | The package is installed on more than one node | Pass the installation id |
 | A load rule never fires | The node runs Windows, or an agent that does not report its CPU count | Use the CPU templates instead |
-| A rule never fires although the problem is visible | No current evidence: the node is offline or the agent is old | Check **Observe → Alerts** for a node-offline alarm, and [update the agent](/docs/guides/update-agents/) |
+| A rule never fires although the problem is visible | No current evidence: the node is offline or the agent is old | Open the rule to see which resources report nothing. Check **Observe → Alerts** for a node-offline alarm, and [update the agent](/docs/guides/update-agents/) |
 
 ## Next steps
 

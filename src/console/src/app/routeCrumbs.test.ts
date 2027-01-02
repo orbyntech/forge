@@ -16,7 +16,7 @@ describe("segmentLabel", () => {
   });
 
   it("shortens ids and decodes the rest", () => {
-    expect(segmentLabel("0f3c2a1b-1111-4222-8333-944455556666", "Stacks")).toBe("0f3c2a1b");
+    expect(segmentLabel("0f3c2a1b-1111-4222-8333-944455556666", "Stacks")).toBe("…55556666");
     expect(segmentLabel("my%20stack", "Stacks")).toBe("my stack");
     expect(segmentLabel("%E0%A4%A", "Stacks")).toBe("%E0%A4%A");
   });
@@ -27,6 +27,6 @@ describe("routeCrumbs", () => {
     expect(routeCrumbs("/stacks/new", items)).toEqual([{ label: "Stacks", to: "/stacks" }, { label: "New stack" }]);
     expect(routeCrumbs("/stacks", items)).toEqual([{ label: "Stacks" }]);
     expect(routeCrumbs("/", items)).toEqual([{ label: "Overview" }]);
-    expect(routeCrumbs("/nowhere", [])).toEqual([{ label: "Orbyn Forge" }]);
+    expect(routeCrumbs("/nowhere", [])).toEqual([{ label: "Home" }]);
   });
 });

@@ -10,9 +10,9 @@ One Docker container on one node: is it healthy, what does it use, what is it co
 
 ## Layout
 
-- Header: tile in the project's colour, Docker name, state; below it the kind (or Unmanaged), image and short container ID with copy. Actions: Stop or Start, Restart, Terminal | Logs (button group: open the bottom dock), Remove.
+- Header: tile in the project's colour, Docker name, state; below it the kind (or Unmanaged), image, short container ID with copy, and when it started or stopped. Actions: Stop or Start, Restart, Terminal | Logs (button group: open the bottom dock), Remove.
 - Banners: exited (exit code and when), restart loop (count and last exit code), unmanaged (Adopt).
-- Tabs: Overview · Logs (Seq view, fixed to this container) · Environment · Labels.
+- Tabs: Overview · Logs (a console, fixed to this container) · Environment · Labels.
 - Overview, left: CPU, Memory and Network KPIs with mini charts; Resource history (1h, 6h, 24h, 7d); Mounts.
 - Overview, right: Details (service, environment, node, health, restart policy, started, created, PID); Ports; Networks with the container's IP on each.
 
@@ -25,7 +25,7 @@ One Docker container on one node: is it healthy, what does it use, what is it co
 
 ## Interactions
 
-- Logs opens on whatever exists. Stored output uses the Seq view. When Forge does not store it, the tab shows the live lines from the node straight away, with a note that says why; it never opens on an empty "No stored logs" box.
+- Logs opens on whatever exists. Both stored and live output show as a console: oldest line first, on the newest line until you scroll up, coloured by level or by the terminal colours in the line. When Forge does not store it, the tab shows the live lines from the node straight away, with a note that says why; it never opens on an empty "No stored logs" box.
 - There is no Shell tab: Terminal opens the bottom dock, as on the service page.
 - Stop, Restart and Remove ask for confirmation and say what is affected. Remove states that volumes are kept.
 - Environment lists names only. Reveal values needs permission and is audited. Values are changed on the service, not here.

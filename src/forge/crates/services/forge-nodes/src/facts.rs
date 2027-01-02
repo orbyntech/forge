@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use forge_core::node_commands::NodeCommands;
 use forge_core::tags::FactsRepository;
-use forge_core::{Clock, ServerId};
+use forge_core::{Clock, DomainResult, ServerId, Timestamp};
 use forge_proto::messages::CollectFacts;
 use forge_proto::{Command, CommandSigner};
 use serde_json::Value;
@@ -112,12 +112,21 @@ pub fn keep(v: &Value) -> Value {
         "arch",
         "cpus",
         "agent_version",
+        // The node's own allowlist: what it lets Forge do (D-306).
+        "allowed_commands",
+        "refused_commands",
         "address",
         "ssh_principals",
+        "command_log",
         // Direct port tunnels over the node's SSH (#35 phase 2).
         "ssh_tunnel",
         // Accounts the terminal can log in as (D-078).
         "login_accounts",
+        // Those that are root in practice (D-333).
+        "privileged_accounts",
+        // Those that can log in without Forge (D-338). Not in the API's node
+        // facts: only `/remote-access/direct-logins` shows them.
+        "direct_logins",
         // IPv4 interface addresses (remote-access gateways, D-092).
         "interfaces",
         // Container shells through the agent and its helper (D-114).
@@ -146,6 +155,13 @@ pub fn keep(v: &Value) -> Value {
         forge_core::tags::LOG_FILES_FACT,
         // Adopts systemd units (D-186): `forge services adopt --unit` checks it.
         forge_core::tags::ADOPTED_UNITS_FACT,
+        // Weights on path rules, and checks of one TCP port: a rollout looks
+        // at both on every edge before it moves traffic.
+        forge_core::tags::RULE_WEIGHTS_FACT,
+        forge_core::tags::SITE_OPTIONS_FACT,
+        forge_core::tags::TCP_PROBE_FACT,
+        // Lists the versions of a package and installs an exact one (D-323).
+        crate::package_versions::VERSIONS_FACT,
     ] {
         if let Some(x) = v.get(k).filter(|x| !x.is_null()) {
             out.insert(k.to_owned(), x.clone());
@@ -188,7 +204,10 @@ impl FactsCollector {
         let collector = self.clone();
         tokio::spawn(async move {
             match collector.collect(server).await {
-                Ok(()) => {
+                // Without the helper some facts are missing, the accounts
+                // among them: asked again after the retry gap, not in a day.
+                Ok(false) => tracing::debug!(%server, "the node's helper did not answer; asking again soon"),
+                Ok(true) => {
                     // Next run after a full day, not after the retry gap.
                     let next = now + i64::try_from(REFRESH.as_millis()).unwrap_or(0)
                         - i64::try_from(RETRY.as_millis()).unwrap_or(0);
@@ -204,7 +223,8 @@ impl FactsCollector {
 
     /// Collects and stores the node's facts now (also used when a stored fact
     /// may predate a change on the node, such as direct-tunnel support).
-    pub async fn collect(&self, server: ServerId) -> Result<(), String> {
+    /// `false`: the node's helper did not answer, so some are missing.
+    pub async fn collect(&self, server: ServerId) -> Result<bool, String> {
         let (body, signed) = self.signer.issue(
             &server.to_string(),
             SYSTEM_PRINCIPAL,
@@ -218,16 +238,25 @@ impl FactsCollector {
             return Err(r.error);
         }
 
-        let mut v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
-        note_interface(server, &v);
+        let v: Value = serde_json::from_str(&r.output).map_err(|_| "invalid facts".to_owned())?;
 
-        // Where the agent connects from: the default address for SSH (terminal).
-        if let Some(ip) = live_address(server) {
-            v["address"] = Value::from(ip);
-        }
-
-        self.facts.put_facts(server, &keep(&v), self.clock.now()).await.map_err(|e| e.to_string())
+        save(self.facts.as_ref(), server, v, self.clock.now()).await.map_err(|e| e.to_string())
     }
+}
+
+/// Saves what a node said about itself. `false`: its helper did not answer,
+/// so some facts are missing.
+pub async fn save(facts: &dyn FactsRepository, server: ServerId, mut v: Value, now: Timestamp) -> DomainResult<bool> {
+    note_interface(server, &v);
+
+    // Where the agent connects from: the default address for SSH (terminal).
+    if let Some(ip) = live_address(server) {
+        v["address"] = Value::from(ip);
+    }
+
+    facts.put_facts(server, &keep(&v), now).await?;
+
+    Ok(v.get("helper_ok") != Some(&Value::Bool(false)))
 }
 
 /// Facts for the API: stored facts plus live totals (RAM, disk, CPUs) from
@@ -239,6 +268,11 @@ pub fn with_live(
     stored: Option<&(Value, forge_core::Timestamp)>,
 ) -> Value {
     let mut f = stored.map(|(v, _)| v.clone()).unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+
+    // Who can log in without Forge is for those who manage people only.
+    if let Some(o) = f.as_object_mut() {
+        o.remove("direct_logins");
+    }
 
     if let Some((_, at)) = stored {
         f["collected_at_ms"] = Value::from(at.0);
@@ -305,6 +339,10 @@ mod tests {
         assert_eq!(k["docker_version"], "29.1.0");
         assert_eq!(k["forge_dns"], "running");
 
+        // The node page shows what the node's own allowlist refuses (D-306).
+        let k = keep(&serde_json::json!({ "refused_commands": ["files"] }));
+        assert_eq!(k["refused_commands"][0], "files");
+
         // The node page warns when containers can't reach the log listener.
         let k = keep(&serde_json::json!({ "log_listener_blocked": "INPUT refuses" }));
         assert_eq!(k["log_listener_blocked"], "INPUT refuses");
@@ -313,6 +351,17 @@ mod tests {
         // bug as `adopted_containers`, gap 1, refused unit adoption).
         let k = keep(&serde_json::json!({ "adopted_units": true, "log_files": true }));
         assert_eq!((k["adopted_units"].as_bool(), k["log_files"].as_bool()), (Some(true), Some(true)));
+
+        // A rollout reads these of every edge.
+        let k = keep(&serde_json::json!({ "rule_weights": true, "tcp_probe": true }));
+        assert_eq!((k["rule_weights"].as_bool(), k["tcp_probe"].as_bool()), (Some(true), Some(true)));
+
+        // Without this no endpoint with one of the new options is applied.
+        assert_eq!(keep(&serde_json::json!({ "site_options": true }))["site_options"], true);
+
+        // Without this no node is asked for its package versions.
+        let k = keep(&serde_json::json!({ "package_versions": true }));
+        assert_eq!(k["package_versions"], true);
     }
 
     /// Found on the lab: the control plane's own node was listed (and given

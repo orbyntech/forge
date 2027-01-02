@@ -30,8 +30,14 @@ forbid (
     Forge::Action::"registry.manage",
     Forge::Action::"webhook.manage",
     Forge::Action::"certificate.use",
+    Forge::Action::"container.exec",
     Forge::Action::"container.inspect_env",
-    Forge::Action::"notification.manage"
+    Forge::Action::"notification.manage",
+    Forge::Action::"remote.grant",
+    Forge::Action::"remote.rules",
+    Forge::Action::"remote.approve",
+    Forge::Action::"remote.break_glass",
+    Forge::Action::"remote.replay"
   ],
   resource
 )

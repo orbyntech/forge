@@ -30,7 +30,7 @@ describe("describePrincipal", () => {
 
   it("falls back to the short id for a user it cannot name", () => {
     const p = describePrincipal("user:deadbeef-0000-4000-8000-000000000000", new Map());
-    expect(p.name).toBe("deadbeef");
+    expect(p.name).toBe("…00000000");
     expect(p.ref).toBe("user:deadbeef-0000-4000-8000-000000000000");
   });
 
@@ -42,8 +42,8 @@ describe("describePrincipal", () => {
   });
 
   it("shortens agents, tokens and unknown kinds", () => {
-    expect(describePrincipal(`agent:${ADA}`, names).name).toBe("agent 01a29de8");
-    expect(describePrincipal(`grant:${ADA}`, names)).toMatchObject({ kind: "other", name: "grant 01a29de8" });
+    expect(describePrincipal(`agent:${ADA}`, names).name).toBe("agent …4b5c6d7e");
+    expect(describePrincipal(`grant:${ADA}`, names)).toMatchObject({ kind: "other", name: "grant …4b5c6d7e" });
   });
 
   it("shows a dash for no principal", () => {

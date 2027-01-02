@@ -375,7 +375,7 @@ forge stacks create [OPTIONS] --environment <ENVIRONMENT> --node <NODE> --compos
 | `<name>` | string: `a-z`, `0-9`, `-`, `_`, up to 63 characters | — | yes | Stack name, unique in the environment | `docs-demo` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | yes | Environment of the stack | `--environment lab` |
 | `--node <NODE>` | node id, hostname or display name | — | yes | Node the stack is created on. Services without placement run here | `--node web-01` |
-| `-f`, `--compose <COMPOSE>` | path, or `-` for stdin | — | yes | Compose file | `-f compose.yaml` |
+| `-f`, `--compose <COMPOSE>` | path, `@path`, or `-` for stdin | — | yes | Compose file | `-f compose.yaml` |
 | `--env-file <ENV_FILE>` | path | none | no | `.env` file for the stack | `--env-file .env` |
 | `--dir <DIR>` | absolute path without `..` | Forge's stack folder | no | Folder on the node for the compose project | `--dir /srv/app` |
 | `--note <NOTE>` | string | none | no | Note saved with revision 1. Ignored with `--dry-run` | `--note "first version"` |
@@ -487,7 +487,7 @@ forge stacks update [OPTIONS] <STACK>
 | --- | --- | --- | --- | --- | --- |
 | `<stack>` | stack id or name | — | yes | The stack | `docs-demo` |
 | `--environment <ENVIRONMENT>` | environment id or name | — | no | Look the name up in this environment only | `--environment lab` |
-| `-f`, `--compose <COMPOSE>` | path, or `-` for stdin | keep the current file | one of `-f` or `--env-file` | New compose file | `-f compose.yaml` |
+| `-f`, `--compose <COMPOSE>` | path, `@path`, or `-` for stdin | keep the current file | one of `-f` or `--env-file` | New compose file | `-f compose.yaml` |
 | `--env-file <ENV_FILE>` | path | keep the stored variables | one of `-f` or `--env-file` | New `.env` file. It replaces all stored variables | `--env-file .env` |
 | `--note <NOTE>` | string | none | no | Note saved with the new revision | `--note "$CI_COMMIT_SHA"` |
 
@@ -595,7 +595,7 @@ deploys the stack again with pull when one moves. Images written
 shows the watch. Needs `stack.manage` on the environment (`view` to show it).
 Calls `/api/v1/stacks/{id}/watch`.
 
-Only Docker Hub, `ghcr.io`, `quay.io` and registries stored in Forge are
+Only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored in Forge are
 asked. A stack with privileged settings is held until an administrator
 deploys it by hand. Stacks in a Swarm cluster cannot be watched.
 

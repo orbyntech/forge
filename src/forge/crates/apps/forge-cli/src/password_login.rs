@@ -191,6 +191,11 @@ async fn refused(resp: reqwest::Response, with_code: bool) -> CliError {
             "this account needs a one-time code: pass --totp <code> or --totp-stdin, or sign in with `forge auth login` (browser) or `forge auth login --device`",
         )
         .with_code("mfa_required"),
+        "passkey_required" => CliError::new(
+            Exit::MfaRequired,
+            "this account has a passkey, which a terminal cannot use: sign in with `forge auth login` (browser) or `forge auth login --device`",
+        )
+        .with_code("passkey_required"),
         "captcha_required" => CliError::auth(
             "after failed sign-ins the server asks for an image CAPTCHA, which needs a person: sign in with `forge auth login` (browser) or `--device`, or wait 15 minutes",
         )

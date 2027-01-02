@@ -69,7 +69,7 @@ use **Settings → Project → Change…** to attach it. See
    nodes to run on; each chosen node runs a replica. On a Swarm cluster,
    Docker places the replicas; set them under **Configure → Swarm**.
 4. Under **Configure**, fill in the sections (see
-   [Configuration sections](#configuration-sections)). The rail on the left
+   [Configuration sections](#configuration-sections)). The list on the left
    marks each section as complete, needing input or in error; select one to
    scroll to it.
 5. Under **Review**, check what Forge will run. Leave **Deploy now** on to
@@ -82,7 +82,9 @@ use **Settings → Project → Change…** to attach it. See
    root on that folder. Nothing runs yet. You can upload the code into the
    folder first, in the node's **Files** tab with the root named after the
    service (see [Manage files](/docs/guides/manage-files/)).
-6. If you did not deploy in step 5, select **Deploy** on the service page.
+6. If you did not deploy in step 5, select **Deploy** on the service page and
+   confirm. The dialog says which image goes to which nodes, and whether the
+   service is interrupted.
 
 Each node gets its own durable job. **Start**, **Stop**, **Restart** and
 **Logs** are per node: **Logs** is in the node's row, the others are in its
@@ -107,8 +109,8 @@ role:
    none.
 2. Select **Deploy**. Each node gets its own deploy job and its own copy of
    the service, with the same configuration and environment variables.
-3. In the **Routes** panel, select **Expose through ingress** (also in the
-   **⋯** menu next to **Deploy**). The endpoint
+3. On the **Network** tab, under **Public routes**, select **Expose** (also in
+   the **⋯** menu next to **Deploy**). The endpoint
    editor opens with this service as the target and its port filled in.
    Enter the **Domains**, pick **Balancing** (**Round robin**, **Least
    connections** or **IP hash**; shown when the service has two or more
@@ -119,9 +121,9 @@ role:
 
 Each node row shows its role as a `replica` or `standby` chip. Change it at
 any time with **Make it a standby** or **Make it a replica** in the row's
-**⋯** menu; apply the endpoint again so Nginx picks up the change. The **Routes** panel lists
-every endpoint that targets the service, with its balancing rule and the
-number of replicas and standbys it fans out to. On **Ingress**, on the cluster's **Upstreams** tab, each upstream carries a `replica` or `standby` badge.
+**⋯** menu; apply the endpoint again so Nginx picks up the change. **Public routes** on the
+**Network** tab lists every endpoint that sends traffic to the service.
+On **Ingress**, on the cluster's **Upstreams** tab, each upstream carries a `replica` or `standby` badge.
 
 :::note
 Two replicas of a stateful service, such as a database, do not replicate
@@ -129,12 +131,32 @@ their data; Forge only balances the connections. Use the engine's own
 replication, or run one replica and one standby that share storage.
 :::
 
-:::caution
-Forge does not yet take a replica out of the endpoint when its health check
-fails. Nginx skips an upstream after `max_fails` connection failures and
-retries it later; a replica that answers but is unhealthy keeps receiving
-requests until you stop it or change its role.
-:::
+Before you add a node, create the Docker networks the service lists under
+**Extra networks** there. Forge asks the node when you place the service and
+warns when a network or an address is missing. A deploy is refused, before
+any copy changes, until the node has it.
+
+### Take unhealthy replicas out
+
+Nginx skips a replica that refuses connections. A replica that answers but
+fails its [health checks](/docs/guides/health-checks/) keeps getting requests
+unless you turn this on:
+
+1. On the service page, open **Settings → Unhealthy copies**.
+2. Turn on **Take unhealthy copies out of the endpoints**.
+
+Or run `forge services traffic <service> --unhealthy take-out`.
+
+Within about 10 seconds of a failed check, Forge applies the service's
+endpoints again without that replica, and puts it back when its checks pass.
+It changes the endpoints of a service at most once every 30 seconds. The last
+healthy replica is never taken out: when every replica fails, all of them keep
+getting requests. A replica whose node does not report is left as it is.
+
+When you remove a service from a node, Forge applies its endpoints again, so
+the edges stop sending requests there. If an edge cannot be reached, the
+removal still succeeds and that edge keeps the old copy until you apply the
+endpoint again.
 
 ## Do it from the command line
 
@@ -437,6 +459,33 @@ connect. Keep the database's own authentication on, and do not open the
 port to other addresses.
 :::
 
+## Publish a port on several addresses
+
+List one entry for each address or host port. The container port can repeat:
+
+```sh
+forge services update <service> --port 127.0.0.1:8080:80 --port 192.0.2.10:8080:80 --yes
+```
+
+An entry without an address opens the port on every address of the node and
+replaces entries for single addresses on the same host port. In a Docker
+Swarm cluster, an entry with an address is refused, because Swarm publishes
+on every address.
+
+### Publish on each node's own private address
+
+A service on several nodes cannot name one address, because each node has its
+own. Write `mesh` in its place:
+
+```sh
+forge services update <service> --port mesh:8080:80 --yes
+```
+
+Every node then publishes the port on its own
+[cluster network](/docs/guides/cluster-network/) address and on `127.0.0.1`,
+and on no public address. The edges must be in the same cluster network. A
+deploy to a node without a cluster network address is refused.
+
 ## Host ports Forge reserves
 
 The agent on every node listens on these host ports itself, on loopback and
@@ -495,7 +544,7 @@ What happens:
   redeploys.
 - With a window, a change found outside it waits and deploys at the first
   check inside the window.
-- Forge asks only Docker Hub, `ghcr.io`, `quay.io` and registries stored
+- Forge asks only Docker Hub, `ghcr.io`, `quay.io`, `mcr.microsoft.com` and registries stored
   in Forge (see [Add a container registry](/docs/guides/registries/)), over
   HTTPS, with the stored credential. It checks this at every check, so a
   service whose image later moves to another registry is held, with the
@@ -616,8 +665,9 @@ project and environment. Each environment row shows its mode (**Native** or
 
 - **KPIs**: one per kind (**Container**, **Compose stack**, **Linux daemon**)
   with how many are not running, and the kind's deploys over the last 24 hours.
-- **Columns**: **Service** (with its image or command), **Type**, **Status**,
-  **Replicas** (running/wanted, in amber when short), **Placement** (the nodes,
+- **Columns**: **Service** (with its image or command), **Type**, **Pods**
+  (a circle for each copy, how many of the wanted replicas run, and the
+  status; see [Pods](#pods)), **Placement** (the nodes,
   each a link) and **Deployed** (the last recorded deploy; hover for the exact
   time, result, release and who). **Deployed** shows `—` for a service with
   no deploy in the deployments feed.
@@ -631,16 +681,96 @@ project and environment. Each environment row shows its mode (**Native** or
 Links from cluster and node pages open the list narrowed to that cluster or
 project; select **×** on the chip above the table to show everything.
 
+### Pods
+
+A pod is one copy of a service on a node. A service has one on each node,
+and two while a [release rollout](/docs/concepts/deployments/) starts the new
+release next to the old one. The old one is listed first, with an arrow to
+the one that replaces it.
+
+| Circle | Meaning |
+| --- | --- |
+| Green | Running |
+| Orange, turning | Starting, or started and waiting for its health gate |
+| Orange | Running, but part of its health check fails |
+| Green ring | The new release is ready; traffic has not moved to it yet |
+| Red | Failed, stopped by itself, or its health check fails |
+| Grey ring | Stopped on purpose, not deployed yet, draining, or its state is unknown |
+
+Point at a circle for the node, name, release, slot, share of the traffic and
+the last error. Select it to open the container, or the node's services for a
+native service. Docker Swarm places its own tasks, so a service in a Swarm
+cluster shows its replica count here and its tasks on its **Swarm** tab.
+
+**Start**, **Stop** and **Restart** act on the copy that serves. The new copy
+is controlled by its rollout: use **Open the rollout** to pause or abort it.
+
+:::note
+Two copies side by side need an endpoint in front of the service. Without one,
+**Deploy** replaces the copy in place and requests fail for a moment.
+
+### Stop a container cleanly
+
+Before Forge replaces or removes a container, it stops it: Docker sends the
+image's stop signal (`SIGTERM` unless the image sets another) and ends the
+container with `SIGKILL` only after the **stop timeout**. This applies to every
+deploy, to the last step of a release that starts the new copy beside the old
+one, and to **Stop**, **Restart** and removing the service.
+
+Set the stop timeout under **Settings → Runtime** when the app needs longer
+than Docker's 10 seconds to finish its work, up to 3600 seconds. The running
+container keeps the timeout it was deployed with, so a change applies from the
+deploy after the next one.
+
+An app that ignores the signal uses the whole timeout. When a deploy replaces
+the copy in place, the app is down for that long: handle the signal, or turn on
+**Run an init process** when the app runs under a shell that does not pass it
+on.
+:::
+
+### Release without an interruption
+
+**Settings → Release strategy → Use the release strategy** makes **Deploy**,
+webhooks and watched tags start the new copy beside the old one and move the
+traffic when it is ready. New services turn it on by themselves once an
+endpoint routes to them. For a service you already had:
+
+1. Create an endpoint for the service, if it has none.
+2. Turn on **Use the release strategy**. Forge checks that the strategy can
+   run, and refuses with the reason if it cannot.
+3. If other services use the container's name, Forge lists them. Change them
+   to the endpoint's name first, or select **Continue anyway**.
+
+Under **Strategy**, pick **Rolling**, **Blue-green**, **Canary**, **Manual** or
+**Recreate** ([what each does](/docs/concepts/deployments/)). Until you pick
+one, a deploy uses the strategy of the service's last release, or rolling.
+**Timings** sets the startup timeout, the stabilization period and the drain
+timeout; what you do not change follows the last release too. A
+[document](/docs/guides/deploy-with-yaml/) always uses the strategy it names.
+Read [Both versions use the same data](/docs/concepts/deployments/#both-versions-use-the-same-data)
+before you turn it on for a service with a database.
+
 ## The service page
 
-The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** and **Releases**. The first two are:
+The **Deployments** tab lists every deploy of the service with its status,
+trigger (**Manual**, **Webhook**, **Tag watch** or a release), who started it
+and how long it took. Select a row to follow its jobs. **Recent deploys** on
+**Overview** shows the last five. Releases, made from a
+[deployment YAML](/docs/guides/deploy-with-yaml/), are listed below the deploys.
+
+The page has the tabs **Overview**, **Network**, **Configuration**, **Health**, **Storage** and **Releases**. The first three are:
 - **Overview:** the service at a glance.
   - A status strip: **Replicas** (how many run and are healthy, for example `2/2 running · healthy`), **Last deploy** (result, when, who, and the release number when the service uses releases), **Endpoint** (the first route's domain) and **Log ingest keys** (click to jump to them).
+  - **Pods**: one box per node, with a row for each copy it runs: its name (select it to open the [container page](/docs/guides/containers/), or the node's services for a native service), its release and when it started. The **⋯** menu, also on right-click, has **Open container**, **Logs**, **Shell**, **Start**, **Stop**, **Restart** and **Deployment output**. While a release rollout runs, the card also shows its strategy, its current step and how the node's traffic is split.
   - **Nodes**: one line per node with its role chip, the last deploy result (`deployed`, `failed`…), the live state (`running`, `stopped`…) and health. **Logs** follows the output; the **⋯** menu (or a right-click on the row) has **Deployment output**, **Start**, **Stop**, **Restart**, **Log tail (one-off)**, the role change and **Remove from node**. **Add node** is under the list. The same list, per node, is on the node page's **Services** tab.
   - **Summary**: the type, the full command or image (with a copy button), runtimes, limits and variables, and under **On the node** where the service lives: **Service directory**, **Environment file**, the systemd unit or container, the user it runs as and its file roots.
-  - **Routes**, **Log ingest keys**, the service's ports, and the log of the last action you ran.
+  - **Log ingest keys** and the log of the last action you ran.
 
   On wide windows **Nodes** and **Summary** sit side by side; on narrow ones they stack.
+- **Network:** how to reach the service.
+  - **Public routes**: each domain that leads here, with the paths that go to this service, the port, the number of replicas and the balancing rule, TLS and the edges that answer. A path that reaches it only as a fallback is marked **standby target**.
+  - **Internal addresses**: the short and full name and the service IP on the [cluster network](/docs/guides/cluster-network/#internal-names). Without a cluster network there are none, and the card says so.
+  - **Ports**: each port, the nodes it listens on and the [`forge tunnel open`](/docs/reference/cli/tunnel/) command that opens it on your computer. The command names the environment, so it never reaches a service of the same name elsewhere.
 - **Configuration:** the service editor, with the same sections as on create. While you have unsaved changes a bar at the bottom offers **Discard**, **Save** and **Save and deploy**.
 
 **Deploy** is the main action in the page header. Next to it,
@@ -649,7 +779,8 @@ The page has the tabs **Overview**, **Configuration**, **Health**, **Storage** a
 The **⋯** menu next to it
 holds **Expose through ingress**, **Open Ingress** and **Delete service**.
 **Delete service** asks for confirmation and is disabled until you remove the
-service from every node (node row **⋯** → **Remove from node**).
+service from every node (node row **⋯** → **Remove from node**). Its log
+ingest keys are deleted with it, so nothing can send logs with them any more.
 
 Tags under the title show the app's **service IP** and its internal names
 (`api.payments`, `api.payments.lab.forge.internal`). Click a tag to copy it.
@@ -701,6 +832,8 @@ or with `x-forge.console` in a
 | --- | --- |
 | `running` | The node last reported the service or container as running |
 | `stopped` | The node reported it stopped (inactive or exited) |
+| `completed` | A one-off task of a compose stack ended without an error |
+| `missing` | The node no longer has a container for this compose service |
 | `failed` | The service failed, or its last deployment failed. Hover for the error |
 | `node offline` | The node's agent is offline, so Forge cannot tell. Hover for the last reported state |
 | `deploying`, `starting`, … | A job is running on that node |
@@ -723,7 +856,9 @@ port**, see [Configure health checks](/docs/guides/health-checks/).
 Forge's service reconciler checks every instance every 15 seconds and acts
 as the person who ran its last job (deploy, start or restart). It skips a
 service while a deployment of it runs. Each action is a job under
-**Observe → Jobs** and is audited as `system:reconciler`.
+**Observe → Jobs** and is audited as `system:reconciler`. The audit entries of the
+job itself name that person, because the job has their rights, and carry
+`automatic: true` in the details, because Forge started it.
 
 - **Exited container.** On an online node, an instance that should run
   (you did not stop it) and whose container exited is started again; a
@@ -731,18 +866,25 @@ service while a deployment of it runs. Each action is a job under
   and gives up after 5 tries in 30 minutes: the instance turns `failed` with
   the reason. Start or deploy it by hand after you fix the cause. Systemd
   services are started again when their last reported state is `failed`.
+- **Restart policy.** Forge follows the service's restart policy here too.
+  With `no`, a copy that stopped stays stopped until you start or deploy it.
+  With `on-failure`, only a copy that ended with an error is started again.
 - **Drift.** A container that runs another release than the last deploy
   marks the instance `drifted`. Forge does not redeploy on its own.
 - **Lost node.** When a node is offline longer than
   `services.node_grace_secs` (default 300), or drained, its instances turn
   `stranded`. A container with no volumes, devices or env files is first
   deployed on another online, undrained Linux node of the same cluster that
-  does not run it yet, the one with the fewest services first. When the old
+  does not run it yet, the one with the fewest services first. Nodes that serve
+  a protected environment and nodes that do not never take over each other's
+  services; an empty node takes both. When the old
   node answers again, Forge removes the old instance. Anything else stays
   and raises the `service-stranded` alert; it counts as deployed again when
   its node is back and not drained. Set `on_node_failure` to `move` or
   `alert` in the service spec to choose (see
   [service spec fields](/docs/reference/cli/services/)).
+- **Adopted container.** Forge marks it `stranded` when its node is lost and
+  `deployed` when the node is back. It never starts, deploys or moves one.
 - **Drain.** On a node's page select **Drain** (or run
   `forge nodes drain <node-name>`; needs `node.drain`, **Operator** or
   higher). New placements skip the node and movable services leave it.
@@ -751,7 +893,9 @@ service while a deployment of it runs. Each action is a job under
 :::note
 If the person who last ran an instance was removed or disabled, Forge does
 nothing for it and audits `service.reconcile.refused`. Deploy it again as
-someone else.
+someone else. The same happens when a missing or moved container has privileged
+settings, such as a volume outside the service's folder, that nobody approved as
+they are now: deploy it once by hand.
 :::
 
 :::caution
@@ -793,6 +937,10 @@ Each runtime's `/etc/forge/pkgs/<id>.env` (`FORGE_PKG_*` variables) is loaded to
 The editor shows the sections of the kind you picked. On edit, changing the
 kind asks first and clears the other kind's fields.
 
+On the **Settings** tab, the sections under **Definition** take effect with the
+next deploy, and the ones under **Service** (release strategy, deploy triggers,
+logging, tags and the danger zone) at once.
+
 | Systemd section | Contents |
 | --- | --- |
 | **Basics** | Project, environment, name, placement |
@@ -807,14 +955,14 @@ kind asks first and clears the other kind's fields.
 | Container section | Contents |
 | --- | --- |
 | **Basics** | Project, environment, name, placement |
-| **Image** | The image, command and entrypoint |
+| **Image** | The image, command and entrypoint. **Choose version** lists the image's tags, newest first, read with the registry login stored in Forge; saving pins the tag you chose |
 | **Runtime** | **Restart policy** (**Unless stopped**, **Always**, **On failure** with **Max restart attempts**, **Never**), stop timeout, user, host name, **Run an init process** |
 | **Network** | Published ports, **Cluster network**, extra Docker networks, extra `/etc/hosts` entries, DNS servers |
 | **Storage** | Volumes and tmpfs mounts (target and size in MiB), **Log files** |
 | **Limits** | CPU and memory limits, ulimits (soft / hard, `-1` = unlimited) |
 | **Security** | Read-only root filesystem, dropped and added capabilities, devices (`/dev/…`, permissions from `rwm`), sysctls |
 | **Environment variables** | **Grid** or **Bulk edit**, **Paste .env**, package variables |
-| **Health checks** | Docker `HEALTHCHECK`: command, interval, timeout, retries, start period |
+| **Health checks** | Docker `HEALTHCHECK`: command, interval, timeout, retries, start period, start interval |
 | **Advanced** | Log rotation size, labels; **Form / YAML** toggle |
 
 **Privileged settings.** Added capabilities, devices and sysctls, like host
@@ -831,7 +979,8 @@ someone else saved the service in the meantime, **Save** stops with a notice
 that keeps your edits on screen; **Reload** loads the latest version and
 discards them. Validation errors from the server show above the editor.
 
-**Volumes.** A container volume is `<host path>:<container path>[:ro]`.
+**Volumes.** A container volume is `<host path>:<container path>[:ro]`, or
+`<volume name>:<container path>[:ro]` for a named Docker volume.
 Which host paths you can mount depends on your rights:
 
 | Host path | Who can deploy it |
@@ -907,6 +1056,7 @@ the form as you type.
 | Saving answers `` volume `/etc/…` is not allowed: …; mount it read-only (`:ro`) … `` | A writable mount inside `/etc` | Add `:ro`; deploying it then needs an administrator with MFA |
 | Saving answers `` volume `…` is not allowed: …; copy what the service needs into its own folder or an approved file root, or use a compose stack `` | A system path, a credential file under `/etc`, or a Forge folder | Copy the files into the service's folder or an approved root, or [convert the service into a stack](#turn-a-service-into-a-compose-stack) |
 | Saving or deploying answers `host port 5341/tcp is reserved by the Forge agent's log listener …` | The service publishes, or listens on, a port the agent holds on every node (`5341/tcp`, `5514`, `12201`). A deploy says so for a service saved before Forge checked | Publish another host port, such as `5380:80`. See [Host ports Forge reserves](#host-ports-forge-reserves) |
+| A container deploy, start or stop fails with `the container name … is taken on this node by …` | Another container on the node has the name this service needs. Environment `a-b` with service `c` and environment `a` with service `b-c`, for example, both use `forge-app-a-b-c`. Forge left that container alone | Rename one of the two services or run them on different nodes; rename or remove a container Forge did not deploy |
 | A container deploy fails with `a host port this service publishes (…) is already in use on the node …` | Another program or container on the node holds that host port | Publish a free host port, or stop what holds it (`ss -ltnup` on the node), then deploy again. The failed deploy removes the container it created |
 | A container cannot connect to `forge-node:<port>` | The host service listens only on `127.0.0.1`, or the node's firewall blocks the bridge range | See [Reach services on the node](#reach-services-on-the-node) |
 | Deploy fails with `… is a symlink or not a directory` or `… is not owned by root` | `<app>/.forge` was replaced by the app's user | Remove `<app>/.forge` as root and deploy again |
@@ -919,7 +1069,7 @@ the form as you type.
 | A runtime install is refused | Installing needs `package.manage` with MFA | Verify with MFA, or ask an operator to deploy |
 | An instance is `failed` with "stopped 5 times in 30 minutes" | The container keeps exiting, so Forge stopped restarting it | Read its logs, fix the cause, then **Start** or **Deploy** |
 | An instance is `stranded` and did not move | It has local data, `on_node_failure` is `alert`, or no other eligible node exists | Bring the node back, or place the service elsewhere and remove the stranded instance |
-| An exited container is not restarted | The node's agent does not report container states, or the person who last ran it was removed (`service.reconcile.refused` in the audit log) | Update the agent, or deploy once as an active user |
+| An exited container is not restarted | The node's agent does not report container states, or the person who last ran it was removed, or its privileged settings are not approved (`service.reconcile.refused` in the audit log) | Update the agent, or deploy once as an active user |
 | A container deploy fails with `unauthorized` or "the registry `<host>` refused …" | The image is on a private registry that Forge has no credentials for, or the credentials cannot read it | Add or update the registry (see [Add a container registry](/docs/guides/registries/#troubleshooting)), then deploy again |
 | A deploy fails with `this node's agent is too old to tail log files; update the agent first` | The service lists **Log files** and the node's agent does not report the `log_files` fact, or the node runs Windows | Update the agent, or clear **Log files** for a Windows node. See [Collect log files](/docs/guides/application-logs/#collect-log-files) |
 | A variable value is rejected | Values may not contain line breaks | Put multi-line content in a file and point the variable at it |

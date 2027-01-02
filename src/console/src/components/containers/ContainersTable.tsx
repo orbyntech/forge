@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { Box, Loader2, RotateCw, ScrollText, SquareTerminal, UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { ContainerSummary } from "../../api/hooks";
+import { nodeBrowseHost, type ContainerSummary } from "../../api/hooks";
 import { useFleetContainerAction } from "../../api/infra";
 import { nodeName, type Server as Node } from "../../api/types";
 import { useTerminals } from "../../app/terminals";
@@ -15,8 +15,11 @@ import { AdoptContainerDialog, isForgeServiceContainer } from "../AdoptContainer
 import { Confirm, ago, time } from "../ui";
 import { DataTable, type GroupLevel } from "../ui/datatable";
 import { FEmpty, StatusBadge } from "../ui/forge";
+import { ContainerImage } from "./ContainerImage";
+import { ContainerPorts } from "./ContainerPorts";
 import { OwnerLink } from "./OwnerLink";
 import { useOwnerResolver } from "./owner";
+import { shortId } from "../../lib/shortId";
 
 /** One item of a node's Docker list, with the node it is on. */
 export interface NodeRow<T> {
@@ -50,7 +53,11 @@ export function ContainersTable({ rows, groups, nodeOf, loading, error, storageK
   const [adopting, setAdopting] = useState<Row<ContainerSummary>>();
   const nameOf = (id: string) => {
     const n = nodeOf(id);
-    return n ? nodeName(n) : id.slice(0, 8);
+    return n ? nodeName(n) : shortId(id);
+  };
+  const hostOf = (id: string) => {
+    const n = nodeOf(id);
+    return n && nodeBrowseHost(n);
   };
   return (
     <>
@@ -64,7 +71,7 @@ export function ContainersTable({ rows, groups, nodeOf, loading, error, storageK
         placeholder="Search name or image…"
         text={(r) => `${r.item.name} ${r.item.image}${byNode ? ` ${nameOf(r.node)}` : ""}`}
         quick={{ get: (r) => r.item.state, tone: stateTone }}
-        facets={[{ label: "Managed", get: (r) => (owner(r.item.name, r.item.labels) ? "Forge" : "Unmanaged") }, ...(byNode ? [{ label: "Node", get: (r: Row<ContainerSummary>) => nameOf(r.node) }] : [])]}
+        facets={[{ label: "Managed", get: (r) => (owner(r.node, r.item.name, r.item.labels) ? "Forge" : "Unmanaged") }, ...(byNode ? [{ label: "Node", get: (r: Row<ContainerSummary>) => nameOf(r.node) }] : [])]}
         actions={actions}
         groupBy={groups}
         empty={empty ?? <FEmpty icon={<Box className="i" />} title="No containers">Nothing runs in Docker on these nodes.</FEmpty>}
@@ -80,15 +87,15 @@ export function ContainersTable({ rows, groups, nodeOf, loading, error, storageK
             ),
           },
           { id: "state", header: "State", sort: (r) => r.item.state, cell: (r) => <StatusBadge status={r.item.state} tone={stateTone(r.item.state)} label={r.item.state} /> },
-          { id: "image", header: "Image", sort: (r) => r.item.image, cell: (r) => <span className="mono sm trunc" title={r.item.image} style={{ display: "block", maxWidth: 220 }}>{r.item.image || "—"}</span> },
-          { id: "ports", header: "Ports", cell: (r) => (r.item.ports.length ? <span className="mono sm trunc" title={r.item.ports.join(", ")} style={{ display: "block", maxWidth: 240 }}>{r.item.ports.join(", ")}</span> : <span className="faint">—</span>) },
+          { id: "image", header: "Image", sort: (r) => r.item.image, cell: (r) => <ContainerImage server={r.node} container={r.item.name} image={r.item.image} /> },
+          { id: "ports", header: "Ports", cell: (r) => <ContainerPorts ports={r.item.ports} address={hostOf(r.node)} /> },
           { id: "status", header: "Status", hidden: true, cell: (r) => <span className="sm muted">{r.item.status || "—"}</span> },
           { id: "created", header: "Created", hidden: true, sort: (r) => -r.item.created, cell: (r) => (r.item.created ? <span className="sm muted" title={time(r.item.created * (r.item.created < 1e12 ? 1000 : 1))}>{ago(r.item.created * (r.item.created < 1e12 ? 1000 : 1))}</span> : "—") },
           {
             id: "service",
             header: "Service",
             cell: (r) => {
-              const o = owner(r.item.name, r.item.labels);
+              const o = owner(r.node, r.item.name, r.item.labels);
               if (o) return <OwnerLink owner={o} compact />;
               if (isForgeServiceContainer(r.item.name)) return <span className="faint">—</span>;
               return (

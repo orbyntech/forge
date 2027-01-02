@@ -2,12 +2,15 @@
 //!
 //! `POST /api/v1/servers/{id}/containers` with `{op, id?, image?, tail?,
 //! reveal_env?, ids?}` runs one operation (`runtime` reads the addresses and
-//! resources of up to 100 containers at once) as an `agent.command` job (authorized and
-//! audited by the job engine: reads need `server.manage`, changes
-//! `container.manage`; `inspect` with `reveal_env` needs
-//! `container.inspect_env`, MFA). The call waits briefly for the result so
-//! the console stays snappy; slow operations (image pulls) return the job to
-//! follow instead.
+//! resources of up to 100 containers at once). Reads need `server.manage`,
+//! changes `container.manage`; `inspect` with `reveal_env` needs
+//! `container.inspect_env`, MFA.
+//!
+//! A read is answered in the call, without a job (D-310): its output is only
+//! in that answer. A change, and an `inspect` with `reveal_env`, runs as an
+//! `agent.command` job, authorized and audited by the job engine. The call
+//! waits briefly for the job's result so the console stays snappy; slow
+//! operations (image pulls) return the job to follow instead.
 //!
 //! Revealed environment values are returned in this call only: they never
 //! reach the job table (the job keeps `env_keys`), and the reveal is audited
@@ -20,6 +23,7 @@ use axum::extract::{Path, State};
 use forge_core::model::{JobStatus, NewJob};
 use forge_core::ports::{JobRepository, ServerRepository};
 use forge_core::{EntityKind, EntityRef, ServerId};
+use forge_nodes::container_reads::{ContainerAnswer, READ_WAIT, answers_without_job};
 use serde_json::{Value, json};
 
 use crate::api::areas::WorkloadsState;
@@ -37,14 +41,12 @@ pub fn valid_container_id(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-const QUICK_WAIT: Duration = Duration::from_secs(25);
-
 pub async fn run(
     State(state): State<WorkloadsState>,
     caller: Caller,
     Path(server_id): Path<ServerId>,
     Json(req): Json<forge_api_types::docker::ContainerRequest>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<ContainerAnswer>> {
     if !req.since.is_empty() && !forge_agent_since_ok(&req.since) {
         return Err(ApiError::bad_request("`since` must be a Unix time in seconds"));
     }
@@ -63,7 +65,7 @@ pub async fn run(
         ids: req.ids.clone(),
     }
     .to_value()?;
-    parse_command(&command).map_err(ApiError::bad_request)?;
+    let parsed = parse_command(&command).map_err(ApiError::bad_request)?;
 
     // Same rules as the node helper, so bad input fails fast with a 400.
     let id_ok = req.id.is_empty() || valid_container_id(&req.id);
@@ -88,6 +90,11 @@ pub async fn run(
     // turns a denial (or a missing MFA step-up) into a plain 403 instead of
     // a failed job.
     caller.authorize(required_action(&payload), resource.clone()).await?;
+
+    if answers_without_job(&payload) {
+        return Ok(Json(state.container_reads.answer(&server, &caller.principal().to_string(), parsed).await));
+    }
+
     let job = state
         .jobs
         .submit(NewJob {
@@ -101,7 +108,7 @@ pub async fn run(
             max_attempts: 1,
         })
         .await?;
-    let deadline = tokio::time::Instant::now() + if req.op == "pull" { Duration::ZERO } else { QUICK_WAIT };
+    let deadline = tokio::time::Instant::now() + if req.op == "pull" { Duration::ZERO } else { READ_WAIT };
 
     loop {
         let j = state.store.get_job(job.id).await?;
@@ -138,13 +145,13 @@ pub async fn run(
                         .await;
                 }
 
-                return Ok(Json(json!({ "job_id": j.id, "status": "succeeded", "result": result })));
+                return Ok(Json(ContainerAnswer::succeeded(Some(j.id), result)));
             }
             JobStatus::Failed | JobStatus::Cancelled => {
-                return Ok(Json(json!({ "job_id": j.id, "status": "failed", "error": j.last_error })));
+                return Ok(Json(ContainerAnswer::failed(Some(j.id), j.last_error)));
             }
             _ if tokio::time::Instant::now() >= deadline => {
-                return Ok(Json(json!({ "job_id": j.id, "status": "running" })));
+                return Ok(Json(ContainerAnswer::running(j.id)));
             }
             _ => tokio::time::sleep(Duration::from_millis(200)).await,
         }

@@ -35,7 +35,7 @@ fn commands_serialise_as_the_json_they_replace() {
             }),
         ),
         (
-            NodeCommand::Probe { targets: vec!["192.0.2.2".into()], count: 4 },
+            NodeCommand::Probe { targets: vec!["192.0.2.2".into()], count: 4, tcp_only: false },
             json!({ "type": "probe", "targets": ["192.0.2.2"], "count": 4 }),
         ),
         (NodeCommand::Dns { op: json!({ "op": "zones" }) }, json!({ "type": "dns", "op": { "op": "zones" } })),
@@ -92,7 +92,7 @@ fn every_command_parses_and_has_its_action() {
             },
             Action::ServerManage,
         ),
-        (NodeCommand::Probe { targets: vec!["192.0.2.2".into()], count: 4 }, Action::ServerManage),
+        (NodeCommand::Probe { targets: vec!["192.0.2.2".into()], count: 4, tcp_only: true }, Action::ServerManage),
         (NodeCommand::Dns { op: json!({ "op": "zones" }) }, Action::ServerManage),
         (NodeCommand::Dns { op: json!({ "op": "set_records" }) }, Action::ProxyManage),
         (NodeCommand::Fabric { op: FabricOp::Remove { iface: "forge0".into() } }, Action::ServerCommand),

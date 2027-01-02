@@ -36,6 +36,24 @@ fn is_old_helper(error: &str) -> bool {
     error.contains("unknown variant `signed`")
 }
 
+/// Waits until the helper listens, at most `within`.
+#[cfg(unix)]
+pub async fn wait_until_up(within: std::time::Duration) {
+    let up = async {
+        while tokio::net::UnixStream::connect(SOCKET).await.is_err() {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    };
+
+    if tokio::time::timeout(within, up).await.is_err() {
+        tracing::warn!("the helper is not running; what only it knows is missing from the node's facts");
+    }
+}
+
+/// Windows has no helper to wait for.
+#[cfg(not(unix))]
+pub async fn wait_until_up(_: std::time::Duration) {}
+
 /// Sends one request to the helper service and waits for its answer.
 #[cfg(unix)]
 pub async fn call(req: &HelperRequest, timeout: std::time::Duration) -> HelperResponse {

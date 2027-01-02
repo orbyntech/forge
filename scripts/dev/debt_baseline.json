@@ -1,18 +1,18 @@
 {
   "forge-agent": {
     "allow_attributes": 20,
-    "json_macro": 269,
+    "json_macro": 266,
     "result_string": 4,
-    "system_clock": 45,
+    "system_clock": 44,
     "too_many_arguments": 2,
     "unwrap_or_default": 156
   },
   "forge-alerts": {
     "allow_attributes": 2,
-    "files_over_limit": 2,
+    "files_over_limit": 1,
     "json_macro": 3,
     "result_string": 1,
-    "unwrap_or_default": 5
+    "unwrap_or_default": 3
   },
   "forge-analytics": {
     "files_over_limit": 1,
@@ -21,7 +21,7 @@
   },
   "forge-analytics-duckdb": {
     "allow_attributes": 1,
-    "files_over_limit": 3,
+    "files_over_limit": 2,
     "system_clock": 6,
     "unwrap_or_default": 15
   },
@@ -47,11 +47,11 @@
     "json_macro": 98,
     "map_err_to_string": 1,
     "result_string": 80,
-    "unwrap_or_default": 39
+    "unwrap_or_default": 38
   },
   "forge-cli": {
     "allow_attributes": 6,
-    "json_macro": 292,
+    "json_macro": 289,
     "result_string": 3,
     "system_clock": 20,
     "unwrap_or_default": 202
@@ -100,14 +100,13 @@
     "unwrap_or_default": 7
   },
   "forge-ingress": {
-    "json_macro": 39,
+    "json_macro": 38,
     "map_err_to_string": 1,
     "result_string": 2,
     "unwrap_or_default": 19
   },
   "forge-jobs": {
-    "allow_attributes": 1,
-    "json_macro": 1
+    "allow_attributes": 1
   },
   "forge-nodes": {
     "files_over_limit": 3,
@@ -143,7 +142,6 @@
   },
   "forge-rules": {
     "allow_attributes": 2,
-    "files_over_limit": 1,
     "result_string": 2
   },
   "forge-sdk": {
@@ -154,16 +152,16 @@
   },
   "forge-server": {
     "allow_attributes": 10,
-    "files_over_limit": 21,
-    "json_macro": 555,
-    "json_value": 155,
-    "map_err_to_string": 29,
-    "result_string": 35,
+    "files_over_limit": 16,
+    "json_macro": 544,
+    "json_value": 154,
+    "map_err_to_string": 25,
+    "result_string": 31,
     "services_pub_fields": 42,
-    "state_store_in_api": 188,
+    "state_store_in_api": 187,
     "system_clock": 46,
     "too_many_arguments": 3,
-    "unwrap_or_default": 121
+    "unwrap_or_default": 120
   },
   "forge-ssh": {
     "allow_attributes": 1,
@@ -178,10 +176,10 @@
     "result_string": 8,
     "system_clock": 5,
     "too_many_arguments": 2,
-    "unwrap_or_default": 9
+    "unwrap_or_default": 8
   },
   "forge-store": {
-    "files_over_limit": 3,
+    "files_over_limit": 1,
     "json_macro": 3,
     "result_string": 1,
     "unwrap_or_default": 15

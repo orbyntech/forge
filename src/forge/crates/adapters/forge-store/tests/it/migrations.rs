@@ -161,9 +161,94 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // time and resource, deployments by workspace and time); 0020 adds
     // columns only (console fields); 0021 adds 2 tables and 3 indexes
     // (deploy runs and their jobs); 0022 adds a column only (webhook run-as);
-    // 0036 adds a column only (connection scopes, D-365); 0037 adds 1 index
-    // (one operation key per connection, D-366).
-    assert_eq!(objects, 170, "tables and indexes after all migrations");
+    // 0023 adds 1 table and 1 index (saved analytics queries, D-297); 0025
+    // adds 3 tables and 1 index (package versions and update notices, D-323);
+    // 0026 adds 1 table and 2 indexes (live events, D-324); 0027 adds 2
+    // tables and 3 indexes (the command log, D-325); 0028 adds 2 tables
+    // (unhealthy copies, D-330); 0029 adds 2 tables and 2 indexes (login
+    // grants, D-333); 0030 and 0031 add columns only (command history,
+    // access windows); 0032 adds 4 tables and 5 indexes (command rules,
+    // requests, decisions and break-glass, D-336); 0033 adds 1 table and 1
+    // index (terminal recordings, D-337); 0034 only deletes rows;
+    // 0035 adds columns only (report times, D-353); 0036 adds a column only
+    // (connection scopes, D-365); 0037 adds 1 index (one operation key per
+    // connection, D-366).
+    assert_eq!(objects, 201, "tables and indexes after all migrations");
+}
+
+/// Migration 0034 removes the log keys whose service is gone, and no other.
+#[tokio::test]
+async fn log_keys_without_a_service_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forge.db");
+    let old = Store::open_sqlite_until(&path, 33).await.unwrap();
+
+    // Bare rows: no workspace or environment behind the service.
+    sqlx::query("PRAGMA foreign_keys = OFF").execute(old.pool()).await.unwrap();
+
+    for sql in [
+        "INSERT INTO services (id, workspace_id, environment_id, name, runtime, spec, env, created_by, created_at, updated_at)
+         VALUES ('svc-1', 'ws-1', 'env-1', 'api', 'container', '{}', '[]', 'user:u1', 5, 5)",
+        "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_at)
+         VALUES ('k1', 'svc-1', 'kept', 'flk_1', 'h1', 5), ('k2', 'svc-gone', 'left', 'flk_2', 'h2', 5)",
+    ] {
+        sqlx::query(sql).execute(old.pool()).await.unwrap();
+    }
+
+    old.pool().close().await;
+    let new = Store::open_sqlite(&path).await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar("SELECT id FROM log_ingest_keys").fetch_all(new.pool()).await.unwrap();
+    assert_eq!(left, ["k1"]);
+}
+
+/// Migration 0035 takes the last write as the time of a state already stored.
+#[tokio::test]
+async fn stored_states_keep_the_time_they_had() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forge.db");
+    let old = Store::open_sqlite_until(&path, 34).await.unwrap();
+    sqlx::query("PRAGMA foreign_keys = OFF").execute(old.pool()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO service_instances (service_id, server_id, role, status, state, updated_at)
+         VALUES ('svc-1', 'n1', 'active', 'deployed', 'running', 5), ('svc-2', 'n1', 'active', 'pending', NULL, 6)",
+    )
+    .execute(old.pool())
+    .await
+    .unwrap();
+    old.pool().close().await;
+
+    let new = Store::open_sqlite(&path).await.unwrap();
+    let times: Vec<Option<i64>> = sqlx::query_scalar("SELECT observed_at FROM service_instances ORDER BY service_id")
+        .fetch_all(new.pool())
+        .await
+        .unwrap();
+    assert_eq!(times, [Some(5), None]);
+}
+
+/// The nodes' uses reach the key by its hash, and never move it back.
+#[tokio::test]
+async fn the_last_use_of_a_log_key_only_moves_forward() {
+    use forge_core::analytics::KeyUse;
+    use forge_core::ports::LogKeyRepository;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_sqlite(&dir.path().join("forge.db")).await.unwrap();
+    sqlx::query(
+        "INSERT INTO log_ingest_keys (id, service_id, name, prefix, token_hash, created_at)
+         VALUES ('k1', 's', 'a', 'flk_1', 'h1', 5), ('k2', 's', 'b', 'flk_2', 'h2', 5)",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let used = |hash: &str, at| KeyUse { token_hash: hash.into(), at: forge_core::Timestamp(at) };
+
+    store.touch_log_keys(&[used("h1", 30), used("revoked", 30)]).await.unwrap();
+    store.touch_log_keys(&[used("h1", 20)]).await.unwrap();
+    let rows: Vec<(String, Option<i64>)> = sqlx::query_as("SELECT id, last_used_at FROM log_ingest_keys ORDER BY id")
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows, [("k1".into(), Some(30)), ("k2".into(), None)]);
 }
 
 /// `object_store_adoptions` columns the test reads.

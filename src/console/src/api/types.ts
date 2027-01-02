@@ -1,4 +1,5 @@
 // Types mirroring the /api/v1 JSON shapes (see forge-core::model).
+import type { ReleaseSlot } from "./slots";
 import type { SwarmSettings } from "./swarm";
 
 export type AgentStatus = "pending" | "online" | "offline" | "revoked";
@@ -133,6 +134,8 @@ export interface Server {
   /** Console name set by users; falls back to `hostname`. */
   display_name?: string | null;
   hostname: string;
+  /** The hostname the machine reports, only when it differs from `hostname` (D-293). */
+  reported_hostname?: string | null;
   os: string;
   arch: string;
   agent_version: string;
@@ -305,9 +308,53 @@ export interface VersionInfo {
   build?: string | null;
 }
 
-export type LiveEvent =
-  | { type: "job"; job_id: string; kind: string; status: JobStatus; step: string | null }
-  | { type: "server"; server_id: string; status: AgentStatus };
+export type EventCategory = "deploy" | "service" | "site" | "package" | "container" | "health" | "alert" | "certificate" | "config" | "release" | "update" | "node" | "network" | "other";
+export type EventSeverity = "info" | "ok" | "warning" | "failure";
+
+/** Something an event is about, with the name to show for it. */
+export interface EventRef {
+  id: string;
+  name: string;
+}
+
+interface EventBase {
+  /** A job sends the same id for every change, so its line updates in place. */
+  id: string;
+  /** Server time of this change. */
+  at: number;
+  /** When the item began; keeps its place in the list while it changes. */
+  start: number;
+  category: EventCategory;
+  severity: EventSeverity;
+  title: string;
+  /** Short reason or note. */
+  detail: string | null;
+  /** A routine check nobody started by hand. */
+  background: boolean;
+  service: EventRef | null;
+  stack: EventRef | null;
+  node: EventRef | null;
+  environment: EventRef | null;
+  /** Who caused it; null is Forge itself. */
+  actor: string | null;
+}
+
+interface JobEvent extends EventBase {
+  type: "job";
+  job_id: string;
+  kind: string;
+  status: JobStatus;
+  step: string | null;
+  /** The step in words, such as "Health check". */
+  step_label: string | null;
+  created_at: number | null;
+  started_at: number | null;
+  finished_at: number | null;
+  error: string | null;
+}
+
+/** An event of the live socket or its history, as `normEvent` completes it. */
+export type LiveEvent = JobEvent | (EventBase & { type: "server"; server_id: string; status: AgentStatus }) | (EventBase & { type: "activity" });
 
 // ------------------------------------------------------------------ App Store
 
@@ -390,17 +437,8 @@ export interface PackageVersions {
   candidate: string;
   running: string;
   checked_at: number;
-}
-
-export interface PackageRelease {
-  product: string;
-  line: string;
-  latest: string;
-  lts: boolean;
-  released_at: string | null;
-  latest_at: string | null;
-  eol: string | null;
-  support_until: string | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held?: boolean;
 }
 
 export interface UpdateRow {
@@ -418,6 +456,16 @@ export interface UpdateRow {
   running: string;
   checked_at: number | null;
   kind: UpdateKind | null;
+  /** Kept at this build when the node's packages are upgraded outside Forge. */
+  held: boolean;
+  /** Somebody skipped the offered update or put it off. */
+  quiet: boolean;
+  skipped: string | null;
+  snoozed_until: number | null;
+  /** The build to go back to; only set where going back is safe. */
+  previous: string | null;
+  /** The update converts data: it has to be accepted explicitly. */
+  needs_migration: boolean;
   update_policy: UpdatePolicy;
   release_notes: string;
   upstream: {
@@ -571,6 +619,8 @@ export interface HealthCheck {
   timeout_secs: number;
   retries: number;
   start_period_secs: number;
+  /** Seconds between checks until the first passes; unset or 0: Forge picks 2. */
+  start_interval_secs?: number;
 }
 
 export interface ServiceInstance {
@@ -590,10 +640,49 @@ export interface ServiceInstance {
   exit_code?: number | null;
 }
 
+export type ReleaseStrategy = "rolling" | "blue-green" | "canary" | "manual" | "recreate";
+
+export interface DeployStrategy {
+  /** `auto`: on once an endpoint routes to the service. */
+  mode: "off" | "on" | "auto";
+  /** Deploy, webhooks and watched tags roll out with `strategy` now. */
+  active: boolean;
+  strategy: ReleaseStrategy;
+  /** Someone picked `strategy`; otherwise it is the last release's. Absent before 0.1.1. */
+  chosen?: boolean;
+  /** Seconds; absent on older servers. */
+  startup_timeout_secs?: number;
+  stabilization_secs?: number;
+  drain_secs?: number;
+}
+
+/** `PUT /services/{id}/deploy-strategy`; what is left out stays. */
+export interface DeployStrategyInput extends Partial<Pick<DeployStrategy, "strategy" | "startup_timeout_secs" | "stabilization_secs" | "drain_secs">> {
+  follow?: boolean;
+  allow_name_change?: boolean;
+}
+
+/** Whether a copy whose checks fail leaves the endpoints, and the copies that are out. */
+export interface ServiceTraffic {
+  take_out_unhealthy: boolean;
+  taken_out?: { server_id: string; since: number }[];
+}
+
+/** One Docker network or address a service names and a node lacks. */
+export interface NodeGap {
+  server_id: string;
+  kind: "network" | "address" | "mesh_address";
+  message: string;
+}
+
 export interface Service {
   id: string;
   workspace_id: string;
   environment_id: string;
+  /** The name of its environment, also for a caller who may not open that environment. Absent on older servers. */
+  environment_name?: string | null;
+  /** The name of its project, likewise; `null` for an environment without a project. Absent on older servers. */
+  project_name?: string | null;
   name: string;
   runtime: ServiceRuntime;
   spec: ServiceSpec;
@@ -602,12 +691,18 @@ export interface Service {
   created_at: number;
   updated_at: number;
   instances: ServiceInstance[];
+  /** The copies release rollouts put on its nodes; empty when it was only deployed in place (or on older servers). */
+  slots: ReleaseSlot[];
   /** Optimistic-lock version; sent back on update. Absent on older servers. */
   version?: number;
   /** The caller may deploy, start, stop and restart it (a hint; the server still authorizes). Absent on older servers. */
   can_deploy?: boolean;
   /** A vault item it mounts as a file changed after its last deploy (epoch ms): deploy it again. */
   secrets_changed_at?: number | null;
+  /** `GET /services/{id}` only: whether ordinary deploys use the release strategy. Absent on older servers. */
+  deploy_strategy?: DeployStrategy | null;
+  /** `GET /services/{id}` only. Absent on older servers. */
+  traffic?: ServiceTraffic | null;
   /** `GET /services/{id}` only: the **Open console** URLs; absent without a console link. */
   console_urls?: ConsoleUrl[];
   /** `GET /services/{id}` only: where **Open shell** goes, per node the caller may open one on. */
@@ -716,6 +811,7 @@ export interface NodeFacts {
   collected_at_ms?: number | null;
   /** Why containers can't reach the node's log listener (host firewall). */
   log_listener_blocked?: string | null;
+  docker_version?: string | null;
 }
 
 /** `GET /api/v1/tags?kind=…` entry. */
@@ -736,6 +832,11 @@ export interface CheckedFacts {
   agent_version?: string;
   collected_at_ms?: number;
   log_listener_blocked?: string;
+  /** Docker Engine on the node, whoever installed it. */
+  docker_version?: string;
+  /** What the node's own allowlist accepts; absent when the agent does not report it. */
+  allowed_commands?: string[];
+  refused_commands?: string[];
 }
 
 /** A node's facts with every field type-checked (older servers send none). */
@@ -750,6 +851,10 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     const v = f[k];
     return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
   };
+  const list = (k: string) => {
+    const v = f[k];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : undefined;
+  };
   return {
     os: str("os"),
     os_version: str("os_version"),
@@ -760,6 +865,9 @@ export function nodeFacts(n: Pick<Server, "facts"> | null | undefined): CheckedF
     disk_total_bytes: num("disk_total_bytes"),
     agent_version: str("agent_version"),
     log_listener_blocked: str("log_listener_blocked"),
+    docker_version: str("docker_version"),
+    allowed_commands: list("allowed_commands"),
+    refused_commands: list("refused_commands"),
     collected_at_ms: num("collected_at_ms"),
   };
 }
@@ -970,6 +1078,11 @@ export interface TunnelGrant {
 /** One port a service listens on, on one node (`GET /api/v1/service-ports`). */
 export interface ServicePort {
   kind: string;
+  /** The service id, `<stack id>/<service>` or the installation id. */
+  id: string;
+  /** Stack service: the stack's name and the compose service. */
+  stack: string | null;
+  service: string | null;
   environment: string | null;
   name: string;
   label: string;

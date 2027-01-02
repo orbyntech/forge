@@ -36,15 +36,3 @@ export function IpTag({ label, value, title }: { label: string; value: string; t
     </button>
   );
 }
-
-export function IpTags({ tags }: { tags: { label: string; value?: string | null; title?: string }[] }) {
-  const shown = tags.filter((t): t is { label: string; value: string; title?: string } => !!t.value);
-  if (!shown.length) return null;
-  return (
-    <div className="-mt-2 mb-4 flex flex-wrap gap-2">
-      {shown.map((t) => (
-        <IpTag key={t.label} {...t} />
-      ))}
-    </div>
-  );
-}

@@ -21,6 +21,7 @@ fn row(r: &AnyRow) -> DomainResult<Installation> {
         params: map_json(r, "params")?,
         status: InstallationStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
+        observed_at: opt_int(r, "observed_at")?.map(Timestamp),
         env: map_json(r, "env")?,
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
@@ -38,11 +39,12 @@ impl InstallationRepository for Store {
         let env = serde_json::to_string(&i.env).map_err(DomainError::internal)?;
         sqlx::query(
             "INSERT INTO installations (id, workspace_id, server_id, package, version, params, status, state, env,
-                                        last_job_id, last_error, created_at, updated_at, versions, update_policy)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                                        last_job_id, last_error, created_at, updated_at, versions, update_policy,
+                                        observed_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT (id) DO UPDATE SET params = $6, status = $7, state = $8, env = $9, last_job_id = $10,
                                             last_error = $11, updated_at = $13, versions = $14,
-                                            update_policy = $15",
+                                            update_policy = $15, observed_at = $16",
         )
         .bind(i.id.to_string())
         .bind(i.workspace_id.to_string())
@@ -59,6 +61,7 @@ impl InstallationRepository for Store {
         .bind(i.updated_at.0)
         .bind(i.versions.as_ref().map(serde_json::to_string).transpose().map_err(DomainError::internal)?)
         .bind(i.update_policy.as_str())
+        .bind(i.observed_at.map(|t| t.0))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -107,12 +110,37 @@ impl InstallationRepository for Store {
     }
 
     async fn delete_installation(&self, id: InstallationId) -> DomainResult<()> {
-        sqlx::query("DELETE FROM installations WHERE id = $1")
-            .bind(id.to_string())
-            .execute(self.pool())
-            .await
-            .map_err(db_err)?;
-        Ok(())
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        for sql in
+            ["DELETE FROM package_update_notices WHERE installation_id = $1", "DELETE FROM installations WHERE id = $1"]
+        {
+            sqlx::query(sql).bind(id.to_string()).execute(&mut *tx).await.map_err(db_err)?;
+        }
+
+        tx.commit().await.map_err(db_err)
+    }
+
+    async fn observe_installations(
+        &self,
+        server: ServerId,
+        states: &[(InstallationId, String)],
+        at: Timestamp,
+    ) -> DomainResult<()> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+
+        for (id, state) in states {
+            sqlx::query("UPDATE installations SET state = $1, observed_at = $2 WHERE id = $3 AND server_id = $4")
+                .bind(state)
+                .bind(at.0)
+                .bind(id.to_string())
+                .bind(server.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+
+        tx.commit().await.map_err(db_err)
     }
 
     async fn put_releases(&self, product: &str, releases: &[PackageRelease]) -> DomainResult<()> {

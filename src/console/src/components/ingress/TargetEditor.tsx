@@ -6,17 +6,18 @@ import { useStackSwarm, useSwarmStacks } from "../../api/swarm";
 import type { Cluster, Service } from "../../api/types";
 import { Input, Select, useRowKeys } from "../ui";
 import type { Member, Target } from "./types";
+import { shortId } from "../../lib/shortId";
 
 type SwarmTarget = Extract<Target, { kind: "swarm" }>;
 
 export function targetLabel(t: Target, members: Member[], apps: Service[] = [], clusters: Cluster[] = []): string {
   switch (t.kind) {
     case "swarm":
-      return `${t.service ? `${t.service} · ` : ""}swarm ${clusters.find((c) => c.id === t.cluster_id)?.name ?? t.cluster_id.slice(0, 8)}:${t.port}`;
+      return `${t.service ? `${t.service} · ` : ""}swarm ${clusters.find((c) => c.id === t.cluster_id)?.name ?? shortId(t.cluster_id)}:${t.port}`;
     case "app":
-      return `${apps.find((a) => a.id === t.service_id)?.name ?? `service ${t.service_id.slice(0, 8)}`}:${t.port}`;
+      return `${apps.find((a) => a.id === t.service_id)?.name ?? `service ${shortId(t.service_id)}`}:${t.port}`;
     case "node":
-      return `${members.find((m) => m.id === t.server_id)?.name ?? t.server_id.slice(0, 8)}:${t.port}`;
+      return `${members.find((m) => m.id === t.server_id)?.name ?? shortId(t.server_id)}:${t.port}`;
     case "external":
       return t.address;
   }
@@ -37,6 +38,17 @@ export const appPort = (a?: Service) => {
   const published = (a?.spec.ports ?? []).map((p) => hostPort(String(p))).find((p) => p > 0);
   const env = Number(a?.env?.find((e) => e.key === "PORT")?.value);
   return published || env || 80;
+};
+
+/**
+ * What is wrong with `port` of a Service target: with published ports, any
+ * other one does not answer on the node's address. Then something else may, even
+ * the edge itself.
+ */
+export const portProblem = (a: Pick<Service, "spec"> | undefined, port: number): string | undefined => {
+  const published = (a?.spec.ports ?? []).map((p) => hostPort(String(p))).filter((p) => p > 0);
+  if (!port || !published.length || published.includes(port)) return undefined;
+  return `not published; use ${published.slice(0, 3).join(" or ")}`;
 };
 
 const KINDS = {
@@ -158,12 +170,12 @@ export function TargetEditor({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
         <div>
           <div className="text-xs font-medium text-muted">{label}</div>
           {hint && <div className="text-2xs text-faint">{hint}</div>}
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="flex flex-wrap gap-1">
           {(Object.keys(KINDS) as Target["kind"][]).map((k) => {
             const K = KINDS[k];
             return (
@@ -196,8 +208,9 @@ export function TargetEditor({
         <div className="divide-y divide-line rounded-md border border-line">
           {value.map((t, i) => {
             const K = KINDS[t.kind];
-            const r = resolves(t);
-            const warn = r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
+            const wrongPort = t.kind === "app" ? portProblem(apps.find((a) => a.id === t.service_id), t.port) : undefined;
+            const r = wrongPort ?? resolves(t);
+            const warn = !!wrongPort || r === "unknown service" || r === "unknown node" || r === "unknown cluster" || r.startsWith("not placed") || r === "use host:port";
             return (
               <div key={rowKeys.keys[i]} className="flex flex-wrap items-center gap-2 px-2 py-1.5 sm:flex-nowrap">
                 <span className={`inline-flex w-[76px] shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium ${K.tone}`}>

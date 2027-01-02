@@ -19,7 +19,7 @@ const full = () => ({
   labels: [["team", "web"]] as [string, string][],
   read_only: true,
   stop_timeout_secs: 20,
-  healthcheck: { command: "curl -f localhost", interval_secs: 15, timeout_secs: 3, retries: 4, start_period_secs: 5 },
+  healthcheck: { command: "curl -f localhost", interval_secs: 15, timeout_secs: 3, retries: 4, start_period_secs: 5, start_interval_secs: 3 },
   cpu_millis: 1500,
   memory_mb: 512,
   log_max_mb: 10,

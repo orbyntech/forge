@@ -454,7 +454,7 @@ const ORDER = ["Just now", "Earlier today", "Yesterday", "Older"];
 
 /** Jobs list: running first, then grouped by time; status filter with counts, search, background-check toggle. */
 export function JobsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const jobs = useJobs();
+  const jobs = useJobs(open);
   const names = useJobNames();
   const [selected, setSelected] = useState<string>();
   const [filter, setFilter] = useState<Filter>("all");
@@ -524,7 +524,7 @@ export function JobsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange
               aria-pressed={showBg}
               onClick={toggleBg}
               className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-              title="Status polls, fact collection and container lists the console runs on its own. Failed checks always show."
+              title="Status polls and fact collection the console runs on its own. Failed checks always show."
             >
               {showBg ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               {showBg ? "Hide background checks" : "Show background checks"}

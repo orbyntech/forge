@@ -365,7 +365,7 @@ browser-terminal certificate for one node does not open another.
 `/etc/ssh/sshd_config.d/50-forge.conf` (or in `/etc/ssh/sshd_config`):
 
 ```text
-AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u
+AuthorizedPrincipalsCommand /usr/local/bin/forge-agent-helper ssh-principals %u %i
 AuthorizedPrincipalsCommandUser nobody
 ```
 
@@ -375,7 +375,7 @@ and changes nothing.
 ### Synopsis
 
 ```
-forge-agent-helper ssh-principals <user>
+forge-agent-helper ssh-principals <user> [<key-id>]
 ```
 
 ### Arguments
@@ -383,6 +383,7 @@ forge-agent-helper ssh-principals <user>
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `<user>` | string | | Yes | The login sshd checks. 1–32 characters from `A-Z a-z 0-9 _ . -`, not starting with `-` | `root` |
+| `<key-id>` | string | | No | The certificate's key id, which sshd passes as `%i`. A [port tunnel](/docs/guides/port-tunnels/) login is limited to the destination in it. The running helper also reads the terminal's id from it to [record the terminal's commands](/docs/guides/watch-terminals/) | |
 
 It prints nothing when `<user>` is not valid, or when `/etc/ssh/forge_node_id`
 is missing or does not hold a valid id. sshd then accepts no Forge
@@ -841,11 +842,14 @@ request and no shell. Every argument is validated before anything runs.
 | `update_agent` | `update` | Installs a new agent and helper |
 | `confirm_update` | none | The new agent came back; keeps the update. Allowed unsigned |
 | `login_accounts` | none | Lists the accounts the browser terminal can log in as, for the agent's facts. Read-only; allowed unsigned |
+| `privileged_accounts` | none | Names the accounts that are root in practice, and why: a full `sudo` rule (asked with `sudo -l -U`), or a group such as `docker`. Login grants use it. Read-only; allowed unsigned |
+| `direct_logins` | none | Names the accounts that can log in over SSH without Forge: how many keys their `authorized_keys` files hold, and whether a password works (`sshd -T`, `/etc/shadow`). No key or hash is returned. Read-only; allowed without a signed command |
 | `container_state` | `name` (a `forge-app-*` container name) | Whether a Forge app container runs, for its default health check: returns only `{id, running, status, health}`. Read-only; allowed unsigned. Other names are refused |
 | `container_telemetry` | `telemetry` (`{enabled, exclude, ack}`: `exclude` lists container names or `key=value` labels, at most 64; `ack` is the `seq` the server stored, `0` for none) | Returns `{batch, samples}`: the pending batch of container log lines (`{seq, lines, dropped}`) and the latest per-minute samples, once. `ack` lets the helper move the per-container cursors and drop the stored batch. Read-only; allowed unsigned: its settings can only make collection smaller. See [Container log collection](/docs/concepts/container-logs/) |
 | `health_policy` | `health` (the app's health policy, its revision and runtime), `issued_at_ms` (epoch ms; when Forge issued the signed command) | Replaces the command health checks the helper holds for one app. Derived only from Forge's signed app command `health`. The helper fills in `issued_at_ms` from the verified command, never from the agent, and refuses a policy issued before the one it holds: `the helper holds a newer health policy for this service` |
 | `health_check` | `check` (`{environment, app, purpose, check, revision}`) | Runs one command health check by reference, from the signed policy the helper holds. It carries no command, arguments or script. Allowed unsigned. Refused when the helper has not received the policy for 30 minutes. A native app's check runs through [`health-worker`](#forge-agent-helper-health-worker), in a cgroup of its own. A container app's check runs only in a container that carries Forge's label for the app |
-| `capabilities` | none | What this helper can do, for the agent's facts: `{container_exec}` is `true` only under `serve` with a pin. Read-only; allowed unsigned |
+| `capabilities` | none | What this helper can do, for the agent's facts: `{container_exec, command_log}`. `container_exec` is `true` only under `serve` with a pin; `command_log` is `true` while the helper records the commands of terminals. Read-only; allowed unsigned |
+| `session_commands` | `run`, `after` | The commands recorded in terminals Forge opened, after number `after` of the recorder run `run`. Secrets are masked before they leave the helper. Read-only; allowed unsigned. See [Watch terminals](/docs/guides/watch-terminals/) |
 | `terminal_account` | `name`, `sudo` | Creates or keeps a terminal account, as [`terminal-account`](#forge-agent-helper-terminal-account) does |
 | `signed` | `command` (base64url protobuf `SignedCommand`) | A command exactly as Forge signed it. The helper verifies it and derives the request itself. A signed `ContainerExecOpen` starts a container shell (Docker exec with a TTY, as the image's default user) only on a pinned helper (`refused: container shells need a pinned helper` otherwise). The helper checks the command's expiry and enforces its idle and lifetime limits and the limit of eight shells itself. It answers one response line, then the connection carries shell frames until the shell exits or the agent hangs up. There is no plain `op` for it. See [Container shells](/docs/concepts/container-shells/) |
 

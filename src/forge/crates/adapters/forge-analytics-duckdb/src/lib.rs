@@ -6,14 +6,20 @@
 //! - [`writer`]: the one writer thread; batches spool files and records
 //!   their ids with their rows (exactly once per table).
 //! - [`read`]: every read of `AnalyticsStore`, ClickHouse semantics.
+//! - `filter`, `values`: SQL of log searches and of counting values.
 //! - [`jobs`]: hourly rollups, retention by file, compaction.
+//! - [`sql`]: administrators' own queries and the storage figures (D-297).
 
 pub mod catalog;
+mod filter;
 pub mod jobs;
+mod params;
 pub mod parts;
 pub mod read;
 pub mod schema;
+pub mod sql;
 pub mod store;
+mod values;
 pub mod writer;
 
 pub use catalog::Limits;
@@ -34,4 +40,6 @@ pub enum Error {
     Write(String),
     #[error("{0}")]
     Invalid(String),
+    #[error("the disk is low on space")]
+    DiskLow,
 }

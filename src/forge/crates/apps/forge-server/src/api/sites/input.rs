@@ -2,6 +2,7 @@
 
 use forge_catalog::SiteSpec;
 use forge_catalog::ingress::Target;
+use forge_catalog::sites::QueryLogging;
 use forge_core::model::Site;
 use forge_core::{Action, EntityKind, EntityRef, ServerId};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,17 @@ pub struct SiteInput {
     #[serde(flatten)]
     #[schemars(with = "serde_json::Value")]
     pub spec: SiteSpec,
+    /// What the access log keeps of query strings (`full`, `masked` or
+    /// `off`). Left out, a new endpoint gets `masked` and an existing one
+    /// keeps what it has.
+    #[serde(default)]
+    #[schemars(with = "Option<String>")]
+    pub access_log_query: Option<QueryLogging>,
+    /// Send `Strict-Transport-Security` on HTTPS. Left out, a new endpoint
+    /// follows its cluster's setting (on without a cluster) and an existing
+    /// one keeps what it has.
+    #[serde(default)]
+    pub hsts: Option<bool>,
     /// Explicit edge nodes; ignored when `cluster_id` is set (the cluster's
     /// ingress profile decides).
     #[serde(default)]
@@ -91,9 +103,24 @@ pub(crate) struct StoredConfig<'a> {
     pub(crate) dns: Option<&'a DnsConfig>,
 }
 
+impl SiteInput {
+    /// Settles the options that a request may leave out: what it asks for,
+    /// else what the endpoint has `stored`, else secrets are masked in the
+    /// access log and [`resolve`] asks the cluster about HSTS.
+    pub(crate) fn settle(&mut self, stored: Option<&SiteSpec>) {
+        let logging = self.access_log_query.or(stored.map(|s| s.access_log_query));
+        self.spec.access_log_query = logging.unwrap_or(QueryLogging::Masked);
+        self.hsts = self.hsts.or(stored.map(|s| s.hsts));
+        self.spec.hsts = self.hsts.unwrap_or(true);
+    }
+}
+
 /// Reads the placement (or the older `edges` / `cluster_id` fields), fills
-/// the edges from the cluster profile and resolves typed targets.
+/// the edges (and HSTS, when nobody chose) from the cluster profile, resolves typed targets and writes out
+/// `private` in the allow list.
 pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, input: &mut SiteInput) -> ApiResult<()> {
+    input.spec.expand_private();
+
     match input.placement.clone() {
         Some(Placement::Cluster { cluster_id }) => input.cluster_id = Some(cluster_id),
         Some(Placement::Nodes { server_ids }) => {
@@ -116,6 +143,11 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
                 ApiError::bad_request("this cluster has no ingress profile yet (Ingress → Configure)")
             })?;
         let ingress = profile.ingress.ok_or_else(|| ApiError::bad_request("this cluster's profile has no ingress"))?;
+
+        if input.hsts.is_none() {
+            input.spec.hsts = ingress.nginx.hsts;
+        }
+
         input.edges = ingress
             .edges
             .iter()
@@ -136,26 +168,18 @@ pub(crate) async fn resolve(state: &IngressArea, ws: forge_core::WorkspaceId, in
     }
 
     let r = forge_ingress::routing::Resolver::new(&state.routing).await?.for_edges(&input.edges);
-
-    if !input.targets.is_empty() || !input.standby_targets.is_empty() {
-        let (active, standby) = r.upstreams(&state.routing, &input.targets, &input.standby_targets).await?;
-        input.spec.upstreams = active;
-        input.spec.standby = standby;
-    }
-
-    for rule in &mut input.spec.rules {
-        if !rule.targets.is_empty() || !rule.standby_targets.is_empty() {
-            let (active, standby) = r.upstreams(&state.routing, &rule.targets, &rule.standby_targets).await?;
-            rule.upstreams = active;
-            rule.standby = standby;
-        }
-    }
+    r.resolve_spec(&state.routing, &mut input.spec, &input.targets, &input.standby_targets).await?;
 
     Ok(())
 }
 
 pub(crate) fn check(input: &SiteInput) -> ApiResult<()> {
     input.spec.validate().map_err(ApiError::bad_request)?;
+
+    // Endpoints saved before still apply, with a warning.
+    if let Some(e) = input.spec.unreachable_access_rule() {
+        return Err(ApiError::bad_request(format!("custom configuration, {e}")));
+    }
 
     if input.edges.is_empty() {
         return Err(ApiError::bad_request("choose the node that serves this endpoint (a node with Nginx installed)"));

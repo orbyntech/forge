@@ -6,16 +6,20 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use forge_catalog::Validated;
+use forge_catalog::apps::DOCKER_PACKAGE;
+use forge_catalog::versions::upstream;
+use forge_catalog::{Package, Validated};
 use forge_core::model::{Installation, InstallationStatus, Job, NewJob, Server, UpdatePolicy};
 use forge_core::ports::{InstallationRepository, ServerRepository};
-use forge_core::{AuthzContext, DomainError, EntityRef, InstallationId, Principal, ServerId, Timestamp};
+use forge_core::tags::FactsRepository;
+use forge_core::{AuthzContext, DomainError, EntityRef, InstallationId, Principal, ServerId};
 use forge_jobs::JobEngine;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::error::{NodesError, NodesResult};
 use crate::jobs::package::{self, busy_status};
+use crate::package_versions::{Choice, Chosen, VersionCatalog, validated};
 
 /// Who a package job runs as.
 #[derive(Debug, Clone)]
@@ -29,6 +33,9 @@ pub struct RunAs {
 pub struct Started {
     pub server_id: ServerId,
     pub installation: Installation,
+    /// The exact build it installs, where one was chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     pub job: Job,
 }
 
@@ -36,17 +43,10 @@ pub struct Started {
 #[derive(Debug)]
 pub struct InstallTarget {
     pub server: Server,
-    pub installed: Vec<Installation>,
-}
-
-/// What every node of one install request gets.
-#[derive(Debug)]
-pub struct InstallPlan {
+    /// What this node installs: the channel, the exact build where one was
+    /// chosen, and the parameters.
     pub validated: Validated,
-    /// Only non-secret, validated parameters (packages generate their
-    /// passwords on the node).
-    pub params: BTreeMap<String, String>,
-    pub now: Timestamp,
+    pub installed: Vec<Installation>,
 }
 
 /// The package use cases, over the ports they need.
@@ -54,7 +54,10 @@ pub struct InstallPlan {
 pub struct Packages {
     pub servers: Arc<dyn ServerRepository>,
     pub installations: Arc<dyn InstallationRepository>,
+    pub facts: Arc<dyn FactsRepository>,
     pub jobs: Arc<JobEngine>,
+    /// Finds the exact build of a version on each node.
+    pub versions: Arc<VersionCatalog>,
     pub clock: Arc<dyn forge_core::Clock>,
 }
 
@@ -65,33 +68,50 @@ impl Packages {
         version: &str,
         params: &BTreeMap<String, String>,
         nodes: usize,
-    ) -> NodesResult<Validated> {
-        let v = forge_catalog::validate(package, version, "install", params).map_err(NodesError::BadRequest)?;
+    ) -> NodesResult<(&'static Package, Choice)> {
+        let pkg = forge_catalog::find(package)
+            .ok_or_else(|| NodesError::bad_request(format!("unknown package `{package}`")))?;
+        let choice = Choice::parse(pkg, version)?;
+
+        // The parameters are the same on every channel.
+        validated(pkg, &Chosen { channel: pkg.versions[0], build: None }, params)?;
 
         if nodes == 0 || nodes > 100 {
             return Err(NodesError::bad_request("choose between 1 and 100 nodes"));
         }
 
-        Ok(v)
+        Ok((pkg, choice))
     }
 
-    /// Checks node `id` for the install: its OS, the packages it needs
-    /// first, and no job of this package already running there.
-    pub async fn check_target(&self, v: &Validated, id: ServerId) -> NodesResult<InstallTarget> {
+    /// Checks node `id` for the install: its OS, that it offers the chosen
+    /// version, the packages it needs first, and no job of this package
+    /// already running there.
+    pub async fn check_target(
+        &self,
+        pkg: &'static Package,
+        choice: &Choice,
+        params: &BTreeMap<String, String>,
+        id: ServerId,
+    ) -> NodesResult<InstallTarget> {
         // Any failure to read the node answers 404, as it always has.
         let server = self.servers.get_server(id).await.map_err(|_| DomainError::NotFound("server not found".into()))?;
 
-        if !v.package.os.contains(&server.os.as_str()) {
+        if !pkg.os.contains(&server.os.as_str()) {
             return Err(NodesError::bad_request(format!(
                 "{} does not support {} ({})",
-                v.package.name, server.os, server.hostname
+                pkg.name, server.os, server.hostname
             )));
         }
 
         let installed = self.installations.list_installations(Some(id)).await?;
+        let mut chosen = self.versions.resolve(pkg, choice, &server).await?;
+        keep_version(pkg, choice, &mut chosen, &installed)?;
+        let v = validated(pkg, &chosen, params)?;
 
         for dep in v.package.requires {
-            if !installed.iter().any(|i| i.package == *dep && i.status == InstallationStatus::Installed) {
+            let ours = installed.iter().any(|i| i.package == *dep && i.status == InstallationStatus::Installed);
+
+            if !ours && !self.found_on_node(dep, id).await? {
                 let dep_name = forge_catalog::find(dep).map_or(*dep, |p| p.name);
 
                 return Err(DomainError::Conflict(format!(
@@ -113,28 +133,38 @@ impl Packages {
             .into());
         }
 
-        Ok(InstallTarget { server, installed })
+        Ok(InstallTarget { server, validated: v, installed })
     }
 
-    /// The parameters and time shared by every node of the install.
-    pub fn plan(&self, validated: Validated) -> InstallPlan {
-        let params: BTreeMap<String, String> = validated
-            .package
-            .params
-            .iter()
-            .map(|p| (p.key.to_owned(), validated.env[&format!("FORGE_P_{}", p.key.to_ascii_uppercase())].clone()))
-            .collect();
+    /// Whether node `id` reports `package` although the App Store did not
+    /// install it there. Only Docker Engine is reported.
+    async fn found_on_node(&self, package: &str, id: ServerId) -> NodesResult<bool> {
+        if package != DOCKER_PACKAGE {
+            return Ok(false);
+        }
 
-        InstallPlan { validated, params, now: self.clock.now() }
+        let facts = self.facts.facts_of(id).await?;
+
+        Ok(facts.is_some_and(|(f, _)| f.get("docker_version").is_some_and(|v| !v.is_null())))
     }
 
     /// Records the install on one checked node as busy and submits its job.
     ///
     /// Not atomic: a failed submit leaves the installation marked busy
     /// until the next status check, as it always has.
-    pub async fn start(&self, plan: &InstallPlan, target: InstallTarget, who: &RunAs) -> NodesResult<Started> {
-        let (v, now) = (&plan.validated, plan.now);
+    pub async fn start(&self, target: InstallTarget, who: &RunAs) -> NodesResult<Started> {
+        let (v, now) = (&target.validated, self.clock.now());
         let server = target.server;
+
+        // Only non-secret, validated parameters: packages generate their
+        // passwords on the node.
+        let params: BTreeMap<String, String> = v
+            .package
+            .params
+            .iter()
+            .map(|p| (p.key.to_owned(), v.env[&format!("FORGE_P_{}", p.key.to_ascii_uppercase())].clone()))
+            .collect();
+        let build = v.env.get("FORGE_PKG_BUILD").cloned();
         let mut inst =
             target.installed.into_iter().find(|i| i.package == v.package.id && i.version == v.version).unwrap_or_else(
                 || Installation {
@@ -146,6 +176,7 @@ impl Packages {
                     params: BTreeMap::new(),
                     status: InstallationStatus::Pending,
                     state: None,
+                    observed_at: None,
                     env: BTreeMap::new(),
                     last_job_id: None,
                     last_error: None,
@@ -155,13 +186,13 @@ impl Packages {
                     updated_at: now,
                 },
             );
-        inst.params.clone_from(&plan.params);
+        inst.params = params;
         inst.status = busy_status("install");
         inst.updated_at = now;
         self.installations.put_installation(&inst).await?;
-        let job = self.submit(&inst, "install", None, who.clone()).await?;
+        let job = self.submit(&inst, "install", build.as_deref(), who.clone()).await?;
 
-        Ok(Started { server_id: server.id, installation: inst, job })
+        Ok(Started { server_id: server.id, installation: inst, build, job })
     }
 
     /// Installation `id`, or a 404.
@@ -174,7 +205,15 @@ impl Packages {
     /// Checks `action` on `inst` and says whether it only reads (a status
     /// check), which needs less than the actions that change the node.
     pub fn check_action(inst: &Installation, action: &str) -> NodesResult<bool> {
+        if action == forge_catalog::ROLLBACK {
+            return Err(NodesError::bad_request("use POST /installations/{id}/rollback to go back to a version"));
+        }
+
         forge_catalog::validate(&inst.package, &inst.version, action, &inst.params).map_err(NodesError::BadRequest)?;
+
+        if action == forge_catalog::AVAILABLE {
+            return Err(NodesError::bad_request("use POST /packages/{id}/versions/refresh to list versions"));
+        }
 
         if action == "upgrade" {
             return Err(NodesError::bad_request("use POST /installations/{id}/update to update a package"));
@@ -237,4 +276,32 @@ impl Packages {
 
         Ok(job)
     }
+}
+
+/// Installing again repairs an installation: it keeps the version that is
+/// there. Another version is an update, which checks that it is newer.
+fn keep_version(pkg: &Package, choice: &Choice, chosen: &mut Chosen, installed: &[Installation]) -> NodesResult<()> {
+    let there = installed
+        .iter()
+        .filter(|i| i.package == pkg.id && i.version == chosen.channel && i.status == InstallationStatus::Installed)
+        .find_map(|i| i.versions.as_ref())
+        .map_or("", |v| v.installed.as_str());
+
+    match (choice, &chosen.build) {
+        (Choice::Channel(_), _) if !there.is_empty() => chosen.build = None,
+        // The node offers a newer package of the version that is there.
+        (Choice::Exact(_), Some(b)) if pkg.image.is_empty() && !there.is_empty() && upstream(b) == upstream(there) => {
+            chosen.build = Some(there.to_owned());
+        }
+        (Choice::Exact(_), Some(b)) if !there.is_empty() && b != there => {
+            return Err(DomainError::Conflict(format!(
+                "{} {there} is installed there already; use Update to move it to a newer version",
+                pkg.name
+            ))
+            .into());
+        }
+        _ => {}
+    }
+
+    Ok(())
 }

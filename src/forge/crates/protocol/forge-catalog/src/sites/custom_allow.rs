@@ -1,4 +1,4 @@
-//! What custom Caddyfile blocks may contain: the error type and the allow lists.
+//! What custom Nginx configuration may contain: the error type and the allow lists.
 
 use serde::Serialize;
 
@@ -214,6 +214,12 @@ pub(crate) const ALLOWED_EXTRA: &[&str] = &[
     "proxy_cache_revalidate",
     "proxy_cache_background_update",
 ];
+
+/// Every directive a custom block may use.
+#[cfg(test)]
+pub(crate) fn allowed_directives() -> impl Iterator<Item = &'static str> {
+    ALLOWED.iter().chain(ALLOWED_EXTRA).copied()
+}
 
 /// One statement of a free nginx block: its words (the directive name
 /// first), the block it sits in and its line.

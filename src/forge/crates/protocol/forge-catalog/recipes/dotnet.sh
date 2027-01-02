@@ -11,12 +11,14 @@ esac
 OS_PKG=""
 if [ -n "$(os_installed "$DOTNET_PKG" 2>/dev/null)" ]; then OS_PKG="$DOTNET_PKG"; fi
 pkg_running() { dotnet --list-runtimes 2>/dev/null | awk -v v="$VERSION." 'index($2, v) == 1 {print $2}' | tail -1; }
-ms_repo() {
+pkg_builds() { os_builds "$DOTNET_PKG"; }
+pkg_repo() {
   case "$(os_family)" in
     deb)
       is_debian_like || return 0
       case "$OS_ID" in *ubuntu*) return 0 ;; esac  # Ubuntu ships .NET in its own archive
       [ -f /etc/apt/sources.list.d/microsoft-prod.list ] && return 0
+      if [ -n "$PROBE" ]; then apt_repo microsoft-prod "" "https://packages.microsoft.com/debian/${VERSION_ID%%.*}/prod $CODENAME main"; return; fi
       fetch "https://packages.microsoft.com/config/debian/${VERSION_ID%%.*}/packages-microsoft-prod.deb" /tmp/forge-ms-prod.deb
       dpkg -i /tmp/forge-ms-prod.deb >/dev/null; rm -f /tmp/forge-ms-prod.deb
       APT_UPDATED=""
@@ -25,7 +27,7 @@ ms_repo() {
 }
 pkg_install() {
   need_supported
-  ms_repo
+  pkg_repo
   if [ "$(os_family)" = deb ]; then apt_update; fi
   if [ -n "$(os_candidate "$DOTNET_PKG")" ]; then
     os_install "$(pinned "$DOTNET_PKG")"
@@ -43,6 +45,7 @@ pkg_install() {
     pkg_env BIN /usr/bin/dotnet
     return
   fi
+  [ -z "$BUILD" ] || die "this node's repositories do not offer $DOTNET_PKG $BUILD"
   log "no $DOTNET_PKG package for this distribution; using dotnet-install.sh (updates by reinstalling)"
   case "$(os_family)" in
     deb) apt_install libicu-dev zlib1g ;;

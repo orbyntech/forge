@@ -7,14 +7,19 @@
 //! Queries are written in the common subset of both dialects: `$n`
 //! placeholders, `TEXT`/`BIGINT` columns, `ON CONFLICT`, and `RETURNING`.
 
+mod activity;
+mod alert_state;
 mod alert_stats;
 mod alerts;
+mod analytics_queries;
 mod approvals;
 mod audit;
 mod certificates;
 mod cluster_profiles;
 mod clusters;
+mod command_log;
 mod connectors;
+mod datastore;
 mod deploy;
 mod deploy_feed;
 mod docker;
@@ -24,11 +29,15 @@ mod files;
 mod idempotency;
 mod identity;
 mod installations;
+mod instance_states;
 mod jobs;
 mod log_keys;
 mod log_signals;
+mod login_grants;
+mod node_environments;
 mod notifications;
 mod observations;
+mod package_versions;
 mod passkeys;
 mod permissions;
 mod pins;
@@ -36,10 +45,13 @@ mod plugins;
 mod projects;
 pub mod provision;
 mod registries;
+mod remote_requests;
+mod remote_rules;
 mod resolver;
 mod row;
 mod secrets;
 mod servers;
+mod service_traffic;
 mod services;
 mod settings;
 mod silences;
@@ -49,6 +61,7 @@ mod stacks;
 mod swarm;
 mod tags;
 mod tenancy;
+mod terminal_recordings;
 mod tunnels;
 mod user_delete;
 mod vault;
@@ -106,6 +119,7 @@ fn postgres_migrator() -> Result<sqlx::migrate::Migrator, DomainError> {
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: AnyPool,
+    is_sqlite: bool,
     /// Serialises observation writes in this process. A transition takes
     /// `MAX(seq) + 1` inside its transaction; on Postgres two concurrent
     /// transactions would read the same maximum and collide on the key
@@ -136,7 +150,7 @@ impl Store {
         }
 
         let pool = opts.connect(url).await.map_err(DomainError::internal)?;
-        let store = Self { pool, observation_writes: std::sync::Arc::default() };
+        let store = Self { pool, is_sqlite, observation_writes: std::sync::Arc::default() };
 
         if is_sqlite {
             store.migrate().await?;
@@ -169,7 +183,7 @@ impl Store {
         };
         older.run(&pool).await.map_err(DomainError::internal)?;
 
-        Ok(Self { pool, observation_writes: std::sync::Arc::default() })
+        Ok(Self { pool, is_sqlite: true, observation_writes: std::sync::Arc::default() })
     }
 
     async fn migrate(&self) -> Result<(), DomainError> {
@@ -245,6 +259,15 @@ impl Store {
     #[must_use]
     pub fn pool(&self) -> &AnyPool {
         &self.pool
+    }
+
+    /// Starts a transaction that reads before it writes. SQLite refuses the
+    /// write at once when somebody else wrote after the read, whatever
+    /// `busy_timeout` says; so this takes its turn to write first.
+    pub(crate) async fn begin_write(&self) -> Result<sqlx::Transaction<'static, sqlx::Any>, DomainError> {
+        let tx = if self.is_sqlite { self.pool.begin_with("BEGIN IMMEDIATE").await } else { self.pool.begin().await };
+
+        tx.map_err(db_err)
     }
 
     /// Liveness probe used by `/api/health`.

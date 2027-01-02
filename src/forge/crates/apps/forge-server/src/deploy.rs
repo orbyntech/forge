@@ -21,14 +21,21 @@ use forge_core::deploy::{
     Deployment, DeploymentKind, DeploymentRepository, DeploymentState, Release, ReleaseRepository, serving,
 };
 use forge_core::model::{AgentStatus, EnvVar, NewJob, Service, ServiceInstance};
-use forge_core::ports::{ServerRepository, ServiceRepository, SiteRepository, TenancyRepository};
+use forge_core::ports::{ServerRepository, ServiceRepository, SettingsRepository, SiteRepository, TenancyRepository};
 use forge_core::tags::{TagKind, TagRepository};
 use forge_core::{
     AuthzContext, Clock, DeploymentId, DomainError, DomainResult, EntityKind, EntityRef, Principal, ReleaseId,
     ServerId, Timestamp, WorkspaceId,
 };
+use forge_ingress::sites::{EdgeCheck, EdgeFinding};
 use serde::Serialize;
 use serde_json::{Value, json};
+
+pub mod approvals;
+pub(crate) mod copies;
+pub mod names_used;
+pub mod port_notes;
+pub mod strategy;
 
 /// The rollout job's kind.
 pub const ROLLOUT_KIND: &str = "deploy.rollout";
@@ -52,6 +59,8 @@ pub trait RolloutEffects: Send + Sync + std::fmt::Debug {
     /// each last (each edge tests the configuration before reloading).
     /// Returns the endpoints' names.
     async fn reapply_endpoints(&self, app: forge_core::ServiceId) -> DomainResult<Vec<String>>;
+    /// What the edges in front of `app` cannot do before traffic moves.
+    async fn check_edges(&self, app: forge_core::ServiceId, check: EdgeCheck<'_>) -> DomainResult<Vec<EdgeFinding>>;
     /// Sends `app`'s health policy for the copy that serves on `server` now.
     async fn push_health(&self, app: forge_core::ServiceId, server: ServerId);
     /// Edge traffic (last minute, reports newer than `since`) to these
@@ -164,7 +173,7 @@ impl Prepared {
                 Some(sw) => sw.plan.steps.iter().map(forge_catalog::swarm_rollout::SwarmStep::describe).collect(),
                 None => self.plan.steps.iter().map(|s| s.describe(&self.names)).collect(),
             },
-            notes: self.plan.notes.clone(),
+            notes: self.notes(),
             plan: self.plan.clone(),
         }
     }
@@ -181,6 +190,9 @@ pub struct Starter {
 
 #[derive(Debug)]
 pub struct DeployService {
+    /// Earlier jobs that approved privileged settings.
+    pub job_records: Arc<dyn forge_core::ports::JobRepository>,
+    pub files: Arc<dyn forge_core::files::FileRepository>,
     pub apps: Arc<dyn ServiceRepository>,
     pub tenancy: Arc<dyn TenancyRepository>,
     pub servers: Arc<dyn ServerRepository>,
@@ -188,6 +200,8 @@ pub struct DeployService {
     pub sites: Arc<dyn SiteRepository>,
     pub releases: Arc<dyn ReleaseRepository>,
     pub deploys: Arc<dyn DeploymentRepository>,
+    /// Which services' ordinary deploys follow their strategy.
+    pub settings: Arc<dyn SettingsRepository>,
     /// Swarm clusters plan their rollouts differently (D-156).
     pub swarm: Arc<forge_nodes::swarm::SwarmService>,
     pub clock: Arc<dyn Clock>,
@@ -369,6 +383,13 @@ impl DeployService {
             .release_by_number(app.id, number)
             .await?
             .ok_or_else(|| DomainError::NotFound(format!("release {number}")))?;
+
+        self.prepare_here(app, release).await
+    }
+
+    /// Prepares `release` on the nodes `app` runs on now.
+    async fn prepare_here(&self, app: &Service, release: Release) -> DomainResult<Prepared> {
+        crate::jobs::app::build_spec(&release_app(app, &release), None).map_err(DomainError::Invalid)?;
         let policy: RolloutPolicy = serde_json::from_value(release.policy.clone()).map_err(DomainError::internal)?;
         if let Some(prepared) = self.swarm_prepared(app, false, &release, &policy).await? {
             return Ok(prepared);
@@ -398,7 +419,13 @@ impl DeployService {
     /// The release a rollback goes to: `to`, or the one that served before
     /// the current one.
     pub async fn rollback_target(&self, app: &Service, to: Option<i64>) -> DomainResult<i64> {
-        let current = self.deploys.current_release(app.id).await?;
+        // 0 after an in-place deploy of another definition: then the last
+        // release is one to go back to.
+        let slots = self.deploys.list_slots(app.id).await?;
+        let current = match slots.iter().max_by_key(|s| s.weight) {
+            Some(s) => s.release_number,
+            None => self.deploys.current_release(app.id).await?,
+        };
 
         if let Some(n) = to {
             if n == current {
@@ -545,6 +572,7 @@ impl DeployService {
             let mut a = release_app(app, &prepared.release);
             a.updated_at = now;
             self.apps.put_service(&a).await?;
+            strategy::mark_new(self.settings.as_ref(), a.id, now).await?;
         }
 
         let swarm = prepared.swarm.clone();
@@ -557,6 +585,7 @@ impl DeployService {
                     role: forge_core::model::InstanceRole::Active,
                     status: forge_core::model::InstanceStatus::Pending,
                     state: None,
+                    observed_at: None,
                     last_job_id: None,
                     last_error: None,
                     updated_at: now,
@@ -593,6 +622,7 @@ impl DeployService {
             }
             .map_err(DomainError::internal)?,
             step: 0,
+            step_times: Vec::new(),
             error: None,
             created_by: who.principal.clone(),
             created_at: now,
@@ -616,6 +646,9 @@ impl DeployService {
                 idempotency_key: None,
                 payload: json!({
                     "deployment_id": d.id,
+                    // What an approval of these settings covers.
+                    "service_id": app.id,
+                    "server_ids": prepared.nodes,
                     "privileged_mounts": who.privileged_mounts,
                     "remove": prepared.removed,
                     "names": prepared.names,
@@ -627,9 +660,9 @@ impl DeployService {
 
         match job {
             Ok(j) => {
+                // The job runs already and saves its progress itself.
+                self.deploys.set_deployment_job(d.id, j.id).await?;
                 d.job_id = Some(j.id);
-                d.updated_at = self.clock.now();
-                self.deploys.put_deployment(&d).await?;
                 Ok(d)
             }
             Err(e) => {
@@ -677,7 +710,8 @@ fn runtime_name(r: forge_catalog::Runtime) -> &'static str {
 
 /// The service spec a release carries: the template's fields, the runtime,
 /// the environment's slug, the artifact's image and the health checks (the
-/// document's, else the service's own).
+/// document's, else the service's own). What happens when a node is lost
+/// stays the service's choice unless the document names one.
 fn release_spec(
     doc: &DeploymentDoc,
     ns_slug: &str,
@@ -694,6 +728,12 @@ fn release_spec(
 
     if let Some(image) = artifact.image_ref() {
         m.insert("image".into(), json!(image));
+    }
+
+    let on_node_failure = crate::service_spec::ON_NODE_FAILURE;
+
+    if let Some(v) = existing.and_then(|a| a.spec.get(on_node_failure)).filter(|v| !v.is_null()) {
+        m.entry(on_node_failure).or_insert_with(|| v.clone());
     }
 
     let health = match &doc.spec.health.checks {
@@ -742,6 +782,45 @@ fn release_env(doc: &DeploymentDoc, existing: Option<&Service>) -> DomainResult<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_keeps_the_node_failure_policy_it_does_not_name() {
+        let doc = |template: Value| -> DeploymentDoc {
+            serde_json::from_value(json!({
+                "apiVersion": "forge/v1", "kind": "Deployment",
+                "metadata": { "name": "web", "environment": "prod" },
+                "spec": { "runtime": "container", "artifact": { "image": "nginx:1.27" }, "template": template },
+            }))
+            .unwrap()
+        };
+        let mut stored = Service {
+            id: forge_core::ServiceId::new(),
+            workspace_id: WorkspaceId::new(),
+            environment_id: forge_core::EnvironmentId::new(),
+            name: "web".into(),
+            runtime: forge_core::model::ServiceRuntime::from_name("container"),
+            spec: json!({ "on_node_failure": "alert" }),
+            env: Vec::new(),
+            created_by: Principal::User(forge_core::UserId::new()),
+            created_at: forge_core::Timestamp(0),
+            updated_at: forge_core::Timestamp(0),
+            version: 0,
+            source: String::new(),
+            secrets_changed_at: None,
+            adopted_from: None,
+            adopted_id: None,
+        };
+        let policy = |d: &DeploymentDoc, s: &Service| {
+            let artifact = d.spec.artifact.resolve(d.spec.runtime).unwrap();
+            release_spec(d, "prod", &artifact, Some(s)).unwrap()["on_node_failure"].clone()
+        };
+
+        assert_eq!(policy(&doc(json!({})), &stored), "alert");
+        assert_eq!(policy(&doc(json!({ "onNodeFailure": "move" })), &stored), "move");
+
+        stored.spec = json!({});
+        assert_eq!(policy(&doc(json!({})), &stored), Value::Null);
+    }
 
     #[test]
     fn yaml_documents_are_bounded() {

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+pub use forge_core::deploy::Strategy;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -133,35 +134,6 @@ pub struct PlacementSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Strategy {
-    /// Stop every copy, then start the new release everywhere: downtime.
-    Recreate,
-    /// Node by node (or batch by batch).
-    #[default]
-    Rolling,
-    /// New release on every node next to the old, then all traffic at once.
-    BlueGreen,
-    /// New release next to the old, traffic shifted in weighted steps.
-    Canary,
-    /// Rolling, but each batch waits for an approval.
-    Manual,
-}
-
-impl Strategy {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Recreate => "recreate",
-            Self::Rolling => "rolling",
-            Self::BlueGreen => "blue-green",
-            Self::Canary => "canary",
-            Self::Manual => "manual",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum Replacement {
     /// Start the new copy next to the old, then switch and stop the old.
     #[default]
@@ -268,7 +240,7 @@ pub struct HealthSpec {
     #[serde(default = "five_min")]
     pub startup_timeout: Secs,
     /// It must then stay ready this long before it gets traffic.
-    #[serde(default = "half_min")]
+    #[serde(default = "five_secs")]
     pub stabilization_period: Secs,
     /// The service's checks (`readiness`, `liveness`, `startup`,
     /// `defaultChecks`); leave out to keep the service's own.
@@ -278,7 +250,7 @@ pub struct HealthSpec {
 
 impl Default for HealthSpec {
     fn default() -> Self {
-        Self { startup_timeout: five_min(), stabilization_period: half_min(), checks: None }
+        Self { startup_timeout: five_min(), stabilization_period: five_secs(), checks: None }
     }
 }
 
@@ -286,13 +258,13 @@ impl Default for HealthSpec {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrafficSpec {
     /// How long a copy taken out of traffic keeps running for requests in flight.
-    #[serde(default = "half_min")]
+    #[serde(default = "ten_secs")]
     pub drain_timeout: Secs,
 }
 
 impl Default for TrafficSpec {
     fn default() -> Self {
-        Self { drain_timeout: half_min() }
+        Self { drain_timeout: ten_secs() }
     }
 }
 
@@ -328,6 +300,9 @@ const fn day() -> Secs {
 const fn five_min() -> Secs {
     Secs(300)
 }
-const fn half_min() -> Secs {
-    Secs(30)
+const fn five_secs() -> Secs {
+    Secs(5)
+}
+const fn ten_secs() -> Secs {
+    Secs(10)
 }

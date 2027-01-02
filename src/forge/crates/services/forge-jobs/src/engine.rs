@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use forge_core::model::{AuditEvent, AuditOutcome, Job, JobStatus, NewJob};
 use forge_core::ports::{AuditRecorder, Authorizer, JobRepository};
-use forge_core::{AccessRequest, Action, AuthzContext, Backoff, Clock, DomainError, DomainResult, EntityRef, JobId};
+use forge_core::{
+    AccessRequest, Action, AuthzContext, Backoff, Clock, DomainError, DomainResult, EntityRef, JobId, Timestamp,
+};
 use serde::Serialize;
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 
@@ -39,13 +41,36 @@ impl Default for EngineConfig {
     }
 }
 
-/// Live job progress, fanned out to WebSocket subscribers.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Live job progress inside the server. It holds the whole job, payload
+/// included: never send it to a client as it is (`forge-activity` puts it
+/// in words).
+#[derive(Debug, Clone)]
 pub struct JobEvent {
-    pub job_id: JobId,
-    pub kind: String,
-    pub status: JobStatus,
-    pub step: Option<String>,
+    /// The job as of this event, with its status and error.
+    pub job: Arc<Job>,
+    /// The step that starts or is retried.
+    pub step: Option<&'static str>,
+    /// What the job's handler needs; `None` for an unknown kind.
+    pub action: Option<Action>,
+    pub at: Timestamp,
+}
+
+/// Audit details of a job event.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct Audited<'a> {
+    kind: &'a str,
+    /// The step that was refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<&'a str>,
+    /// Forge started the job on its own; the actor lent only the rights.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    automatic: bool,
+}
+
+impl<'a> Audited<'a> {
+    fn job(job: &'a Job) -> Self {
+        Self { kind: &job.kind, step: None, automatic: job.is_automatic() }
+    }
 }
 
 /// The engine: submits, claims and executes jobs.
@@ -85,6 +110,12 @@ impl JobEngine {
         self.events.subscribe()
     }
 
+    /// The action `job`'s handler needs; `None` for an unknown kind.
+    #[must_use]
+    pub fn required_action(&self, job: &Job) -> Option<Action> {
+        self.registry.get(&job.kind).map(|h| h.required_action(&job.payload))
+    }
+
     /// The registered job handlers.
     #[must_use]
     pub fn registry(&self) -> &JobRegistry {
@@ -108,7 +139,7 @@ impl JobEngine {
                     &job.resource,
                     job.workspace_id,
                     AuditOutcome::Denied,
-                    &job.kind,
+                    Audited { kind: &job.kind, step: None, automatic: false },
                 )
                 .await;
                 return Err(e);
@@ -123,7 +154,7 @@ impl JobEngine {
                 &EntityRef::new(forge_core::EntityKind::Job, created.id),
                 created.workspace_id,
                 AuditOutcome::Success,
-                &created.kind,
+                Audited::job(&created),
             )
             .await;
             self.emit(&created, None);
@@ -146,7 +177,7 @@ impl JobEngine {
                 &resource,
                 job.workspace_id,
                 AuditOutcome::Success,
-                &job.kind,
+                Audited::job(&job),
             )
             .await;
             let mut j = job;
@@ -254,7 +285,7 @@ impl JobEngine {
                     &ctx.job.resource,
                     ctx.job.workspace_id,
                     AuditOutcome::Denied,
-                    &ctx.job.kind,
+                    Audited { step: Some(name), ..Audited::job(&ctx.job) },
                 )
                 .await;
                 self.finish(&ctx.job, JobStatus::Failed, Some(&msg)).await;
@@ -363,7 +394,7 @@ impl JobEngine {
                     &EntityRef::new(forge_core::EntityKind::Job, job.id),
                     job.workspace_id,
                     outcome,
-                    &job.kind,
+                    Audited::job(job),
                 )
                 .await;
                 let mut j = job.clone();
@@ -376,13 +407,13 @@ impl JobEngine {
         }
     }
 
-    fn emit(&self, job: &Job, step: Option<&str>) {
+    fn emit(&self, job: &Job, step: Option<&'static str>) {
         // No subscribers is fine.
         let _ = self.events.send(JobEvent {
-            job_id: job.id,
-            kind: job.kind.clone(),
-            status: job.status,
-            step: step.map(str::to_owned),
+            job: Arc::new(job.clone()),
+            step,
+            action: self.required_action(job),
+            at: self.clock.now(),
         });
     }
 
@@ -393,11 +424,11 @@ impl JobEngine {
         resource: &EntityRef,
         org: Option<forge_core::WorkspaceId>,
         outcome: AuditOutcome,
-        kind: &str,
+        what: Audited<'_>,
     ) {
-        let ev = AuditEvent::new(actor, action, resource, outcome)
-            .in_org(org)
-            .with_details(serde_json::json!({ "kind": kind }));
+        // Two strings always serialise; the entry matters more than its details.
+        let details = serde_json::to_value(what).unwrap_or(serde_json::Value::Null);
+        let ev = AuditEvent::new(actor, action, resource, outcome).in_org(org).with_details(details);
 
         if let Err(e) = self.audit.record(ev).await {
             tracing::error!(error = %e, "failed to write audit entry");

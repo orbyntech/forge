@@ -5,11 +5,17 @@
 pub mod analytics_control;
 pub mod analytics_engine;
 pub mod analytics_install;
+pub mod analytics_queries;
 pub mod analytics_tuning;
 pub mod analytics_worker;
 pub mod container_telemetry;
 pub mod fleet;
+pub mod log_export;
+pub mod log_places;
+pub mod log_properties;
 pub mod log_signals;
+pub mod log_values;
+pub mod log_view;
 pub mod logs;
 pub mod metrics;
 pub mod telemetry_nodes;

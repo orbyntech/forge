@@ -5,18 +5,19 @@ case "$(os_family)" in
   *) OS_PKG=pdns-server; UPGRADE_WITH=pdns-backend-sqlite3; PDNS_CONF_DIR=/etc/powerdns ;;
 esac
 pkg_running() { pdns_control version 2>/dev/null; }
+pkg_repo() { if [ "$(os_family)" = rpm ]; then epel_enable; fi; }
 pkg_install() {
   need_supported
   case "$(os_family)" in
     deb)
-      apt_install "$(pinned pdns-server)" pdns-backend-sqlite3 sqlite3
+      apt_install "$(pinned pdns-server)" $(siblings) pdns-backend-sqlite3 sqlite3
       schema=/usr/share/pdns-backend-sqlite3/schema/schema.sqlite3.sql
       conf="$PDNS_CONF_DIR/pdns.d/90-forge.conf"
       rm -f "$PDNS_CONF_DIR/pdns.d/bind.conf"
       ;;
     rpm)
-      epel_enable
-      os_install "$(pinned pdns)" pdns-backend-sqlite sqlite
+      pkg_repo
+      os_install "$(pinned pdns)" $(siblings) pdns-backend-sqlite sqlite
       schema="$(rpm -ql pdns-backend-sqlite pdns 2>/dev/null | grep '/schema.sqlite3.sql$' | head -1)"
       # Minimal images skip documentation files (tsflags=nodocs); the schema
       # is one of them.

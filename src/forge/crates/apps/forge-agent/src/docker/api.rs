@@ -31,6 +31,15 @@ pub(crate) fn docker_error(status: u16, body: &[u8]) -> AgentError {
     }
 }
 
+/// The stop timeout in a container's inspect answer: how long Docker waits
+/// between the stop signal and the kill. Zero when it has none of its own.
+pub(crate) fn stop_grace(inspect: &Value) -> Duration {
+    let longest = u64::from(forge_catalog::apps::MAX_STOP_TIMEOUT_SECS);
+    let secs = inspect.pointer("/Config/StopTimeout").and_then(Value::as_u64);
+
+    secs.map_or(Duration::ZERO, |s| Duration::from_secs(s.min(longest)))
+}
+
 pub(super) async fn json_call(method: &str, path: &str, timeout: Duration) -> AgentResult<Value> {
     let (status, body) = call(method, path, timeout).await?;
     if !(200..300).contains(&status) && status != 304 {

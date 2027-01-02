@@ -17,8 +17,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::mail::{DirectMail, DirectMailer, EmailInput, SendOutcome, mail_plain, same_server};
+use forge_core::mail_brand::{MailBrand, MailBranding};
 use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::ports::SettingsRepository;
+use forge_core::shown_time::ShownTime;
 use forge_core::{DomainError, DomainResult, Timestamp, UserId};
 use forge_secrets::Envelope;
 use serde::{Deserialize, Serialize};
@@ -147,16 +149,30 @@ pub struct SystemEmail {
     envelope: Envelope,
     /// Checks SMTP settings and owns the SMTP transport and target rules.
     notifier: Arc<dyn DirectMailer>,
+    /// Names this installation in the messages.
+    brand: Arc<dyn MailBranding>,
     /// Test-send refusals already audited in this window.
     reported: Arc<OncePerWindow>,
 }
 
 impl SystemEmail {
     /// The service over the settings store, the envelope key that seals the
-    /// password, and the alert notifier's SMTP checks and transport.
+    /// password, the alert notifier's SMTP checks and transport, and the
+    /// name its messages carry.
     #[must_use]
-    pub fn new(settings: Arc<dyn SettingsRepository>, envelope: Envelope, notifier: Arc<dyn DirectMailer>) -> Self {
-        Self { settings, envelope, notifier, reported: Arc::new(OncePerWindow::new(TEST_WINDOW)) }
+    pub fn new(
+        settings: Arc<dyn SettingsRepository>,
+        envelope: Envelope,
+        notifier: Arc<dyn DirectMailer>,
+        brand: Arc<dyn MailBranding>,
+    ) -> Self {
+        Self { settings, envelope, notifier, brand, reported: Arc::new(OncePerWindow::new(TEST_WINDOW)) }
+    }
+
+    /// How messages name this installation.
+    #[must_use]
+    pub fn brand(&self) -> MailBrand {
+        self.brand.mail_brand()
     }
 
     /// The stored settings, if any. A value that cannot be read is treated as
@@ -268,6 +284,7 @@ impl SystemEmail {
         to: &str,
         server: &str,
         now: Timestamp,
+        times: &dyn ShownTime,
         allow: impl FnOnce(&str, usize, Duration) -> bool,
     ) -> Result<SendOutcome, TestSendError> {
         let key = format!("system-email-test:{sender}");
@@ -278,14 +295,20 @@ impl SystemEmail {
         // Allowed again: the next time the limit trips is reported.
         self.reported.forget(&key);
 
+        let brand = self.brand();
         let mail = DirectMail {
             to: to.to_owned(),
-            subject: "[TEST] System email from Orbyn Forge".into(),
+            subject: format!("[TEST] System email from {}", mail_plain(&brand.name)),
             body: format!(
-                "This is a test of the system email of the Orbyn Forge server {}.\n\n\
-                 Forge sends password reset links and account notices this way.\n",
+                "This is a test of the system email of the {} server {}.\n\n\
+                 {} sends password reset links and account notices this way.\n\n\
+                 Sent at: {}\n",
+                mail_plain(&brand.name),
                 mail_plain(server),
+                mail_plain(brand.short()),
+                times.show(now),
             ),
+            action: None,
         };
 
         Ok(self.send(&mail).await?)

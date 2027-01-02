@@ -142,6 +142,21 @@ pub async fn instances(
             });
         }
 
+        // Nothing configured and the default check was not heard of: say so,
+        // without a say in the status, which was `unknown` before too.
+        if policy.default_checks && checks.is_empty() {
+            checks.push(InstanceCheck {
+                purpose: Purpose::Liveness.as_str().to_owned(),
+                name: "default".to_owned(),
+                state: "unknown".to_owned(),
+                reason: None,
+                detail: Some("no result from this node yet".to_owned()),
+                stale: false,
+                default: true,
+                received_at: None,
+            });
+        }
+
         out.push(InstanceHealth {
             server_id: inst.server_id,
             status: crate::instance_status(&startup, &readiness, &liveness),

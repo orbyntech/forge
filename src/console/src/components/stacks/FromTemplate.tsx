@@ -29,9 +29,13 @@ import {
   Input,
   Select,
   Skeleton,
+  SecretInput,
 } from "../ui";
 import { useEnvironmentChoices } from "./CreateStack";
+import { literalImages, withImageTags } from "../../lib/composeImages";
+import { tagOf, withTag } from "../../lib/imageRef";
 import { CodeView } from "../CodeField";
+import { ImageVersionPicker } from "../versions/ImageVersionPicker";
 
 /** Template picker: a card grid grouped by category. */
 function TemplateGrid({ onPick }: { onPick: (t: StackTemplate) => void }) {
@@ -94,6 +98,8 @@ interface Form {
   ns: string;
   name: string;
   values: Record<string, string>;
+  /** Chosen image tags by line of the compose file; without one the template's stays. */
+  tags: Record<number, string>;
 }
 
 /** The form for one template: node, environment, name and its variables. */
@@ -121,10 +127,14 @@ function TemplateForm({
     values: Object.fromEntries(
       template.variables.map((v) => [v.name, v.secret ? "" : v.default]),
     ),
+    tags: {},
   }));
   const [composeOpen, setComposeOpen] = useState(false);
   const choices = useEnvironmentChoices(form.serverId);
-  const create = useCreateFromTemplate();
+  const fromTemplate = useCreateFromTemplate();
+  const saving = fromTemplate.isPending;
+  const images = literalImages(template.compose);
+  const compose = withImageTags(template.compose, form.tags);
 
   // The environment falls back to the node's own, else the first offered.
   const ns = choices.list.some((n) => n.id === form.ns)
@@ -134,7 +144,7 @@ function TemplateForm({
         choices.list[0]
       )?.id ?? "");
   const nameOk = STACK_NAME.test(form.name);
-  const off = create.isPending || !nameOk || !ns || !form.serverId;
+  const off = saving || !nameOk || !ns || !form.serverId;
   const why = !form.serverId
     ? "Select a node"
     : !ns
@@ -152,13 +162,13 @@ function TemplateForm({
             v !== "" || !template.variables.find((x) => x.name === k)?.secret,
         ),
       );
-      const r = await create.mutateAsync({
-        template: template.id,
+      const target = {
         environment_id: ns,
         server_id: form.serverId,
         name: form.name,
-        values,
-      });
+      };
+      const content = compose === template.compose ? undefined : compose;
+      const r = await fromTemplate.mutateAsync({ ...target, template: template.id, values, content });
       toast(`Stack ${r.stack.name} saved`);
       onDone(r.stack);
     } catch (e) {
@@ -244,6 +254,39 @@ function TemplateForm({
         </Field>
       </div>
 
+      {images.length > 0 && (
+        <section aria-label="Image versions" className="space-y-1.5">
+          <h2 className="text-xs font-medium text-muted">Image versions</h2>
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {images.map((i) => {
+              const own = tagOf(i.image);
+              const image = withTag(i.image, form.tags[i.line] ?? own);
+              return (
+                <li key={i.line} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-2.5 py-1.5">
+                  <span className="min-w-0 flex-1 basis-48">
+                    <span className="block truncate text-xs text-muted">{i.service}</span>
+                    <span className="block truncate font-mono text-xs" title={image}>
+                      {image}
+                    </span>
+                  </span>
+                  {ns ? (
+                    <ImageVersionPicker
+                      environment={ns}
+                      image={image}
+                      template={own}
+                      onPick={(next) => setForm((f) => ({ ...f, tags: { ...f.tags, [i.line]: tagOf(next) } }))}
+                    />
+                  ) : (
+                    <span className="text-xs text-faint">Select an environment to list versions</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-faint">Preset to the versions the template was made for. A new major version can need other settings.</p>
+        </section>
+      )}
+
       {template.variables.length > 0 && (
         <section aria-label="Variables" className="space-y-2">
           <h2 className="text-xs font-medium text-muted">Variables</h2>
@@ -260,9 +303,8 @@ function TemplateForm({
                   )
                 }
               >
-                <Input
-                  type={v.secret ? "password" : "text"}
-                  autoComplete={v.secret ? "new-password" : "off"}
+                <SecretInput
+                  shown={!v.secret}
                   value={form.values[v.name] ?? ""}
                   placeholder={v.secret ? "Generated" : v.default || "—"}
                   onChange={(e) =>
@@ -300,10 +342,10 @@ function TemplateForm({
           <div id="template-compose" className="relative border-t border-line">
             {template.compose && (
               <div className="absolute top-1.5 right-1.5">
-                <CopyButton text={template.compose} />
+                <CopyButton text={compose} />
               </div>
             )}
-            <CodeView lang="yaml" aria-label="Template compose file" minLines={6} maxLines={20} value={template.compose || "# No compose file."} />
+            <CodeView lang="yaml" aria-label="Template compose file" minLines={6} maxLines={20} value={compose || "# No compose file."} />
           </div>
         )}
       </section>
@@ -318,7 +360,7 @@ function TemplateForm({
             onClick={() => void submit()}
             disabled={off}
           >
-            {create.isPending ? (
+            {saving ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
               <Save className="size-4" />
@@ -335,13 +377,19 @@ function TemplateForm({
 export function FromTemplate({
   node,
   environment,
+  initial,
   onDone,
 }: {
   node: string;
   environment: string;
+  /** Id of the template to open first. */
+  initial?: string;
   onDone: (s: Stack) => void;
 }) {
-  const [picked, setPicked] = useState<StackTemplate>();
+  const templates = useStackTemplates();
+  // Undefined until somebody picks one or goes back to the list.
+  const [choice, setPicked] = useState<StackTemplate | null>();
+  const picked = choice === undefined && initial ? templates.data?.find((t) => t.id === initial) : choice;
   if (!picked) return <TemplateGrid onPick={setPicked} />;
   return (
     <TemplateForm
@@ -349,7 +397,7 @@ export function FromTemplate({
       template={picked}
       node={node}
       environment={environment}
-      onBack={() => setPicked(undefined)}
+      onBack={() => setPicked(null)}
       onDone={onDone}
     />
   );

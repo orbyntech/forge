@@ -2,6 +2,7 @@
 // Server-side filters (kind, resource, who started it, since) with a cursor
 // for older pages; the table filters the loaded rows further. Row → drawer
 // with the step timeline, Retry (failed or cancelled) and Cancel (active).
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Loader2, Workflow } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -34,12 +35,15 @@ interface Ui {
   /** Typed resource id and its kind; applied as `<kind>:<id>` on Enter. */
   resource: string;
   resourceKind: string;
-  open?: string;
 }
 
 export function Jobs() {
   useCrumbs([{ label: "Jobs" }]);
   const [ui, setUi] = useState<Ui>({ filter: {}, range: "", resource: "", resourceKind: "service" });
+  // `?id=` opens that job, so a job has a link of its own.
+  const { id: open } = useSearch({ from: "/jobs" });
+  const navigate = useNavigate();
+  const setOpen = (id?: string) => void navigate({ to: "/jobs", search: { id }, replace: true });
   const patch = (p: Partial<Ui>) => setUi((u) => ({ ...u, ...p }));
   const setFilter = (p: Partial<JobsFilter>) => setUi((u) => ({ ...u, filter: { ...u.filter, ...p } }));
   const q = useJobsPage(ui.filter);
@@ -107,7 +111,7 @@ export function Jobs() {
       right: true,
       cell: (j) => (
         <span className="row" style={{ gap: 2, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
-          <RetryJobButton job={j} title={jobTitle(j, names)} compact onRetried={(id) => patch({ open: id })} />
+          <RetryJobButton job={j} title={jobTitle(j, names)} compact onRetried={setOpen} />
           <CancelJobButton job={j} title={jobTitle(j, names)} compact />
         </span>
       ),
@@ -139,7 +143,7 @@ export function Jobs() {
           { label: "Kind", get: (j) => j.kind },
           { label: "Started by", get: (j) => userName(j.principal) },
         ]}
-        onRow={(j) => patch({ open: j.id })}
+        onRow={(j) => setOpen(j.id)}
         tools={
           <>
             <div style={{ width: 170 }}>
@@ -224,8 +228,8 @@ export function Jobs() {
           </button>
         </div>
       )}
-      <Drawer open={!!ui.open} onOpenChange={(o) => !o && patch({ open: undefined })} title="Job details" wide>
-        {ui.open && <JobDetail key={ui.open} id={ui.open} onNavigate={() => patch({ open: undefined })} onOpenJob={(id) => patch({ open: id })} />}
+      <Drawer open={!!open} onOpenChange={(o) => !o && setOpen()} title="Job details" wide>
+        {open && <JobDetail key={open} id={open} onOpenJob={setOpen} />}
       </Drawer>
     </>
   );

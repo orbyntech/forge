@@ -32,6 +32,8 @@ npm test         # Vitest unit tests (D-281); must pass before a PR
 - **Use the shared pieces.**
   - Use `Confirm`, never native `confirm()`.
   - Use the formatters, `errorText`, `usePrefs` and the components in `components/ui/`.
+  - Secrets that are not a Forge account's password use `SecretInput`, never
+    `type="password"`: browsers fill those with the saved login (D-322).
 - **Stable keys** on editable lists, and **keyboard-reachable** row actions.
 - Clean up timers, sockets and subscriptions on unmount.
 - **No `any`, `as never` or `@ts-ignore`** without a comment that says why.

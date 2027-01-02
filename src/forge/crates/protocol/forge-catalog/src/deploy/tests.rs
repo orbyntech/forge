@@ -156,6 +156,15 @@ fn a_slot_has_its_own_names_and_ports() {
     assert!(bad.validate().is_err());
 }
 
+#[test]
+fn entries_on_one_host_port_share_a_slot_port() {
+    let mut s = spec("container");
+    s.ports = ["127.0.0.1:8080:80", "192.0.2.10:8080:80", "53:53", "53:53/udp"].map(str::to_owned).to_vec();
+    let map = into_slot(&mut s, Slot::A, &[21_000, 21_001, 21_002, 21_003]).unwrap();
+    assert_eq!(s.ports, ["127.0.0.1:21001:80", "192.0.2.10:21001:80", "21003:53", "21003:53/udp"]);
+    assert_eq!(map, BTreeMap::from([(53, 21_003), (8080, 21_001)]), "the ports recorded slots already hold");
+}
+
 fn node(id: &str, serving: Option<Option<Slot>>) -> PlanNode {
     PlanNode { server_id: id.into(), name: id.into(), online: true, serving }
 }
@@ -292,4 +301,54 @@ fn recreate_replaces_everything_at_once() {
     assert_eq!(ops(&p), ["start", "gate"]);
     let Step::Start { targets } = &p.steps[0] else { panic!() };
     assert_eq!(targets.len(), 2);
+}
+
+#[test]
+fn another_strategy_keeps_the_timings_and_gets_its_own_steps() {
+    let slow = RolloutPolicy { drain_secs: 77, approval: true, ..RolloutPolicy::default() };
+
+    let canary = slow.clone().with_strategy(Strategy::Canary);
+    assert_eq!((canary.drain_secs, canary.approval, canary.replacement), (77, true, Replacement::StartFirst));
+    assert_eq!(canary.steps.iter().map(|s| s.weight).collect::<Vec<_>>(), [10, 50, 100]);
+
+    // Picking what it already is changes nothing.
+    let own = RolloutPolicy { steps: canary.steps[1..].to_vec(), ..canary };
+    assert_eq!(own.clone().with_strategy(Strategy::Canary), own);
+    assert_eq!(slow.clone().with_strategy(Strategy::Rolling), slow);
+
+    assert!(own.with_strategy(Strategy::BlueGreen).steps.is_empty());
+}
+
+#[test]
+fn deploys_without_a_document_roll_back_unless_a_document_said_no() {
+    let mut v = doc(container());
+    v["spec"]["rollback"] = json!({ "automatic": false });
+    let declined = parse(v, None).unwrap().policy().unwrap();
+    assert!(!declined.auto_rollback && declined.rollback_declined);
+
+    let next = declined.clone().for_next_deploy(true);
+    assert_eq!(next, declined);
+    assert_eq!(next.clone().for_next_deploy(false), next, "and the one after it");
+
+    // A document from before the field existed says it with the switch alone.
+    let old = RolloutPolicy { rollback_declined: false, ..declined };
+    assert!(!old.clone().for_next_deploy(true).auto_rollback);
+    assert!(old.for_next_deploy(false).auto_rollback, "nobody chose it");
+    assert!(RolloutPolicy::default().for_next_deploy(false).auto_rollback);
+}
+
+#[test]
+fn a_choice_sets_only_what_it_names() {
+    let policy = RolloutPolicy { startup_timeout_secs: 90, drain_secs: 30, ..RolloutPolicy::default() };
+    let earlier =
+        RolloutChoice { strategy: Some(Strategy::BlueGreen), drain_secs: Some(3), ..RolloutChoice::default() };
+    let choice = RolloutChoice { drain_secs: Some(0), ..RolloutChoice::default() }.or(earlier);
+
+    let p = policy.clone().with(&choice);
+    assert_eq!((p.strategy, p.startup_timeout_secs, p.drain_secs), (Strategy::BlueGreen, 90, 0));
+    assert_eq!(policy.clone().with(&RolloutChoice::default()), policy);
+
+    assert!(choice.check().is_ok());
+    assert!(RolloutChoice { startup_timeout_secs: Some(0), ..choice }.check().is_err());
+    assert!(RolloutChoice { stabilization_secs: Some(3_601), ..choice }.check().is_err());
 }

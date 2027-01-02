@@ -56,6 +56,12 @@ pub const APIKEY_CREATE: &str = "apikey.create";
 pub const APIKEY_REVOKE: &str = "apikey.revoke";
 /// `apikey.revoke_all`.
 pub const APIKEY_REVOKE_ALL: &str = "apikey.revoke_all";
+/// `audit.checkpoint`: a checkpoint failed or no longer matches the log.
+pub const AUDIT_CHECKPOINT: &str = "audit.checkpoint";
+/// `audit.checkpoint.accept`: an operator started new checkpoint files.
+pub const AUDIT_CHECKPOINT_ACCEPT: &str = "audit.checkpoint.accept";
+/// `audit.key.new`: an operator made a new signing key on the server.
+pub const AUDIT_KEY_NEW: &str = "audit.key.new";
 /// `audit.export`.
 pub const AUDIT_EXPORT: &str = "audit.export";
 /// `auth.login`.
@@ -249,6 +255,10 @@ pub const OAUTH_DEVICE_TOKEN: &str = "oauth.device.token";
 pub const PACKAGE_INSTALL: &str = "package.install";
 /// `package.update`.
 pub const PACKAGE_UPDATE: &str = "package.update";
+/// `package.update_notice`: an update was skipped, put off or shown again.
+pub const PACKAGE_UPDATE_NOTICE: &str = "package.update_notice";
+/// `package.rollback`.
+pub const PACKAGE_ROLLBACK: &str = "package.rollback";
 /// `package.update_policy`.
 pub const PACKAGE_UPDATE_POLICY: &str = "package.update_policy";
 /// `platform.init`.
@@ -285,6 +295,8 @@ pub const SERVER_DNS_RENAME: &str = "server.dns_rename";
 pub const SERVER_ENROLLMENT_TOKEN_CREATE: &str = "server.enrollment_token.create";
 /// `server.enrollment_token.revoke`.
 pub const SERVER_ENROLLMENT_TOKEN_REVOKE: &str = "server.enrollment_token.revoke";
+/// `server.hostname.accept`.
+pub const SERVER_HOSTNAME_ACCEPT: &str = "server.hostname.accept";
 /// `server.logins.update`.
 pub const SERVER_LOGINS_UPDATE: &str = "server.logins.update";
 /// `server.remove`.
@@ -299,6 +311,8 @@ pub const SERVER_SSH_ENDPOINT: &str = "server.ssh_endpoint";
 pub const SERVER_TERMINAL_ACCOUNT_CREATE: &str = "server.terminal_account.create";
 /// `service_account.create`.
 pub const SERVICE_ACCOUNT_CREATE: &str = "service_account.create";
+/// `service_account.delete`.
+pub const SERVICE_ACCOUNT_DELETE: &str = "service_account.delete";
 /// `service_account.token.create`.
 pub const SERVICE_ACCOUNT_TOKEN_CREATE: &str = "service_account.token.create";
 /// `service_account.token.revoke`.
@@ -313,6 +327,10 @@ pub const SERVICE_DEPLOY: &str = "service.deploy";
 pub const SERVICE_HEALTH_UPDATE: &str = "service.health.update";
 /// `service.place`.
 pub const SERVICE_PLACE: &str = "service.place";
+/// `service.traffic`: whether unhealthy copies leave the endpoints.
+pub const SERVICE_TRAFFIC: &str = "service.traffic";
+/// `service.traffic.copies`: unhealthy copies left the endpoints or came back.
+pub const SERVICE_TRAFFIC_COPIES: &str = "service.traffic.copies";
 /// `session.revoke`.
 pub const SESSION_REVOKE: &str = "session.revoke";
 /// `settings.delete`.
@@ -365,8 +383,42 @@ pub const TENANT_CREATE: &str = "tenant.create";
 pub const TERMINAL_EXEC: &str = "terminal.exec";
 /// `terminal.exec_close`.
 pub const TERMINAL_EXEC_CLOSE: &str = "terminal.exec_close";
+/// `remote.login_grant.create`.
+pub const REMOTE_LOGIN_GRANT_CREATE: &str = "remote.login_grant.create";
+/// `remote.login_grant.delete`.
+pub const REMOTE_LOGIN_GRANT_DELETE: &str = "remote.login_grant.delete";
+/// `remote.rule.create`.
+pub const REMOTE_RULE_CREATE: &str = "remote.rule.create";
+/// `remote.rule.update`.
+pub const REMOTE_RULE_UPDATE: &str = "remote.rule.update";
+/// `remote.rule.delete`.
+pub const REMOTE_RULE_DELETE: &str = "remote.rule.delete";
+/// `remote.request.create`: somebody asks others to decide.
+pub const REMOTE_REQUEST_CREATE: &str = "remote.request.create";
+/// `remote.request.approve`.
+pub const REMOTE_REQUEST_APPROVE: &str = "remote.request.approve";
+/// `remote.request.deny`.
+pub const REMOTE_REQUEST_DENY: &str = "remote.request.deny";
+/// `remote.request.cancel`.
+pub const REMOTE_REQUEST_CANCEL: &str = "remote.request.cancel";
+/// `remote.break_glass`: somebody goes past the approvals.
+pub const REMOTE_BREAK_GLASS: &str = "remote.break_glass";
+/// `remote.break_glass.review`.
+pub const REMOTE_BREAK_GLASS_REVIEW: &str = "remote.break_glass.review";
+/// `remote.approval_times.update`.
+pub const REMOTE_APPROVAL_TIMES_UPDATE: &str = "remote.approval_times.update";
+/// `remote.login_policy.update`.
+pub const REMOTE_LOGIN_POLICY_UPDATE: &str = "remote.login_policy.update";
 /// `terminal.revoke`.
 pub const TERMINAL_REVOKE: &str = "terminal.revoke";
+/// Somebody watched or downloaded a recording (D-337).
+pub const TERMINAL_REPLAY: &str = "terminal.replay";
+/// A session that has to be recorded could not be.
+pub const TERMINAL_UNRECORDED: &str = "terminal.unrecorded";
+/// Recordings were deleted before their time, to make room.
+pub const TERMINAL_RECORDINGS_REMOVED: &str = "terminal.recordings.removed";
+/// What is recorded changed.
+pub const REMOTE_RECORDINGS_UPDATE: &str = "remote.recordings.update";
 /// `user.create`.
 pub const USER_CREATE: &str = "user.create";
 /// `user.delete`.

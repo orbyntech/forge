@@ -9,6 +9,7 @@ import { useAction } from "./hooks";
 import type { MutationCallbacks } from "./mutation";
 import type { ServiceInstance } from "./types";
 import { keys } from "./keys";
+import { shortId } from "../lib/shortId";
 
 /** Mirrors `forge_catalog::ingress`. */
 export type IngressMode = "standalone" | "active_standby" | "active_active";
@@ -90,6 +91,8 @@ export interface EdgeResult {
   status: string;
   error: string | null;
   updated_at: number;
+  /** What the node warned about when the profile was applied. */
+  warnings?: string[];
 }
 
 export interface ProfileResponse {
@@ -112,6 +115,10 @@ export interface LiveEdge {
     nginx: string;
     keepalived: string;
     global_config: boolean;
+    /** Settings of an older version act on the whole Nginx until the profile is applied again. */
+    outdated?: boolean;
+    /** Names of the sites on the node that are not Forge's. */
+    other_sites?: string[];
     vips_held: string[];
     traffic?: Record<string, SiteTraffic> | null;
   } | null;
@@ -219,13 +226,17 @@ export const ruleKindLabel = (k: RuleKind | undefined) =>
 export type MatchKind = "prefix" | "exact" | "regex";
 export type Tls = "off" | "acme" | "uploaded";
 
-/** `forge_catalog::sites::ProxyOptions`. */
+/** `forge_catalog::sites::ProxyOptions`. The optional fields are read by agents from 0.1.13 on; leave them out at their default. */
 export interface ProxyOptions {
   preserve_host: boolean;
   strip_prefix: boolean;
   read_timeout_s: number;
   connect_timeout_s: number;
   buffering: boolean;
+  /** Read the whole request before the app gets it (default true). */
+  request_buffering?: boolean;
+  /** Seconds the app may take between two reads of a request (default 60). */
+  send_timeout_s?: number;
 }
 export const defaultProxy = (): ProxyOptions => ({
   preserve_host: true,
@@ -234,6 +245,8 @@ export const defaultProxy = (): ProxyOptions => ({
   connect_timeout_s: 10,
   buffering: true,
 });
+/** What a stored route without `proxy` has: the server leaves its own defaults out. */
+export const storedProxy = (): ProxyOptions => ({ ...defaultProxy(), read_timeout_s: 300, connect_timeout_s: 5 });
 
 export interface RedirectTo {
   to: string;
@@ -244,6 +257,12 @@ export interface StaticRoot {
   root: string;
   index: string;
   spa: boolean;
+}
+
+/** Who may reach one path; both lists empty: everybody. */
+export interface PathAccess {
+  allow?: string[];
+  deny?: string[];
 }
 
 /** A path rule (`spec.rules[]`). The server resolves `upstreams`/`standby` from the targets. */
@@ -260,6 +279,11 @@ export interface RouteRule {
   proxy?: ProxyOptions;
   redirect?: RedirectTo;
   static_root?: StaticRoot;
+  /** Missing: as the endpoint. Not for redirects, like the rate. */
+  access?: PathAccess;
+  /** Requests per second and client IP; missing: as the endpoint, 0: unlimited. */
+  rate_limit?: number;
+  rate_burst?: number;
 }
 
 export interface CacheSpec {
@@ -299,6 +323,21 @@ export interface RedirectRule {
   keep_path: boolean;
 }
 
+/** `forge_catalog::sites::SecurityHeaders`: one that is set replaces the app's own. */
+export interface SecurityHeaders {
+  nosniff?: boolean;
+  frame?: "deny" | "same_origin";
+  referrer?: "no-referrer" | "same-origin" | "strict-origin" | "strict-origin-when-cross-origin";
+  csp?: string;
+}
+/** The page for an app that does not answer and for maintenance; `{}` is the default page. */
+export interface UnavailablePage {
+  title?: string;
+  message?: string;
+  /** A whole page; replaces title and message. */
+  html?: string;
+}
+
 /** Mirrors `forge_catalog::sites::SiteSpec` (an Nginx site). The server omits optional fields at their default. */
 export interface SiteSpec {
   name: string;
@@ -331,14 +370,30 @@ export interface SiteSpec {
   access_log_query?: "full" | "masked" | "off";
   /** Extra query keys `masked` hides, besides the built-in secret keys. */
   access_log_mask_keys?: string[];
+  // Read by agents from 0.1.13 on, which older ones refuse: left out at their default.
+  /** Also answers names no endpoint serves, and the bare address. */
+  default_site?: boolean;
+  /** Drop request headers with dots or unusual characters (default true). */
+  ignore_invalid_headers?: boolean;
+  headers?: SecurityHeaders;
+  /** Every request gets 503 and the page of `unavailable`. */
+  maintenance?: boolean;
+  unavailable?: UnavailablePage;
 }
 
 /** Let's Encrypt certificate state on one edge (checked by Forge every 6 h). */
 export interface EdgeCert {
   days_left?: number;
   expiry?: string;
-  checked_at: number;
+  /** When it ends, epoch ms (agents from 0.1.13 on). */
+  not_after?: number;
+  /** The names it covers. */
+  domains?: string[];
+  /** Names of the endpoint it does not cover: HTTPS fails for them. */
+  uncovered?: string[];
+  checked_at?: number;
   renewed_at?: number;
+  /** Why the last renewal failed, until one works. */
   renew_error?: string | null;
   error?: string;
   /** No certificate on that edge yet. */
@@ -359,6 +414,8 @@ export interface SiteEdgeStatus {
   status: string;
   error: string | null;
   updated_at: number;
+  /** What the node warned about on the last apply, such as an outside certificate that may stop renewing. */
+  warnings?: string[];
   cert?: EdgeCert;
 }
 
@@ -469,10 +526,10 @@ export const normSite = (v: unknown): Site | undefined => {
   const status: Record<string, SiteEdgeStatus> = {};
   for (const [k, val] of Object.entries(obj(s.edge_status)))
     if (!k.startsWith("_") && val && typeof val === "object")
-      status[k] = val as SiteEdgeStatus;
+      status[k] = { ...(val as SiteEdgeStatus), warnings: arr<string>((val as SiteEdgeStatus).warnings) };
   return {
     id: s.id,
-    name: typeof s.name === "string" ? s.name : s.id.slice(0, 8),
+    name: typeof s.name === "string" ? s.name : shortId(s.id),
     config: {
       spec,
       placement,
@@ -519,6 +576,32 @@ export const sitesForApp = (
         siteTargets(s).some((t) => t.kind === "app" && t.service_id === appId),
       )
     : [];
+/** One path of an endpoint that forwards to a service. */
+export interface AppRoute {
+  path: string;
+  match: MatchKind;
+  /** 0 when the endpoint names none. */
+  port: number;
+  /** Used only while every active target is down. */
+  standby: boolean;
+  balance: Balance;
+}
+
+/** Where endpoint `s` uses service `appId`: its default route and each path rule. */
+export const appRoutes = (s: Site, appId: string): AppRoute[] => {
+  const uses = (r: { targets?: Target[]; standby_targets?: Target[] }, path: string, match: MatchKind, balance: Balance) => {
+    const own = (list: Target[] | undefined) => arrOf(list).flatMap((t) => (t.kind === "app" && t.service_id === appId ? [t.port || 0] : []));
+    const active = own(r.targets);
+    const ports = active.length ? active : own(r.standby_targets);
+    return [...new Set(ports)].map((port) => ({ path, match, port, standby: active.length === 0, balance }));
+  };
+
+  return [
+    ...uses(s.config, "/", "prefix", s.config.spec.balance),
+    ...arrOf(s.config.spec.rules).flatMap((r) => uses(r, r.path, r.match_kind, r.balance)),
+  ];
+};
+
 /** A link for an endpoint domain, or undefined for a wildcard (`*.example.com` has no single address to open). */
 export const domainHref = (
   domain: string,
@@ -665,7 +748,7 @@ export const useClusterRouting = (clusterId: string) =>
 
 /** What `POST /clusters/{id}/profile/apply` reports per edge and for DNS. */
 export interface ProfileApplied {
-  edges: Record<string, { status: string; error: string | null }>;
+  edges: Record<string, { status: string; error: string | null; warnings?: string[] }>;
   dns: { error?: string; records: { status: string; name: string; error: string | null }[] } | null;
 }
 

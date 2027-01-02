@@ -115,6 +115,9 @@ pub(crate) enum Cmd {
     /// does not know (it is older than the database). Used by the
     /// self-update dry run; never changes the database.
     CheckMigrations,
+    /// Recovery of the audit log after a restore or a lost key.
+    #[command(subcommand)]
+    Audit(AuditCmd),
     /// The operational database: test it, create it, show the configuration.
     #[command(subcommand)]
     Db(DbCmd),
@@ -173,6 +176,10 @@ pub(crate) enum DbCmd {
     },
     /// Prints the operational and analytics database settings (no passwords).
     Show,
+    /// Rewrites the SQLite database without its free room, which gives that
+    /// room back to the disk. Stop Forge first; the disk needs room for two
+    /// more copies of the data meanwhile.
+    Compact,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -180,6 +187,18 @@ pub(crate) enum MfaAction {
     Status,
     On,
     Off,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum AuditCmd {
+    /// After restoring an older database: sets the checkpoint files aside
+    /// and starts new ones, so the log is checked from here on. Only do this
+    /// when you know why entries are missing. Audited.
+    Accept,
+    /// When `keys/audit.key` is lost and in no backup: makes a new signing
+    /// key so the server starts again. The entries so far can no longer be
+    /// verified. Audited.
+    NewKey,
 }
 
 #[derive(Subcommand)]

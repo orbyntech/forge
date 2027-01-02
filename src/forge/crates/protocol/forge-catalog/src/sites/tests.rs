@@ -58,7 +58,7 @@ fn weights_render_and_are_checked() {
     s.validate().unwrap();
     let c = s.render(false);
     assert!(c.contains("server 10.0.0.11:21000 weight=10 max_fails=3"), "{c}");
-    assert!(c.contains("server 10.0.0.11:21001 max_fails=3"), "100 is the default");
+    assert!(c.contains("server 10.0.0.11:21001 weight=100 max_fails=3"), "Nginx counts no weight as 1: {c}");
     s.weights.insert("10.9.9.9:1".into(), 5);
     assert!(s.validate().is_err(), "a weight for an upstream that is not there");
     s.weights = std::collections::BTreeMap::from([("10.0.0.11:21000".into(), 0)]);

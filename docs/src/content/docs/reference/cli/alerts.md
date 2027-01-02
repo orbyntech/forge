@@ -75,8 +75,8 @@ forge alerts alarms [--active] [--rule <RULE>] [--node <NODE>] [--since <SINCE>]
 | `--rule <RULE>` | rule id | — | no | Only this rule's alarms | `--rule <rule-id>` |
 | `--node <NODE>` | node id, host name or display name | — | no | Only this node's alarms | `--node web-01` |
 | `--workspace <WORKSPACE>` | workspace id | none | no | Only this workspace's alarms | `--workspace <workspace-id>` |
-| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`) or epoch milliseconds | none | no | Only alarms fired at or after this time. A duration counts back from now | `--since 7d` |
-| `--until <UNTIL>` | duration or epoch milliseconds | none | no | Only alarms fired before this time | `--until 1d` |
+| `--since <SINCE>` | duration (`90s`, `30m`, `12h`, `7d`), RFC 3339, or epoch milliseconds | none | no | Only alarms fired at or after this time. A duration counts back from now | `--since 7d` |
+| `--until <UNTIL>` | duration, RFC 3339, or epoch milliseconds | none | no | Only alarms fired before this time | `--until 1d` |
 | `--before <CURSOR>` | `<fired_at ms>:<alarm id>`, or epoch milliseconds | none | no | Only alarms older than this one: a cursor, the `fired_at` and `id` of the last row you have. A plain number is the same as `--until` | `--before 1794590525506:<alarm-id>` |
 | `--limit <N>` | integer | `50` | no | Rows per page. `0` prints every row | `--limit 100` |
 | `--page <N>` | integer, from 1 | `1` | no | Page to print. The footer under the table says which page comes next | `--page 2` |
@@ -107,6 +107,8 @@ ID                                    STATE     SEVERITY  TITLE         NODE    
 01a1daee-bf4d-75db-9c82-103e266e90d9  resolved  critical  Node offline  web-01  2026-11-14 16:40:42  yes
 ```
 
+`STATE` is `firing`, `resolved`, `ended`, or `recovering` for a firing alarm
+whose problem is over while the hold time of its rule runs.
 `NODE` is the node's display name or host name; `FIRED (UTC)` and
 `ACKNOWLEDGED` are formatted for the table. With `-o json` each alarm has
 the [REST alarm fields](/docs/reference/rest-api/#alerts) (`fired_at` and
@@ -130,7 +132,7 @@ forge alerts stats [--since <SINCE>] [--workspace <WORKSPACE>]
 
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
-| `--since <SINCE>` | duration (`48h`, `7d`) or epoch milliseconds | 30 days back | no | Start of the window. At most 200 days are counted | `--since 7d` |
+| `--since <SINCE>` | duration (`48h`, `7d`), RFC 3339, or epoch milliseconds | 30 days back | no | Start of the window. At most 200 days are counted | `--since 7d` |
 | `--workspace <WORKSPACE>` | workspace id | the server's | no | The workspace | `--workspace <workspace-id>` |
 
 **Examples**
@@ -401,7 +403,19 @@ forge alerts rule <rule-id> -o json > rule.json
 
 The rule as JSON, in the shape of the [REST rule body](/docs/reference/rest-api/#alerts)
 plus `id`, `workspace_id`, `revision`, `created_by`, `created_at`,
-`updated_at` and `condition` (for example `"is offline for 1 min"`).
+`updated_at` and `condition` (for example `"is offline for 1 min"`). In the
+human view, what the rule sees follows on standard error: a line when every
+resource has current data, else a warning and the resources without it.
+
+```text
+warning: 4 of 24 services report this now. The rule cannot raise an alarm for the other 20 until there is data about them.
+  shop-worker on lab-b: no data yet
+  shop-search on lab-c: last reported 3 h ago
+  and 18 more
+```
+
+With `-o json`, the same is in `coverage`: `total`, `reporting`, `missing` and
+`warning`. See [What a rule sees](/docs/concepts/alerts/#what-a-rule-sees).
 
 ### forge alerts subjects
 
@@ -444,9 +458,10 @@ node.agent.status           state   online|offline|pending            servers   
 node.cpu.percent            number  percent                           servers        agent
 node.disk.max_used_percent  number  percent                           servers        agent
 node.load.per_cpu           number  ratio                             servers        agent
-app.instance.state          state   active|inactive|failed|running|exited services   control_plane
+app.instance.state          state   active|inactive|failed|running|exited|completed  services  control_plane
 package.state               state   running|stopped|not-installed     installations  control_plane
 tls.cert.expires_in_days    number  days                              certificates   control_plane
+tls.cert.state              state   -                                 certificates   control_plane
 health.readiness.{check}    state   pending|passing|failing|disabled  services   probe
 health.readiness.http       state   (seen)                            services   probe
 ```
@@ -489,6 +504,7 @@ $ forge alerts templates --place database
 ID                             PLACE     SEVERITY  SUBJECT                     CONDITION
 database-stopped               database  critical  package.state               is stopped for 2 min
 database-operation-failed      database  major     package.status              is failed
+package-update-available       database  info      package.update              is revision, patch, minor or major
 database-host-disk-filling     database  warning   node.disk.max_used_percent  > 85.0 for 5 min
 database-host-memory-pressure  database  major     node.mem.used_percent       > 90.0 for 10 min
 ```
@@ -528,7 +544,7 @@ forge alerts create-rule --template <ID> [--node <NODE>]... [--service <SERVICE>
 | `--node <NODE>` | node id, hostname or name; repeatable | every node | no | Nodes a node template watches | `--node web-1 --node web-2` |
 | `--service <SERVICE>` | service id or name; repeatable | every service | no | Services a service template watches | `--service shop` |
 | `--package <PACKAGE>` | installation id or package name; repeatable | every installation | no | Installations a database template watches. A package name must match one installation; use the id when it is installed on several nodes | `--package postgresql` |
-| `--certificate <CERT>` | certificate id or name; repeatable | every certificate | no | Uploaded ingress certificates a certificate template watches | `--certificate www` |
+| `--certificate <CERT>` | certificate id or name, `<site>` or `<site>@<node>`; repeatable | every certificate | no | Ingress certificates a certificate template watches: an uploaded one, or that of a site with Let's Encrypt, on every edge or on one | `--certificate shop@lab-a` |
 | `--check <NAME>` | health check name | none | for `{check}` templates | Fills `{check}` in a service template's subject | `--check http` |
 | `--severity <SEVERITY>` | `info`, `warning`, `major` or `critical` | the template's | no | Override the severity | `--severity critical` |
 | `--name <NAME>` | text, 1–120 characters | the template's name | no | Override the rule name | `--name "Shop DB stopped"` |
@@ -559,7 +575,9 @@ See [Create alerts from templates](/docs/guides/alert-templates/) and
 
 **Output**
 
-The new rule as JSON, with `revision` `1` (shortened):
+The new rule as JSON, with `revision` `1` (shortened), then
+[what it sees](#forge-alerts-rule). A rule that does not see all of its
+resources is created too:
 
 ```text
 $ forge alerts create-rule --template database-stopped --package postgresql
@@ -1657,9 +1675,9 @@ forge alerts silences create (--workspace-wide | --cluster <CLUSTER> | --environ
 | Name | Type | Default | Required | Description | Example |
 | --- | --- | --- | --- | --- | --- |
 | `--workspace-wide` | flag | off | one scope | Every alarm of the workspace. Needs `alert.manage` on the workspace | `--workspace-wide` |
-| `--cluster <CLUSTER>` | cluster id | — | one scope | Alarms on the cluster's nodes and the services on them | `--cluster <cluster-id>` |
+| `--cluster <CLUSTER>` | cluster id | — | one scope | Alarms on the cluster's nodes and on services of environments in the cluster | `--cluster <cluster-id>` |
 | `--environment <ENVIRONMENT>` | environment id | — | one scope | Alarms on the environment's services and nodes | `--environment <environment-id>` |
-| `--node <NODE>` | node id, host name or name; repeatable, up to 100 | — | one scope | Alarms on the node and the services on it | `--node web-01 --node web-02` |
+| `--node <NODE>` | node id, host name or name; repeatable, up to 100 | — | one scope | Alarms on the node and its packages. Services that run on it still notify: silence them with `--service` or `--environment` | `--node web-01 --node web-02` |
 | `--service <SERVICE>` | service id; repeatable, up to 100 | — | one scope | Alarms on the service | `--service <service-id>` |
 | `--duration <DURATION>` | duration, 1m–30d | — | one end | Length from the start | `--duration 2h` |
 | `--ends-at <TIME>` | time | — | one end | Exclusive end | `--ends-at 2026-12-02T02:00:00Z` |

@@ -45,6 +45,7 @@ import {
 } from "../components/ui";
 import { CodeField } from "../components/CodeField";
 import { readPref, writePref } from "../app/prefs";
+import { shortId } from "../lib/shortId";
 
 const SAMPLE = `services:
   web:
@@ -90,7 +91,7 @@ export function NewStack() {
   const deploy = useDeployStack();
   const mfa = useMfaRetry();
   const [starting, setStarting] = useState(false);
-  const [mode, setMode] = useState<"compose" | "template">("compose");
+  const [mode, setMode] = useState<"compose" | "template">(search.template ? "template" : "compose");
 
   const togglePreview = () => {
     const next = !showPreview;
@@ -195,7 +196,7 @@ export function NewStack() {
 
   const hostOf = (id: string) => {
     const s = servers.find((x) => x.id === id);
-    return s ? nodeName(s) : id.slice(0, 8) || "node";
+    return s ? nodeName(s) : shortId(id) || "node";
   };
 
   if (done)
@@ -259,6 +260,7 @@ export function NewStack() {
         <FromTemplate
           node={serverId}
           environment={ns}
+          initial={search.template}
           onDone={(s) => setDone({ id: s.id, name: s.name, jobs: [] })}
         />
       </div>

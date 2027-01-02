@@ -22,6 +22,9 @@ the [global flags](/docs/reference/cli/#global-flags).
 | [`forge settings public-address get`](#forge-settings-public-address-get) | Shows the public address links use |
 | [`forge settings public-address set`](#forge-settings-public-address-set) | Sets the public address |
 | [`forge settings public-address clear`](#forge-settings-public-address-clear) | Clears it; links use `public_url` |
+| [`forge settings timezone get`](#forge-settings-timezone-get) | Shows the time zone emails show times in |
+| [`forge settings timezone set`](#forge-settings-timezone-set) | Sets it |
+| [`forge settings timezone clear`](#forge-settings-timezone-clear) | Back to UTC only |
 | [`forge settings system-email get`](#forge-settings-system-email-get) | Shows the SMTP server Forge sends account mail through |
 | [`forge settings system-email set`](#forge-settings-system-email-set) | Sets that SMTP server |
 | [`forge settings system-email clear`](#forge-settings-system-email-clear) | Stops account mail and password reset by email |
@@ -373,6 +376,40 @@ Prints the public address now in use, in the same table as
 
 **See also**: [Publish Forge on a domain](/docs/guides/publish-forge-on-a-domain/),
 [`forge-server public-address`](/docs/reference/cli/forge-server/#forge-server-public-address).
+
+### forge settings timezone get
+
+Shows the [time zone of emails](/docs/guides/settings-and-api-keys/#time-zone-of-emails)
+and how an email writes the current time. Needs `view` on the platform.
+
+```text
+forge settings timezone get
+```
+
+### forge settings timezone set
+
+Sets the time zone emails show times in, beside UTC. Needs `system.update` on
+the platform (role `platform_admin`) and an MFA-verified session. Asks for
+confirmation first. Applies to the next email. Audited as
+`server.timezone.update`.
+
+```text
+forge settings timezone set [OPTIONS] <NAME>
+```
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<name>` | string | — | yes | An IANA time zone name, in any letter case. An offset such as `+05:00` is refused | `Europe/Amsterdam` |
+| `--yes` | flag | off | no | Skip the confirmation prompt. Required with `--non-interactive` | `--yes` |
+
+### forge settings timezone clear
+
+Goes back to UTC only. The same permission, confirmation and `--yes` flag.
+Audited as `server.timezone.clear`.
+
+```text
+forge settings timezone clear [OPTIONS]
+```
 
 ### forge settings system-email get
 

@@ -80,6 +80,14 @@ pub enum HelperRequest {
     /// Accounts a terminal can log in as (`crate::terminal_accounts`).
     /// Read-only, so the agent may ask without a signed command.
     LoginAccounts {},
+    /// Which of those accounts are root in practice
+    /// (`crate::privileged_accounts`). Read-only, so the agent may ask
+    /// without a signed command.
+    PrivilegedAccounts {},
+    /// Which accounts can log in without Forge (`crate::direct_logins`): a
+    /// number of keys and whether a password works. Read-only, so the agent
+    /// may ask without a signed command.
+    DirectLogins {},
     /// Whether a Forge app container runs, for its default health check
     /// (D-085). Read-only and limited to `forge-app-*` names, returning only
     /// `{id, running, status, health}`, so the agent may ask without a signed
@@ -115,9 +123,26 @@ pub enum HelperRequest {
     /// read-only, and Forge learns the same rows from every deploy, so the
     /// agent may ask without a signed command.
     StackStates {},
+    /// What went through this edge in the last minute
+    /// (`crate::fabric::traffic`): sums from the one log Forge's endpoints
+    /// write, which the agent cannot read. Read-only and without arguments,
+    /// so the agent may ask without a signed command.
+    EdgeTraffic {},
     /// The node's native service containers (`crate::apps::app_states`):
     /// read-only, so the agent may ask without a signed command (D-177).
     AppStates {},
+    /// Containers that ended by themselves after `after_ms` (D-324):
+    /// read-only, so the agent may ask without a signed command.
+    ContainerExits {
+        after_ms: i64,
+    },
+    /// The commands of terminals Forge opened (D-325), after `after` of
+    /// recorder run `run`: read-only and masked, and the agent only carries
+    /// them to Forge, so it may ask without a signed command.
+    SessionCommands {
+        run: String,
+        after: u64,
+    },
     /// What this helper can do, for the agent's facts: `container_exec`
     /// is true only when the helper verifies commands with a pin (D-114).
     /// Read-only, so the agent may ask without a signed command.

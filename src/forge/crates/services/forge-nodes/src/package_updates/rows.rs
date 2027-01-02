@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use forge_catalog::versions::{UpdateKind, classify, numbers};
-use forge_core::model::{Installation, PackageRelease};
+use forge_catalog::versions::{UpdateKind, numbers};
+use forge_core::model::{Installation, PackageRelease, PackageVersions};
+use forge_core::package_versions::UpdateNotice;
 use forge_core::{InstallationId, ServerId, Timestamp};
 use serde::Serialize;
 
@@ -40,6 +41,16 @@ pub struct UpdateRow {
     pub checked_at: Option<Timestamp>,
     /// Size of the update the node offers (`None`: up to date).
     pub kind: Option<UpdateKind>,
+    /// Kept at this build when the node's packages are upgraded elsewhere.
+    pub held: bool,
+    /// Somebody skipped this update or put it off.
+    pub quiet: bool,
+    pub skipped: Option<String>,
+    pub snoozed_until: Option<Timestamp>,
+    /// The build before the last update, where going back is safe.
+    pub previous: Option<String>,
+    /// The update converts data: it asks for a plan and a backup.
+    pub needs_migration: bool,
     pub update_policy: forge_core::model::UpdatePolicy,
     pub release_notes: &'static str,
     pub upstream: Option<Upstream>,
@@ -86,23 +97,24 @@ fn upstream_for(releases: &[PackageRelease], i: &Installation) -> Option<Upstrea
     })
 }
 
-pub fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -> Option<UpdateRow> {
+/// The row of one installation; `None` for packages Forge cannot update.
+/// `notice` is what somebody decided about its updates.
+pub fn row(
+    i: &Installation,
+    releases: &BTreeMap<String, Vec<PackageRelease>>,
+    notice: Option<&UpdateNotice>,
+    now: Timestamp,
+) -> Option<UpdateRow> {
     let pkg = forge_catalog::find(&i.package)?;
     if !forge_catalog::updatable(pkg) {
         return None;
     }
 
-    let v = i.versions.clone().unwrap_or_else(|| forge_core::model::PackageVersions {
-        manager: String::new(),
-        package: String::new(),
-        installed: String::new(),
-        candidate: String::new(),
-        running: String::new(),
-        checked_at: Timestamp(0),
-    });
-    let kind =
-        (!v.installed.is_empty() && !v.candidate.is_empty()).then(|| classify(&v.installed, &v.candidate)).flatten();
+    let v = i.versions.clone().unwrap_or_else(PackageVersions::unknown);
+    let kind = forge_catalog::update_kind(pkg, &v.installed, &v.candidate);
     let upstream = releases.get(pkg.upstream).and_then(|r| upstream_for(r, i));
+
+    let quiet = kind.is_some() && notice.is_some_and(|n| n.is_quiet(&v.candidate, now));
 
     Some(UpdateRow {
         installation_id: i.id,
@@ -119,6 +131,12 @@ pub fn row(i: &Installation, releases: &BTreeMap<String, Vec<PackageRelease>>) -
         running: v.running,
         checked_at: (v.checked_at.0 > 0).then_some(v.checked_at),
         kind,
+        held: v.held,
+        quiet,
+        skipped: notice.and_then(|n| n.skipped.clone()),
+        snoozed_until: notice.and_then(|n| n.snoozed_until).filter(|t| *t > now),
+        previous: notice.and_then(|n| n.previous.clone()).filter(|_| forge_catalog::can_go_back(pkg)),
+        needs_migration: kind == Some(UpdateKind::Major) && forge_catalog::major_is_migration(pkg),
         update_policy: i.update_policy.clone(),
         release_notes: pkg.release_notes,
         upstream,

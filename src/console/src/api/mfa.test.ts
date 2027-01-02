@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mfaPolicyRequired, needsMfaStepUp } from "./mfa";
+import { codesCount, mfaMethodOn, mfaPolicyRequired, needsMfaStepUp } from "./mfa";
 import type { Capabilities } from "./types";
 
 const caps = (...c: [string, boolean][]) => ({ capabilities: c.map(([id, enabled]) => ({ id, version: 1, enabled })) });
@@ -37,5 +37,22 @@ describe("needsMfaStepUp", () => {
   it("is false when the policy or the session is unknown", () => {
     expect(needsMfaStepUp(undefined, false)).toBe(false);
     expect(needsMfaStepUp(on, undefined)).toBe(false);
+  });
+});
+
+describe("MFA methods", () => {
+  const noApps = caps(["auth.totp.setup", false], ["auth.passkeys.setup", true]);
+
+  it("are on unless the server says otherwise", () => {
+    expect(mfaMethodOn(undefined, "totp")).toBe(true);
+    expect(mfaMethodOn(noApps, "totp")).toBe(false);
+    expect(mfaMethodOn(noApps, "passkeys")).toBe(true);
+  });
+
+  it("keep codes for an account without a passkey", () => {
+    expect(codesCount(noApps, true, false)).toBe(true);
+    expect(codesCount(noApps, true, true)).toBe(false);
+    expect(codesCount(caps(["auth.totp.setup", true]), true, true)).toBe(true);
+    expect(codesCount(undefined, false, true)).toBe(false);
   });
 });

@@ -5,6 +5,9 @@ use super::*;
 /// The App Store package that provides the container runtime.
 pub const DOCKER_PACKAGE: &str = "docker";
 
+/// Longest stop timeout of a container service, in seconds.
+pub const MAX_STOP_TIMEOUT_SECS: u32 = 3600;
+
 /// Actions on a service on a node. `prepare` creates a native app's
 /// account and folder without deploying it, so code can be uploaded first.
 pub const APP_ACTIONS: &[&str] =
@@ -106,7 +109,7 @@ pub(crate) fn valid_port_map(p: &str) -> bool {
     matches!(proto, "tcp" | "udp")
         && match parts.as_slice() {
             [h, c] => port(h) && port(c),
-            [ip, h, c] => ip.parse::<std::net::IpAddr>().is_ok() && port(h) && port(c),
+            [ip, h, c] => (*ip == MESH_HOST || ip.parse::<std::net::IpAddr>().is_ok()) && port(h) && port(c),
             _ => false,
         }
 }
@@ -400,12 +403,13 @@ impl AppSpec {
                 || !(1..=600).contains(&hc.timeout_secs)
                 || !(1..=20).contains(&hc.retries)
                 || hc.start_period_secs > 3600
+                || hc.start_interval_secs > 3600
             {
                 return Err("health check timings out of range".into());
             }
         }
 
-        if self.stop_timeout_secs > 3600 || self.log_max_mb > 10_240 {
+        if self.stop_timeout_secs > MAX_STOP_TIMEOUT_SECS || self.log_max_mb > 10_240 {
             return Err("stop timeout or log size out of range".into());
         }
 

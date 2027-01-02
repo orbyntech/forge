@@ -1,6 +1,6 @@
 ---
 title: forge service-accounts
-description: Create, disable and enable service accounts, and issue and revoke their tokens, for CI and other automation.
+description: Create, disable, enable and delete service accounts, and issue and revoke their tokens, for CI and other automation.
 sidebar:
   order: 15
 ---
@@ -22,6 +22,7 @@ takes the [global flags](/docs/reference/cli/#global-flags).
 | [`forge service-accounts create`](#forge-service-accounts-create) | Creates one |
 | [`forge service-accounts disable`](#forge-service-accounts-disable) | Disables one and revokes its tokens |
 | [`forge service-accounts enable`](#forge-service-accounts-enable) | Allows a disabled one again |
+| [`forge service-accounts delete`](#forge-service-accounts-delete) | Deletes one with its tokens and access |
 | [`forge service-accounts tokens`](#forge-service-accounts-tokens) | Lists its tokens |
 | [`forge service-accounts token-create`](#forge-service-accounts-token-create) | Issues a token |
 | [`forge service-accounts token-revoke`](#forge-service-accounts-token-revoke) | Revokes a token |
@@ -171,6 +172,50 @@ Exit codes:
 - `4`: not allowed (missing permission).
 - `5`: an MFA-verified session is needed; step up and try again.
 - `6`: no such service account.
+
+**See also**: [`forge service-accounts disable`](#forge-service-accounts-disable).
+
+### forge service-accounts delete
+
+Deletes a service account with its tokens, sessions, access assignments and group memberships, and cancels its running jobs. This cannot be undone. The audit log keeps every entry about it, and its name can be used again. Deploy webhooks that run as the account must be deleted or changed first; the refusal names them. Needs `access.manage` and an MFA-verified session.
+
+**Synopsis**
+
+```text
+forge service-accounts delete <ACCOUNT>
+```
+
+**Arguments and flags**
+
+| Name | Type | Default | Required | Description | Example |
+| --- | --- | --- | --- | --- | --- |
+| `<account>` | id or `svc-<name>` | — | yes | The service account, by id or name (the `svc-` prefix may be left out) | `ci-deploy` |
+
+**Examples**
+
+```sh
+forge service-accounts delete ci-deploy
+```
+
+**Output**
+
+Asks you to type the account's full name at a terminal, then prints its id and name:
+
+```text
+Delete svc-ci-deploy on https://forge.example.com? Its tokens stop working and its access is removed.
+Type `svc-ci-deploy` to confirm: svc-ci-deploy
+```
+
+Exit codes:
+
+- `0`: success.
+- `1`: the text you typed did not match.
+- `2`: there is no terminal to ask at (`confirmation_needs_terminal`).
+- `3`: not signed in.
+- `4`: not allowed (missing permission).
+- `5`: an MFA-verified session is needed; step up and try again.
+- `6`: no such service account.
+- `7`: a deploy webhook runs as the account, or it is your own account or the last platform administrator.
 
 **See also**: [`forge service-accounts disable`](#forge-service-accounts-disable).
 

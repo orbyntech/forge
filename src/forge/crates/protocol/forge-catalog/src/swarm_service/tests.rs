@@ -61,7 +61,7 @@ fn docker_names_are_readable_or_chosen() {
     let mut chosen = SwarmSettings { name: "shop-db".into(), ..SwarmSettings::default() };
     let d = def(&chosen).unwrap();
     assert_eq!(d.docker_name(), "shop-db");
-    let ports = d.ports.iter().map(|p| (p.target, 20000)).collect();
+    let ports = d.ports.iter().map(|p| (p.service_port(), 20000)).collect();
     assert_eq!(d.into_slot("a", &ports).unwrap().docker_name(), "shop-db-a");
     chosen.name = "Shop DB".into();
     assert!(def(&chosen).is_err(), "names are lowercase letters, digits and -");
@@ -151,7 +151,7 @@ fn settings_round_trip_with_defaults() {
 #[test]
 fn slots_publish_their_own_ports() {
     let d = def(&SwarmSettings::default()).unwrap();
-    let ports = std::collections::BTreeMap::from([(80, 21000), (9000, 21001)]);
+    let ports = std::collections::BTreeMap::from([(8080, 21000), (9000, 21001)]);
     let mut reserved = app();
     reserved.ports = vec!["21000:80".into()];
     assert!(service_def(&reserved, &SwarmSettings::default(), SVC, ENV).is_err(), "slot ports are Forge's");
@@ -162,6 +162,25 @@ fn slots_publish_their_own_ports() {
     assert_eq!(v["EndpointSpec"]["Ports"][0]["PublishedPort"], 21000);
     assert!(d.clone().into_slot("c", &ports).is_err());
     assert!(d.into_slot("b", &std::collections::BTreeMap::new()).is_err(), "every port needs a slot port");
+}
+
+#[test]
+fn two_ports_of_one_container_port_keep_their_own_slot_ports() {
+    let mut a = app();
+    a.ports = vec!["8080:80".into(), "8081:80".into()];
+    let ports = std::collections::BTreeMap::from([(8080, 21000), (8081, 21001)]);
+    let d = service_def(&a, &SwarmSettings::default(), SVC, ENV).unwrap().into_slot("a", &ports).unwrap();
+    assert_eq!(d.ports.iter().map(|p| p.published).collect::<Vec<_>>(), [Some(21000), Some(21001)]);
+}
+
+#[test]
+fn a_port_on_one_address_is_refused() {
+    let mut a = app();
+    a.ports = vec!["127.0.0.1:8080:80".into()];
+    let e = service_def(&a, &SwarmSettings::default(), SVC, ENV).unwrap_err();
+    assert!(e.contains("127.0.0.1:8080:80") && e.contains("use `8080:80`"), "{e}");
+    a.ports = vec!["0.0.0.0:8080:80".into()];
+    assert_eq!(service_def(&a, &SwarmSettings::default(), SVC, ENV).unwrap().ports[0].published, Some(8080));
 }
 
 #[test]

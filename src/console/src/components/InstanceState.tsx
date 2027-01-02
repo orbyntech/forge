@@ -2,7 +2,7 @@ import type { ServiceInstance, Server } from "../api/types";
 import { Badge } from "./ui";
 
 /** Live state of one placement, derived from the node's agent status and the last state the node reported. */
-export type LiveKind = "running" | "stopped" | "failed" | "changing" | "not-deployed" | "node-offline" | "unknown";
+export type LiveKind = "running" | "completed" | "stopped" | "failed" | "changing" | "not-deployed" | "node-offline" | "unknown";
 
 export interface LiveState {
   kind: LiveKind;
@@ -30,11 +30,16 @@ export function liveState(i: Pick<ServiceInstance, "status" | "state" | "last_er
   if (status.endsWith("ing")) return { kind: "changing", label: status, tone: "warn", why: `A job is in progress: ${status}` };
   if (status === "failed" && !state) return { kind: "failed", label: "failed", tone: "bad", why: i.last_error ?? "The last deployment failed" };
   if (RUNNING_STATES.has(state)) return { kind: "running", label: "running", tone: "ok", why: `Node reported "${i.state}"` };
+  if (state === "completed") return { kind: "completed", label: "completed", tone: "ok", why: "A one-off task that ended without an error" };
+  if (state === "missing") return { kind: "stopped", label: "missing", tone: "bad", why: "The node no longer has its container" };
   if (state === "failed") return { kind: "failed", label: "failed", tone: "bad", why: i.last_error ?? `Node reported "${i.state}"` };
   if (STOPPED.has(state)) return { kind: "stopped", label: "stopped", tone: "warn", why: `Node reported "${i.state}"` };
   if (status === "failed") return { kind: "failed", label: "failed", tone: "bad", why: i.last_error ?? "The last job failed" };
   return { kind: "unknown", label: state || "unknown", tone: "muted", why: state ? `Node reported "${i.state}"` : "The node hasn't reported a state yet" };
 }
+
+/** Whether the instance does what it should: it runs, or it is a one-off task that is done. */
+export const isUp = (s: LiveState): boolean => s.kind === "running" || s.kind === "completed";
 
 /** The State chip used on node, service and routing views. */
 export function InstanceStateChip({ s }: { s: LiveState }) {

@@ -7,10 +7,11 @@ import { type VaultItem, useVaultItems, vaultKeys } from "../../api/vault";
 import { useAllEnvironments,useServices, useClusters, useServers } from "../../api/hooks";
 import { nodeName } from "../../api/types";
 import { errorText, useToast } from "../../app/toast";
-import { Button, Confirm, Drawer, Field, Input, RowMenu, type RowAction, Select, TextArea, ago, time } from "../ui";
+import { Button, Confirm, Drawer, Field, Input, RowMenu, type RowAction, Select, TextArea, ago, time, SecretInput } from "../ui";
 import { DataTable, type Column } from "../ui/datatable";
 import { FEmpty, Pill } from "../ui/forge";
 import { COPY_BLOCKED, copyText } from "../../lib/clipboard";
+import { shortId } from "../../lib/shortId";
 
 export type { VaultItem };
 
@@ -291,11 +292,11 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
     () => [
       ...clusters.map((c) => ({ kind: "cluster", id: c.id, name: c.name })),
       ...nodes.filter((n) => n.status !== "revoked").map((n) => ({ kind: "node", id: n.id, name: nodeName(n) })),
-      ...apps.map((a) => ({ kind: "service", id: a.id, name: `${a.name}.${environments.find((n) => n.id === a.environment_id)?.name ?? ""}` })),
+      ...apps.map((a) => ({ kind: "service", id: a.id, name: `${a.name}.${environments.find((n) => n.id === a.environment_id)?.name ?? a.environment_name ?? ""}` })),
     ],
     [clusters, nodes, apps, environments],
   );
-  const nameOf = (k: string, id: string) => targets.find((t) => t.kind === k && t.id === id)?.name ?? id.slice(0, 8);
+  const nameOf = (k: string, id: string) => targets.find((t) => t.kind === k && t.id === id)?.name ?? shortId(id);
   const addTag = () => {
     const t = tagInput.trim().toLowerCase().replace(/,$/, "");
     if (t && !f.tags.includes(t)) setF({ ...f, tags: [...f.tags, t] });
@@ -332,9 +333,8 @@ function ItemEditor({ item, preset, onClose, onSaved }: { item?: VaultItem; pres
         </div>
         <Field label={item ? "New password" : "Password"} hint={item ? "Leave empty to keep the current password. Entering one rotates it." : undefined}>
           <div className="flex gap-2">
-            <Input
-              type={show ? "text" : "password"}
-              autoComplete="new-password"
+            <SecretInput
+              shown={show}
               required={!item}
               maxLength={4096}
               className="font-mono"

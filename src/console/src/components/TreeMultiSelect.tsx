@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, ChevronRight, Minus, Search, X } from "lucide-react";
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { shortId } from "../lib/shortId";
 
 /** A child row (e.g. a node a service runs on). */
 export interface TreeLeaf {
@@ -14,6 +15,8 @@ export interface TreeLeaf {
 export interface TreeSection {
   id: string;
   label: string;
+  /** Tooltip of the header; defaults to `label`. */
+  title?: string;
 }
 
 /** A selectable row (e.g. a service). Children are shown only when there are two or more. */
@@ -84,7 +87,7 @@ export const treeRules = {
 };
 
 type Row =
-  | { kind: "section"; key: string; label: string; depth: number; groups: TreeGroup[] }
+  | { kind: "section"; key: string; label: string; title: string; depth: number; groups: TreeGroup[] }
   | { kind: "group"; g: TreeGroup; key: string; depth: number }
   | { kind: "leaf"; g: TreeGroup; leaf: TreeLeaf; key: string; depth: number };
 
@@ -107,9 +110,9 @@ function toggleSection(sel: TreeSelection, groups: TreeGroup[]): TreeSelection {
 }
 
 /** Left padding per tree level, in px. */
-const STEP = 20;
-
-const short = (id: string) => (id.length > 12 ? id.slice(0, 8) : id);
+const STEP = 12;
+/** Left padding of the top level, in px. A row's checkbox starts 22px after its padding (arrow and gap). */
+const PAD = 4;
 
 /**
  * Multi-select over a two-level tree (groups → leaves), e.g. service → node,
@@ -159,11 +162,11 @@ export function TreeMultiSelect({
   const names = [
     ...value.groups.map((id) => {
       const g = byId.get(id);
-      return g ? titleOf(g) : short(id);
+      return g ? titleOf(g) : shortId(id);
     }),
     ...value.leaves.map((l) => {
       const g = byId.get(l.group);
-      return `${g ? titleOf(g) : short(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? short(l.leaf)}`;
+      return `${g ? titleOf(g) : shortId(l.group)} · ${g?.children.find((c) => c.id === l.leaf)?.label ?? shortId(l.leaf)}`;
     }),
   ];
   const summary = n === 0 ? placeholder : n === 1 ? names[0]! : `${names[0]} +${n - 1}`;
@@ -283,7 +286,7 @@ function Panel({
         const key = sectionKey(g, d);
         if (!emitted.has(key)) {
           emitted.add(key);
-          out.push({ kind: "section", key, label: path[d]!.label, depth: d, groups: under.get(key) ?? [] });
+          out.push({ kind: "section", key, label: path[d]!.label, title: path[d]!.title ?? path[d]!.label, depth: d, groups: under.get(key) ?? [] });
         }
         if (!needle && collapsed.has(key)) hidden = true;
       }
@@ -429,20 +432,20 @@ function Panel({
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseMove={() => !isActive && setActive(i)}
                 onClick={() => (setActive(i), toggle(r))}
-                style={{ paddingLeft: 6 + r.depth * STEP }}
-                className={`relative flex cursor-pointer items-center gap-2 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
+                style={{ paddingLeft: PAD + r.depth * STEP }}
+                className={`relative flex cursor-pointer items-center gap-1.5 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
               >
                 <button
                   type="button"
                   tabIndex={-1}
                   aria-hidden
                   onClick={(e) => (e.stopPropagation(), setActive(i), setSection(r.key, !sOpen))}
-                  className="grid size-5 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-fg"
+                  className="-mr-1 grid size-5 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-fg"
                 >
                   {sOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 </button>
                 <Box state={sState} />
-                <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.label}>
+                <span className={`min-w-0 flex-1 truncate text-xs ${r.depth === 0 ? "font-medium text-muted" : "text-muted"} ${sState !== "off" ? "text-fg" : ""}`} title={r.title}>
                   {r.label}
                 </span>
                 <span className="shrink-0 font-mono text-2xs text-faint tabular-nums">{treeRules.countLabel(r.groups.length, one, noun)}</span>
@@ -470,12 +473,12 @@ function Panel({
               onMouseDown={(e) => e.preventDefault()}
               onMouseMove={() => !isActive && setActive(i)}
               onClick={() => (setActive(i), toggle(r))}
-              style={{ paddingLeft: (r.kind === "leaf" ? 60 : 6) + indent }}
-              className={`relative flex cursor-pointer items-center gap-2 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
+              style={{ paddingLeft: (r.kind === "leaf" ? 46 : PAD) + indent }}
+              className={`relative flex cursor-pointer items-center gap-1.5 py-1 pr-2.5 ${isActive ? "bg-accent-soft text-fg" : ""} ${isActive ? "group-focus-visible/tree:shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
             >
               {r.kind === "leaf" && (
                 // Elbow connector (|_) from the service's checkbox to this node's.
-                <span aria-hidden className="pointer-events-none absolute inset-y-0 w-[14px]" style={{ left: 40 + indent }}>
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 w-3" style={{ left: 32 + indent }}>
                   <span className={`absolute left-0 top-0 w-px bg-line ${lastLeaf ? "h-1/2" : "h-full"}`} />
                   <span className="absolute left-0 top-1/2 h-px w-full bg-line" />
                 </span>
@@ -487,12 +490,12 @@ function Panel({
                     tabIndex={-1}
                     aria-hidden
                     onClick={(e) => (e.stopPropagation(), setActive(i), setExp(r.g, !opened))}
-                    className="grid size-5 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-fg"
+                    className="-mr-1 grid size-5 shrink-0 place-items-center rounded text-faint hover:bg-panel-2 hover:text-fg"
                   >
                     {opened ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                   </button>
                 ) : (
-                  <span aria-hidden className="size-5 shrink-0" />
+                  <span aria-hidden className="-mr-1 size-5 shrink-0" />
                 ))}
               <Box state={state} />
               <span className={`min-w-0 flex-1 truncate ${r.kind === "leaf" ? "text-muted" : ""} ${state !== "off" ? "text-fg" : ""}`} title={r.kind === "group" ? titleOf(r.g) : r.leaf.label}>

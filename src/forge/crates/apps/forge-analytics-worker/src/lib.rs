@@ -10,10 +10,12 @@
 pub mod analytics;
 pub mod batcher;
 pub mod control;
+pub mod cost;
 pub mod embedded;
 pub mod ingest;
 pub mod maps;
 pub mod memory;
 pub mod search;
 pub mod server;
+pub mod sql;
 pub mod wiring;

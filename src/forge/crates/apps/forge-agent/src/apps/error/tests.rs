@@ -53,6 +53,12 @@ fn unix_cases() -> Vec<(AppsError, &'static str, String)> {
                rename or remove them"),
         ),
         (
+            AppsError::ContainerNameTaken { name: s("forge-app-a-b-c"), owner: s("the Forge service a/b-c") },
+            "Exists",
+            s("the container name forge-app-a-b-c is taken on this node by the Forge service a/b-c, which Forge left \
+               alone; rename or remove that container, or rename this service"),
+        ),
+        (
             AppsError::NoAccount { environment: s("prod"), app: s("api") },
             "NotFound",
             s("prod/api has no account on this node yet; deploy the app first"),
@@ -132,6 +138,12 @@ fn unix_cases() -> Vec<(AppsError, &'static str, String)> {
             s("the registry ghcr.io refused the credentials Forge has for it while pulling ghcr.io/a/b:1; check the \
                registry for ghcr.io in Forge (Settings > Registries): its user name, and a token that may read this \
                image (x)"),
+        ),
+        (
+            AppsError::ImageNotFound { image: s("ghcr.io/a/b:1") },
+            "Tool",
+            s("the registry has no image ghcr.io/a/b:1, and the node does not have it either; check the tag. The \
+               running copy was left alone"),
         ),
         (
             AppsError::PullRefused { host: s("ghcr.io"), from: s("ghcr.io/a/b"), tag: s("1"), docker: s("x") },

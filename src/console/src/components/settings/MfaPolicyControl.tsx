@@ -19,14 +19,19 @@ function ReadOnly({ required }: { required: boolean | undefined }) {
   );
 }
 
+/** Whether the signed-in person may change the server's MFA settings. */
+export function useManagesMfa(): boolean {
+  const bindings = useMe().data?.bindings;
+  return (Array.isArray(bindings) ? bindings : []).some((b) => MANAGERS.includes(b?.role));
+}
+
 /**
  * "MFA on this server": a switch for platform admins (applies at once, after
  * a confirmation), the read-only state for everyone else.
  */
 export function MfaPolicyControl({ required }: { required: boolean | undefined }) {
   const me = useMe().data;
-  const bindings = me?.bindings;
-  const canEdit = (Array.isArray(bindings) ? bindings : []).some((b) => MANAGERS.includes(b?.role));
+  const canEdit = useManagesMfa();
   const server = useServerSettings();
   const policy = canEdit ? server.data?.mfa : undefined;
   const save = useSetMfaPolicy();

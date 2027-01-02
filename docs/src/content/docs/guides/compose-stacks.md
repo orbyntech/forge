@@ -117,6 +117,25 @@ Forge runs one `stack.action` job per node and follows each job on the page.
 Select **Open stack** to go to the stack. Each service appears with its state
 and health, and is listed as a service of the environment.
 
+The deploy is done when every service runs and those with a health check are
+healthy. A one-off task, such as a database migration, has to end without an
+error: the deploy waits for it, and fails with it. If the deploy fails after some containers have started, the stack is
+`failed`, and the services that do run are listed with the error, so that alert
+rules see them.
+
+What counts as a one-off task, and how long a deploy waits for it:
+
+| The compose service | The deploy waits |
+| --- | --- |
+| Another service waits for it with `service_completed_successfully` | Until it ended |
+| Has `restart: "no"` | Until it ended, at most 9½ minutes. If it still runs then, the deploy succeeds |
+| Has `restart: on-failure` | At most 30 seconds, because many services use this policy too |
+| Has one of these, and publishes `ports` or passes a health check | Until it runs, as for any service |
+
+A task that fails after the deploy went on raises an alarm if an alert rule
+covers it. For a migration that takes longer, have the services that need it
+wait with `depends_on` and `service_completed_successfully`.
+
 The deploy appears in the deployments feed with the source **Stack**: on
 **Overview** under **Recent deployments**, on the project's **Activity** tab
 and on the environment's **Deployments** tab. Select it to open **Deploy of

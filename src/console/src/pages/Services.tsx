@@ -9,7 +9,10 @@ import { useDeploymentFeed, type FeedDeployment } from "../api/workloads";
 import { useCrumbs } from "../app/crumbs";
 import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
 import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
-import { ServicesTable, svcStatus } from "../components/workloads/bits";
+import { ServicesTable } from "../components/workloads/bits";
+import { isFine, svcStatus } from "../components/workloads/status";
+import { serviceState } from "../lib/overview";
+import { shortId } from "../lib/shortId";
 
 // The kinds the server runs (ServiceRuntime). The mockup's fourth KPI,
 // Windows service, waits for a Windows runtime on the server.
@@ -52,7 +55,7 @@ export function Services() {
   useCrumbs([{ label: "Services" }]);
   const { cluster, project, env } = search;
   const rows = w.rows.filter((r) => (!cluster || r.env.clusterId === cluster) && (!project || r.project.id === project) && (!env || r.env.id === env));
-  const scope = [cluster && `cluster ${w.clusterOf(cluster)?.name ?? cluster.slice(0, 8)}`, project && `project ${w.tree.find((p) => p.id === project)?.name ?? project.slice(0, 8)}`, env && `environment ${w.environments.find((e) => e.id === env)?.name ?? env.slice(0, 8)}`].filter(Boolean);
+  const scope = [cluster && `cluster ${w.clusterOf(cluster)?.name ?? shortId(cluster)}`, project && `project ${w.tree.find((p) => p.id === project)?.name ?? shortId(project)}`, env && `environment ${w.environments.find((e) => e.id === env)?.name ?? shortId(env)}`].filter(Boolean);
   const newHref = { environment: env, cluster };
 
   // The feed is newest first, so the first row per service is its latest deploy.
@@ -77,7 +80,7 @@ export function Services() {
       <div className="grid g3 mb">
         {KPIS.map((k) => {
           const of = w.rows.filter((r) => r.s.runtime === k.runtime);
-          const down = of.filter((r) => svcStatus(r.s) !== "running").length;
+          const down = of.filter((r) => !isFine(svcStatus(r.s))).length;
           const bars = feed.data && now ? deployBars(feed.data, new Set(of.map((r) => r.s.id)), now) : [];
           return (
             <Kpi
@@ -86,7 +89,7 @@ export function Services() {
               value={w.isLoading || w.error ? "—" : of.length}
               sub={w.error ? "Services unavailable" : of.length ? `${down} not running` : "none yet"}
               icon={k.icon}
-              tone={of.some((r) => svcStatus(r.s) === "failed") ? "bad" : undefined}
+              tone={of.some((r) => serviceState(r.s) === "down") ? "bad" : undefined}
               art={
                 !of.length ? undefined : feed.isError ? (
                   <span className="xs faint">Deploy history unavailable</span>

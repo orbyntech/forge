@@ -45,9 +45,48 @@ spec and environment are replaced by the release's. The release that served
 before is recorded on the deployment as `from_release`.
 
 A YAML deployment wraps a service: it does not introduce a new kind of
-object. The service still appears on its environment's page, and the
-**Deploy** action on the service page still deploys the service's current
-definition in place.
+object. The service still appears on its environment's page, and **Deploy** on
+the service page deploys the service's current definition: with its release
+strategy, or in place.
+
+### Which deploys use the strategy
+
+A deployment document always rolls out with the strategy it names. **Deploy**,
+a deploy webhook and a watched tag depend on the service's **Use the release
+strategy** setting:
+
+| Setting | An ordinary deploy |
+| --- | --- |
+| Off | Replaces the running copy in place, with a short interruption |
+| On | Creates a release and rolls it out with the strategy you picked, or the last release's, or `rolling`, `start-first` when there is none |
+| Automatic | As **On** once an endpoint routes to the service, as **Off** before that |
+
+Picking another strategy than the last release's keeps that release's timings,
+batch size and approvals. New copies start first, and a canary moves 10 %, then
+50 %, then all of the traffic, a minute apart. For other steps, deploy a
+document with them.
+
+New services start as automatic. Services that existed before this setting are
+off, and stay off until you turn it on. Automatic also stays off for a service
+that mounts writable volumes, because two copies would write to the same files,
+and for an adopted service until its first deploy. Turn the setting on yourself
+if two copies can share the data.
+
+A deploy that should use the strategy but cannot, for example because no
+endpoint routes to the service, is refused with the reason. Forge never
+replaces the copy in place instead. Docker Swarm services have their own
+update settings and do not use this one.
+
+An in-place deploy is done when the new copy has run for five seconds without a
+restart. If its program keeps ending for half a minute, or ends with an error and
+is not started again, the deploy fails and says so. A program that ends with exit
+code 0 and is not started again has done its work. The old copy is gone by then:
+an in-place deploy never rolls back by itself. Fix the service and deploy again,
+or go back to a release. This needs agent 0.1.10 or later on the node.
+
+An in-place deploy of a service that has releases updates the record of the
+copy that serves. If the definition is no longer the one of a release, the
+copy is listed with release `0`, and **Roll back** goes to the last release.
 
 ### Every deploy in one feed
 
@@ -74,6 +113,11 @@ each time the feed is read. It is `running` while a job is queued or
 running, then `failed`, `aborted` (a job was cancelled) or `succeeded`. Nothing
 has to follow the jobs, and the status cannot fall behind them.
 
+The **Recent deployments** card shows the last seven days in figures (deploys,
+failures and rollbacks), then the deployments, newest first. Each row has the
+project and environment, the status, what started it and how long it took.
+**Load more** shows older ones.
+
 Select a deploy in the feed to watch it: a rollout opens its steps and
 events; any other deploy shows its trigger, its target, who it ran as, and
 each job's steps and output live, one tab per node.
@@ -97,11 +141,50 @@ slot gets its port in `$PORT` and must listen on it.
 A new release goes into the slot that does not serve now (`a` if nothing
 serves yet). A service deployed before slots existed runs as the unslotted
 instance; its first slotted rollout starts slot `a` next to it and stops it
-once traffic has moved.
+once traffic has moved. Until then the unslotted instance is listed with
+100% of the traffic, so an endpoint applied during the rollout keeps it.
 
 Strategies that never run two copies at once (`recreate`, and `rolling` or
 `manual` with `replacement: stop-first`) deploy in place: into the slot that
 serves now, or into the unslotted instance.
+
+### The container name changes once
+
+A copy in a slot has another container name than the unslotted instance:
+`forge-app-<env>-<service>--a` instead of `forge-app-<env>-<service>`. After
+the first side-by-side release the old name no longer exists, so other
+services that connect to it stop working.
+
+Let other services use an endpoint instead: its name stays the same through
+every release. An endpoint can be reachable
+[only inside your network](/docs/guides/ingress/#serve-an-endpoint-only-inside-your-network).
+
+Before that first release, Forge looks for the old name in the plain
+variables, commands and entrypoints of the workspace's other services. When
+one uses it, the release is refused with `409` and the code
+`container_name_in_use`, also from a webhook or a pipeline. Change those
+services first, or confirm with `--allow-name-change`. Secret variables,
+mounted files and compose stacks are not searched.
+
+### Both versions use the same data
+
+During a side-by-side release the old and the new version run at the same
+time and share the database, queues and volumes:
+
+- A schema change must work with both versions. Add columns and tables first,
+  release the code that uses them, and remove the old ones in a later release.
+- A rollback starts the earlier version again. It does not undo database
+  migrations, so the earlier version must work with the new schema.
+- Two copies with the same writable volume write to the same files. The plan
+  says so when it applies. Use `recreate` for programs that expect to be alone.
+- Schedulers and queue consumers run twice for the length of the switch.
+
+While a rollout runs, nothing else replaces its copies: **Deploy**, a webhook
+and **Remove** answer `409` for that service, and a watched tag waits until it
+is over. Abort the rollout first if you need to act at once.
+
+A node that a new release leaves out stops getting traffic first. After
+`drainTimeout` the service is removed there.
 
 :::note
 Slot ports are reached only through a Forge endpoint. Edge nodes must be
@@ -159,13 +242,31 @@ nodes). Each copy has a weight from 0 to 100. A `route` step writes the
 weights, then re-applies every endpoint that routes to the service:
 
 - copies with weight 0 are left out of the upstream list (drained);
-- other copies are listed with their slot ports and an Nginx `weight` when
-  it is not 100;
+- other copies are listed with their slot ports. When one copy has a weight
+  other than 100, every active server in the list gets an Nginx `weight`;
+- path rules that send traffic to the service get the same weights as the
+  default rule;
 - each edge tests the configuration before it reloads.
 
 The re-apply runs as whoever applied that endpoint last, as certificate
 renewals do, so a deployer needs no rights on the endpoint itself. An
 endpoint that was never applied is left alone.
+
+Before a new copy gets its first traffic, every edge of those endpoints opens
+a TCP connection to it, at the address and port the endpoint will use. It tries
+three times. If an edge cannot connect, the rollout fails, the old copy keeps
+serving and the new one is removed. The rollout only warns, and goes on, when
+the edge is the node the copy runs on, when the edge does not answer, or when
+its agent is too old for the check.
+
+Before a canary starts, Forge also checks that each edge with a path rule to
+the service has an agent that can split a rule's traffic. If one cannot, the
+rollout fails before any copy starts. Strategies that move all the traffic at
+once work with every agent.
+
+On Docker Swarm, Forge does neither check. While active targets serve a rule,
+its standby targets have no weights: if they take over during a canary, their
+copies share the traffic equally.
 
 After traffic leaves a copy, the plan waits `drainTimeout` so requests in
 flight finish, then stops the copy.
@@ -183,8 +284,22 @@ for the regular health cycle. The probe runs the default check (unit active
 or container running, plus a TCP connect to the listen port) and each
 required HTTP and TCP readiness check of the workload, moved to the slot's
 ports. A copy passes when it is ready and then stays ready for
-`stabilizationPeriod`. If it is not ready and stable within
-`startupTimeout`, the step fails.
+`stabilizationPeriod`. A program that ends and is started again is not ready
+in between, and each restart begins the period again. If the copy is not ready
+and stable within `startupTimeout`, the step fails.
+
+Forge asks every second. For a container with a Docker health check, the node
+has Docker run the first checks 2 seconds apart instead of waiting for the
+check's own interval (30 seconds by default). Set another **Start interval**
+under **Settings → Health checks**. This needs Docker Engine 25 or
+later; older engines wait for the interval. Failures in the first minute do
+not count against the container, because it may still be starting.
+
+## Image downloads
+
+A deploy asks the registry what the image's tag points to now, and downloads
+only the layers the node does not have. When the image is named by digest and
+the node has it, the node does not contact the registry.
 
 The node's regular health runner follows the copy that serves: when traffic
 moves to another slot, Forge sends the node the service's policy for that
@@ -214,14 +329,29 @@ wait at once.
 
 When a step fails, or someone aborts or rejects the deployment:
 
-1. New copies that never took traffic are stopped and removed.
+1. New copies that never took traffic are stopped and removed. When the old
+   copy still serves, the service stays `deployed` and Forge keeps it running;
+   the deployment carries the error. That is also so when a container is
+   replaced in place and the node refuses the new one before it stops the old
+   one, for example because the image cannot be downloaded.
 2. The deployment ends `failed` or `aborted`.
 3. Forge starts an automatic rollback to `from_release` when all of these
    hold: the deployment failed (not aborted or rejected),
    `rollback.automatic` is true, it was an `apply` (not itself a rollback),
-   a release served before, and at least one copy of the new release took
-   traffic. The failed deployment then ends `rolled_back`, and a new
-   `auto_rollback` deployment appears in the history.
+   another release served before, and at least one copy of the new release took
+   traffic or replaced the old copy in place, as `recreate` does. The failed
+   deployment then ends `rolled_back`, and a new `auto_rollback` deployment
+   appears in the history.
+
+Deploys without a document (**Deploy**, a webhook, a watched tag) that follow
+the release strategy roll back in the same way. If the service's last document
+sets `rollback.automatic: false`, they do not. When a copy is gone and Forge
+does not roll back, the deployment's events say why.
+
+A rollback also restores the service's saved definition. Without one, the
+definition stays as you saved it, so the next **Deploy** tries the release that
+failed again. Change the definition first, or roll back. A new tag from a
+webhook is saved only once its release is live.
 
 A rollback is an ordinary deployment of the older release, with that
 release's own rollout policy, on the service's current nodes.

@@ -19,6 +19,7 @@ import { AdoptContainerDialog, isForgeServiceContainer } from "./AdoptContainer"
 import { ContainerLogTab } from "./containers/ContainerLogTab";
 import { StackTable } from "./stacks/StackList";
 import { Pager, usePaged } from "./Pager";
+import { ContainerImage } from "./containers/ContainerImage";
 import { ContainerPorts } from "./containers/ContainerPorts";
 import { ComposeProjectTable, type ComposeBulkOp } from "./containers/ComposeProjectTable";
 import { type ComposeProject, composeProjectOf, groupComposeProjects } from "./containers/composeProjects";
@@ -286,8 +287,8 @@ export function NodeContainers({ node }: { node: Server }) {
                         <span className="text-faint">—</span>
                       )}
                     </Td>
-                    <Td className="max-w-[220px] truncate text-muted" >
-                      <span title={c.image}>{c.image}</span>
+                    <Td className="max-w-[260px]">
+                      <ContainerImage server={node.id} container={c.name} image={c.image} />
                     </Td>
                     <Td>
                       <Status value={up ? "online" : c.state === "exited" ? "offline" : c.state} />

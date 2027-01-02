@@ -2,10 +2,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
+import { capabilitiesQuery } from "../api/access";
+import { useBranding } from "../api/branding";
 import { ApiError, get, post } from "../api/client";
 import { useVersion } from "../api/hooks";
 import { keys } from "../api/keys";
-import { ForgeMark } from "../components/ForgeMark";
+import { beginPasskey } from "../api/passkeys";
+import { landingPage } from "../app/nav";
+import { BrandLogo } from "../components/branding/BrandLogo";
 import { Button, Field, Input } from "../components/ui";
 import { solveLoginChallenge } from "../lib/pow";
 import { getPasskey, isPasskeyCancel, passkeyErrorText, passkeySupport } from "../lib/webauthn";
@@ -14,17 +18,16 @@ import { ForgotPassword } from "./PasswordRecovery";
 /** The sign-in pages' frame (mockup login.html): a centred card with the brand and the version underneath. */
 export function AuthShell({ children }: { children: ReactNode }) {
   const version = useVersion();
+  const branding = useBranding();
   return (
     <main className="login">
       <div className="col" style={{ width: "min(400px, 100%)", gap: 10 }}>
         <div className="card" style={{ width: "100%" }}>
           <div className="brand" style={{ padding: "0 0 20px", position: "static", background: "none", backdropFilter: "none" }}>
-            <div className="logo" aria-hidden>
-              <ForgeMark />
-            </div>
-            <div>
-              Orbyn Forge
-              <small>Sign in to your control plane</small>
+            <BrandLogo />
+            <div className="min-w-0 break-words">
+              {branding.app_name}
+              <small>{branding.login_message}</small>
             </div>
           </div>
           {children}
@@ -58,6 +61,8 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
+  // The password was right and the account has a passkey: only that signs in.
+  const [needPasskey, setNeedPasskey] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
@@ -89,16 +94,21 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
   const signedIn = async () => {
     const next = new URLSearchParams(location.search).get("next");
     // Only same-site OAuth authorize paths are followed (no open redirect).
-    if (next?.startsWith("/oauth/")) location.assign(next);
-    else await qc.invalidateQueries({ queryKey: keys.me });
+    if (next?.startsWith("/oauth/")) return location.assign(next);
+    if (location.pathname === "/") {
+      // Someone who may only read logs starts there. Failing to find out only means the overview.
+      const caps = await qc.fetchQuery({ ...capabilitiesQuery, staleTime: 0 }).catch(() => undefined);
+      const start = landingPage(caps);
+      if (start !== "/") history.replaceState(null, "", start);
+    }
+    await qc.invalidateQueries({ queryKey: keys.me });
   };
 
   const withPasskey = async () => {
     setKeyBusy(true);
     setError(undefined);
     try {
-      const options = await post<unknown>("/api/v1/auth/passkey/begin");
-      const assertion = await getPasskey(options);
+      const assertion = await getPasskey(await beginPasskey());
       await post("/api/v1/auth/passkey/finish", assertion);
       await signedIn();
     } catch (err) {
@@ -138,6 +148,11 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
       await signedIn();
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") setNeedTotp(true);
+      else if (err instanceof ApiError && err.code === "passkey_required") {
+        setNeedPasskey(true);
+        // Some browsers want a click of its own; the button below is that.
+        if (support.ok) await withPasskey();
+      }
       else {
         setError(
           err instanceof ApiError && err.code === "captcha_required"
@@ -191,12 +206,21 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
           />
         </Field>
       )}
+      {needPasskey && (
+        <div role="status" className="hint">
+          <span className="grow">
+            {support.ok
+              ? "Your account has a passkey. Verify it to finish signing in."
+              : `Your account has a passkey, which cannot be used here: ${support.reason} Open the console at the address you registered it on.`}
+          </span>
+        </div>
+      )}
       {error && (
         <div role="alert" className="hint bad">
           <span className="grow">{error}</span>
         </div>
       )}
-      <button type="submit" className="btn pri" disabled={busy || keyBusy} style={{ width: "100%", height: 40 }}>
+      <button type="submit" className={needPasskey ? "btn" : "btn pri"} disabled={busy || keyBusy} style={{ width: "100%", height: 40 }}>
         {busy && <Loader2 className="i animate-spin" />}
         {busy ? (checking ? "Checking your browser…" : "Signing in…") : "Sign in"}
       </button>
@@ -206,7 +230,7 @@ function SignInForm({ ssoEnabled, onForgot }: { ssoEnabled: boolean; onForgot: (
         <span className="h-px flex-1 bg-line" />
       </div>
       <div>
-        <button type="button" className="btn" style={{ width: "100%", height: 38 }} disabled={!support.ok || busy || keyBusy} title={support.ok ? undefined : support.reason} onClick={() => void withPasskey()}>
+        <button type="button" className={needPasskey ? "btn pri" : "btn"} style={{ width: "100%", height: 38 }} disabled={!support.ok || busy || keyBusy} title={support.ok ? undefined : support.reason} onClick={() => void withPasskey()}>
           {keyBusy ? <Loader2 className="i animate-spin" /> : <Fingerprint className="i" />}
           {keyBusy ? "Waiting for your passkey…" : "Sign in with a passkey"}
         </button>

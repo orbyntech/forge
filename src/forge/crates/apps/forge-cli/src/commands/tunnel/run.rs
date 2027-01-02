@@ -16,8 +16,8 @@ pub async fn run(g: &Global, cmd: TunnelCmd) -> Result<()> {
     let mut api = connect(g, &t).await?;
 
     match cmd {
-        TunnelCmd::Open { target: ta, all, local_port, bind, allow_remote_bind, lifetime, direct } => {
-            let how = How { local_port, bind, allow_remote_bind, direct };
+        TunnelCmd::Open { target: ta, all, local_port, bind, allow_remote_bind, lifetime, direct, reason } => {
+            let how = How { local_port, bind, allow_remote_bind, direct, reason };
             open(g, t, api, &ta, all, how, &lifetime).await
         }
         TunnelCmd::List { all } => {

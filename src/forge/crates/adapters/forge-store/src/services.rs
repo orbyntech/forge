@@ -63,6 +63,7 @@ fn instance_row(r: &AnyRow) -> DomainResult<ServiceInstance> {
         role: text(r, "role")?.parse()?,
         status: forge_core::model::InstanceStatus::from_name(&text(r, "status")?),
         state: opt_text(r, "state")?,
+        observed_at: opt_int(r, "observed_at")?.map(Timestamp),
         last_job_id: opt_parsed(r, "last_job_id")?,
         last_error: opt_text(r, "last_error")?,
         updated_at: ts(r, "updated_at")?,
@@ -186,8 +187,11 @@ impl ServiceRepository for Store {
     }
 
     async fn delete_service(&self, id: ServiceId) -> DomainResult<()> {
-        // Releases, deployments, deploy runs and slots (#73) go with the service.
+        // Releases, deployments, deploy runs and slots (#73) go with the
+        // service. Its log keys go first: should a later step fail, a key too
+        // few is better than one that outlives the service.
         for q in [
+            "DELETE FROM log_ingest_keys WHERE service_id = $1",
             "DELETE FROM deploy_run_jobs WHERE run_id IN (SELECT id FROM deploy_runs WHERE service_id = $1)",
             "DELETE FROM deploy_runs WHERE service_id = $1",
             "DELETE FROM deployment_events WHERE deployment_id IN (SELECT id FROM deployments WHERE service_id = $1)",
@@ -218,11 +222,11 @@ impl ServiceRepository for Store {
     async fn put_instance(&self, i: &ServiceInstance) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO service_instances (service_id, server_id, role, status, state, last_job_id, last_error, updated_at,
-                                            desired, deployed_release, exit_code)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                            desired, deployed_release, exit_code, observed_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              ON CONFLICT (service_id, server_id) DO UPDATE SET role = $3, status = $4, state = $5, last_job_id = $6,
                                                           last_error = $7, updated_at = $8, desired = $9,
-                                                          deployed_release = $10, exit_code = $11",
+                                                          deployed_release = $10, exit_code = $11, observed_at = $12",
         )
         .bind(i.service_id.to_string())
         .bind(i.server_id.to_string())
@@ -235,6 +239,7 @@ impl ServiceRepository for Store {
         .bind(i.desired.as_str())
         .bind(i.deployed_release.clone())
         .bind(i.exit_code)
+        .bind(i.observed_at.map(|t| t.0))
         .execute(self.pool())
         .await
         .map_err(db_err)?;
@@ -337,20 +342,19 @@ impl ServiceRepository for Store {
         server: ServerId,
         observed: &InstanceObservation,
     ) -> DomainResult<bool> {
-        let done = sqlx::query(
-            "UPDATE service_instances SET state = $3, exit_code = $4, updated_at = $5
-             WHERE service_id = $1 AND server_id = $2",
-        )
-        .bind(app.to_string())
-        .bind(server.to_string())
-        .bind(observed.state.clone())
-        .bind(observed.exit_code)
-        .bind(observed.at.0)
-        .execute(self.pool())
-        .await
-        .map_err(db_err)?;
+        let one = std::iter::once((app, observed));
 
-        Ok(done.rows_affected() > 0)
+        Ok(crate::instance_states::record(self, server, one).await? > 0)
+    }
+
+    async fn observe_instances(
+        &self,
+        server: ServerId,
+        observed: &[(ServiceId, InstanceObservation)],
+    ) -> DomainResult<()> {
+        let all = observed.iter().map(|(app, seen)| (*app, seen));
+
+        crate::instance_states::record(self, server, all).await.map(drop)
     }
 
     async fn swap_instance_status(&self, app: ServiceId, server: ServerId, change: &StatusSwap) -> DomainResult<bool> {

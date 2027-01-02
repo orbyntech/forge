@@ -32,7 +32,7 @@ async fn run_action(action: &str, spec: &AppSpec, tail: u32, auth: Option<&Regis
 }
 
 /// Every container on the node, for the service reconciler (D-177):
-/// `{app, name, slot, release, state, exit_code, container_id}` rows sorted
+/// `{app, name, slot, release, state, exit_code, container_id, health}` rows sorted
 /// by app and slot. `app` is the `forge.app` label, empty on a container
 /// Forge did not create; those rows let the server follow an adopted
 /// container (D-180) by `name`.
@@ -60,6 +60,7 @@ pub fn group_app_states(list: &Value) -> Value {
             "state": c["State"].as_str().unwrap_or_default(),
             "exit_code": exit_code(c["Status"].as_str().unwrap_or_default()),
             "container_id": c["Id"].as_str().unwrap_or_default(),
+            "health": crate::docker::health_in(c["Status"].as_str()),
         }));
     }
 

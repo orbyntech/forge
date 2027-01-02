@@ -31,4 +31,4 @@ server. Updates: the console shows "Update available" at the top right.
 
 Uninstall: sudo sh /etc/forge/install.sh --uninstall   (Windows: .\install.ps1 -Uninstall)
 
-Guide: https://forge.orbyntech.com/docs/getting-started/installation/
+Guide: https://orbyntech.com/docs/forge/getting-started/installation/

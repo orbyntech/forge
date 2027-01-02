@@ -1,5 +1,6 @@
 //! Who may open a tunnel to what, checked again while it runs.
 
+use forge_core::login_grants::LoginUse;
 use forge_core::tunnels::{TunnelGrant, TunnelTargetKind};
 use forge_core::*;
 
@@ -7,6 +8,7 @@ use crate::api::areas::Remote;
 use crate::auth::{Caller, SignIn};
 use forge_remote::tunnel_service::Wanted;
 use forge_remote::tunnels::Tunnel;
+use forge_remote_policy::Login;
 
 use super::*;
 
@@ -65,6 +67,27 @@ pub async fn allowance(
     Some(Allowance { grant: Some(grant) })
 }
 
+/// The login a tunnel to the node's own SSH port stands for: behind it Forge
+/// sees neither the account nor the commands, so a login grant must allow it
+/// (D-333). `None` when the port is not the node's SSH port.
+pub(crate) async fn ssh_port_login(
+    state: &Remote,
+    user: UserId,
+    kind: TunnelTargetKind,
+    server: ServerId,
+    port: u16,
+) -> DomainResult<Option<Login<'static>>> {
+    let ssh = match kind {
+        TunnelTargetKind::Ssh => true,
+        TunnelTargetKind::Raw | TunnelTargetKind::Package => {
+            port == 22 || state.nodes.endpoint(server).await?.is_some_and(|e| e.port == port)
+        }
+        TunnelTargetKind::App | TunnelTargetKind::Stack => false,
+    };
+
+    Ok(ssh.then_some(Login { user, server, account: "", want: LoginUse::SshTunnel }))
+}
+
 /// Whether a tunnel's owner may still use it (the 15 s re-check): the
 /// session lives and the role or grant that allowed it still holds.
 pub(crate) async fn still_allowed(state: &Remote, caller: &Caller, session: &SignIn, t: &Tunnel) -> bool {
@@ -74,5 +97,16 @@ pub(crate) async fn still_allowed(state: &Remote, caller: &Caller, session: &Sig
 
     let tg = &t.target;
 
-    allowance(state, caller, tg.kind, &tg.target_ref, tg.environment_id, t.server_id, t.port).await.is_some()
+    if allowance(state, caller, tg.kind, &tg.target_ref, tg.environment_id, t.server_id, t.port).await.is_none() {
+        return false;
+    }
+
+    match ssh_port_login(state, caller.session.user.id, tg.kind, t.server_id, t.port).await {
+        Ok(None) => true,
+        Ok(Some(login)) => state.logins.still(&login).await,
+        Err(e) => {
+            tracing::warn!(error = %e, "a tunnel ends: its login grant could not be checked");
+            false
+        }
+    }
 }

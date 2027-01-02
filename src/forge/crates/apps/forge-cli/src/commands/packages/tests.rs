@@ -9,11 +9,24 @@ use super::*;
 mod package_tests {
     use super::*;
 
+    #[test]
+    fn only_a_row_with_a_newer_build_is_an_update() {
+        assert!(has_update(&json!({ "installed": "1.27.4-1", "candidate": "1.28.0-1", "kind": "minor" })));
+        assert!(!has_update(&json!({ "installed": "1.28.0-1", "candidate": "1.28.0-1", "kind": null })));
+    }
+
     /// Issue #64: the lifecycle status has its own column next to the service state.
     #[test]
     fn installed_packages_show_status_and_state() {
-        let rows = vec![json!({ "id": "i1", "package": "docker", "node": "lab-c", "version": "stable",
-                                "status": "installed", "state": "running", "update_policy": "notify" })];
+        let mut row = json!({ "id": "i1", "package": "docker", "node": "lab-c", "version": "stable",
+                              "status": "installed", "state": "running", "update_policy": "notify" });
+        show_exact_version(&mut row);
+        assert_eq!(row["version"], "stable", "until the node reports one");
+        row["versions"] = json!({ "running": "29.10.2", "installed": "5:29.10.2-1~ubuntu.24.04~noble" });
+        show_exact_version(&mut row);
+        assert_eq!(row["version"], "29.10.2 (stable)");
+        row["version"] = json!("stable");
+        let rows = vec![row];
         let text = out::table(&rows, INSTALLED_COLS);
         let mut lines = text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>());
         assert_eq!(lines.next(), Some(vec!["ID", "PACKAGE", "NODE", "VERSION", "STATUS", "STATE", "POLICY"]));
@@ -28,7 +41,7 @@ mod body_tests {
 
     #[test]
     fn package_bodies_keep_their_wire_form() {
-        assert_eq!(update_body("27.3.1-1".into()).ok(), Some(json!({ "build": "27.3.1-1" })));
+        assert_eq!(update_body("27.3.1-1".into(), false).ok(), Some(json!({ "build": "27.3.1-1" })));
         assert_eq!(policy_body("auto_patch".into()).ok(), Some(json!({ "update_policy": "auto_patch" })));
         assert_eq!(action_body("restart".into()).ok(), Some(json!({ "action": "restart" })));
     }
@@ -55,11 +68,12 @@ mod install_tests {
     fn install_takes_flags_or_a_file_but_not_both() {
         let flags = ["forge", "packages", "install", "--package", "nginx", "--node", "lab-b", "--node", "lab-c"];
 
-        let Ok(PackagesCmd::Install { file, package, nodes, version, params }) = parse(&flags) else {
+        let Ok(PackagesCmd::Install { file, package_flag, nodes, version, params, package: None }) = parse(&flags)
+        else {
             panic!("install")
         };
 
-        assert_eq!((file, package.as_deref(), version), (None, Some("nginx"), None));
+        assert_eq!((file, package_flag.as_deref(), version), (None, Some("nginx"), None));
         assert_eq!((nodes, params), (vec!["lab-b".to_owned(), "lab-c".to_owned()], Vec::<String>::new()));
         assert!(parse(&["forge", "packages", "install", "--file", "i.json"]).is_ok());
         assert!(parse(&["forge", "packages", "install", "--file", "i.json", "--package", "nginx"]).is_err());

@@ -1,250 +1,237 @@
-use forge_core::alerts::{AlarmState, Severity};
+use forge_core::alerts::Severity;
+use forge_core::mail::{DirectMail, MailAction};
+use forge_core::mail_brand::MailLogo;
 use forge_core::notifications::DeliveryEvent;
-use forge_core::{AlarmId, AlertRuleId, DeliveryId, ServerId, SilenceId, Timestamp, WorkspaceId};
+use forge_core::{SilenceId, Timestamp};
+use serde_json::json;
 
-use super::super::super::payload::{
-    AfterSilence, AlarmView, EventView, Links, ObservationView, Payload, ResourceView, RuleView,
-};
+use super::super::tests::{FIRED, MIN, WHY, background, node, payload, state, test_payload};
+use super::super::{Background, Why, write};
 use super::*;
+use crate::notify::background::{Episode, Limit, RuleFacts, Sent, ServiceFacts, SilenceFacts};
+use crate::notify::payload::{AfterSilence, Links, Payload};
 
-const FIRED: i64 = 1_763_285_400_000;
-
-fn payload(event: DeliveryEvent, severity: Severity, subject: &str, value: serde_json::Value) -> Payload {
-    let closed = matches!(event, DeliveryEvent::Resolved | DeliveryEvent::Ended);
-    Payload {
-        schema_version: 1,
-        delivery_id: DeliveryId::new(),
-        workspace_id: WorkspaceId::new(),
-        event: EventView {
-            kind: event,
-            is_resolved: event == DeliveryEvent::Resolved,
-            occurrence: i64::from(event == DeliveryEvent::Reminder),
-            at: Timestamp(FIRED + 12 * 60_000),
-        },
-        alarm: Some(AlarmView {
-            id: AlarmId::new(),
-            title: "Node offline".into(),
-            severity,
-            state: match event {
-                DeliveryEvent::Resolved => AlarmState::Resolved,
-                DeliveryEvent::Ended => AlarmState::Ended,
-                _ => AlarmState::Firing,
-            },
-            fired_at: Timestamp(FIRED),
-            resolved_at: closed.then_some(Timestamp(FIRED + 11 * 60_000)),
-            end_reason: (event == DeliveryEvent::Ended).then(|| "the rule was deleted".into()),
-            acknowledged: false,
-            acknowledged_at: None,
-        }),
-        rule: Some(RuleView { id: AlertRuleId::new(), revision: 3 }),
-        resource: Some(ResourceView {
-            kind: "server".into(),
-            id: "s-1".into(),
-            name: Some("lab-b".into()),
-            server_id: None,
-        }),
-        observation: Some(ObservationView { subject: subject.into(), value }),
-        links: Some(Links { alarm: "https://forge.example.com/alerts?alarm=a-1".into() }),
-        message: None,
-        after_silence: None,
-    }
+fn stopped(event: DeliveryEvent) -> Payload {
+    payload(event, "app.instance.state", state("exited"))
 }
 
-fn offline(event: DeliveryEvent) -> Payload {
-    payload(event, Severity::Critical, "node.agent.status", serde_json::json!({"type": "state", "value": "offline"}))
-}
-
-const WHY: Why<'static> = Why { policy: "On-call", channel: "Ops mail" };
-
-#[test]
-fn titles_names_and_values_are_escaped() {
-    let mut p = offline(DeliveryEvent::Fired);
-    if let Some(a) = p.alarm.as_mut() {
-        a.title = "<script>alert(\"x\")</script> & 'q'".into();
-    }
-
-    if let Some(r) = p.resource.as_mut() {
-        r.name = Some("<img src=x onerror=alert(1)>\"".into());
-    }
-
-    let h = html(&p, Why { policy: "<b>p</b>", channel: "\"c\"" });
-    assert!(!h.contains("<script>") && !h.contains("<img src=x") && !h.contains("<b>p</b>"), "{h}");
-    assert!(h.contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;"), "{h}");
-    assert!(h.contains("&lt;img src=x onerror=alert(1)&gt;&quot;"), "{h}");
-    assert!(h.contains("&quot;c&quot;"), "{h}");
-
-    // The only images are the inline brand mark; nothing remote.
-    assert_eq!(h.matches("<img ").count(), 1);
-    assert!(h.contains(&format!("src=\"cid:{MARK_CID}\"")));
-    assert!(!h.contains("http://") && !h.contains("<script"), "{h}");
+fn page_of(p: &Payload, bg: &Background) -> String {
+    write(p, bg, None, WHY).html
 }
 
 #[test]
-fn the_banner_is_coloured_by_event_and_severity() {
-    let fired = |s| html(&payload(DeliveryEvent::Fired, s, "node.cpu.percent", serde_json::json!({"value": 97})), WHY);
+fn the_colour_follows_the_event_and_the_severity() {
+    let bg = background();
 
-    for (s, colour) in
-        [(Severity::Critical, RED), (Severity::Major, ORANGE), (Severity::Warning, AMBER), (Severity::Info, ACCENT)]
-    {
-        assert!(fired(s).contains(&format!("background:{colour};padding:10px 24px")), "{s:?}");
-    }
-
-    for (event, colour, words) in [
-        (DeliveryEvent::Resolved, GREEN, "RESOLVED"),
-        (DeliveryEvent::Ended, GREY, "ENDED"),
-        (DeliveryEvent::Reminder, RED, "REMINDER"),
+    for (severity, tone, pill) in [
+        (Severity::Critical, Tone::Red, "Critical"),
+        (Severity::Major, Tone::Orange, "Major"),
+        (Severity::Warning, Tone::Amber, "Warning"),
+        (Severity::Info, Tone::Blue, "Info"),
     ] {
-        let h = html(&offline(event), WHY);
-        assert!(h.contains(&format!("background:{colour};padding:10px 24px")), "{event:?}");
-        assert!(h.contains(words), "{event:?}");
+        let mut p = stopped(DeliveryEvent::Fired);
+        p.alarm.as_mut().unwrap().severity = severity;
+        let h = page_of(&p, &bg);
+        assert!(h.contains(&format!("linear-gradient(135deg,{}", shades(tone).main)), "{severity:?}");
+        assert!(h.contains(&format!(">{pill}</span>")), "{severity:?}");
     }
 
-    let mut p = offline(DeliveryEvent::Fired);
-    p.after_silence = Some(AfterSilence { silence_id: SilenceId::new() });
-    assert!(html(&p, WHY).contains("sent after a silence ended"));
-    let mut t = offline(DeliveryEvent::Test);
-    t.alarm = None;
-    t.message = Some("Test notification from Orbyn Forge. No alarm fired.".into());
-    let h = html(&t, WHY);
-    assert!(h.contains(&format!("background:{VIOLET};")) && h.contains("Test notification"), "{h}");
+    for (p, tone, pill) in [
+        (stopped(DeliveryEvent::Reminder), Tone::Red, "Still open"),
+        (stopped(DeliveryEvent::Resolved), Tone::Green, "Solved"),
+        (stopped(DeliveryEvent::Ended), Tone::Grey, "Not watched"),
+        (test_payload(), Tone::Violet, "Test"),
+    ] {
+        let h = page_of(&p, &bg);
+        assert!(h.contains(&format!("linear-gradient(135deg,{}", shades(tone).main)), "{pill}");
+        assert!(h.contains(&format!(">{pill}</span>")), "{pill}");
+    }
+}
+
+/// White text on each colour is readable: at least 4.5:1.
+#[test]
+fn white_text_is_readable_on_every_colour() {
+    let part = |hex: &str, at: usize| {
+        let c = f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap()) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+
+    for t in [Tone::Red, Tone::Orange, Tone::Amber, Tone::Blue, Tone::Green, Tone::Grey, Tone::Violet] {
+        let hex = shades(t).main;
+        let light = 0.2126 * part(hex, 1) + 0.7152 * part(hex, 3) + 0.0722 * part(hex, 5);
+        assert!(1.05 / (light + 0.05) >= 4.5, "{t:?}: {:.2}", 1.05 / (light + 0.05));
+    }
 }
 
 #[test]
-fn the_explanation_follows_the_subject_family() {
-    let num = |n: f64| serde_json::json!({"type": "num", "value": n});
-    let state = |s: &str| serde_json::json!({"type": "state", "value": s});
+fn every_picture_travels_with_the_mail() {
+    for p in [stopped(DeliveryEvent::Fired), stopped(DeliveryEvent::Reminder), test_payload()] {
+        let m = write(&p, &background(), None, WHY);
+        let shown = m.html.matches("<img src=\"").count();
+        let inside = m.html.matches("<img src=\"cid:").count();
+        assert_eq!(shown, inside, "nothing is loaded from elsewhere");
+        assert!(m.html.contains(&format!("src=\"cid:{MARK_CID}\"")));
+        assert!(m.icons.iter().all(|i| i.png().starts_with(b"\x89PNG")));
 
-    for (subject, value, want, check) in [
-        ("node.agent.status", state("offline"), "Node lab-b has not reported to Forge for 12 minutes", "forge-agent"),
-        ("node.cpu.percent", num(97.5), "Node lab-b is reporting high CPU use: 97.5%", "processes"),
-        ("node.mem.used_percent", num(91.0), "high memory use: 91.0%", "leak"),
-        ("node.disk.used_percent", num(95.0), "high disk use", "filling the disk"),
-        ("health.readiness.web", state("failing"), "The health check \u{201c}web\u{201d} on node lab-b", "last result"),
-        ("app.instance.status", state("crashed"), "unhealthy (observed app.instance.status: crashed)", "logs"),
-        ("package.updates.security", num(4.0), "package problem", "security updates"),
-        ("tls.cert.days_left", num(5.0), "A TLS certificate on node lab-b", "renewal"),
-        ("node.load", num(9.0), "Node lab-b is reporting node.load: 9.0", "recent metrics"),
-        ("custom.thing", num(1.0), "A rule&#39;s condition is met on node lab-b", "recent changes"),
-    ] {
-        let h = html(&payload(DeliveryEvent::Fired, Severity::Major, subject, value), WHY);
-        assert!(h.contains(&escape(want)) || h.contains(want), "{subject}: {want} in {h}");
-        assert!(h.contains(check), "{subject}: {check}");
+        // Every icon the page names is one of those attached.
+        let named: std::collections::HashSet<&str> =
+            m.html.split("cid:icon-").skip(1).filter_map(|x| x.split('"').next()).collect();
+        assert_eq!(named.len(), m.icons.len());
+        assert!(!m.html.contains("<script"));
     }
-
-    let h = html(&offline(DeliveryEvent::Resolved), WHY);
-    assert!(h.contains("Node lab-b is back to normal") && h.contains("recovered after 11 minutes"), "{h}");
-    let h = html(&offline(DeliveryEvent::Ended), WHY);
-    assert!(h.contains("without seeing it recover (the rule was deleted)"), "{h}");
-    let h = html(&offline(DeliveryEvent::Reminder), WHY);
-    assert!(h.contains("has still not reported") && h.contains("Nobody has acknowledged"), "{h}");
-}
-
-#[test]
-fn details_show_times_rule_and_node() {
-    let mut p = offline(DeliveryEvent::Resolved);
-    let node = ServerId::new();
-
-    if let Some(r) = p.resource.as_mut() {
-        r.kind = "service".into();
-        r.server_id = Some(node);
-    }
-
-    let h = html(&p, WHY);
-
-    for want in [
-        "2025-11-16 09:30:00 UTC",
-        "(12 minutes ago)",
-        "Closed at",
-        "(after 11 minutes)",
-        "(revision 3)",
-        &node.to_string(),
-        "On-call",
-        "Ops mail",
-    ] {
-        assert!(h.contains(want), "{want} in {h}");
-    }
-
-    assert_eq!(span(0), "less than a minute");
-    assert_eq!(span(65 * 60_000), "1 hour 5 minutes");
-    assert_eq!(span((2 * 1440 + 3 * 60) * 60_000), "2 days 3 hours");
 }
 
 #[test]
 fn links_appear_only_with_a_public_url() {
-    let h = html(&offline(DeliveryEvent::Fired), WHY);
-    assert!(h.contains("href=\"https://forge.example.com/alerts?alarm=a-1\"") && h.contains("Open alarm in Forge"));
-    assert!(h.contains("href=\"https://forge.example.com/alerts?tab=silences\""));
-    let mut p = offline(DeliveryEvent::Fired);
-    p.links = None;
-    assert!(!html(&p, WHY).contains("href="));
+    let mut p = stopped(DeliveryEvent::Fired);
+    let h = page_of(&p, &background());
 
-    // No public URL configured: the payload's link is relative.
-    p.links = Some(Links { alarm: "/alerts?alarm=a-1".into() });
-    let h = html(&p, WHY);
-    assert!(!h.contains("href=") && !h.contains("Open alarm in Forge"), "{h}");
+    for want in [
+        "href=\"https://forge.example.com/alerts?alarm=a-1\"",
+        "href=\"https://forge.example.com/alerts?alarm=a-1&amp;do=take\"",
+        "href=\"https://forge.example.com/alerts?alarm=a-1&amp;do=silence\"",
+        "href=\"https://forge.example.com/alerts?tab=rules\"",
+        "href=\"https://forge.example.com/alerts?tab=policies\"",
+    ] {
+        assert!(h.contains(want), "{want} in {h}");
+    }
+
+    // No public URL, or one that is not absolute.
+    for links in [None, Some(Links { alarm: "/alerts?alarm=a-1".into() })] {
+        p.links = links;
+        assert!(!page_of(&p, &background()).contains("href="));
+    }
 }
 
-/// Writes one rendered email per event to `target/email-preview/` for a
-/// look in a browser: `cargo test -p forge-alerts email_preview -- --ignored`.
+/// D-305: the administrator's name and logo replace Forge's everywhere.
+#[test]
+fn an_own_brand_replaces_forges_name_and_mark() {
+    let own = MailBrand { name: "Acme <Cloud>".into(), mark: MailMark::None };
+    let why = Why { brand: &own, ..WHY };
+
+    let lost = payload(DeliveryEvent::Fired, "app.deploy.status", state("stranded"));
+
+    for p in [stopped(DeliveryEvent::Fired), stopped(DeliveryEvent::Ended), lost, test_payload()] {
+        let m = write(&p, &background(), None, why);
+        assert!(!m.html.contains("Forge") && !m.html.contains(MARK_CID), "{}", m.html);
+        assert!(!m.body.contains("Forge") && !m.subject.contains("Forge"), "{}", m.body);
+        assert!(m.html.contains("Acme &lt;Cloud&gt;") && !m.html.contains("<Cloud>"), "{}", m.html);
+    }
+
+    let logo = MailBrand { mark: MailMark::Own(MailLogo { mime: "image/png", bytes: vec![1] }), ..own.clone() };
+    let h = write(&stopped(DeliveryEvent::Fired), &background(), None, Why { brand: &logo, ..WHY }).html;
+    assert_eq!(h.matches(MARK_CID).count(), 1);
+}
+
+#[test]
+fn a_letter_shows_its_link_as_a_button_and_escapes_the_rest() {
+    let url = "https://forge.example.com/reset-password#token=abc&x";
+    let mut mail = DirectMail {
+        to: "ada@example.com".into(),
+        subject: "Reset your password".into(),
+        body: format!("Hello <b>ada</b>.\nSecond line.\n\n{url}\n\nBye.\n"),
+        action: Some(MailAction { label: "Choose a new password", url: url.into() }),
+    };
+    let h = letter(&mail, &MailBrand::FORGE);
+    assert!(h.contains(">Choose a new password</a>"), "{h}");
+    assert_eq!(h.matches("href=\"https://forge.example.com/reset-password#token=abc&amp;x\"").count(), 2, "{h}");
+    assert!(h.contains("Hello &lt;b&gt;ada&lt;/b&gt;.<br>Second line."), "{h}");
+    assert!(Icon::used_in(&h).is_empty(), "a letter is sent without icons");
+
+    // Only the link the sender named becomes one.
+    mail.action = None;
+    assert!(!letter(&mail, &MailBrand::FORGE).contains("href="));
+}
+
+/// The mails as the guide shows them.
+fn examples() -> Vec<(&'static str, Payload, Background)> {
+    let mut bg = background();
+    bg.episodes = vec![Episode { from: Timestamp(FIRED - 13 * 60 * MIN), to: Some(Timestamp(FIRED - 770 * MIN)) }];
+
+    let mut lost = bg.clone();
+    lost.node = Some(node("lab-b"));
+    lost.episodes = Vec::new();
+    lost.service = Some(ServiceFacts {
+        place: Some("shop / production".into()),
+        kept_by_data: true,
+        neighbours: vec!["shop-cache".into(), "shop-files".into()],
+        ..ServiceFacts::default()
+    });
+    let mut stranded = payload(DeliveryEvent::Fired, "app.deploy.status", state("stranded"));
+    let mut back = payload(DeliveryEvent::Resolved, "app.deploy.status", state("stranded"));
+
+    for p in [&mut stranded, &mut back] {
+        p.resource.as_mut().unwrap().name = Some("shop-db".into());
+    }
+
+    let mut reminded = bg.clone();
+    reminded.now = Some(Timestamp(FIRED + 60 * MIN));
+    reminded.next_reminder = Some(Timestamp(FIRED + 90 * MIN));
+    reminded.sent =
+        vec![Sent { at: Timestamp(FIRED), reminder: false }, Sent { at: Timestamp(FIRED + 30 * MIN), reminder: true }];
+
+    let mut disk = payload(DeliveryEvent::Fired, "node.disk.used_percent", json!({"type": "num", "value": 91.4}));
+    disk.alarm.as_mut().unwrap().severity = Severity::Warning;
+    disk.alarm.as_mut().unwrap().title = "Disk almost full".into();
+    let mut full = bg.clone();
+    full.rule = Some(RuleFacts { created_at: Timestamp(0), limit: Some(Limit { value: 85.0, above: true }) });
+    full.disk = Some((18 << 30, 200 << 30));
+
+    let mut silenced = stopped(DeliveryEvent::Fired);
+    silenced.after_silence = Some(AfterSilence { silence_id: SilenceId::new() });
+    let mut quiet = bg.clone();
+    quiet.silence = Some(SilenceFacts {
+        from: Timestamp(FIRED - 20 * MIN),
+        to: Timestamp(FIRED + 4 * MIN),
+        reason: "Maintenance lab-a".into(),
+    });
+
+    let offline = payload(DeliveryEvent::Fired, "node.agent.status", state("offline"));
+
+    vec![
+        ("stopped", stopped(DeliveryEvent::Fired), bg.clone()),
+        ("lost", stranded, lost.clone()),
+        ("node", offline, bg.clone()),
+        ("reminder", stopped(DeliveryEvent::Reminder), reminded),
+        ("resolved", back, lost),
+        ("ended", stopped(DeliveryEvent::Ended), bg),
+        ("disk", disk, full),
+        ("silence", silenced, quiet),
+        ("test", test_payload(), Background::default()),
+    ]
+}
+
+/// Writes the examples to `target/email-preview/` for a look in a browser:
+/// `cargo test -p forge-alerts email_preview -- --ignored`.
 #[test]
 #[ignore = "writes preview files; run on demand"]
 fn email_preview() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/email-preview");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("../../../target/email-preview");
+    let assets = root.join("assets/email").canonicalize().unwrap();
     std::fs::create_dir_all(&dir).unwrap();
 
-    // A browser cannot resolve `cid:`; point it at the committed PNG.
-    let mark = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/email/forge-mark-128.png")
-        .canonicalize()
-        .unwrap();
-    let mark = format!("file:///{}", mark.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/"));
-    let mut cases = vec![
-        ("fired-critical", offline(DeliveryEvent::Fired)),
-        (
-            "fired-warning-disk",
-            payload(
-                DeliveryEvent::Fired,
-                Severity::Warning,
-                "node.disk.used_percent",
-                serde_json::json!({"type": "num", "value": 91.4}),
-            ),
-        ),
-        (
-            "fired-major-health",
-            payload(
-                DeliveryEvent::Fired,
-                Severity::Major,
-                "health.readiness.web",
-                serde_json::json!({"type": "state", "value": "failing"}),
-            ),
-        ),
-        (
-            "fired-info-cpu",
-            payload(
-                DeliveryEvent::Fired,
-                Severity::Info,
-                "node.cpu.percent",
-                serde_json::json!({"type": "num", "value": 88}),
-            ),
-        ),
-        ("reminder", offline(DeliveryEvent::Reminder)),
-        ("resolved", offline(DeliveryEvent::Resolved)),
-        ("ended", offline(DeliveryEvent::Ended)),
-    ];
-    let mut silenced = offline(DeliveryEvent::Fired);
-    silenced.after_silence = Some(AfterSilence { silence_id: SilenceId::new() });
-    cases.push(("after-silence", silenced));
-    let mut test = offline(DeliveryEvent::Test);
-    test.alarm = None;
-    test.resource = None;
-    test.observation = None;
-    test.rule = None;
-    test.links = None;
-    test.message = Some("Test notification from Orbyn Forge. No alarm fired.".into());
-    cases.push(("test", test));
+    // A browser cannot resolve `cid:`; point it at the committed files.
+    let local = |h: String| {
+        h.replace(&format!("cid:{MARK_CID}"), &format!("file://{}/forge-mark-128.png", assets.display()))
+            .replace("cid:icon-", &format!("file://{}/icons/", assets.display()))
+            .replace("@orbyn-forge\"", ".png\"")
+    };
 
-    for (name, p) in cases {
-        let h = html(&p, WHY).replace(&format!("cid:{MARK_CID}"), &mark);
-        std::fs::write(dir.join(format!("{name}.html")), h).unwrap();
+    for (name, p, bg) in examples() {
+        let m = write(&p, &bg, None, WHY);
+        std::fs::write(dir.join(format!("{name}.html")), local(m.html)).unwrap();
+        std::fs::write(dir.join(format!("{name}.txt")), format!("{}\n\n{}", m.subject, m.body)).unwrap();
     }
+
+    let mail = DirectMail {
+        to: "ann@example.com".into(),
+        subject: "Reset your password".into(),
+        body: "Hello ann.\n\nhttps://forge.example.com/reset-password#token=x\n\nThe link works for 30 minutes.".into(),
+        action: Some(MailAction {
+            label: "Choose a new password",
+            url: "https://forge.example.com/reset-password#token=x".into(),
+        }),
+    };
+    std::fs::write(dir.join("letter.html"), local(letter(&mail, &MailBrand::FORGE))).unwrap();
 }

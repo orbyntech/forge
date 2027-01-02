@@ -27,13 +27,14 @@ Library crates:
 | `forge-authz` | Cedar schema, role templates, guardrails, `CedarAuthorizer` |
 | `forge-store` | `sqlx` repositories + migrations (SQLite default, PostgreSQL feature) |
 | `forge-jobs` | Durable job engine: leases, fencing tokens, idempotency, step state, retry with backoff |
-| `forge-audit` | Append-only, hash-chained, signed audit log + verifier |
+| `forge-audit` | Append-only, hash-chained, signed audit log, its verifier and hourly signed checkpoints outside the database (D-303) |
 | `forge-health` | Observations: validation, freshness on the server clock, change detection and the ordered transition feed (D-085); the health check report ingest and policy push to nodes (`health_ingest`), vault-backed probe headers (`health_secrets`), per-node health and the probe target rule (`app_health_status`, `health_checks`) and node measurements as observations (`measures`) |
 | `forge-deploy-log` | Deploy runs: records every deploy that is not a release rollout (manual, webhook, stack, tag watch) with its jobs, source and principal, so the deployments feed and its counts cover every deploy; a run's state is derived from its jobs when the feed is read. Moves into `forge-workloads` with the rest of the area |
 | `forge-file-gateway` | Forge-managed SFTP gateway (`russh` + `russh-sftp`): temporary access grants, SFTP only, every request through `forge-files` |
 | `forge-files` | File explorer service: roots, Cedar checks per operation, read-only roots, protected paths, upload ownership, audit (used by the API and the SFTP gateway) |
 | `forge-rules` | Pure rule evaluation (sustained, window average, repeated, any-in-window, immediate; hysteresis recovery; unknown is not evidence), shared by alerts, automation and node alarms |
 | `forge-alerts` | Alert evaluator: rules over evidence open and close durable alarm episodes, per workspace and scope. `notify`: notification channels and policies, the delivery planner and dispatcher, target rules and the payload (D-110); rule and alarm management (`rules`, `alarms`), the evaluation loop (`alerting`) and the HTTP and SMTP notification transports (`notifying`, `notify_mail`) |
+| `forge-activity` | The events of the Live events panel (D-324): puts jobs, health changes, alarms, container exits, node changes and listed audit actions in words, names the resources a reader must be able to view, stores the history and hands events to open consoles. Never copies payloads or output |
 | `forge-pki` | Internal CA, CSR signing, enrollment tokens, rotation, revocation |
 | `forge-proto` | Agent protocol (protobuf via `prost`), command signing and replay protection |
 | `forge-analytics-proto` | Control protocol between `forge-server` and the analytics worker: framed typed messages, the worker configuration, and the analytics settings contract (D-141) |
@@ -41,7 +42,10 @@ Library crates:
 | `forge-analytics-duckdb` | DuckDB adapter of `AnalyticsStore` and `SpoolFileWriter`: one DuckDB file per UTC day and family, one writer thread, hourly rollups, retention and compaction (D-143). Linked only into the worker |
 | `forge-secrets` | Envelope encryption (AES-256-GCM via `ring`), pluggable key providers |
 | `forge-identity` | Passwords (Argon2id), TOTP, sessions, CSRF, OAuth 2.1 + PKCE, OIDC SSO, passkeys; sign-in protection (throttles, proof-of-work challenges, image CAPTCHA), password recovery and the system email, the MFA setting, access assignments, console access, and the service accounts deploy webhooks run as |
-| `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, and the analytics settings changed at runtime (D-128, D-136, D-141) |
+| `forge-telemetry` | Node and container metrics in memory, service logs and their ingest keys, saved log filters (signals), the analytics worker's supervisor and client, the analytics settings changed at runtime, and SQL on the store with its saved queries (D-128, D-136, D-141, D-297) |
+| `forge-command-log` | Terminals opened through Forge and the commands run in them: who and where, filed under the container's service and environment, kept for a limited time and handed to the alert rules (D-325). Its `recordings` module writes what shells showed to encrypted files (D-337) |
+| `forge-datastore` | The main data store: its size by area, clearing finished history in batches, and compacting a SQLite file (D-358) |
+| `forge-remote-policy` | What a person may do on a node: login grants, which narrow `terminal.open` to accounts (D-333), and rules that hold a command or shell for a reason or an approval, with break-glass (D-336) |
 | `forge-remote` | Remote access: port tunnels and their grants, tunnel targets and connections (relayed or direct SSH), browser terminals' node lookups and SSH endpoints, container shells, the open remote sessions, file transport through the agent link and Docker endpoints (D-091, D-100, D-114) |
 | `forge-ingress` | Ingress: sites and their edges, upstream refresh and re-apply after a rollout, endpoint checks (static roots, basic auth), routing, cluster ingress profiles and their DNS health loop, uploaded TLS certificates and Let's Encrypt renewal (D-169, D-203) |
 | `forge-plugin-host` | Manifest, signatures, lifecycle, permissions, quarantine, runner supervision |
@@ -50,6 +54,7 @@ Library crates:
 | `forge-catalog` | App Store catalog (manifests, typed parameters, recipes) and service specs shared by the control plane and the root helper |
 | `forge-ssh` | SSH adapter (`russh`): pinned host keys, node bootstrap, browser terminal sessions |
 | `forge-docker` | Docker Engine API adapter: the deny-by-default endpoint catalog and the mutual-TLS client (D-125) |
+| `forge-registry` | Container registry adapter: tag digests and tag lists over HTTPS (D-195, D-323) |
 
 ### Dependency direction (SOLID / hexagonal)
 
@@ -60,8 +65,8 @@ A crate may depend only on layers above it in this table.
 | --- | --- | --- | --- |
 | Domain | `domain/` | `forge-core`: types, typed ids, ports (traits). No I/O | Nothing in the workspace |
 | Protocol | `protocol/` | `forge-proto`, `forge-analytics-proto`, `forge-sdk`, `forge-api-types`, `forge-catalog` | Domain |
-| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-ingress` | Domain, protocol, other services |
-| Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
+| Services | `services/` | `forge-authz`, `forge-audit`, `forge-identity`, `forge-jobs`, `forge-pki`, `forge-secrets`, `forge-plugin-host`, `forge-files`, `forge-health`, `forge-deploy-log`, `forge-alerts`, `forge-activity`, `forge-rules`, `forge-telemetry`, `forge-remote`, `forge-remote-policy`, `forge-command-log`, `forge-datastore`, `forge-ingress` | Domain, protocol, other services |
+| Adapters | `adapters/` | `forge-store`, `forge-ssh`, `forge-docker`, `forge-registry`, `forge-analytics`, `forge-analytics-duckdb` | Domain, protocol, `forge-secrets` and `forge-pki` |
 | Apps | `apps/` | `forge-server`, `forge-agent`, `forge-cli`, `forge-dns`, `forge-plugin-runner`, `forge-analytics-worker`, `forge-file-gateway` | Everything |
 
 ```
@@ -519,12 +524,19 @@ source reads observations (heartbeat measurements such as
 `node.disk.max_used_percent` and health probe states) and computes
 control-plane subjects from the registry on each pass: agent status and
 certificate expiry per node, instance state and deployment status per
-service instance, state and status per package installation, and
+service instance, state, status and offered update per package installation, and
 expiry per uploaded ingress certificate (D-118). Installations and
 certificates are alarm resources but not Cedar entities: an alarm on one is
 visible through its node or its workspace. Tracker events open and close
 alarm episodes (one firing episode per series, enforced by a unique index);
 trackers are saved after every pass. The evaluator never sends anything.
+**Terminal rules** (`forge_alerts::terminal`, D-325) are not measured. The
+node's root helper reads the kernel's process events and follows the processes
+of each terminal; the agent sends new commands with its heartbeat, and
+`forge-command-log` stores them and hands them to the rules at once. A rule has
+one alarm per terminal. The evaluator above skips these rules; the same loop
+resolves their alarms when the terminal ends or goes quiet.
+
 `forge_alerts::catalog` is the one definition of the known subjects and the
 rule templates the API, CLI and console offer. See D-087 and D-118.
 
@@ -576,6 +588,8 @@ the host; those lines carry the same label and are stored with
 Docker boundary: the helper reads Docker as root, but the agent drives it
 only through the closed, unsigned `container_telemetry` request, which reads
 and whose settings (`enabled`, `exclude`) can only make collection smaller.
+The same kind of request, `edge_traffic`, returns sums of the last minute
+from an edge's traffic log, which the agent may not read itself (D-356).
 The agent writes the helper's batch to its analytics spool and
 acknowledges it to the helper only after the lines are sealed on disk, so
 only lines on disk move the helper's per-container cursor. The worker
@@ -617,7 +631,11 @@ Apps outside the fleet still post to `POST /api/events/raw` on
 See D-142.
 
 **Service reconciler.** Agents push the state of each native service
-container (label `forge.app`) in `Heartbeat.app_states` when it changes.
+container (label `forge.app`) in `Heartbeat.app_states` when it changes and
+every minute, and compose containers, systemd units and package services the
+same way. A state nobody repeated for 5 minutes is unknown to alert rules; the
+default health check of adopted containers and compose services comes from
+these lists (D-352).
 `forge-server` records it on the instance and marks it `drifted` when no
 container runs the release of the last deploy. Every 15 s the
 `ServiceReconciler` (`src/forge/crates/apps/forge-server/src/reconcile.rs`, ports only)

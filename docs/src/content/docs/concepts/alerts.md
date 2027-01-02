@@ -56,7 +56,8 @@ alarm; the alarm keeps firing until it recovers. Notes go on the timeline.
 
 **Recovery** has its own condition and a hold time, so an alarm does not
 flap around one threshold. For example, CPU > 85 % for 30 minutes fires,
-and CPU < 75 % for 5 minutes clears it.
+and CPU < 75 % for 5 minutes clears it. While the hold time runs, the alarm
+still fires and the console shows it as **recovering**, with the time left.
 
 ## Missing data is unknown
 
@@ -67,6 +68,9 @@ the series as **unknown**, not as healthy and not as failing:
   evidence returns.
 - Unknown never resolves a firing alarm. The alarm stays firing until
   valid recovery evidence holds for the hold time.
+- The state of a service or package counts for 5 minutes after its node last
+  reported it. Nodes repeat it every minute, so an older one means that nobody
+  knows any more.
 - Late or duplicate evidence is ignored. Evidence with a timestamp in the
   future is refused.
 
@@ -87,10 +91,79 @@ Evidence reaches the evaluator in three ways:
   records: agent status, deployments, package installations and
   certificates. The evaluator reads them on every pass (every 15 seconds),
   and each value counts for two passes.
+- **Reported states.** Agents list the containers, systemd units and package
+  services of their node when one changes, and every minute in any case.
+  `app.instance.state` and `package.state` come from these lists, and so does
+  the [default health check](/docs/concepts/health-checks/#default-checks) of
+  adopted containers and compose services. It does not matter who stopped a
+  service: `docker stop` or `systemctl stop` on the node shows like a crash.
 
 A node that stops reporting becomes unknown, so a CPU or disk rule neither
 fires nor resolves for it. Use a `node.agent.status` rule to catch the node
 itself.
+
+## What a rule sees
+
+A rule can only raise an alarm about resources that report its subject. A rule
+that watches 24 services of which 4 have data is silent about the other 20,
+also when they are down. Forge therefore counts. The rule's dialog in the
+console and `forge alerts rule <rule-id>` show how many of the watched
+resources have current data, and name the others with the time they last
+reported. When you save a rule that does not see everything, Forge says so. It
+does not refuse the rule, because the data may start later.
+
+A resource without data usually is one of these:
+
+- a service that is placed but was never deployed;
+- a service or package on a node that is offline, or whose agent is older than
+  the server;
+- a service without the health check the rule names;
+- a package without a service of its own, such as a language runtime;
+- a service of a Swarm stack: Docker Swarm runs its containers, and Forge
+  records only the deploy.
+
+## Failed deployments
+
+A rule on `app.deploy.status`, such as the template **Deployment failed**,
+raises one alarm for each deployment that fails:
+
+- **A release** (blue-green, canary, rolling and the other
+  [strategies](/docs/concepts/deployments/#strategies)) fails for the service, so the alarm
+  names no node. It fires also when the version before it keeps serving and
+  when Forge has rolled back, because the new version is not live. The email
+  says how many copies of the service run.
+- **A deployment in place** fails on a node, and the alarm names that node.
+
+The alarm resolves when the next deployment starts, or when you roll the
+service back yourself. A deployment that somebody stops raises no alarm.
+
+## Services that end or are stopped on purpose
+
+- **You stop a service in Forge.** A stopped container still counts as
+  `exited`, and its default liveness check fails, so rules about either raise
+  an alarm. A systemd service you stop in Forge counts as `inactive`, not
+  `failed`, and raises only the liveness alarm. Before planned work, create a
+  [silence](/docs/guides/silence-alarms/).
+- **A container stops by itself.** With the default restart policy, Forge
+  [starts it again](/docs/guides/services/#keep-services-running), usually
+  within half a minute. A rule that waits longer, such as **Instance failed**
+  with its 60 seconds, then raises no alarm. It does when the container keeps
+  stopping, when its restart policy is `no`, and for adopted containers and
+  compose services, which Forge does not start again.
+- **A one-off task ends.** A compose service with `restart: "no"` or
+  `on-failure`, or one that another service waits for with
+  `service_completed_successfully`, counts as `completed` once it ended without
+  an error, and its default check is `disabled`. It raises no alarm. If it ends
+  with an error, it counts as `exited`.
+- **One of several copies stops.** The service counts as stopped on that node:
+  its state is that of the copy that does not run.
+
+## What Forge cannot tell you
+
+If the server that runs Forge fails as a whole, nothing is left to raise an
+alarm or send a message. With one node, that is the node itself. With several,
+the other nodes keep running but cannot alert either. Watch the server from
+outside with a separate uptime monitor that requests `https://<forge-host>/api/health`.
 
 ## Subjects
 
@@ -111,15 +184,22 @@ that never fires.
 | `node.load.per_cpu` | number (ratio) | nodes | Heartbeat: one-minute load average divided by the CPU count. Unknown on Windows and on agents that do not report a CPU count. Stored when it moves by 0.05 or more, so a load within 0.05 of a rule's threshold can take up to 40 seconds to count |
 | `node.uptime.seconds` | number, seconds | nodes | Heartbeat: time since the node booted. A drop means it rebooted |
 | `node.cert.expires_in_days` | number, days | nodes | Control plane: days until the agent's client certificate expires. The agent renews it before then; a low value means renewal is failing |
-| `app.instance.state` | `active`, `inactive`, `failed` (native services), `running`, `exited` (containers) | services | Control plane: the state each node last reported for its instance of the service. One series per node |
-| `app.deploy.status` | `pending`, `deploying`, `deployed`, `failed`, `drifted`, `stranded` | services | Control plane: the deployment status of each instance. One series per node |
-| `package.state` | `running`, `stopped`, `not-installed` | databases and packages | Control plane: the service state the package recipe last reported, per installation |
+| `app.instance.state` | `active`, `inactive`, `failed` (native services), `running`, `exited`, `completed` (containers) | services | Reported: the state of the service on each node, whether Forge deployed it, adopted it or runs it as part of a compose stack. `exited` includes a container that is gone. One series per node |
+| `app.deploy.status` | `pending`, `deploying`, `deployed`, `failed`, `drifted`, `stranded` | services | Control plane: how the last deployment stands. One series per node, and one for the service itself when it is deployed as [releases](#failed-deployments) |
+| `package.state` | `running`, `stopped`, `not-installed` | databases and packages | Reported: whether the package's service runs, per installation. It does not say whether a database answers queries |
 | `package.status` | `pending`, `installing`, `installed`, `updating`, `starting`, `stopping`, `restarting`, `removing`, `checking`, `failed` | databases and packages | Control plane: the lifecycle status of each installation. `failed` after a failed install, upgrade or other package job |
+| `package.update` | `none`, `revision`, `patch`, `minor`, `major` | databases and packages | Control plane: the size of the update a node offers for each installation. `none` when it is up to date, or the update is [skipped or put off](/docs/guides/app-store/#6-keep-it-updated) |
 | `app.tag_watch.failures` | number, checks | services | Control plane: registry checks of a service's [watched image tag](/docs/guides/services/#redeploy-when-an-image-tag-moves) that failed in a row; `0` after a good check. One series per watched service |
-| `tls.cert.expires_in_days` | number, days (negative once expired) | certificates | Control plane: days until an uploaded ingress certificate expires. Let's Encrypt certificates renew themselves and are not covered |
+| `tls.cert.expires_in_days` | number, days (negative once expired) | certificates | Control plane: days until an ingress certificate expires, uploaded or from Let's Encrypt. A Let's Encrypt certificate has one series per endpoint and edge |
+| `tls.cert.state` | `ok`, `renewal-failed`, `incomplete`, `expired` | certificates | Control plane: whether an ingress certificate does its job. `renewal-failed` after Let's Encrypt refused a renewal, until one works; `incomplete` when it does not cover every domain of its endpoint. An uploaded one is `ok` or `expired` |
 | `health.readiness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.liveness.<check>` | `pending`, `passing`, `failing`, `disabled` | services | Health probes, per instance |
 | `health.startup.<check>` | `waiting`, `succeeded`, `exhausted` | services | Health probes, per instance |
+| `terminal.open` | event | nodes | Control plane: somebody opened a terminal. See [See and watch terminal commands](/docs/guides/watch-terminals/) |
+| `terminal.command` | event | nodes | The node's agent: somebody ran a command in a terminal |
+
+An `event` has no value to compare over time. Its rule has a list of conditions
+instead, and is compared when the event happens, not every 15 seconds.
 
 An unknown value (`unknown`, a missing report, a stale measurement) is never
 one of these values: it is no evidence.
@@ -298,9 +378,10 @@ The format is fixed and versioned (`schema_version` `1`). In Slack-style
 text, Forge makes names and values inert: markup is escaped, `@` mentions
 are broken, and line breaks are removed, so a rule name or a state reported
 by a node cannot page a whole chat channel or fake a second alert. An email
-carries the same facts; its subject, such as
-`[FIRING][critical] Node offline — lab-b`, sorts and filters well, and the
-same cleaning keeps a name from adding a header or a line.
+says in plain words what happened and what to do, with a subject such as
+`[FIRING] Forge lost contact with lab-b`. It also shows facts around the alarm,
+such as the other copies of a service. The same cleaning keeps a name from adding
+a header or a line.
 
 ### Why channels are stricter than policies
 

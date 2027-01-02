@@ -155,7 +155,7 @@ doesn't.
 
    ```text
    PURPOSE    NAME     ENABLED  SUMMARY
-   readiness  ready    yes      Check GET http://the workload:8080/healthz every 10 s (time…
+   readiness  ready    yes      Check GET /healthz on the node's port 8080 (http) every 10 s…
    liveness   beat     yes      Run a sh script as the app's account every 15 s (timeout 3 …
    liveness   default  yes      container running, plus its image HEALTHCHECK if it has one…
    ```
@@ -168,7 +168,7 @@ doesn't.
    ```
 
    ```text
-   readiness ready: Check GET http://the workload:8080/healthz every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success.
+   readiness ready: Check GET /healthz on the node's port 8080 (http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready again after 1 success.
    ```
 
    With `-o json`, `.result.policy` is the saved policy and

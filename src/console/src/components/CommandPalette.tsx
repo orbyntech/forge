@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   Moon,
   Plus,
+  ScrollText,
   Search,
   Server,
   SquareTerminal,
@@ -16,12 +17,14 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { busyStatus } from "../lib/pods";
 import { useAllEnvironments, useProjects, useServices, useClusters, useLocalNames, useServers } from "../api/hooks";
 import { nodeName } from "../api/types";
 import { useMyCapabilities } from "../api/access";
 import { allowed, paletteItems } from "../app/nav";
 import { pinTarget, usePins } from "../api/pins";
 import { PIN_ICON } from "./Pins";
+import { useEvents } from "../app/events";
 import { usePrefs } from "../app/prefs";
 import { useTerminals } from "../app/terminals";
 import { readJsonPref, writeJsonPref } from "../app/prefs";
@@ -53,7 +56,7 @@ const PER_GROUP = 8;
 function serviceDot(statuses: string[]): string {
   if (!statuses.length) return "bg-faint";
   if (statuses.some((s) => /fail|error/.test(s))) return "bg-bad";
-  if (statuses.some((s) => s.endsWith("ing"))) return "bg-warn";
+  if (statuses.some((s) => busyStatus(s))) return "bg-warn";
   if (statuses.some((s) => s === "deployed" || s === "running")) return "bg-ok";
   return "bg-faint";
 }
@@ -75,6 +78,7 @@ function score(text: string, needle: string): number {
 export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; onOpenChange: (o: boolean) => void; onJobs: () => void }) {
   const navigate = useNavigate();
   const terminals = useTerminals();
+  const { setOpen: showEvents } = useEvents();
   const { toggleTheme } = usePrefs();
   const servers = useServers();
   const clusters = useClusters();
@@ -87,17 +91,6 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState(loadRecent);
   const list = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        onOpenChange(!open);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onOpenChange]);
 
   useEffect(() => {
     if (open) {
@@ -131,10 +124,11 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
   const all = useMemo<Item[]>(() => {
     const go = (to: string) => () => void navigate({ to });
     return [
-      { id: "add-node", group: "Actions", label: "Add a node", icon: Plus, keywords: "onboard enroll server", run: go("/nodes/add") },
+      ...(caps?.nodes_view ? [{ id: "add-node", group: "Actions", label: "Add a node", icon: Plus, keywords: "onboard enroll server", run: go("/nodes/add") }] : []),
       ...(caps?.terminal ? [{ id: "new-session", group: "Actions", label: "New terminal session", icon: SquareTerminal, keywords: "ssh shell", run: go("/terminal") }] : []),
       ...(caps?.package_install ? [{ id: "install", group: "Actions", label: "Install a package", icon: Zap, keywords: "app store database", run: go("/app-store") }] : []),
-      { id: "jobs", group: "Actions", label: "Show recent jobs", icon: ListChecks, run: onJobs },
+      ...(caps?.jobs_view ? [{ id: "jobs", group: "Actions", label: "Show recent jobs", icon: ListChecks, run: onJobs }] : []),
+      { id: "events", group: "Actions", label: "Show live events", icon: ScrollText, keywords: "log activity console", run: () => showEvents(true) },
       { id: "theme", group: "Actions", label: "Toggle dark mode", icon: Moon, keywords: "theme light", run: toggleTheme },
       ...(pinsData?.items ?? []).map((p) => {
         const t = pinTarget(p);
@@ -181,7 +175,8 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
       ...appList.map((a) => {
         const ns = nsById.get(a.environment_id);
         const cl = ns?.cluster_id ? clusterList.find((c) => c.id === ns.cluster_id) : undefined;
-        const gname = ns?.project_id ? groupById.get(ns.project_id) : undefined;
+        const gname = (ns?.project_id ? groupById.get(ns.project_id) : undefined) ?? a.project_name;
+        const envName = ns?.name ?? a.environment_name;
         const inst = Array.isArray(a.instances) ? a.instances : [];
         const nodes = inst.map((i) => serverList.find((s) => s.id === i.server_id)).filter((s): s is NonNullable<typeof s> => !!s).map(nodeName);
         const dns = [...(svcDns.get(a.id) ?? []), ...(svcDns.get(a.name) ?? [])];
@@ -189,15 +184,15 @@ export function CommandPalette({ open, onOpenChange, onJobs }: { open: boolean; 
           id: `app:${a.id}`,
           group: "Services",
           label: a.name,
-          hint: [[gname, ns?.name, cl?.name].filter(Boolean).join(" › "), a.runtime, dns[0], nodes.length ? `on ${nodes.join(", ")}` : "not placed"].filter(Boolean).join(" · "),
-          keywords: `${a.id} ${dns.join(" ")} ${nodes.join(" ")} ${ns?.name ?? ""} ${gname ?? ""}`,
+          hint: [[gname, envName, cl?.name].filter(Boolean).join(" › "), a.runtime, dns[0], nodes.length ? `on ${nodes.join(", ")}` : "not placed"].filter(Boolean).join(" · "),
+          keywords: `${a.id} ${dns.join(" ")} ${nodes.join(" ")} ${envName ?? ""} ${gname ?? ""}`,
           icon: Boxes,
           dot: serviceDot(inst.map((i) => i.status ?? "")),
           run: go(`/services/${a.id}`),
         };
       }),
     ];
-  }, [serverList, clusterList, appList, nsById, groupById, projects.data, pinsData, nodeDns, svcDns, navigate, onJobs, toggleTheme, terminals, caps]);
+  }, [serverList, clusterList, appList, nsById, groupById, projects.data, pinsData, nodeDns, svcDns, navigate, onJobs, showEvents, toggleTheme, terminals, caps]);
 
   const items = useMemo(() => {
     const needle = q.trim().toLowerCase();

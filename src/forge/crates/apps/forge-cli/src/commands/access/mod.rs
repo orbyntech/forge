@@ -6,6 +6,7 @@ mod groups;
 mod lookups;
 mod profiles;
 mod run;
+mod window;
 
 #[cfg(test)]
 mod tests;
@@ -14,3 +15,5 @@ pub use groups::*;
 use lookups::*;
 pub use profiles::*;
 pub use run::*;
+pub use window::WindowArgs;
+pub(crate) use window::days;

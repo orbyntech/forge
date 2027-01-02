@@ -26,6 +26,10 @@ and covered by tests. For gaps that are still open, see
   what, not only what succeeded.
 - **The log is hash-chained.** Removing, editing or reordering an entry breaks
   the chain. See [Audit log](/docs/concepts/audit/).
+- **Checkpoints catch removed entries.** Every hour Forge signs a bookmark of
+  the newest entry in a file outside the database. Set `[audit]
+  checkpoint_dir` to keep a copy on storage that an intruder on the server
+  cannot change. See [Checkpoints](/docs/concepts/audit/#checkpoints).
 
 ## Sessions and the web API
 
@@ -233,7 +237,12 @@ enrolled still need their second factor to sign in.
 - **Terminal certificates are bound to one node.** Each certificate names
   the node it is for, and a Linux node refuses certificates for other nodes.
 - **Operator restrictions survive updates.** Command names removed from an
-  agent's `allowed_commands` stay removed when the installer runs again.
+  agent's `allowed_commands` stay removed when the installer runs again, and
+  the node's **Settings** tab shows what the node refuses.
+- **Raw port tunnels need a reason.** The audit log keeps it with the tunnel.
+- **Approvals can expire.** `[security] privileged_approval_days` limits how
+  long webhooks and watched tags reuse the approval of a service's privileged
+  settings. It is off by default.
 - **SSH endpoints cannot point elsewhere.** Changing a node's SSH endpoint or
   host key needs `server.command` (MFA), and Forge refuses an endpoint or host
   key that belongs to another node.

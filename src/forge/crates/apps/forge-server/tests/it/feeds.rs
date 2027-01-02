@@ -32,7 +32,8 @@ async fn audit_entries_carry_the_client_address_and_export_as_csv_or_ndjson() {
     assert_eq!(s, StatusCode::OK);
     let csv = csv.as_str().unwrap().to_owned();
     let mut lines = csv.lines();
-    assert_eq!(lines.next(), Some(forge_audit::CSV_HEADER));
+    let header = format!("\u{feff}{}", forge_audit::CSV_HEADER);
+    assert_eq!(lines.next(), Some(header.as_str()), "Excel needs the byte order mark");
     let rows: Vec<&str> = lines.collect();
     assert_eq!(rows.len(), entries.len(), "{csv}");
     assert!(rows.iter().all(|r| r.contains("cluster.")), "{csv}");
@@ -53,7 +54,7 @@ async fn audit_entries_carry_the_client_address_and_export_as_csv_or_ndjson() {
 
     // An unknown outcome matches nothing: only the header.
     let (_, empty) = admin.get("/api/v1/audit/export?outcome=bogus").await;
-    assert_eq!(empty.as_str().unwrap().trim(), forge_audit::CSV_HEADER);
+    assert_eq!(empty.as_str().unwrap().trim(), header);
 
     // Each export is on record with where the request came from, a refusal
     // included.

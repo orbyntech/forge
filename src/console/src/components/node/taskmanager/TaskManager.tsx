@@ -1,17 +1,9 @@
-// Node › Task manager (design/plans/mockups/node.md, "Task manager tab"): a
-// live bar with the refresh interval, a summary strip with sparklines, and the
-// Processes, Performance, Ports, Sessions and Startup views.
-//
-// What the agent reports today (`GET /servers/{id}/processes`, `/metrics`):
-// per-core CPU, load, memory and swap, task counts, uptime, and up to 150
-// processes (PID, parent, user, state, CPU, RSS, virtual memory, nice, CPU
-// time, start time, command), plus SIGTERM/SIGKILL (and SIGHUP/SIGINT on
-// Linux), process trees and nice/priority class. Not reported, so not shown:
-// thread counts, disk I/O rates, suspend/resume, cgroups, open files and
-// sockets, environment variables, affinity, dumps, listening ports, sessions,
-// startup items and pressure stall information.
-import { Activity, Cpu, Gauge, LogIn, Network, Power } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+// Node › Task manager: a summary strip with sparklines, the processes by app,
+// and the Performance view, refreshed while the tab is open and visible.
+// The agent reports no listening ports, sign-ins or startup items, so there
+// are no views for them.
+import { Activity, Cpu } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useWorkloads } from "../../../api/explorer";
 import { useNodeContainers, useNodeMetrics, type MetricSample } from "../../../api/hooks";
@@ -23,7 +15,7 @@ import { MiniArea, type MiniPoint } from "../../charts/Mini";
 import { fmtPct } from "../../charts/TimeSeries";
 import { isStackService } from "../../stacks/StackBadge";
 import { Select } from "../../ui";
-import { FEmpty, Hint, Pill, TabBar, type TabDef } from "../../ui/forge";
+import { Hint, Pill, TabBar, type TabDef } from "../../ui/forge";
 import { nsSlug } from "../../../lib/nsSlug";
 import type { OwnerIndex, OwnerService } from "./owner";
 import { Performance } from "./Performance";
@@ -38,8 +30,12 @@ const INTERVALS = [
 const PREF = "forge-proc-interval";
 const KEEP = 60 * 60_000;
 
-type Sub = "processes" | "performance" | "ports" | "sessions" | "startup";
+type Sub = "processes" | "performance";
 
+/** Samples per sparkline. */
+const SPARK = 40;
+/** A span of time in whole minutes, or seconds below one. */
+const ago = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 const hhmmss = (t: number) => new Date(t).toLocaleTimeString();
 const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
 
@@ -71,21 +67,21 @@ function useOwnerIndex(node: Server): OwnerIndex {
       else if (isStackService(r.s.service)) {
         const project = spec?.stack ? `forge-${nsSlug(r.env.name)}-${spec.stack}` : undefined;
         for (const c of list) if (project && c.labels?.["com.docker.compose.project"] === project && c.labels?.["com.docker.compose.service"] === spec?.service) byContainer.set(c.name, svc);
-      } else byContainer.set(`forge-app-${ns}-${r.s.name}`, svc);
+      } else for (const p of r.s.pods) if (p.serverId === node.id) byContainer.set(p.name, svc);
     }
     return { containers: list.map((c) => ({ id: c.id, name: c.name })), byContainer, byUser };
   }, [w.rows, containers, node.id]);
 }
 
 /** One cell of the summary strip: label, value, sparkline and a sub line. */
-function Cell({ label, value, points, unit, color, sub, max }: { label: string; value: string; points: MiniPoint[]; unit: string; color: "acc" | "acc2" | "vio" | "ok"; sub: string; max?: number }) {
+function Cell({ label, value, points, unit, color, sub, span, max }: { label: string; value: string; points: MiniPoint[]; unit: string; color: "acc" | "acc2" | "vio" | "ok"; sub: string; span: string; max?: number }) {
   return (
     <div className="tm-cell">
       <div className="row">
         <b className="xs muted grow">{label}</b>
         <span className="mono sm">{value}</span>
       </div>
-      {points.length > 1 ? <MiniArea points={points} unit={unit} color={color} caption={`${label} · last ${points.length} samples`} max={max} /> : <div className="xs faint" style={{ height: 42, display: "grid", placeItems: "center" }}>collecting…</div>}
+      {points.length > 1 ? <MiniArea points={points} unit={unit} color={color} caption={span} max={max} /> : <div className="xs faint" style={{ height: 42, display: "grid", placeItems: "center" }}>collecting…</div>}
       <div className="xs faint ell" title={sub}>
         {sub}
       </div>
@@ -93,8 +89,8 @@ function Cell({ label, value, points, unit, color, sub, max }: { label: string; 
   );
 }
 
-/** Spark points from the live metric samples (the newest 40). */
-const spark = (samples: MetricSample[], val: (s: MetricSample) => number | null): MiniPoint[] => samples.slice(-40).map((s) => ({ v: val(s), label: hhmmss(s.t) }));
+/** Spark points from the newest live metric samples. */
+const spark = (samples: MetricSample[], val: (s: MetricSample) => number | null): MiniPoint[] => samples.slice(-SPARK).map((s) => ({ v: val(s), label: hhmmss(s.t) }));
 
 /** The task manager tab of one node. */
 export function TaskManager({ node, canManage }: { node: Server; canManage: boolean }) {
@@ -106,13 +102,22 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
   });
   const [sub, setSub] = useState<Sub>("processes");
   const polling = online && visible && interval > 0;
-  const q = useProcesses(node.id, "cpu", "", online ? (polling ? interval : 0) : false);
+  // A node with more processes than it sends at once searches them itself.
+  const [search, setSearch] = useState("");
+  const [many, setMany] = useState(false);
+  const filter = many ? search.trim() : "";
+  const q = useProcesses(node.id, "cpu", filter, online ? (polling ? interval : 0) : false);
   const { samples, volumes } = useNodeMetrics(node.id, polling ? Math.max(interval, 2000) : 0, KEEP);
   const index = useOwnerIndex(node);
   const snap = q.data;
   const s = snap?.summary;
   const windows = s?.os === "windows";
   const latest = samples[samples.length - 1];
+  const cut = !!snap && snap.matched > snap.processes.length;
+  if (!filter && !q.isPlaceholderData && snap && cut !== many) setMany(cut);
+  const total = s ? (s.processes ?? snap?.matched) : undefined;
+  const shown = samples.slice(-SPARK);
+  const span = shown.length > 1 ? `last ${ago((shown[shown.length - 1]?.t ?? 0) - (shown[0]?.t ?? 0))}` : "";
 
   const setIv = (ms: number) => {
     setIntervalMs(ms);
@@ -120,11 +125,8 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
   };
 
   const tabs: TabDef<Sub>[] = [
-    { id: "processes", label: "Processes", icon: <Cpu className="i" />, count: snap ? snap.processes.length : undefined },
+    { id: "processes", label: "Processes", icon: <Cpu className="i" />, count: total },
     { id: "performance", label: "Performance", icon: <Activity className="i" /> },
-    { id: "ports", label: "Ports", icon: <Network className="i" /> },
-    { id: "sessions", label: "Sessions", icon: <LogIn className="i" /> },
-    { id: "startup", label: "Startup", icon: <Power className="i" /> },
   ];
 
   const memPct = s?.mem_total ? pct(s.mem_used, s.mem_total) : latest?.mem_total ? pct(latest.mem_used, latest.mem_total) : undefined;
@@ -142,8 +144,7 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
           <Pill>{online ? "paused" : "offline"}</Pill>
         )}
         <span className="xs muted grow" style={{ flexBasis: 240 }}>
-          Read from <span className="mono">{windows ? "the Win32 process API" : "/proc"}</span> by the agent. Every action is authorized on the node and written to the audit log.
-          {q.dataUpdatedAt ? <span className="faint"> · updated {hhmmss(q.dataUpdatedAt)}</span> : null}
+          {q.dataUpdatedAt ? `Updated ${hhmmss(q.dataUpdatedAt)}` : online ? "Reading the processes…" : null}
         </span>
         <label className="row xs muted" style={{ gap: 6 }}>
           Refresh
@@ -164,33 +165,37 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
           label="CPU"
           value={s ? fmtPct(s.cpu_total) : latest ? fmtPct(latest.cpu) : "—"}
           points={spark(samples, (x) => x.cpu)}
+          span={span}
           unit="%"
           color="acc"
           max={100}
-          sub={s ? `${s.cpus.length} cores · ${s.load ? `load ${s.load.map((l) => l.toFixed(2)).join(" ")}` : "no load average on Windows"}` : "—"}
+          sub={s ? `${s.cpus.length} cores${s.load ? ` · load ${s.load.map((l) => l.toFixed(2)).join(" ")}` : ""}` : "—"}
         />
         <Cell
           label="Memory"
           value={memPct !== undefined ? fmtPct(memPct) : "—"}
           points={spark(samples, (x) => (x.mem_total ? Math.round(pct(x.mem_used, x.mem_total) * 10) / 10 : null))}
+          span={span}
           unit="%"
           color="acc2"
           max={100}
           sub={s ? `${bytes(s.mem_used)} of ${bytes(s.mem_total)}${s.swap_total ? ` · swap ${bytes(s.swap_used)}` : ""}` : "—"}
         />
         <Cell
-          label="Disk"
+          label="Disk space"
           value={diskPct !== undefined ? fmtPct(diskPct) : "—"}
           points={spark(samples, (x) => (x.disk_total ? Math.round(pct(x.disk_used, x.disk_total) * 10) / 10 : null))}
+          span={span}
           unit="%"
           color="vio"
           max={100}
-          sub={latest?.disk_total ? `${bytes(latest.disk_used)} of ${bytes(latest.disk_total)} · I/O rates not reported` : "I/O rates not reported"}
+          sub={latest?.disk_total ? `${bytes(latest.disk_used)} of ${bytes(latest.disk_total)}` : "—"}
         />
         <Cell
           label="Network"
           value={latest ? bytesRate(latest.rx + latest.tx) : "—"}
           points={spark(samples, (x) => Math.round(x.rx + x.tx))}
+          span={span}
           unit=" B/s"
           color="ok"
           sub={latest ? `↓ ${bytesRate(latest.rx)} · ↑ ${bytesRate(latest.tx)}` : "—"}
@@ -199,42 +204,17 @@ export function TaskManager({ node, canManage }: { node: Server; canManage: bool
           <div className="xs muted">
             <b>Processes</b>
           </div>
-          <div className="tm-big mono">{snap ? snap.matched : "—"}</div>
-          <div className="xs faint ell" title="Tasks count threads too; kernel threads are not listed as processes">
-            {s ? `${s.tasks} tasks · ${s.running} running · up ${uptime(s.uptime)}` : "—"}
+          <div className="tm-big mono">{total ?? "—"}</div>
+          <div className="xs faint ell" title={windows ? undefined : "Threads of all processes and of the kernel"}>
+            {s ? `${windows ? "" : `${s.tasks} threads · `}up ${uptime(s.uptime)}` : "—"}
           </div>
         </div>
       </div>
 
       <TabBar tabs={tabs} value={sub} onChange={setSub} label="Task manager views" />
 
-      {sub === "processes" && <Processes node={node} snapshot={snap} loading={q.isLoading && online} error={q.error} index={index} canManage={canManage} onChanged={() => void q.refetch()} />}
+      {sub === "processes" && <Processes node={node} snapshot={snap} filter={q.isPlaceholderData ? null : filter} loading={q.isLoading && online} error={q.error} index={index} canManage={canManage} onSearch={setSearch} onChanged={() => void q.refetch()} />}
       {sub === "performance" && <Performance summary={s} samples={samples} volumes={volumes} />}
-      {sub === "ports" && (
-        <Unavailable icon={<Network className="i" />} title="Listening ports are not reported yet">
-          The agent does not send its listening sockets (protocol, port, bind address, process) yet. Published container ports are on the <b>Services</b> and <b>Docker</b> tabs.
-        </Unavailable>
-      )}
-      {sub === "sessions" && (
-        <Unavailable icon={<LogIn className="i" />} title="Sessions are not reported yet">
-          The agent does not list interactive sessions (SSH, RDP, the SFTP gateway) yet. Forge terminal sessions are recorded in the audit log.
-        </Unavailable>
-      )}
-      {sub === "startup" && (
-        <Unavailable icon={<Gauge className="i" />} title="Startup items are not reported yet">
-          The agent does not list systemd units, <span className="mono">@reboot</span> crontab entries, Run keys or scheduled tasks yet.
-        </Unavailable>
-      )}
-    </div>
-  );
-}
-
-function Unavailable({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <div className="card">
-      <FEmpty icon={icon} title={title}>
-        {children}
-      </FEmpty>
     </div>
   );
 }

@@ -171,6 +171,10 @@ pub(crate) fn recover_in(l: &Layout, host: &dyn UpdateHost) -> Option<&'static s
         "reverted"
     };
 
+    if intent.files.iter().any(|f| f.path == l.dns_bin) {
+        host.restart_dns();
+    }
+
     let _ = std::fs::remove_file(&path);
     let _ = sync_dir(&l.state);
     eprintln!("forge-agent-helper: an interrupted self-update to {} was {what}", intent.to);

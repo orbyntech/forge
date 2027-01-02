@@ -100,7 +100,12 @@ impl CliError {
             _ => Exit::General,
         };
 
-        let message = detail.filter(|d| !d.is_empty()).map_or_else(|| format!("HTTP {status}"), str::to_owned);
+        let mut message = detail.filter(|d| !d.is_empty()).map_or_else(|| format!("HTTP {status}"), str::to_owned);
+
+        // The server says "confirm the change"; this is how the CLI does it.
+        if title == "container_name_in_use" {
+            message.push_str(" with --allow-name-change");
+        }
 
         Self {
             exit,
@@ -155,5 +160,8 @@ mod tests {
         assert!(!CliError::from_http(409, Some("conflict"), None, None).retryable);
         assert_eq!(CliError::from_http(422, Some("idempotency_key_reused"), None, None).exit, Exit::Usage);
         assert_eq!(CliError::from_http(500, None, None, None).exit as i32, 1);
+
+        let e = CliError::from_http(409, Some("container_name_in_use"), Some("confirm the change"), None);
+        assert_eq!((e.exit, e.message.as_str()), (Exit::Conflict, "confirm the change with --allow-name-change"));
     }
 }

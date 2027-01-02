@@ -3,11 +3,12 @@
 //! around these calls; promoting and redeploying run through the workloads
 //! area, which still lives in `forge-server`.
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use forge_core::model::{Environment, Service};
-use forge_core::ports::{ServiceRepository, TenancyRepository};
-use forge_core::{DomainError, DomainResult, EnvironmentId};
+use forge_core::ports::{ProjectRepository, ServiceRepository, TenancyRepository};
+use forge_core::{DomainError, DomainResult, EnvironmentId, ProjectId};
 use serde::Serialize;
 
 /// The fields of an environment to change; `None` leaves one alone. The
@@ -57,10 +58,36 @@ pub struct EnvironmentServices {
     pub services: Vec<Service>,
 }
 
+/// Where a service sits, in names. Whoever may view a service may know them;
+/// they give no access to the environment or the project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PlaceNames {
+    pub environment_name: Option<String>,
+    /// `None` for an environment without a project.
+    pub project_name: Option<String>,
+}
+
+/// The names of a set of environments.
+#[derive(Debug, Clone, Default)]
+pub struct PlaceIndex(HashMap<EnvironmentId, PlaceNames>);
+
+impl PlaceIndex {
+    /// The names of `environment` and its project; both `None` when it was
+    /// deleted meanwhile.
+    #[must_use]
+    pub fn of(&self, environment: EnvironmentId) -> PlaceNames {
+        match self.0.get(&environment) {
+            Some(names) => names.clone(),
+            None => PlaceNames { environment_name: None, project_name: None },
+        }
+    }
+}
+
 /// The environment use cases, over the ports they need.
 #[derive(Debug, Clone)]
 pub struct Environments {
     pub tenancy: Arc<dyn TenancyRepository>,
+    pub projects: Arc<dyn ProjectRepository>,
     pub services: Arc<dyn ServiceRepository>,
 }
 
@@ -103,6 +130,28 @@ impl Environments {
         }
 
         Ok((env, changes))
+    }
+
+    /// The names of the environments `services` run in and of their projects.
+    /// The caller has checked that they may be told about these services.
+    pub async fn place_names(&self, services: impl IntoIterator<Item = &Service>) -> DomainResult<PlaceIndex> {
+        let (asked, workspaces): (BTreeSet<EnvironmentId>, BTreeSet<_>) =
+            services.into_iter().map(|s| (s.environment_id, s.workspace_id)).unzip();
+        let mut names = HashMap::new();
+
+        for ws in workspaces {
+            let projects: HashMap<ProjectId, String> =
+                self.projects.list_projects(ws).await?.into_iter().map(|p| (p.id, p.name)).collect();
+
+            for env in self.tenancy.list_environments(ws, None).await? {
+                if asked.contains(&env.id) {
+                    let project_name = env.project_id.and_then(|p| projects.get(&p).cloned());
+                    names.insert(env.id, PlaceNames { environment_name: Some(env.name), project_name });
+                }
+            }
+        }
+
+        Ok(PlaceIndex(names))
     }
 
     /// The environment and every service in it.

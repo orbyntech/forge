@@ -10,26 +10,34 @@ fn every_template_parses_validates_and_names_a_known_subject() {
 
     for t in &all {
         assert!(ids.insert(t.id.clone()), "duplicate id {}", t.id);
-        t.spec.validate().unwrap_or_else(|e| panic!("{}: {e}", t.id));
-
-        // The JSON form the API stores parses back through the rule parser.
+        assert!(!t.name.is_empty() && t.name.chars().count() <= forge_core::alerts::MAX_RULE_NAME);
         let json = serde_json::to_value(&t.spec).unwrap();
-        assert_eq!(crate::parse_spec(&json).unwrap(), t.spec, "{}", t.id);
         let subject = t.subject_for(Some("http")).unwrap();
         check_subject(&subject, t.scope).unwrap_or_else(|e| panic!("{}: {e}", t.id));
-
-        // State triggers only use states the subject can take.
         let info = describe(&subject).unwrap();
 
-        match &t.spec.trigger {
+        let spec = match &t.spec {
+            TemplateSpec::Measured(spec) => spec,
+            TemplateSpec::Terminal(_) => {
+                assert_eq!(info.kind, ValueKind::Event, "{}", t.id);
+                crate::terminal::TerminalRule::parse(&subject, &json).unwrap_or_else(|e| panic!("{}: {e}", t.id));
+
+                continue;
+            }
+        };
+
+        // The JSON form the API stores parses back through the rule parser.
+        spec.validate().unwrap_or_else(|e| panic!("{}: {e}", t.id));
+        assert_eq!(&crate::parse_spec(&json).unwrap(), spec, "{}", t.id);
+
+        // State triggers only use states the subject can take.
+        match &spec.trigger {
             Condition::StateIn { states } | Condition::StateNotIn { states } => {
                 assert_eq!(info.kind, ValueKind::State, "{}", t.id);
                 assert!(states.iter().all(|s| info.states.contains(s)), "{}", t.id);
             }
             Condition::Threshold { .. } => assert_eq!(info.kind, ValueKind::Number, "{}", t.id),
         }
-
-        assert!(!t.name.is_empty() && t.name.chars().count() <= forge_core::alerts::MAX_RULE_NAME);
     }
 }
 
@@ -91,5 +99,5 @@ fn the_subject_list_covers_patterns_and_control_plane_subjects() {
     }
 
     assert_eq!(all.iter().filter(|i| i.pattern).count(), 3);
-    assert!(all.iter().all(|i| (i.kind == ValueKind::State) != i.unit.is_some()));
+    assert!(all.iter().all(|i| (i.kind == ValueKind::Number) == i.unit.is_some()));
 }

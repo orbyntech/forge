@@ -11,6 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use forge_core::node_volumes::{NodeVolume, NodeVolumes};
 use forge_core::{ServerId, Timestamp};
 use forge_proto::messages::NodeMetrics;
 use serde::Serialize;
@@ -102,14 +103,24 @@ pub struct ProbeRun {
     pub results: Value,
 }
 
+/// What an edge last said about its traffic.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EdgeReport {
+    /// Epoch ms.
+    pub at: i64,
+    pub sites: Vec<forge_proto::messages::SiteTraffic>,
+    /// Why it could not read its traffic; empty when it could.
+    pub error: String,
+}
+
 #[derive(Debug, Default)]
 struct Inner {
     samples: HashMap<ServerId, VecDeque<Sample>>,
     watched: HashMap<ServerId, Instant>,
     volumes: HashMap<ServerId, Vec<Volume>>,
     probes: HashMap<ServerId, VecDeque<ProbeRun>>,
-    /// Edge nodes: last reported minute of route traffic (epoch ms, sites).
-    traffic: HashMap<ServerId, (i64, Vec<forge_proto::messages::SiteTraffic>)>,
+    /// Edge nodes: the last reported minute of route traffic.
+    traffic: HashMap<ServerId, EdgeReport>,
 }
 
 #[derive(Debug, Default)]
@@ -141,23 +152,21 @@ impl Telemetry {
         });
     }
 
-    /// Replaces an edge's route traffic (an empty list clears it).
-    pub fn set_traffic(&self, server: ServerId, at: i64, sites: Vec<forge_proto::messages::SiteTraffic>) {
+    /// Replaces an edge's route traffic (a report that says nothing clears it).
+    pub fn set_traffic(&self, server: ServerId, report: EdgeReport) {
         self.with(|i| {
-            if sites.is_empty() {
+            if report.sites.is_empty() && report.error.is_empty() {
                 i.traffic.remove(&server);
             } else {
-                i.traffic.insert(server, (at, sites));
+                i.traffic.insert(server, report);
             }
         });
     }
 
-    /// Route traffic of every edge reported after `fresh_after` (epoch ms).
+    /// What every edge said after `fresh_after` (epoch ms).
     #[must_use]
-    pub fn traffic(&self, fresh_after: i64) -> Vec<(ServerId, Vec<forge_proto::messages::SiteTraffic>)> {
-        self.with(|i| {
-            i.traffic.iter().filter(|(_, (t, _))| *t > fresh_after).map(|(s, (_, v))| (*s, v.clone())).collect()
-        })
+    pub fn traffic(&self, fresh_after: i64) -> Vec<(ServerId, EdgeReport)> {
+        self.with(|i| i.traffic.iter().filter(|(_, r)| r.at > fresh_after).map(|(s, r)| (*s, r.clone())).collect())
     }
 
     pub fn set_volumes(&self, server: ServerId, volumes: Vec<Volume>) {
@@ -214,6 +223,15 @@ impl Telemetry {
     #[must_use]
     pub fn probes(&self, server: ServerId) -> Vec<ProbeRun> {
         self.with(|i| i.probes.get(&server).map(|q| q.iter().cloned().collect()).unwrap_or_default())
+    }
+}
+
+impl NodeVolumes for Telemetry {
+    fn node_volumes(&self, server: ServerId) -> Vec<NodeVolume> {
+        self.volumes(server)
+            .into_iter()
+            .map(|v| NodeVolume { mount_point: v.mount_point, total_bytes: v.total, used_bytes: v.used })
+            .collect()
     }
 }
 

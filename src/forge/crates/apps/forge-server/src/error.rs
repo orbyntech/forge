@@ -104,7 +104,7 @@ impl From<forge_core::analytics::AnalyticsError> for ApiError {
             }
             A::Busy => busy(ERR_INGEST_BUSY, "too many log batches are waiting to be stored; retry shortly".into()),
             A::DiskLow => busy(ERR_INGEST_DISK_LOW, "the analytics database is low on disk space; retry later".into()),
-            A::SearchBusy => busy(ERR_SEARCH_BUSY, "too many log searches are running; retry shortly".into()),
+            A::SearchBusy => busy(ERR_SEARCH_BUSY, "too many log searches or exports are running; retry shortly".into()),
             A::Invalid(m) | A::BadBody(m) => ApiError::bad_request(m),
         }
     }
@@ -158,6 +158,11 @@ impl From<IdentityError> for ApiError {
             IdentityError::MfaRequired => {
                 Self::new(StatusCode::UNAUTHORIZED, error_codes::MFA_REQUIRED, "a one-time code is required")
             }
+            IdentityError::PasskeyRequired => Self::new(
+                StatusCode::UNAUTHORIZED,
+                error_codes::PASSKEY_REQUIRED,
+                "this account has a passkey: verify it to continue",
+            ),
             IdentityError::InvalidMfa => {
                 Self::new(StatusCode::UNAUTHORIZED, error_codes::INVALID_MFA, "invalid one-time code")
             }

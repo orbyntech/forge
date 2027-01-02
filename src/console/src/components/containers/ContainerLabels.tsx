@@ -10,7 +10,7 @@ type Row = [key: string, value: string];
 const setBy = ([k]: Row) => (k.startsWith("forge.") ? "Forge" : k.startsWith("com.docker.compose.") ? "Compose" : "Other");
 
 const columns: Column<Row>[] = [
-  { id: "label", header: "Label", cell: (r) => <span className="mono nm ct-wrap">{r[0]}</span>, sort: (r) => r[0] },
+  { id: "label", header: "Label", cell: (r) => <span className="mono nm ct-key">{r[0]}</span>, sort: (r) => r[0] },
   { id: "value", header: "Value", cell: (r) => <span className="mono sm ct-wrap">{r[1] || <span className="faint">(empty)</span>}</span> },
   { id: "by", header: "Set by", cell: (r) => <Pill tone={setBy(r) === "Forge" ? "acc" : "line"}>{setBy(r)}</Pill>, sort: setBy },
   { id: "copy", header: "", label: "Copy", width: "48px", cell: (r) => <CopyIcon text={r[1]} label={`Copy ${r[0]}`} /> },

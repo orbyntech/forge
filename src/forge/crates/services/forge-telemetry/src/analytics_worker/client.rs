@@ -16,13 +16,14 @@ use forge_analytics_proto::tuning::{Setting, Tuning};
 use forge_analytics_proto::views::{SettingResult, WorkerReport};
 use forge_analytics_proto::{PROTOCOL, RESPONSE_LIMITS, Reply, Request, Response, WorkerError};
 use forge_core::analytics::{
-    AnalyticsError, AnalyticsMaps, AnalyticsReader, ContainerHistory, Histogram, NodeHistory, NodeReport,
+    AnalyticsError, AnalyticsMaps, AnalyticsReader, ContainerHistory, Histogram, KeyUse, NodeHistory, NodeReport,
     NodeTelemetry, TelemetrySink,
 };
+use forge_core::log_filter::{ValueCounts, ValueSource};
 use forge_core::logs::{LogEvent, LogQuery};
 use forge_core::{Clock, ServerId, ServiceId, Timestamp};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// Connections to the worker in use at once.
 pub const MAX_CONNECTIONS: usize = 16;
@@ -39,13 +40,13 @@ const INGEST_WAIT: Duration = Duration::from_secs(30);
 /// Heartbeat telemetry: the heartbeat must not wait longer.
 const TELEMETRY_WAIT: Duration = Duration::from_secs(10);
 /// History reads.
-const READ_WAIT: Duration = Duration::from_secs(60);
+pub(super) const READ_WAIT: Duration = Duration::from_secs(60);
 /// Added to the search timeout for log searches.
-const SEARCH_MARGIN: Duration = Duration::from_secs(10);
+pub(super) const SEARCH_MARGIN: Duration = Duration::from_secs(10);
 
-trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
+pub(super) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
-type Conn = Box<dyn Io>;
+pub(super) type Conn = Box<dyn Io>;
 
 /// Why a call failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -199,7 +200,7 @@ impl WorkerClient {
     }
 
     /// One request on a pooled connection, within `wait`.
-    async fn call(&self, req: &Request, blob: &[u8], wait: Duration) -> Result<Reply, CallError> {
+    pub(super) async fn call(&self, req: &Request, blob: &[u8], wait: Duration) -> Result<Reply, CallError> {
         let link = self.current()?;
         let _slot = tokio::time::timeout(POOL_WAIT, self.slots.acquire())
             .await
@@ -223,6 +224,18 @@ impl WorkerClient {
         }
 
         reply
+    }
+
+    /// A connection of its own for a request with many answers. The permit
+    /// counts it against [`MAX_CONNECTIONS`].
+    pub(super) async fn dedicated(&self) -> Result<(Conn, OwnedSemaphorePermit), CallError> {
+        let link = self.current()?;
+        let slot = tokio::time::timeout(POOL_WAIT, self.slots.clone().acquire_owned())
+            .await
+            .map_err(|_| CallError::Worker(WorkerError::Busy))?
+            .map_err(|_| CallError::Down)?;
+
+        Ok((open(&link).await?, slot))
     }
 
     /// Liveness on a connection of its own, so a busy pool never makes a
@@ -271,7 +284,7 @@ impl WorkerClient {
         expect_ok(self.call(&Request::RestartEngine, &[], CONTROL_WAIT).await?)
     }
 
-    fn search_wait(&self) -> Duration {
+    pub(super) fn search_wait(&self) -> Duration {
         Duration::from_secs(u64::from(self.tuning.borrow().search_timeout_secs)) + SEARCH_MARGIN
     }
 }
@@ -329,6 +342,19 @@ impl AnalyticsReader for WorkerClient {
         }
     }
 
+    async fn log_values(
+        &self,
+        q: &LogQuery,
+        sources: &[ValueSource],
+        limit: u32,
+    ) -> Result<ValueCounts, AnalyticsError> {
+        let req = Request::LogValues { query: q.clone(), now: self.clock.now(), sources: sources.to_vec(), limit };
+        match self.call(&req, &[], self.search_wait()).await? {
+            Reply::Values(v) => Ok(v),
+            _ => Err(CallError::Unexpected.into()),
+        }
+    }
+
     async fn purge_logs(&self, p: forge_core::analytics::LogPurge) -> Result<u64, AnalyticsError> {
         // A purge rewrites stored rows: it may take as long as a search.
         match self.call(&Request::PurgeLogs(p), &[], self.search_wait()).await? {
@@ -362,6 +388,13 @@ impl TelemetrySink for WorkerClient {
         let req = Request::Telemetry { server: t.server, now: t.now, metrics_len };
         match self.call(&req, &blob, TELEMETRY_WAIT).await? {
             Reply::TelemetryAck { ack } => Ok(ack),
+            _ => Err(CallError::Unexpected.into()),
+        }
+    }
+
+    async fn take_key_uses(&self) -> Result<Vec<KeyUse>, AnalyticsError> {
+        match self.call(&Request::TakeKeyUses, &[], CONTROL_WAIT).await? {
+            Reply::KeyUses(uses) => Ok(uses),
             _ => Err(CallError::Unexpected.into()),
         }
     }

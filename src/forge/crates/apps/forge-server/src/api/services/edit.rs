@@ -83,6 +83,7 @@ pub async fn create(
     }
 
     state.store.put_service(&app).await?;
+    state.deploy.follow_when_routed(app.id).await?;
 
     // Nodes learn which services' logs they collect from the maps.
     state.analytics_maps.nudge();
@@ -118,6 +119,7 @@ pub async fn update(
 
     let items = crate::service_spec::new_vault_items(Some(&app.spec), &input.secret_files);
     super::vault::authorize_item_names(&state, &caller, app.workspace_id, &items, AUDIT_UPDATE).await?;
+    let input = input.keeping_unmentioned(&app);
     apply(&state, &mut app, &ns_slug, input)?;
     state.swarm.check_runtime(app.environment_id, app.runtime.as_str()).await?;
 
@@ -205,8 +207,8 @@ pub async fn reveal_env(
 }
 
 /// `GET /services/{id}/privileged-approvals`: per node, who approved the
-/// service's privileged settings with MFA, when, and whether the definition
-/// still matches (so a webhook or watched tag may deploy it).
+/// service's privileged settings, when, whether a second factor was verified,
+/// and whether the approval still counts (so a webhook or watched tag may deploy it).
 pub async fn privileged_approvals(
     State(state): State<WorkloadsState>,
     caller: Caller,
@@ -215,5 +217,7 @@ pub async fn privileged_approvals(
     let app = load_own(&state, id).await?;
     caller.authorize(Action::View, svc_ref(app.id)).await?;
 
-    Ok(Json(crate::privileged_approval::list(&state.store, &app).await?))
+    Ok(Json(
+        crate::privileged_approval::list(&state.store, &app, &super::deploy::approval_rules(&state, &caller)).await?,
+    ))
 }

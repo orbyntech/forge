@@ -2,9 +2,26 @@ import { Link } from "@tanstack/react-router";
 import { CheckCircle2 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { Certificate, EdgeCert, Placement, Site } from "../../api/ingress";
+import type { Certificate, Placement, Site } from "../../api/ingress";
+import { CERT_SOON_DAYS, endpointCertificate } from "../../lib/certificates";
 import { Badge, Select } from "../ui";
 import type { usePlacementOptions } from "./endpointForm";
+
+/** Whether the access log of `site` holds whole URLs, with the tokens in them. */
+export const logsWholeUrls = (site: Site) => (site.config.spec.access_log_query ?? "full") === "full";
+
+export const WholeUrlsBadge = () => (
+  <span className="badge" title={'The access log keeps whole URLs, also tokens in them. To hide those, set "Query strings in the access log" to Masked in the endpoint editor and apply.'}>
+    full URLs in log
+  </span>
+);
+
+/** Shown while an endpoint answers everybody with its maintenance page. */
+export const MaintenanceBadge = () => (
+  <span className="shrink-0" title="Every request gets 503 with the maintenance page. Health checks and monitors of this endpoint fail while it is on.">
+    <Badge tone="warn">Maintenance</Badge>
+  </span>
+);
 
 /** Certificate chip: green while valid (Forge renews Let's Encrypt at 5 days left). */
 export function CertChip({
@@ -19,11 +36,11 @@ export function CertChip({
   if (tls === "uploaded") {
     const c = certs.find((x) => x.id === site.config.spec.cert_id);
     if (!c) return <Badge tone="bad">certificate missing</Badge>;
-    const tone = c.days_left < 0 ? "bad" : c.days_left <= 14 ? "warn" : "ok";
+    const tone = c.days_left < 0 ? "bad" : c.days_left <= CERT_SOON_DAYS ? "warn" : "ok";
     return (
       <span
         title={
-          c.days_left <= 14
+          c.days_left <= CERT_SOON_DAYS
             ? "Uploaded certificates cannot renew themselves: upload the new one from your CA and switch this endpoint to it."
             : `${c.name} · issued by ${c.issuer}`
         }
@@ -36,28 +53,25 @@ export function CertChip({
       </span>
     );
   }
-  const states = site.config.edges
-    .map((e) => site.edge_status[e]?.cert)
-    .filter((c): c is EdgeCert => !!c);
-  const failing = states.find((c) => c.renew_error);
-  const days = states
-    .map((c) => c.days_left)
-    .filter((d): d is number => typeof d === "number");
-  const min = days.length ? Math.min(...days) : undefined;
-  if (failing) {
+  const { worst, days } = endpointCertificate(site);
+  if (worst?.kind === "expired")
     return (
-      <span title={failing.renew_error ?? undefined}>
-        <Badge tone="bad">
-          renewal failing{min !== undefined ? ` · ${min}d` : ""}
+      <span title={worst.why}>
+        <Badge tone="bad">certificate expired</Badge>
+      </span>
+    );
+  const left = days === undefined ? "—" : `${days}d`;
+  if (worst?.kind === "failing" || worst?.kind === "incomplete")
+    return (
+      <span title={worst.why}>
+        <Badge tone={worst.kind === "failing" ? "bad" : "warn"}>
+          {worst.kind === "incomplete" ? `certificate: ${worst.label}` : worst.label} · {left}
         </Badge>
       </span>
     );
-  }
   return (
     <span title="Let's Encrypt: Forge checks every 6 hours and renews automatically when 5 days or fewer are left.">
-      <Badge tone={min === undefined ? "muted" : "ok"}>
-        Let's Encrypt · {min !== undefined ? `${min}d` : "—"}
-      </Badge>
+      <Badge tone={days === undefined ? "muted" : worst?.kind === "soon" ? "warn" : "ok"}>Let's Encrypt · {left}</Badge>
     </span>
   );
 }

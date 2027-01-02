@@ -17,6 +17,10 @@ interface Opt {
   label: string;
   group?: string;
   disabled?: boolean;
+  /** `data-hint` of the option: shown in full on a second line. */
+  hint?: string;
+  /** `data-code` of the option: an id shown beside the label. */
+  code?: string;
 }
 
 function text(node: ReactNode): string {
@@ -31,10 +35,10 @@ function text(node: ReactNode): string {
 function collect(children: ReactNode, group?: string, out: Opt[] = []): Opt[] {
   Children.forEach(children, (c) => {
     if (!isValidElement(c)) return;
-    const el = c as ReactElement<{ value?: string | number; children?: ReactNode; disabled?: boolean; label?: string }>;
+    const el = c as ReactElement<{ value?: string | number; children?: ReactNode; disabled?: boolean; label?: string; "data-hint"?: string; "data-code"?: string }>;
     if (el.type === "option") {
       const label = text(el.props.children);
-      out.push({ value: el.props.value === undefined ? label : String(el.props.value), label, group, disabled: el.props.disabled });
+      out.push({ value: el.props.value === undefined ? label : String(el.props.value), label, group, disabled: el.props.disabled, hint: el.props["data-hint"], code: el.props["data-code"] });
     } else if (el.type === "optgroup") {
       collect(el.props.children, el.props.label, out);
     } else if (el.props.children) {
@@ -57,7 +61,8 @@ type SearchSelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange
  * Drop-in for `<select>`: same props (`value`, `onChange(e)` with
  * `e.target.value`, `<option>`/`<optgroup>` children, `disabled`,
  * `required`), rendered as a compact button with a searchable list.
- * Every dropdown is searchable. Keyboard: type to filter, ↑/↓ to move,
+ * An option's `data-hint` is shown under its label and `data-code` (an id) beside
+ * it; the list is then wider. Every dropdown is searchable. Keyboard: type to filter, ↑/↓ to move,
  * Enter to pick, Esc to close. A hidden native select keeps form validation
  * (`required`) working.
  *
@@ -76,7 +81,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
   const list = useRef<HTMLDivElement>(null);
 
   const needle = q.trim().toLowerCase();
-  const shown = needle ? opts.filter((o) => `${o.label} ${o.group ?? ""}`.toLowerCase().includes(needle)) : opts;
+  const shown = needle ? opts.filter((o) => `${o.label} ${o.group ?? ""} ${o.code ?? ""} ${o.hint ?? ""}`.toLowerCase().includes(needle)) : opts;
 
   useEffect(() => {
     if (!open) return;
@@ -114,6 +119,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
     }
   };
 
+  const wide = opts.some((o) => o.hint);
   let lastGroup: string | undefined;
   return (
     <div className={`relative ${className.includes("w-") ? "" : "w-full"} ${className}`}>
@@ -151,7 +157,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
               e.preventDefault();
               btn.current?.focus();
             }}
-            style={{ width: "max(var(--radix-popover-trigger-width), 180px)" }}
+            style={{ width: `min(max(var(--radix-popover-trigger-width), ${wide ? 460 : 180}px), calc(100vw - 16px))` }}
             className="z-[100] overflow-hidden rounded-md border border-line bg-panel text-sm-dense shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
           >
             <div className="flex items-center gap-1.5 border-b border-line px-2.5">
@@ -166,7 +172,7 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                 className="h-8 w-full bg-transparent text-sm-dense outline-none placeholder:text-faint"
               />
             </div>
-            <div ref={list} role="listbox" className="max-h-64 overflow-y-auto py-1">
+            <div ref={list} role="listbox" className={`${wide ? "max-h-80" : "max-h-64"} overflow-y-auto py-1`}>
               {shown.map((o, i) => {
                 const header = o.group && o.group !== lastGroup ? o.group : undefined;
                 lastGroup = o.group;
@@ -183,7 +189,13 @@ export function SearchSelect({ className = "", children, value, onChange, disabl
                       onClick={() => pick(o)}
                       className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 ${o.group ? "pl-4" : ""} ${o.disabled ? "cursor-not-allowed opacity-45" : i === active ? "bg-accent-soft text-fg" : ""}`}
                     >
-                      <span className={`min-w-0 flex-1 truncate ${o.value === "" ? "text-faint" : ""}`}>{o.label}</span>
+                      <span className={`min-w-0 flex-1 ${o.value === "" ? "text-faint" : ""}`}>
+                        <span className="flex items-baseline gap-2">
+                          <span className="min-w-0 truncate">{o.label}</span>
+                          {o.code && <span className="ml-auto max-w-1/2 shrink-0 truncate font-mono text-2xs text-faint">{o.code}</span>}
+                        </span>
+                        {o.hint && <span className="block text-xs text-muted">{o.hint}</span>}
+                      </span>
                       {o.value === current && o.value !== "" && <Check className="size-3.5 shrink-0 text-accent" />}
                     </div>
                   </div>

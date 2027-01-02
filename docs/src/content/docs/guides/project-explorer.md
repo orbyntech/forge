@@ -90,12 +90,14 @@ compare them and copy a tested stage onto the next.
    | **Promote** | Copies another environment's service definitions onto this one (see the next step) |
    | **+ Service** | Opens **New service** in this environment |
 
-   The **Services** tab shows a card per service (or a **Table**), with a
+   The **Services** tab shows a card per service (or a **Table**), with its
+   [pods](/docs/guides/services/#pods): a circle for each copy, which you can
+   point at for details or select to open. Above the cards is a
    **Needs attention** list of failed and degraded services and links to
    their **Deployments**. **Deployments** lists the environment's
    deployments. **Settings** holds the rest (step 7).
 
-   ![A protected environment page with the environment tabs, the Logs, Redeploy and Promote buttons, and a Needs attention list above the service cards](../../../assets/screenshots/project-explorer-environment.webp)
+   ![A protected environment page with the Logs, Redeploy and Promote buttons, a Needs attention list, and service cards with a circle for each pod](../../../assets/screenshots/project-explorer-environment.webp)
 
 6. **Promote between environments.** On the target environment, select
    **Promote**, pick **From**, then **Preview changes**. The drawer lists

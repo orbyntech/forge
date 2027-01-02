@@ -83,7 +83,7 @@ pub fn root_login_allowed(sshd_t: &str) -> bool {
 }
 
 /// A shell someone can log in with (not `nologin`, `false` or `sync`).
-fn login_shell(shell: &str) -> bool {
+pub(crate) fn login_shell(shell: &str) -> bool {
     let base = shell.rsplit('/').next().unwrap_or_default();
     shell.starts_with('/') && !matches!(base, "" | "nologin" | "false" | "sync" | "halt" | "shutdown")
 }
@@ -150,7 +150,7 @@ pub fn sudoers_entry(name: &str) -> String {
 }
 
 #[cfg(unix)]
-fn today() -> i64 {
+pub(crate) fn today() -> i64 {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     i64::try_from(secs / 86_400).unwrap_or(i64::MAX)
 }

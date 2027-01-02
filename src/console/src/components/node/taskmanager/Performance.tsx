@@ -1,7 +1,5 @@
 // Task manager › Performance: per-core CPU, the CPU, memory and network charts
-// over the live window, a memory and swap breakdown, and the disks. Disk
-// read/write rates, per-interface rates, cache/buffers and pressure stall
-// information are not reported by the agent, so they are named, not drawn.
+// over the live window, memory and swap, and the disks.
 import type { MetricSample, Volume } from "../../../api/hooks";
 import type { ProcessSnapshot } from "../../../api/processes";
 import { bytes, bytesRate } from "../../../lib/format";
@@ -51,7 +49,7 @@ export function Performance({ summary, samples, volumes }: { summary: ProcessSna
               <span className="mono">{memTotal ? `${bytes(memUsed)} · ${fmtPct(pct(memUsed, memTotal))}` : "—"}</span>
             </div>
             <Meter value={pct(memUsed, memTotal)} bar={tone(pct(memUsed, memTotal))} className="mt-1 h-2" />
-            <div className="xs faint mt-1">Free {memTotal ? bytes(Math.max(0, memTotal - memUsed)) : "—"} · cache and buffers are not reported</div>
+            <div className="xs faint mt-1">Free {memTotal ? bytes(Math.max(0, memTotal - memUsed)) : "—"}</div>
           </div>
           <div>
             <div className="row xs">
@@ -63,7 +61,7 @@ export function Performance({ summary, samples, volumes }: { summary: ProcessSna
         </div>
       </Card>
 
-      <Card title="Network" aside={<span className="xs faint">all interfaces</span>}>
+      <Card title="Network" aside={<span className="xs faint">in and out of the node</span>}>
         <TimeSeries
           times={times}
           from={from}
@@ -74,10 +72,9 @@ export function Performance({ summary, samples, volumes }: { summary: ProcessSna
             { label: "↑ Out", color: "var(--color-accent-2)", values: shown.map((s) => s.tx) },
           ]}
         />
-        <p className="xs faint mt">Rates per interface are not reported by the agent.</p>
       </Card>
 
-      <Card title="Disks" aside={<span className="xs faint">read/write rates not reported</span>} flush>
+      <Card title="Disks" flush>
         {volumes.length === 0 ? (
           <p className="sm muted" style={{ padding: "14px 16px" }}>
             Waiting for the agent to report its volumes…
@@ -121,9 +118,6 @@ export function Performance({ summary, samples, volumes }: { summary: ProcessSna
           </div>
         )}
       </Card>
-      <p className="xs faint" style={{ gridColumn: "1 / -1" }}>
-        Pressure stall information (CPU, memory, I/O) is not reported by the agent yet.
-      </p>
     </div>
   );
 }

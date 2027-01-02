@@ -51,6 +51,8 @@ export function DockerEvents({ server }: { server: string }) {
                 <Td className="text-xs text-muted">{e.type}</Td>
                 <Td>
                   <Badge tone={tone(e.action)}>{e.action}</Badge>
+                  {e.signal !== undefined && <span className="ml-2 text-2xs text-muted">signal {e.signal}</span>}
+                  {e.exit_code !== undefined && <span className="ml-2 text-2xs text-muted">exit code {e.exit_code}</span>}
                 </Td>
                 <Td className="max-w-[360px] truncate font-mono text-2xs select-text" title={[e.name, e.id].filter(Boolean).join("\n")}>
                   {e.name ?? "—"}

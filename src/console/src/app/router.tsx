@@ -1,8 +1,9 @@
+import { NotFound } from "./NotFound";
 import { RouteError } from "./RouteError";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 
-import { csv, optOneOf, optPosInt, optStr, toCsv } from "../lib/search";
-import { LOG_SOURCES } from "../api/logs";
+import { csv, optOneOf, optPosInt, optStr, optText, toCsv } from "../lib/search";
+import { LOG_RANGES, type LogRange, LOG_SOURCES } from "../api/logs";
 import { Layout } from "./Layout";
 
 // Each page is its own chunk so the initial bundle stays small. Routes are
@@ -88,15 +89,20 @@ const ingress = createRoute({
 const dns = createRoute({ getParentRoute: parent, path: "/dns", component: lazyRouteComponent(() => import("../pages/Dns"), "Dns") });
 const ALERT_TABS = ["alarms", "rules", "policies", "channels", "deliveries", "silences"] as const;
 export type AlertTab = (typeof ALERT_TABS)[number];
+const ALARM_INTENTS = ["take", "silence"] as const;
+/** What a link in an alert email asks for. Opening it changes nothing: the alarm asks first. */
+export type AlarmIntent = (typeof ALARM_INTENTS)[number];
 const alerts = createRoute({
   getParentRoute: parent,
   path: "/alerts",
   // `?alarm=<id>` is the link in notification messages: it opens that alarm.
+  // `&do=take` and `&do=silence` come from the buttons in alert emails.
   // `?silence=<id>` opens a silence (links from alarms and deliveries).
-  validateSearch: (s: Record<string, unknown>): { tab?: AlertTab; alarm?: string; silence?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: AlertTab; alarm?: string; silence?: string; do?: AlarmIntent } => ({
     tab: ALERT_TABS.find((t) => t === s.tab),
     alarm: typeof s.alarm === "string" && s.alarm ? s.alarm : undefined,
     silence: typeof s.silence === "string" && s.silence ? s.silence : undefined,
+    do: optOneOf(s.do, ALARM_INTENTS),
   }),
   component: lazyRouteComponent(() => import("../pages/Alerts"), "Alerts"),
 });
@@ -117,6 +123,10 @@ export interface LogsSearch {
   source?: (typeof LOG_SOURCE_VALUES)[number];
   levels?: string;
   q?: string;
+  /** A window back from now, or `from` and `to` (epoch ms). */
+  range?: LogRange;
+  from?: number;
+  to?: number;
 }
 const logs = createRoute({
   getParentRoute: parent,
@@ -129,7 +139,10 @@ const logs = createRoute({
     stack: optStr(s.stack),
     source: optOneOf(s.source, LOG_SOURCE_VALUES),
     levels: optStr(s.levels),
-    q: optStr(s.q),
+    q: optText(s.q),
+    range: optOneOf(s.range, LOG_RANGES),
+    from: optPosInt(s.from),
+    to: optPosInt(s.to),
   }),
   component: lazyRouteComponent(() => import("../pages/Logs"), "Logs"),
 });
@@ -289,7 +302,7 @@ const updates = createRoute({
   component: lazyRouteComponent(() => import("../pages/Updates"), "Updates"),
 });
 const ingressEndpoint = createRoute({ getParentRoute: parent, path: "/ingress/endpoints/$siteId", component: lazyRouteComponent(() => import("../pages/IngressEndpoint"), "IngressEndpoint") });
-const jobs = createRoute({ getParentRoute: parent, path: "/jobs", component: lazyRouteComponent(() => import("../pages/Jobs"), "Jobs") });
+const jobs = createRoute({ getParentRoute: parent, path: "/jobs", validateSearch: (s: Record<string, unknown>): { id?: string } => ({ id: optStr(s.id) }), component: lazyRouteComponent(() => import("../pages/Jobs"), "Jobs") });
 /** `/audit` filters; parsed into an `AuditFilter` by `parseAuditSearch`. */
 export interface AuditSearch {
   q?: string;
@@ -301,7 +314,22 @@ export interface AuditSearch {
   range?: string;
   since?: number;
   until?: number;
+  /** Absent: the audit log. The filters below are for the command log's tabs (`parseCommandLogSearch`). */
+  tab?: AuditTab;
+  person?: string;
+  node?: string;
+  env?: string;
+  kind?: string;
+  /** One terminal: only its commands. */
+  session?: string;
+  started?: boolean;
+  /** Sent commands: only those that failed, or whose result is not known. */
+  failed?: boolean;
+  /** Terminals and sent commands: only those of which something can be watched. */
+  recording?: boolean;
 }
+const COMMAND_LOG_TABS = ["commands", "sent", "terminals"] as const;
+export type AuditTab = (typeof COMMAND_LOG_TABS)[number];
 const audit = createRoute({
   getParentRoute: parent,
   path: "/audit",
@@ -313,6 +341,15 @@ const audit = createRoute({
     range: optStr(s.range),
     since: optPosInt(s.since),
     until: optPosInt(s.until),
+    tab: optOneOf(s.tab, COMMAND_LOG_TABS),
+    person: optStr(s.person),
+    node: optStr(s.node),
+    env: optStr(s.env),
+    kind: optStr(s.kind),
+    session: optStr(s.session),
+    started: s.started === true || undefined,
+    failed: s.failed === true || undefined,
+    recording: s.recording === true || undefined,
   }),
   component: lazyRouteComponent(() => import("../pages/Audit"), "Audit"),
 });
@@ -362,9 +399,10 @@ const stacks = createRoute({
 const newStack = createRoute({
   getParentRoute: parent,
   path: "/stacks/new",
-  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { node?: string; environment?: string; template?: string } => ({
     node: typeof s.node === "string" && s.node ? s.node : undefined,
     environment: typeof s.environment === "string" && s.environment ? s.environment : undefined,
+    template: optStr(s.template),
   }),
   component: lazyRouteComponent(() => import("../pages/NewStack"), "NewStack"),
 });
@@ -404,11 +442,21 @@ const device = createRoute({
   validateSearch: (s: Record<string, unknown>): { code: string } => ({ code: str(s.code) }),
   component: lazyRouteComponent(() => import("../pages/Device"), "Device"),
 });
-// Changes AI connectors asked for in Ask mode (issue #6); `?id=` opens one.
+// Verifies a second factor for `forge auth step-up --browser`; without the shell.
+const stepUp = createRoute({
+  getParentRoute: parent,
+  path: "/step-up",
+  validateSearch: (s: Record<string, unknown>): { next: string } => ({ next: str(s.next) }),
+  component: lazyRouteComponent(() => import("../pages/StepUp"), "StepUp"),
+});
+const APPROVAL_TABS = ["nodes", "break-glass", "connectors"] as const;
+export type ApprovalTab = (typeof APPROVAL_TABS)[number];
+// Requests of people on nodes (D-336), break-glass, and changes AI connectors
+// asked for (issue #6). `?id=` opens one; without a tab it is a connector's.
 const approvals = createRoute({
   getParentRoute: parent,
   path: "/approvals",
-  validateSearch: (s: Record<string, unknown>): { id?: string } => ({ id: typeof s.id === "string" && s.id ? s.id : undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: ApprovalTab; id?: string } => ({ tab: optOneOf(s.tab, APPROVAL_TABS), id: optStr(s.id) }),
   component: lazyRouteComponent(() => import("../pages/Approvals"), "Approvals"),
 });
 const sftpAccess = createRoute({ getParentRoute: parent, path: "/sftp-access", component: lazyRouteComponent(() => import("../pages/SftpAccess"), "SftpAccess") });
@@ -432,6 +480,16 @@ const settings = createRoute({
     if (hash) throw redirect({ to: "/profile/$section", params: { section: profileSectionOf(hash) }, replace: true });
   },
   component: lazyRouteComponent(() => import("../pages/ServerSettings"), "ServerSettings"),
+});
+const settingsBranding = createRoute({
+  getParentRoute: parent,
+  path: "/settings/branding",
+  component: lazyRouteComponent(() => import("../pages/BrandingSettings"), "BrandingSettings"),
+});
+const settingsDataStore = createRoute({
+  getParentRoute: parent,
+  path: "/settings/datastore",
+  component: lazyRouteComponent(() => import("../pages/DataStoreSettings"), "DataStoreSettings"),
 });
 const settingsAnalytics = createRoute({
   getParentRoute: parent,
@@ -493,7 +551,7 @@ const templates = createRoute({ getParentRoute: parent, path: "/templates", comp
 const newCluster = createRoute({ getParentRoute: parent, path: "/clusters/new", component: lazyRouteComponent(() => import("../pages/NewCluster"), "NewCluster") });
 const networks = createRoute({ getParentRoute: parent, path: "/networks", component: lazyRouteComponent(() => import("../pages/Networks"), "Networks") });
 const dockerPage = createRoute({ getParentRoute: parent, path: "/docker", component: lazyRouteComponent(() => import("../pages/Docker"), "Docker") });
-const TEAM_TABS = ["members", "access", "roles", "accounts"] as const;
+const TEAM_TABS = ["members", "access", "roles", "logins", "rules", "accounts"] as const;
 export type TeamTab = (typeof TEAM_TABS)[number];
 /** `/team?tab=&view=&id=`: `view` and `id` select a principal on the Access tab. */
 interface TeamSearch {
@@ -560,6 +618,8 @@ const routeTree = rootRoute.addChildren([
   vault,
   plugins,
   settings,
+  settingsBranding,
+  settingsDataStore,
   settingsAnalytics,
   settingsRegistries,
   settingsSection,
@@ -571,13 +631,14 @@ const routeTree = rootRoute.addChildren([
   sftpAccess,
   connect,
   device,
+  stepUp,
   stacks,
   newStack,
   newContainer,
   stackDetail,
 ]);
 
-export const router = createRouter({ routeTree, defaultPreload: "intent", defaultErrorComponent: RouteError });
+export const router = createRouter({ routeTree, defaultPreload: "intent", defaultErrorComponent: RouteError, defaultNotFoundComponent: NotFound });
 
 declare module "@tanstack/react-router" {
   interface Register {

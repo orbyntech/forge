@@ -41,6 +41,7 @@ mod package;
 pub mod placement;
 mod recipe;
 pub mod secret_files;
+pub mod service_units;
 pub mod sites;
 pub mod stack_doc;
 pub mod stack_templates;
@@ -49,6 +50,7 @@ pub mod swarm;
 pub mod swarm_rollout;
 pub mod swarm_service;
 pub mod swarm_stack;
+pub mod tag_versions;
 mod validate;
 pub mod versions;
 #[cfg(feature = "yaml")]

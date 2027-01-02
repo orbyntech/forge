@@ -94,10 +94,17 @@ knows whether it is up on each node:
 | Service (native) | The systemd unit is active (on a node without systemd, such as a container: Forge's supervised process is running), plus a TCP connect to the service's **Listening port** when one is set |
 | Job (native) | The systemd unit is active |
 | Container | The container is running, plus its image's Docker `HEALTHCHECK` if it has one, else a TCP connect to the published port |
+| Container Forge [adopted](/docs/guides/adopt-container/) and did not deploy yet | The container is running, plus its image's `HEALTHCHECK` |
+| Service of a compose stack | Every container of the service on the node is running, plus its image's or the compose file's `healthcheck` |
 
 Default readiness is the same as liveness until you configure a readiness
 check, which then replaces it. Default checks run every 10 seconds and
-report unhealthy after 3 failures. You can turn them off on the
+report unhealthy after 3 failures. The checks of adopted containers and compose
+services come from the node's list of containers instead, which its agent sends
+when a container changes and every minute. They need no deploy and no restart,
+also for services that were there before you updated Forge. A compose service's
+checks belong to its stack, so you can read them on the service but not change
+them there. You can turn them off on the
 **Health Checks** tab (the **Default checks** switch at the top of the **Checks**
 panel, where they show in dashed outline in their stage); with no other checks, Forge
 then can't tell whether the service is healthy.
@@ -135,9 +142,16 @@ liveness checks turn passing after one success; readiness checks can ask for
 more.
 
 The console shows a plain-language summary of each check, built from the
-same settings, for example: "Check GET http://the workload:8080/health/ready
-every 10 s (timeout 2 s). Mark unready after 3 consecutive failures; ready
-again after 2 successes."
+same settings, for example: "Check GET /health/ready on the node's port 8080
+(http) every 10 s (timeout 2 s). Mark unready after 3 consecutive failures;
+ready again after 2 successes."
+
+The port of an HTTP or TCP check is the port on the node, not the one inside
+the container. With `8080:80`, check port 8080. When a check asks a port the
+container does not publish, the console, `forge services set-health`,
+`forge deploy validate` and `forge deploy plan` warn:
+nothing answers there, or another program does and the check says nothing about
+your service.
 
 Several checks of one purpose combine: an instance is ready when all
 **required** readiness checks pass. An optional readiness check that fails
@@ -150,6 +164,9 @@ Checks run on your nodes, so Forge bounds what they can reach and run:
 - **Targets.** HTTP and TCP checks probe the workload itself by default:
   `127.0.0.1` on the node, which is the service's own port for native
   apps and the port the container publishes on the node for containers.
+  When that port is published on another address only, such as
+  `192.0.2.10:8080:80`, the check connects to that address instead. A vault
+  header goes there only over HTTPS with certificate verification.
   Any other host must be allowed explicitly on the check. Cloud metadata and
   link-local addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) are
   always refused, including encoded forms such as `2852039166`,

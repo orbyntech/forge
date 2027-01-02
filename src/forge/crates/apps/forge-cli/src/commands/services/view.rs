@@ -1,15 +1,17 @@
 //! How services, instances and approvals are summarised for output.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use crate::api::Api;
 use crate::appspec::{self, AppFlags};
-use crate::error::{CliError, Result};
+use crate::error::{CliError, Exit, Result};
 use crate::out::{self, Col};
 
 /// The node of a service placed on exactly one node, for commands whose
 /// `--node` may then be left out.
-pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
+pub(crate) fn only_node(a: &Value, app: &str, names: &HashMap<String, String>) -> Result<String> {
     let nodes: Vec<&str> =
         a["instances"].as_array().into_iter().flatten().filter_map(|i| i["server_id"].as_str()).collect();
 
@@ -21,20 +23,56 @@ pub(crate) fn only_node(a: &Value, app: &str) -> Result<String> {
         _ => Err(CliError::usage(format!(
             "service {app} runs on {} nodes ({}); pass --node <node>",
             nodes.len(),
-            nodes.join(", ")
+            nodes.iter().map(|n| named(n, names)).collect::<Vec<_>>().join(", ")
         ))),
     }
+}
+
+fn named<'a>(node: &'a str, names: &'a HashMap<String, String>) -> &'a str {
+    names.get(node).map_or(node, String::as_str)
+}
+
+/// Why the service cannot be deleted yet: the nodes it is still on, with the
+/// commands that take it off them. The server refuses such a delete too; this
+/// says so before anybody types a name.
+pub(crate) fn not_deletable(a: &Value, app: &str, names: &HashMap<String, String>) -> Option<CliError> {
+    let nodes: Vec<&str> = a["instances"]
+        .as_array()?
+        .iter()
+        .filter(|i| i["status"] != "pending")
+        .filter_map(|i| i["server_id"].as_str())
+        .map(|n| named(n, names))
+        .collect();
+
+    if nodes.is_empty() {
+        return None;
+    }
+
+    let commands: Vec<String> = nodes.iter().map(|n| format!("  forge services remove {app} --node {n}")).collect();
+
+    Some(CliError::new(
+        Exit::Conflict,
+        format!("{app} is still on {}; take it off first:\n{}", nodes.join(", "), commands.join("\n")),
+    ))
+}
+
+/// The service's own name, for a question about it; `given` (what the person
+/// passed, perhaps an id) when the server sent none.
+pub(crate) fn service_name(a: &Value, given: &str) -> String {
+    let name = a["name"].as_str().or_else(|| a["app"]["name"].as_str());
+
+    name.unwrap_or(given).to_owned()
 }
 
 pub(crate) fn service_id(a: &Value) -> String {
     a["id"].as_str().or_else(|| a["app"]["id"].as_str()).unwrap_or_default().to_owned()
 }
 
-/// Instances that run now. `state` is what the node last reported (`active`
+/// Instances that run now, or that are a one-off task that is done. `state` is what the node last reported (`active`
 /// for a systemd unit or a running container); `status` is Forge's
 /// lifecycle (`pending`, `deployed`, `failed`, …) and says nothing about it.
 pub(crate) fn running_count(instances: &[Value]) -> usize {
-    instances.iter().filter(|i| matches!(i["state"].as_str(), Some("running" | "active"))).count()
+    instances.iter().filter(|i| matches!(i["state"].as_str(), Some("running" | "active" | "completed"))).count()
 }
 
 /// What a deploy installs first, from the jobs it started: one line naming
@@ -141,7 +179,18 @@ pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String
             let node = r["server_id"].as_str().unwrap_or("?");
             let node = names.get(node).map_or(node, String::as_str);
             let at = r["at"].as_i64().map_or_else(|| "?".to_owned(), out::local_datetime);
-            let state = if r["current"] == true { "matches the definition" } else { "void: the definition changed" };
+
+            let state = match (r["current"].as_bool(), r["verified"].as_bool()) {
+                (Some(true), _) => "matches the definition",
+                (_, Some(false)) => "void: the definition changed, or MFA is required and none was verified",
+                _ => "void: the definition changed, or the approval expired",
+            };
+
+            // An elevated key stands in for a person's second factor.
+            let proof = if r["proof"] == "elevated_token" { ", with an elevated key" } else { "" };
+            let until = r["expires_at"].as_i64().map_or_else(String::new, |t| {
+                format!(", for webhooks and tag watches until {}", out::local_datetime(t))
+            });
 
             // `by` is a principal: `{"type": "user", "id": …}`.
             let by = match (r["by"]["type"].as_str(), r["by"]["id"].as_str()) {
@@ -149,7 +198,7 @@ pub(crate) fn approval_lines(a: &Value, names: &std::collections::HashMap<String
                 _ => r["by"].as_str().unwrap_or("?").to_owned(),
             };
 
-            format!("{node}: approved by {by} at {at} ({state})")
+            format!("{node}: approved by {by}{proof} at {at} ({state}{until})")
         })
         .collect()
 }
@@ -186,6 +235,8 @@ pub(crate) fn app_summary(
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .or_else(|| ns_names.get(ns_id).cloned())
+        // A grant on the service alone: the service names its environment.
+        .or_else(|| v["environment_name"].as_str().map(str::to_owned))
         .unwrap_or_else(|| ns_id.to_owned());
     let mut s = serde_json::Map::new();
     s.insert("name".into(), json!(name));
@@ -194,7 +245,9 @@ pub(crate) fn app_summary(
     s.insert("environment".into(), json!(ns));
 
     if runtime != "container" {
-        s.insert("unit".into(), json!(format!("forge-app-{ns}-{name}.service")));
+        // An adopted unit keeps its own name.
+        let unit = v["adopted_from"].as_str().filter(|u| !u.is_empty()).map(str::to_owned);
+        s.insert("unit".into(), json!(unit.unwrap_or_else(|| format!("forge-app-{ns}-{name}.service"))));
         s.insert("folder".into(), json!(forge_catalog::apps::app_home(&ns, name)));
         s.insert(
             "user".into(),

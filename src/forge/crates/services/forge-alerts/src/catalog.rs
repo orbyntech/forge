@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_core::alerts::{RuleScope, ScopeKind, Severity};
+use forge_core::alerts::{ScopeKind, Severity};
 use forge_core::observation::{KNOWN_SUBJECT_PREFIXES, ObservationFilter, ObservationQuery};
-use forge_core::ports::{CertificateRepository, InstallationRepository, ResourceResolver};
+use forge_core::ports::ResourceResolver;
 use forge_core::{DomainError, DomainResult, EntityKind, EntityRef, WorkspaceId};
 use forge_rules::{Cmp, Condition, Mode, Recovery, RuleSpec};
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,12 @@ pub const APP_DEPLOY_STATUS: &str = "app.deploy.status";
 pub const PACKAGE_STATE: &str = "package.state";
 /// A package installation's lifecycle status.
 pub const PACKAGE_STATUS: &str = "package.status";
-/// Days until an uploaded ingress certificate expires.
+/// The update a package installation is offered (D-323).
+pub const PACKAGE_UPDATE: &str = "package.update";
+/// Days until an ingress certificate expires.
 pub const TLS_CERT_EXPIRES: &str = "tls.cert.expires_in_days";
+/// Whether an ingress certificate renews and covers its endpoint.
+pub const TLS_CERT_STATE: &str = "tls.cert.state";
 /// Registry checks of a watched image tag that failed in a row.
 pub const TAG_WATCH_FAILURES: &str = "app.tag_watch.failures";
 
@@ -41,7 +45,9 @@ pub const CONTROL_PLANE_SUBJECTS: &[&str] = &[
     APP_DEPLOY_STATUS,
     PACKAGE_STATE,
     PACKAGE_STATUS,
+    PACKAGE_UPDATE,
     TLS_CERT_EXPIRES,
+    TLS_CERT_STATE,
     TAG_WATCH_FAILURES,
 ];
 
@@ -59,6 +65,8 @@ const SEEN_SCAN_ROWS: u32 = 5_000;
 pub enum ValueKind {
     Number,
     State,
+    /// Something that happens; the condition is a list of patterns (D-325).
+    Event,
 }
 
 /// Where a subject's evidence comes from.
@@ -127,7 +135,19 @@ const fn state(
     Def { subject, kind: ValueKind::State, states, unit: None, scope, source: SubjectSource::ControlPlane, description }
 }
 
+const fn event(subject: &'static str, description: &'static str) -> Def {
+    Def { kind: ValueKind::Event, ..state(subject, &[], ScopeKind::Servers, description) }
+}
+
 const DEFS: &[Def] = &[
+    event(crate::terminal::TERMINAL_OPEN, "Somebody opens a terminal on a node, or a shell in a container."),
+    event(
+        crate::terminal::TERMINAL_COMMAND,
+        "Somebody runs a command in a terminal opened through Forge (Linux nodes with a current agent).",
+    ),
+    event(crate::terminal::REMOTE_REQUEST, "A command, a shell or more time waits for somebody's approval."),
+    event(crate::terminal::BREAK_GLASS, "Somebody used break-glass to go past the approvals, until it is reviewed."),
+    event(crate::terminal::UNRECORDED, "A session that should be recorded is not, or its recording stopped."),
     state(
         NODE_AGENT_STATUS,
         &["online", "offline", "pending"],
@@ -162,21 +182,21 @@ const DEFS: &[Def] = &[
     },
     state(
         SERVICE_INSTANCE_STATE,
-        &["active", "inactive", "failed", "running", "exited"],
+        &["active", "inactive", "failed", "running", "exited", "completed"],
         ScopeKind::Services,
-        "A service instance's state as its node last reported it, per node: systemd's words for a native service, Docker's for a container.",
+        "A service instance's state as its node reports it every minute and on a change, per node: systemd's words for a native service, Docker's for a container. `exited` includes a container that is gone; one stopped copy of several counts. `completed` is a one-off compose task that ended without an error. Unknown after 5 minutes without a report.",
     ),
     state(
         APP_DEPLOY_STATUS,
         &["pending", "deploying", "deployed", "failed", "drifted", "stranded"],
         ScopeKind::Services,
-        "A service instance's deployment status, per node.",
+        "How the last deployment stands: one status per node, and one for the service itself when it is deployed as releases. A release that fails is `failed` for the service, also while the one before it goes on serving.",
     ),
     state(
         PACKAGE_STATE,
         &["running", "stopped", "not-installed"],
         ScopeKind::Installations,
-        "A package installation's service state as its recipe last reported it (databases are packages).",
+        "Whether a package's service runs, as its node reports it every minute and on a change (databases are packages). Unknown after 5 minutes without a report, and for a package without a service.",
     ),
     state(
         PACKAGE_STATUS,
@@ -195,15 +215,27 @@ const DEFS: &[Def] = &[
         ScopeKind::Installations,
         "A package installation's lifecycle status.",
     ),
+    state(
+        PACKAGE_UPDATE,
+        &["none", "revision", "patch", "minor", "major"],
+        ScopeKind::Installations,
+        "The update offered for a package installation, by size (`revision`: the same version, packaged again, often a security fix). `none` when it is current, or the update was skipped or put off.",
+    ),
     Def {
         source: SubjectSource::ControlPlane,
         ..num(
             TLS_CERT_EXPIRES,
             "days",
             ScopeKind::Certificates,
-            "Days until an uploaded ingress TLS certificate expires (negative once expired).",
+            "Days until an ingress TLS certificate expires (negative once expired): uploaded ones, and those of Let's Encrypt on each edge of their endpoint.",
         )
     },
+    state(
+        TLS_CERT_STATE,
+        &["ok", "renewal-failed", "incomplete", "expired"],
+        ScopeKind::Certificates,
+        "Whether an ingress TLS certificate is in order. `renewal-failed`: Let's Encrypt refused the last renewal. `incomplete`: it does not cover every domain of its endpoint, so HTTPS fails for the others.",
+    ),
     Def {
         source: SubjectSource::ControlPlane,
         ..num(
@@ -382,38 +414,6 @@ pub async fn seen_health_subjects(
     Ok(subjects.into_iter().take(MAX_SEEN_SUBJECTS).collect())
 }
 
-/// The installations or certificates a scope names must exist in the
-/// workspace. Other scope kinds pass (the API checks nodes itself).
-pub async fn check_scope_ids(
-    installations: &dyn InstallationRepository,
-    certificates: &dyn CertificateRepository,
-    workspace: WorkspaceId,
-    scope: &RuleScope,
-) -> DomainResult<()> {
-    let (what, ids, known): (&str, &Vec<String>, BTreeSet<String>) = match scope {
-        RuleScope::Installations { ids } if !ids.is_empty() => {
-            let known = installations
-                .list_installations(None)
-                .await?
-                .into_iter()
-                .filter(|i| i.workspace_id == workspace)
-                .map(|i| i.id.to_string())
-                .collect();
-            ("installation", ids, known)
-        }
-        RuleScope::Certificates { ids } if !ids.is_empty() => {
-            let known =
-                certificates.list_certificates(Some(workspace)).await?.into_iter().map(|c| c.id.to_string()).collect();
-            ("certificate", ids, known)
-        }
-        _ => return Ok(()),
-    };
-
-    match ids.iter().find(|i| !known.contains(*i)) {
-        Some(bad) => Err(DomainError::Invalid(format!("no {what} {bad} in this workspace"))),
-        None => Ok(()),
-    }
-}
 /// Where a template is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -454,7 +454,15 @@ pub struct AlertTemplate {
     pub subject: String,
     /// The scope kind a rule made from it uses.
     pub scope: ScopeKind,
-    pub spec: RuleSpec,
+    pub spec: TemplateSpec,
+}
+
+/// A template's condition: of measured values, or of terminal events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TemplateSpec {
+    Measured(RuleSpec),
+    Terminal(crate::terminal::TerminalRule),
 }
 
 impl AlertTemplate {
@@ -507,15 +515,17 @@ fn build() -> Vec<AlertTemplate> {
     use Place::{Certificate, Database, Node, Service};
     use ScopeKind::{Certificates, Installations, Servers, Services};
     use Severity::{Critical, Info, Major, Warning};
-    let t = |id: &str, place, name: &str, description: &str, severity, subject: &str, scope, spec| AlertTemplate {
-        id: id.to_owned(),
-        place,
-        name: name.to_owned(),
-        description: description.to_owned(),
-        severity,
-        subject: subject.to_owned(),
-        scope,
-        spec,
+    let t = |id: &str, place, name: &str, description: &str, severity, subject: &str, scope, spec: RuleSpec| {
+        AlertTemplate {
+            id: id.to_owned(),
+            place,
+            name: name.to_owned(),
+            description: description.to_owned(),
+            severity,
+            subject: subject.to_owned(),
+            scope,
+            spec: TemplateSpec::Measured(spec),
+        }
     };
     let disk_filling = spec(th(Cmp::Gt, 85.0), sustained(5), plain());
     let mem_pressure = spec(th(Cmp::Gt, 90.0), sustained(10), recover(th(Cmp::Lt, 85.0), 0));
@@ -671,17 +681,17 @@ fn build() -> Vec<AlertTemplate> {
             "service-instance-failed",
             Service,
             "Instance failed",
-            "An instance reports `failed` for 1 minute.",
+            "For 1 minute, an instance reports `failed`, is a stopped systemd service that should run, or has a container that is stopped or gone.",
             Critical,
             SERVICE_INSTANCE_STATE,
             Services,
-            spec(is(&["failed"]), sustained(1), plain()),
+            spec(is(&["failed", "exited"]), sustained(1), plain()),
         ),
         t(
             "service-deploy-failed",
             Service,
             "Deployment failed",
-            "A deployment to an instance failed.",
+            "The last deployment failed, also when the version before it still serves.",
             Major,
             APP_DEPLOY_STATUS,
             Services,
@@ -702,7 +712,7 @@ fn build() -> Vec<AlertTemplate> {
             "database-stopped",
             Database,
             "Database stopped",
-            "The database service reports `stopped` for 2 minutes.",
+            "The database's service does not run for 2 minutes. It sees whether the service runs, not whether the database answers.",
             Critical,
             PACKAGE_STATE,
             Installations,
@@ -717,6 +727,16 @@ fn build() -> Vec<AlertTemplate> {
             PACKAGE_STATUS,
             Installations,
             spec(is(&["failed"]), Mode::Immediate, plain()),
+        ),
+        t(
+            "package-update-available",
+            Database,
+            "Package update available",
+            "A newer version of an installed package is offered. Clears once it is updated, skipped or put off.",
+            Info,
+            PACKAGE_UPDATE,
+            Installations,
+            spec(is(&["revision", "patch", "minor", "major"]), Mode::Immediate, plain()),
         ),
         t(
             "database-host-disk-filling",
@@ -769,18 +789,32 @@ fn build() -> Vec<AlertTemplate> {
             Certificates,
             spec(th(Cmp::Lt, 3.0), Mode::Immediate, plain()),
         ),
+        t(
+            "certificate-problem",
+            Certificate,
+            "Certificate not renewed or incomplete",
+            "Let's Encrypt refused a renewal, or a certificate does not cover every domain of its endpoint.",
+            Major,
+            TLS_CERT_STATE,
+            Certificates,
+            spec(is(&["renewal-failed", "incomplete"]), Mode::Immediate, plain()),
+        ),
     ]
+}
+
+fn all() -> impl Iterator<Item = AlertTemplate> {
+    build().into_iter().chain(crate::terminal::templates())
 }
 
 /// Every template, optionally only one place's. `Place::Any` lists all.
 #[must_use]
 pub fn templates(place: Option<Place>) -> Vec<AlertTemplate> {
-    build().into_iter().filter(|t| place.is_none_or(|p| p == Place::Any || p == t.place)).collect()
+    all().filter(|t| place.is_none_or(|p| p == Place::Any || p == t.place)).collect()
 }
 
 /// One template by id.
 pub fn template(id: &str) -> DomainResult<AlertTemplate> {
-    build().into_iter().find(|t| t.id == id).ok_or_else(|| DomainError::NotFound(format!("alert rule template `{id}`")))
+    all().find(|t| t.id == id).ok_or_else(|| DomainError::NotFound(format!("alert rule template `{id}`")))
 }
 
 #[cfg(test)]

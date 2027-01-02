@@ -39,6 +39,7 @@ import {
   duration,
   short,
   time,
+  SecretInput,
 } from "../ui";
 import {
   CHANNEL_ROLE_HINT,
@@ -665,13 +666,11 @@ function EmailFields({
                 : "Needs a user name."
           }
         >
-          <Input
-            type="password"
+          <SecretInput
             value={form.password}
             disabled={!hasUser}
             onChange={(e) => set({ password: e.target.value })}
             placeholder={passwordStored && hasUser ? "Unchanged" : ""}
-            autoComplete="new-password"
           />
         </Field>
       </div>

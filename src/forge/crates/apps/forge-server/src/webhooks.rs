@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_core::model::JobStatus;
 use forge_core::webhooks::{Signature, Webhook, WebhookRepository, WebhookTarget, tag_ok};
 use forge_core::{Clock, DomainError, DomainResult, Principal, UserId, WebhookId, WorkspaceId};
 use forge_secrets::Envelope;
@@ -281,7 +282,11 @@ impl WebhookService {
         let j = self.jobs.get_job(job).await?;
 
         // Status only: error text can name nodes and paths (the console shows it).
-        Ok(serde_json::json!({ "id": j.id, "kind": j.kind, "status": j.status }))
+        // Waiting for another try is still running to whoever polls.
+        let started = j.attempts > 0 || j.current_step > 0;
+        let status = if started && j.status == JobStatus::Queued { JobStatus::Running } else { j.status };
+
+        Ok(serde_json::json!({ "id": j.id, "kind": j.kind, "status": status }))
     }
 
     /// Rate limits: per source address first (it also covers bad tokens),

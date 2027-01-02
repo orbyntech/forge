@@ -12,6 +12,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::access_windows::AccessWindow;
 use crate::{
     Action, DomainError, DomainResult, EntityKind, EntityRef, GroupId, PermissionProfileId, ProfileAssignmentId, Role,
     Timestamp, UserId,
@@ -93,6 +94,9 @@ pub struct ProfileAssignment {
     pub scope: EntityRef,
     /// After this, the assignment grants nothing (removed within 30 s).
     pub expires_at: Option<Timestamp>,
+    /// The hours in which it grants anything; `None`: always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<AccessWindow>,
     pub created_by: String,
     pub created_at: Timestamp,
 }

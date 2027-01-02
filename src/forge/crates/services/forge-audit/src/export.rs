@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+pub use forge_core::csv::{BYTE_ORDER_MARK, csv_field};
 use forge_core::model::{AuditEntry, AuditFilter};
 use forge_core::ports::AuditRepository;
 use forge_core::{DomainError, DomainResult};
@@ -79,19 +80,6 @@ pub fn csv_line(e: &AuditEntry) -> String {
     fields.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(",")
 }
 
-/// A CSV field: quoted when it holds a comma, quote or line break, and with
-/// a leading `'` when a spreadsheet would read it as a formula.
-#[must_use]
-pub fn csv_field(s: &str) -> String {
-    let neutral = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_owned() };
-
-    if neutral.contains([',', '"', '\n', '\r']) {
-        return format!("\"{}\"", neutral.replace('"', "\"\""));
-    }
-
-    neutral
-}
-
 /// An export in progress: hands out the text chunk by chunk.
 #[derive(Debug)]
 pub struct AuditExport {
@@ -125,6 +113,7 @@ impl AuditExport {
             self.started = true;
 
             if self.format == ExportFormat::Csv {
+                out.push(BYTE_ORDER_MARK);
                 out.push_str(CSV_HEADER);
                 out.push('\n');
             }

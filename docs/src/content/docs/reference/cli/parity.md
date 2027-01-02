@@ -67,12 +67,11 @@ GET /.well-known/oauth-authorization-server                excluded  OAuth/MCP d
 GET /.well-known/oauth-protected-resource                  excluded  OAuth/MCP discovery metadata, read by clients automatically
 GET /.well-known/oauth-protected-resource/mcp              excluded  OAuth/MCP discovery metadata, read by clients automatically
 GET /agent/download/{os}/{arch}/{binary}                   excluded  agent binaries for the node installer
-PUT /api/v1/services/{id}/health                       api       health checks are edited in the console (form or YAML); `fo…
 POST /api/v1/services/{id}/health/validate             api       used by the console's health check editor; `forge api call`
 POST /api/v1/approvals/{id}/approve                        excluded  approving is console-only so an agent cannot approve its ow…
 GET /api/v1/audit/actions                                  api       action-type list for the console filter; `forge api call`
 …
-329 operations: 257 typed commands, 34 through `forge api call`, 38 excluded, 0 unclassified (server newer than this CLI)
+542 operations: 386 typed commands, 53 through `forge api call`, 59 excluded, 0 unclassified (server newer than this CLI)
 ```
 
 Services (projects), service definitions, container adoption and the
@@ -89,9 +88,9 @@ $ forge -o json parity --gaps
 {
   "result": {
     "counts": {
-      "api": 34,
-      "command": 257,
-      "excluded": 38
+      "api": 53,
+      "command": 386,
+      "excluded": 59
     },
     "operations": [
       {
@@ -102,11 +101,11 @@ $ forge -o json parity --gaps
         "operation": "GET /.well-known/oauth-authorization-server"
       },
       {
-        "action": "health.configure",
+        "action": "health.view",
         "class": "api",
-        "cli": "health checks are edited in the console (form or YAML); `forge api call`",
-        "id": "app_health.update",
-        "operation": "PUT /api/v1/services/{id}/health"
+        "cli": "used by the console's health check editor; `forge api call`",
+        "id": "app_health.validate",
+        "operation": "POST /api/v1/services/{id}/health/validate"
       },
       …
     ],

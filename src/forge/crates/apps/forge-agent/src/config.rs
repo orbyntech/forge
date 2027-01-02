@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::policy::CommandLists;
+
 /// Operator-controlled settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +85,17 @@ impl AgentConfig {
             analytics_url: None,
             top_processes: true,
         }
+    }
+
+    /// The allowlist for the control plane, sorted.
+    #[must_use]
+    pub fn command_lists(&self) -> CommandLists {
+        let mut allowed = self.allowed_commands.clone();
+        let mut refused: Vec<String> = default_allowed().into_iter().filter(|k| !allowed.contains(k)).collect();
+        allowed.sort();
+        refused.sort();
+
+        CommandLists { allowed, refused }
     }
 
     /// Allows command kinds this release adds, and only those: a kind that
@@ -254,6 +267,16 @@ mod tests {
 
     /// D-114 review: container shells are on for new enrollments, but an
     /// update never turns them on for an existing agent.
+    #[test]
+    fn the_control_plane_is_told_what_is_refused() {
+        let mut c = AgentConfig::new("x");
+        assert!(c.command_lists().refused.is_empty());
+        c.allowed_commands.retain(|k| k != "files" && k != "container_exec");
+        let l = c.command_lists();
+        assert_eq!(l.refused, ["container_exec", "files"]);
+        assert!(l.allowed.contains(&"ping".to_owned()) && !l.allowed.contains(&"files".to_owned()));
+    }
+
     #[test]
     fn container_shells_are_opt_in_for_existing_agents() {
         let shell = "container_exec".to_owned();

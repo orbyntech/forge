@@ -21,6 +21,11 @@ pub(crate) struct Ctx {
     /// Container logs and samples (`serve` only).
     #[cfg(unix)]
     pub(crate) containers: Option<forge_agent::telemetry::container_telemetry::Collector>,
+    /// Recent Docker events; filled by `serve` only.
+    #[cfg(unix)]
+    pub(crate) docker_events: forge_agent::apps::docker_ops::EventLog,
+    /// Commands of terminals Forge opened; filled by `serve` only.
+    pub(crate) commands: forge_agent::command_log::CommandLog,
 }
 
 pub(crate) async fn handle(
@@ -132,7 +137,7 @@ pub(crate) async fn handle(
         #[cfg(not(unix))]
         HelperRequest::DockerTls { .. } => HelperResponse::failed("the Docker TLS endpoint needs a Linux node"),
         #[cfg(unix)]
-        HelperRequest::Docker { docker } => data(forge_agent::apps::docker_ops::run(&docker).await),
+        HelperRequest::Docker { docker } => data(forge_agent::apps::docker_ops::run(&docker, &ctx.docker_events).await),
         #[cfg(not(unix))]
         HelperRequest::Docker { .. } => HelperResponse::failed("Docker resources need a Linux node"),
         #[cfg(unix)]
@@ -142,13 +147,26 @@ pub(crate) async fn handle(
         #[cfg(unix)]
         HelperRequest::LoginAccounts {} => ok_data(serde_json::json!(forge_agent::terminal_accounts::gather().await)),
         #[cfg(unix)]
+        HelperRequest::PrivilegedAccounts {} => data(
+            forge_agent::privileged_accounts::gather()
+                .await
+                .and_then(|p| serde_json::to_value(p).map_err(|e| AgentError::failed(e.to_string()))),
+        ),
+        #[cfg(unix)]
+        HelperRequest::DirectLogins {} => data(
+            forge_agent::direct_logins::gather()
+                .await
+                .and_then(|p| serde_json::to_value(p).map_err(|e| AgentError::failed(e.to_string()))),
+        ),
+        #[cfg(unix)]
         HelperRequest::TerminalAccount { name, sudo } => {
             data(forge_agent::terminal_accounts::ensure(&name, sudo).await)
         }
         #[cfg(not(unix))]
-        HelperRequest::LoginAccounts {} | HelperRequest::TerminalAccount { .. } => {
-            HelperResponse::failed("terminal accounts need a Linux node")
-        }
+        HelperRequest::LoginAccounts {}
+        | HelperRequest::PrivilegedAccounts {}
+        | HelperRequest::DirectLogins {}
+        | HelperRequest::TerminalAccount { .. } => HelperResponse::failed("terminal accounts need a Linux node"),
         HelperRequest::Process { process } => data(
             tokio::task::spawn_blocking(move || forge_agent::telemetry::processes::run(&process))
                 .await
@@ -160,7 +178,7 @@ pub(crate) async fn handle(
         // `Trust::admit` replaces it with the request derived from the command.
         HelperRequest::Signed { .. } => HelperResponse::failed("internal: signed request not admitted"),
         // One-shot runs never serve shells.
-        HelperRequest::Capabilities {} => capabilities(false).await,
+        HelperRequest::Capabilities {} => capabilities(forge_agent::helper::HelperCapabilities::default()).await,
         HelperRequest::ServerPins { .. } => {
             HelperResponse::failed("key announcements are applied by the helper service")
         }
@@ -173,8 +191,23 @@ pub(crate) async fn handle(
         HelperRequest::StackStates {} => data(forge_agent::stacks::compose::states().await),
         #[cfg(not(unix))]
         HelperRequest::StackStates {} => HelperResponse::failed("compose stacks need a Linux node"),
+        HelperRequest::EdgeTraffic {} => data(
+            tokio::task::spawn_blocking(forge_agent::fabric::traffic::read)
+                .await
+                .map_err(AgentError::from)
+                .and_then(|r| Ok(serde_json::to_value(r?)?)),
+        ),
         #[cfg(unix)]
         HelperRequest::AppStates {} => data(forge_agent::apps::app_states().await),
+        #[cfg(not(unix))]
+        HelperRequest::ContainerExits { .. } => HelperResponse::failed("Docker events need a Linux node"),
+        #[cfg(unix)]
+        HelperRequest::ContainerExits { after_ms } => {
+            data(serde_json::to_value(ctx.docker_events.exits_after(after_ms)).map_err(AgentError::from))
+        }
+        HelperRequest::SessionCommands { run, after } => {
+            data(serde_json::to_value(ctx.commands.after(&run, after)).map_err(AgentError::from))
+        }
         #[cfg(not(unix))]
         HelperRequest::AppStates {} => HelperResponse::failed("service containers need a Linux node"),
         #[cfg(not(unix))]

@@ -16,6 +16,8 @@ import { FeedDeploymentDrawer } from "../deploy/FeedDeploymentDrawer";
 import { PrincipalName } from "../PrincipalName";
 import { DataTable, type Column, type GroupLevel } from "../ui/datatable";
 import { FEmpty, Pill, StatusBadge, type FTone } from "../ui/forge";
+import { PodDots, PodsCell } from "./Pods";
+import { needsAttention, replicasOf, svcStatus } from "./status";
 
 /** A project's letter tile in its colour. */
 export function ProjectTile({ project, letter, className = "" }: { project: { name?: string; color?: string | null } | null | undefined; letter?: string; className?: string }) {
@@ -65,36 +67,6 @@ export function ModeBadge({ cluster }: { cluster: Pick<Cluster, "mode"> | null |
 
 /** Who places replicas in a cluster. */
 export const schedulerOf = (c: Pick<Cluster, "mode"> | null | undefined) => (c?.mode === "swarm" ? "Docker Swarm scheduler" : "Forge scheduler");
-
-/** One status word for a service: rollout first (deploying, failed), then how its active nodes run. */
-export function svcStatus(s: TreeService): string {
-  if (s.rollout === "deploying") return "deploying";
-  if (s.rollout === "failed") return "failed";
-  switch (s.health) {
-    case "ok":
-      return "running";
-    case "warn":
-      return "degraded";
-    case "bad":
-      return "failed";
-    case "stopped":
-      return "stopped";
-    default:
-      return s.swarm ? "swarm" : s.placements.length ? "unknown" : "not placed";
-  }
-}
-
-/** Running and wanted replicas: active placements (Swarm: the configured replicas). */
-export function replicasOf(s: TreeService): [number, number] {
-  if (s.swarm) {
-    const want = s.service.spec?.swarm?.replicas ?? 1;
-    return [s.health === "ok" ? want : 0, want];
-  }
-  const active = s.placements.filter((p) => p.instance.role === "active");
-  return [active.filter((p) => p.health === "ok").length, active.length];
-}
-
-const needsAttention = (s: TreeService) => ["failed", "degraded"].includes(svcStatus(s));
 
 /** A segmented bar with a legend: how a total breaks down. */
 export function SegBar({ parts }: { parts: { label: string; value: number; color: string }[] }) {
@@ -214,22 +186,7 @@ export function ServicesTable({
         ]
       : []),
     { id: "kind", header: "Type", sort: (r) => r.s.runtime, cell: (r) => <KindBadge runtime={r.s.runtime} /> },
-    { id: "status", header: "Status", sort: (r) => svcStatus(r.s), cell: (r) => <StatusBadge status={svcStatus(r.s)} /> },
-    {
-      id: "replicas",
-      header: "Replicas",
-      right: true,
-      sort: (r) => replicasOf(r.s)[1],
-      cell: (r) => {
-        const [run, want] = replicasOf(r.s);
-        return (
-          <span className="mono">
-            <b className={run < want ? "text-warn" : undefined}>{run}</b>
-            <span className="faint">/{want}</span>
-          </span>
-        );
-      },
-    },
+    { id: "status", header: "Pods", sort: (r) => svcStatus(r.s), cell: (r) => <PodsCell s={r.s} /> },
     { id: "placement", header: "Placement", cell: (r) => <Placement s={r.s} /> },
     ...(deployed
       ? [
@@ -336,7 +293,8 @@ export function ServicesTable({
       error={error}
       empty={empty}
       storageKey={storageKey}
-      sort="status"
+      // Not by status: rows would move while a service deploys, under the pointer.
+      sort="name"
     />
   );
 }
@@ -344,30 +302,25 @@ export function ServicesTable({
 /** A service as a card (environment page): kind, nodes, replicas, last change. */
 export function ServiceCard({ row }: { row: WorkloadRow }) {
   const { s } = row;
-  const [run, want] = replicasOf(s);
-  const status = svcStatus(s);
+  // The name's link covers the card. The pods have links of their own above it,
+  // and so do the parts with a hover text; the keyboard skips those repeats.
+  const again = { to: "/services/$serviceId", params: { serviceId: s.id }, tabIndex: -1 } as const;
   return (
-    <Link to="/services/$serviceId" params={{ serviceId: s.id }} className="card click svc" style={{ textDecoration: "none" }}>
+    <div className="card click svc">
       <div className="top2">
         <ProjectTile project={row.project} letter={s.name[0]} />
         <div className="grow" style={{ minWidth: 0 }}>
-          <b className="trunc" style={{ display: "block" }} title={s.name}>
-            {s.name}
-          </b>
-          <div className="xs faint mono trunc" title={s.service.spec?.image ?? ""}>
+          <Link to="/services/$serviceId" params={{ serviceId: s.id }} className="svc-open trunc" title={s.name}>
+            <b>{s.name}</b>
+          </Link>
+          <Link {...again} className="svc-up xs faint mono trunc" title={s.service.spec?.image ?? ""}>
             {s.service.spec?.image || s.service.spec?.command || "—"}
-          </div>
+          </Link>
         </div>
-        <StatusBadge status={status} />
-      </div>
-      <div className="row wrap">
         <KindBadge runtime={s.runtime} />
       </div>
-      <div className="meta">
-        <span title="Running / wanted replicas">
-          <Layers />
-          {run}/{want}
-        </span>
+      <PodsCell s={s} />
+      <Link {...again} className="svc-up meta">
         <span className="trunc" style={{ maxWidth: 200 }} title={s.placements.map((p) => p.nodeName).join(", ")}>
           <ServerIcon />
           {s.swarm ? "Swarm" : s.placements.map((p) => p.nodeName).join(", ") || "no nodes"}
@@ -376,8 +329,8 @@ export function ServiceCard({ row }: { row: WorkloadRow }) {
           <Clock />
           {ago(s.service.updated_at)}
         </span>
-      </div>
-    </Link>
+      </Link>
+    </div>
   );
 }
 
@@ -394,7 +347,7 @@ export function AddServiceCard({ environmentId, label = "Add a service" }: { env
 const deployTone = (status: string) => (["succeeded", "success"].includes(status) ? "ok" : ["failed", "aborted"].includes(status) ? "bad" : status === "rolled_back" ? "warn" : "");
 
 /** Deployments as a timeline: target, where, status, trigger, release, who and when. A name opens the deploy's live view. */
-export function DeployTimeline({ rows, envName, empty = "No deployments yet." }: { rows: FeedDeployment[]; envName?: (id: string) => string | undefined; empty?: string }) {
+export function DeployTimeline({ rows, envName, single, empty = "No deployments yet." }: { rows: FeedDeployment[]; envName?: (id: string) => string | undefined; /** Every row is of the same service: name the trigger or release instead. */ single?: boolean; empty?: string }) {
   const [open, setOpen] = useState<FeedDeployment>();
   if (!rows.length) return <FEmpty icon={<Rocket className="i" />} title={empty} />;
   return (
@@ -403,7 +356,7 @@ export function DeployTimeline({ rows, envName, empty = "No deployments yet." }:
         <div key={d.id} className={`ev2 ${deployTone(d.status)}`}>
           <div className="row wrap">
             <button type="button" className="linkbtn" style={{ fontSize: "inherit" }} onClick={() => setOpen(d)} title={`Open the deploy of ${d.target_name}`}>
-              <b>{d.stack_id ? `stack ${d.target_name}` : d.target_name}</b>
+              <b>{single ? (d.release ? `Release ${d.release}` : `${DEPLOY_SOURCE_LABEL[d.source]} deploy`) : d.stack_id ? `stack ${d.target_name}` : d.target_name}</b>
             </button>
             {envName?.(d.environment_id) && <span className="faint sm">{envName(d.environment_id)}</span>}
             <span className="grow" />
@@ -411,14 +364,16 @@ export function DeployTimeline({ rows, envName, empty = "No deployments yet." }:
             <StatusBadge status={d.status} />
           </div>
           <div className="sm muted">
-            {DEPLOY_SOURCE_LABEL[d.source]}
-            {d.release ? <span className="mono"> · release {d.release}</span> : d.source === "release" ? " · no release" : ""}
+            {!single && DEPLOY_SOURCE_LABEL[d.source]}
+            {!single && (d.release ? <span className="mono"> · release {d.release}</span> : d.source === "release" ? " · no release" : "")}
             {d.principal && (
               <>
-                {" · by "}
+                {single ? "by " : " · by "}
                 <PrincipalName value={d.principal} />
               </>
-            )} · <span title={time(d.created_at)}>{ago(d.created_at)}</span>
+            )}
+            {(!single || d.principal) && " · "}
+            <span title={time(d.created_at)}>{ago(d.created_at)}</span>
             {d.finished_at && d.finished_at >= d.created_at && <> · took {Math.max(1, Math.round((d.finished_at - d.created_at) / 1000))}s</>}
           </div>
         </div>
@@ -457,6 +412,7 @@ export function EnvCard({ env, projectId, cluster }: { env: TreeEnv; projectId: 
                   <span className="grow trunc" title={x.name}>
                     {x.name}
                   </span>
+                  <PodDots s={x} />
                   <span className="faint xs mono">
                     {run}/{want}
                   </span>

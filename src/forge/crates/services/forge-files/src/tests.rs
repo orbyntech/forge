@@ -62,6 +62,9 @@ impl ServerRepository for Servers {
     async fn get_server(&self, _: ServerId) -> DomainResult<Server> {
         Ok(self.0.clone())
     }
+    async fn set_hostname(&self, _: ServerId, _: &str) -> DomainResult<()> {
+        Ok(())
+    }
     async fn rename_server(&self, _: ServerId, _: Option<&str>) -> DomainResult<()> {
         Ok(())
     }

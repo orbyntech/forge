@@ -64,7 +64,7 @@ bar and account menu, the shared tables and drawers, the
 3. **Use the top bar.** From left to right it holds the breadcrumbs of the
    current page, **Search or jump to…** (the command palette), the update
    badge, **+** (**New service**), the jobs button (a dot while jobs run;
-   it opens the jobs drawer), the alerts bell (a dot while alerts fire) and
+   it opens the jobs drawer), the events button ([live events](/docs/guides/live-events/)), the bell (firing alerts, and package updates you have not seen yet) and
    the account menu.
 
 4. **Open your account menu.** Select your name at the top right. The menu
@@ -148,6 +148,50 @@ bar and account menu, the shared tables and drawers, the
    button next to it goes up one breadcrumb. Tables turn into cards.
 
 ![The console with the sidebar, the top bar and the command palette open, showing results grouped by kind](../../../assets/screenshots/navigate-the-console-command-palette.webp)
+
+## Read the Overview page
+
+**Overview** is the first page after you sign in. It shows what needs you,
+what runs where, and what changed.
+
+| Part | What it shows |
+| --- | --- |
+| **Needs attention** | Firing alerts, offline nodes, services that are down or degraded, disks that are 85% full or more, and certificates that expire within 14 days. Each problem is listed once; select it to open its page. One green line replaces the list when there is nothing. You see this part when your role covers nodes and alerts |
+| The four tiles | Services by state, nodes online, deploys today and open alerts |
+| **Services** | One line per project, with a bar and a count for each environment, such as `7/9` running. Projects with problems come first |
+| **Fleet** | CPU and memory of all nodes over 24 hours or 7 days, and what each node uses now. Offline nodes come first, then the fullest |
+| **Clusters**, **Alerts this week** | CPU per cluster, and how many alerts fired, how long they lasted on average and which rules fired most |
+| **Quick start**, **Recent deployments** | Ways to begin, and the latest deploys with their result. Package updates show here too when some wait |
+
+To see the services by name, select the arrow in front of a project. To list
+only the services in one state, select the state above the list, for example
+**Down**; select it again to see all projects. Hover over an environment to see
+which of its services have a problem and why.
+
+A service counts as **Degraded** when some of its copies do not run or a
+health check fails, and as **Down** when none of them runs. Services in a
+Docker Swarm cluster show as **Unknown**, because the swarm places them.
+
+## Share a page by its address
+
+Addresses use names, so you can read, type and share them:
+
+| Page | Address |
+| --- | --- |
+| Node, cluster, project | `/nodes/lab-a`, `/clusters/core`, `/projects/shop` |
+| Environment | `/projects/shop/env/production` |
+| Service, stack | `/services/shop/production/api`, `/stacks/shop/production/blog` |
+| Ingress endpoint | `/ingress/endpoints/shop.example.com` |
+| Filters | `/services?env=shop/production`, `/logs?nodes=lab-a` |
+
+- Names are lowercase, and other characters become `-`: a node named `Web 1`
+  is `/nodes/web-1`.
+- When two items would share a name, the older one keeps it and the other gets
+  the end of its id, such as `/nodes/web-1-4f2a9c`.
+- **After a rename, the old name stops working** in saved links. An address with
+  the id, such as `/nodes/<node-id>`, always works and turns into the name.
+- An item shows its id when it has no usable name, or when you may not see the
+  project or environment it is in.
 
 ## Open tools and app consoles from Applications
 
@@ -240,6 +284,7 @@ appears as `customer`.
 | --- | --- | --- |
 | A page is missing from the sidebar | Your role does not allow it | Ask an administrator for the role. See [Roles and access](/docs/guides/roles-and-access/) |
 | **You don't have access to this page** | You opened a link to a page your roles don't include | Ask an administrator for a role that includes it. A new role shows after you sign in again or reload |
+| **Nothing here** | No page or item has this address: it was renamed or removed, or you have no access to it | Find it with the command palette |
 | <kbd>/</kbd> types a slash instead of focusing the search | Focus is in a text field | Click outside the field first |
 | The palette finds no services | The service list is still loading, or the server does not support it | Wait a moment and type again |
 | Local names do not match | Local names are off, or the server is older | See [Local names](/docs/guides/local-names/) |

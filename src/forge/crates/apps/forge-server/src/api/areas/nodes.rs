@@ -12,9 +12,7 @@ use forge_identity::IdentityService;
 use forge_pki::CertificateAuthority;
 use forge_secrets::Envelope;
 use forge_ssh::SshUserCa;
-use tokio::sync::broadcast;
 
-use crate::events::ServerEvent;
 use crate::platform::Platform;
 use crate::reconcile::ServiceReconciler;
 use crate::state::AppState;
@@ -76,10 +74,18 @@ pub struct NodesArea {
     pub enrolment: Arc<forge_nodes::enrolment::Enrolment>,
     /// Revoke, remove and rename, and the confirmation they need.
     pub revocation: Arc<forge_nodes::revocation::Revocation>,
+    /// Accepting the hostname a node reports after a rename (D-293).
+    pub hostnames: Arc<forge_nodes::hostname::Hostnames>,
     /// Assisted onboarding (probe, then bootstrap over SSH).
     pub onboarding: Arc<forge_nodes::onboarding::Onboarding>,
     /// App Store installs and package actions.
     pub packages: Arc<forge_nodes::packages::Packages>,
+    /// Whether their services run, as the nodes report it (D-352).
+    pub package_states: forge_nodes::package_states::PackageStateReports,
+    /// Which versions of a package can be installed (D-323).
+    pub package_versions: Arc<forge_nodes::package_versions::VersionCatalog>,
+    /// The versions of a container service's image.
+    pub image_versions: Arc<forge_nodes::package_versions::images::ImageVersions>,
     /// Package updates: upgrades, the update policy and the automatic pass.
     pub package_updates: Arc<forge_nodes::package_updates::PackageUpdates>,
     /// Quick commands on a node.
@@ -112,7 +118,7 @@ pub struct NodesArea {
     /// Swarm cluster membership (D-208: with the nodes).
     pub swarm: Arc<SwarmService>,
     /// Live events for the console.
-    pub events: broadcast::Sender<ServerEvent>,
+    pub activity: Arc<forge_activity::ActivityFeed>,
     /// Cross-area: the telemetry worker's node map, refreshed when a node
     /// is added or removed.
     pub analytics_maps: Arc<MapsPublisher>,
@@ -142,9 +148,9 @@ impl NodesArea {
         crate::system_audit::record(&self.audit, action, outcome, details).await;
     }
 
-    /// Sends a live event to the console.
-    pub fn publish(&self, event: ServerEvent) {
-        let _ = self.events.send(event);
+    /// Tells the console that a node changed.
+    pub fn publish(&self, change: forge_activity::NodeChange) {
+        self.activity.node_changed(change);
     }
 }
 

@@ -19,6 +19,7 @@ import { RuleDialog } from "../alerts/RuleDialog";
 import { CheckCard, type ErrLookup } from "./CheckCard";
 import { CheckResultPill, HealthSummary, HealthWarnings } from "./InstanceHealth";
 import { type Draft, type DraftCheck, MAX_CHECKS, PRESETS, PURPOSES, diff, legacyCheck, newKey, parseYaml, presetCheck, runsCode, toDraft, toPolicy, toYaml, uniqueName } from "./model";
+import { shortId } from "../../lib/shortId";
 
 const YamlEditor = lazy(() => import("../stacks/parts").then((m) => ({ default: m.YamlEditor })));
 
@@ -173,7 +174,7 @@ function AddCheckMenu({ counts, disabled, title, onAdd }: { counts: Record<Healt
 export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?: (dirty: boolean) => void }) {
   const q = useServiceHealth(app.id, { live: true });
   const servers = useServers().data;
-  const hostOf = (id: string) => (Array.isArray(servers) ? servers : []).find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const hostOf = (id: string) => (Array.isArray(servers) ? servers : []).find((n) => n.id === id)?.hostname ?? shortId(id);
   const save = useSaveHealth();
   const toast = useToast();
   const [base, setBase] = useState<{ json: string; updated_at: number }>();
@@ -252,9 +253,10 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
 
   // ---------------------------------------------------------------- edits
 
-  const container = app.runtime === "container";
+  const ofStack = app.runtime === "compose-service";
+  const container = app.runtime === "container" || ofStack;
   const readOnly = !!q.data && !q.data.can_configure;
-  const readOnlyWhy = readOnly ? "You can view these checks but not change them (needs health.configure)" : undefined;
+  const readOnlyWhy = !readOnly ? undefined : ofStack ? "This service belongs to a compose stack: its checks are Forge's own, and a HEALTHCHECK in the compose file" : "You can view these checks but not change them (needs health.configure)";
   const total = PURPOSES.reduce((n, k) => n + draft[k].length, 0);
   const counts = { startup: draft.startup.length, readiness: draft.readiness.length, liveness: draft.liveness.length };
   const update = (purpose: HealthPurpose, fn: (list: DraftCheck[]) => DraftCheck[]) => setDraft((d) => (d ? { ...d, [purpose]: fn(d[purpose]) } : d));
@@ -388,7 +390,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
 
   const changes = base ? diff(JSON.parse(base.json), policy) : [];
   const saveBlocked = readOnly
-    ? "You can view these checks but not change them"
+    ? (readOnlyWhy ?? "")
     : policy && runsCode(policy) && q.data && !q.data.can_command
       ? "Command and shell checks need the health.command permission"
       : !dirty ? "No unsaved changes" : yamlErrors.length ? "Fix the YAML first" : invalid ? "Fix the problems first" : checking ? "Checking the draft…" : undefined;
@@ -398,7 +400,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
   const defaultWhat = container
     ? "Container running, plus its image HEALTHCHECK if it has one, else TCP on the published port"
     : app.spec.listen_port ? `systemd unit active, and TCP connect to port ${app.spec.listen_port}` : "systemd unit active (set a listening port on the service to add a TCP check)";
-  const defaultsTip = `Forge's built-in checks, run by every node without any setup: ${defaultWhat}; every 10 s; unhealthy after 3 failures. Your readiness checks replace the default readiness check.`;
+  const defaultsTip = `Forge's built-in checks, run by every node without any setup: ${defaultSummary("liveness") ?? `${defaultWhat}; every 10 s; unhealthy after 3 failures.`} Your readiness checks replace the default readiness check.`;
 
   // ---------------------------------------------------------------- render
 
@@ -464,7 +466,7 @@ export function HealthTab({ app, onDirtyChange }: { app: Service; onDirtyChange?
         </header>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line px-3 py-2 text-xs">
           <p className="min-w-0 flex-1 basis-[16rem] text-muted">
-            Checks run on every node of {app.name}, against {container ? "the container" : "the app on 127.0.0.1"} unless a check sets a host.
+            Checks run on every node of {app.name}, against {container ? "the container’s published port" : "the app on 127.0.0.1"} unless a check sets a host.
           </p>
           <span className="inline-flex shrink-0 items-center gap-1">
             <Switch

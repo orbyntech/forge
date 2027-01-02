@@ -17,6 +17,10 @@
 //!    pending marker, and the intent marker goes.
 //! 4. Restart helper and agent through `systemd-run` (after this reply).
 //!
+//! forge-dns goes through the same steps, swap and rollback when the node
+//! has it installed and the command names another build (D-295). It is
+//! restarted only when it runs.
+//!
 //! The staging folder and the authoritative pending marker live in
 //! [`HELPER_STATE`], a root-only (0700) folder: the agent user cannot swap a
 //! staged binary between the checksum check, the dry run and the install, nor

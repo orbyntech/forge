@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 
+use forge_catalog::SiteSpec;
 use forge_catalog::fabric::{FabricSpec, Lease, LeaseKind};
 use forge_catalog::ingress::Target;
 use forge_core::ClusterId;
@@ -30,15 +31,59 @@ pub struct Upstream {
     pub state: Option<String>,
     /// Relative weight (100 unless a rollout shifts traffic between copies).
     pub weight: u32,
+    /// Its node reports the copy unhealthy, so it is left out while another
+    /// copy serves (D-330).
+    pub held: bool,
 }
 
 /// Upstreams for Nginx: active and standby addresses, and the weights of
-/// active ones that are not 100.
+/// active ones that are not 100 (while a rollout shifts traffic, #73).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Resolved {
     pub active: Vec<String>,
     pub standby: Vec<String>,
     pub weights: std::collections::BTreeMap<String, u32>,
+}
+
+impl Resolved {
+    /// Splits hops into the lists Nginx gets. When nothing is active, the
+    /// standby copies take over as active ones and keep their weights.
+    fn of(hops: Vec<Upstream>) -> Self {
+        let mut r = Self::default();
+
+        for u in hops {
+            let dst = if u.standby { &mut r.standby } else { &mut r.active };
+
+            if u.weight != 100 {
+                r.weights.insert(u.address.clone(), u.weight);
+            }
+
+            if !dst.contains(&u.address) {
+                dst.push(u.address);
+            }
+        }
+
+        // A standby that is also active is just active.
+        r.standby.retain(|a| !r.active.contains(a));
+
+        if r.active.is_empty() {
+            r.active = std::mem::take(&mut r.standby);
+        }
+
+        r.weights.retain(|a, _| r.active.contains(a));
+
+        r
+    }
+}
+
+/// `hops` without the held copies. When only held copies are left, they stay:
+/// an unhealthy copy may still answer, an empty list never does.
+fn without_held(hops: Vec<Upstream>) -> Vec<Upstream> {
+    if hops.iter().all(|h| h.held) {
+        return hops;
+    }
+
+    hops.into_iter().filter(|h| !h.held).collect()
 }
 
 /// Address book for one resolution pass.
@@ -55,7 +100,7 @@ pub struct Resolver {
     pub(super) domains: HashMap<ClusterId, String>,
 }
 
-fn host_port(host: &str, port: u16) -> String {
+pub(crate) fn host_port(host: &str, port: u16) -> String {
     if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
@@ -157,9 +202,12 @@ impl Resolver {
                     return self.swarm_upstreams(routing, cluster, *port, standby).await;
                 }
 
+                let held = routing.traffic.service_traffic(id).await?.held;
+
                 for i in routing.services.list_instances(id).await? {
                     let sid = i.server_id.to_string();
                     let Some(host) = self.addr(&sid) else { continue };
+                    let held = held.iter().any(|h| h.server_id == i.server_id);
                     let copies: Vec<&forge_core::deploy::SlotRecord> =
                         slots.iter().filter(|s| s.server_id == i.server_id).collect();
 
@@ -170,6 +218,7 @@ impl Resolver {
                             server_id: Some(sid),
                             state: i.state.clone(),
                             weight: 100,
+                            held,
                         });
                         continue;
                     }
@@ -189,6 +238,7 @@ impl Resolver {
                             server_id: Some(sid.clone()),
                             state: i.state.clone(),
                             weight: c.weight,
+                            held,
                         });
                     }
                 }
@@ -208,7 +258,7 @@ impl Resolver {
                     _ => None,
                 };
 
-                Ok(vec![Upstream { address: a, standby, server_id, state: None, weight: 100 }])
+                Ok(vec![Upstream { address: a, standby, server_id, state: None, weight: 100, held: false }])
             }
         }
     }
@@ -238,28 +288,41 @@ impl Resolver {
                 server_id: Some(sid),
                 state: None,
                 weight: 100,
+                held: false,
             });
         }
 
         Ok(out)
     }
 
-    /// `(active, standby)` upstream lists for Nginx.
-    pub async fn upstreams(
+    /// Fills in the upstreams, standbys and weights of `spec`: the default
+    /// rule's from `targets` and `standby`, each path rule's from its own
+    /// typed targets. A rule without typed targets keeps what it has.
+    pub async fn resolve_spec(
         &self,
         routing: &Routing,
+        spec: &mut SiteSpec,
         targets: &[Target],
         standby: &[Target],
-    ) -> IngressResult<(Vec<String>, Vec<String>)> {
-        let r = self.resolve(routing, targets, standby).await?;
-        Ok((r.active, r.standby))
+    ) -> IngressResult<()> {
+        if !targets.is_empty() || !standby.is_empty() {
+            let r = self.resolve(routing, targets, standby).await?;
+            (spec.upstreams, spec.standby, spec.weights) = (r.active, r.standby, r.weights);
+        }
+
+        for rule in &mut spec.rules {
+            if !rule.targets.is_empty() || !rule.standby_targets.is_empty() {
+                let r = self.resolve(routing, &rule.targets, &rule.standby_targets).await?;
+                (rule.upstreams, rule.standby, rule.weights) = (r.active, r.standby, r.weights);
+            }
+        }
+
+        Ok(())
     }
 
     /// Upstream lists for Nginx, with the weights of active copies.
     pub async fn resolve(&self, routing: &Routing, targets: &[Target], standby: &[Target]) -> IngressResult<Resolved> {
-        let mut act = Vec::new();
-        let mut sby = Vec::new();
-        let mut weights = std::collections::BTreeMap::new();
+        let mut hops = Vec::new();
 
         for (list, is_standby) in [(targets, false), (standby, true)] {
             for t in list {
@@ -278,31 +341,11 @@ impl Resolver {
                     return Err(IngressError::bad_request("the swarm has no joined node yet"));
                 }
 
-                for u in ups {
-                    let dst = if u.standby { &mut sby } else { &mut act };
-
-                    if u.weight != 100 && !u.standby {
-                        weights.insert(u.address.clone(), u.weight);
-                    }
-
-                    if !dst.contains(&u.address) {
-                        dst.push(u.address);
-                    }
-                }
+                hops.extend(ups);
             }
         }
 
-        // A standby that is also active is just active.
-        sby.retain(|a| !act.contains(a));
-
-        if act.is_empty() && !sby.is_empty() {
-            act = std::mem::take(&mut sby);
-            weights.clear();
-        }
-
-        weights.retain(|a, _| act.contains(a));
-
-        Ok(Resolved { active: act, standby: sby, weights })
+        Ok(Resolved::of(without_held(hops)))
     }
 
     /// The address the edges (when set) use for a node.
@@ -321,6 +364,37 @@ impl Resolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hop(address: &str, standby: bool, weight: u32) -> Upstream {
+        Upstream { address: address.into(), standby, server_id: None, state: None, weight, held: false }
+    }
+
+    #[test]
+    fn weights_follow_the_copies_that_take_traffic() {
+        let r = Resolved::of(vec![hop("a:1", false, 90), hop("a:2", false, 10), hop("b:1", false, 100)]);
+        assert_eq!((r.active.len(), r.standby.len()), (3, 0));
+        assert_eq!(r.weights, [("a:1".to_owned(), 90), ("a:2".to_owned(), 10)].into());
+
+        // Only standby copies: they take over with their weights.
+        let r = Resolved::of(vec![hop("a:1", true, 90), hop("a:2", true, 10)]);
+        assert_eq!((r.active.len(), r.standby.len()), (2, 0));
+        assert_eq!(r.weights, [("a:1".to_owned(), 90), ("a:2".to_owned(), 10)].into());
+
+        // Behind active ones, only active upstreams have weights.
+        let r = Resolved::of(vec![hop("b:1", false, 100), hop("a:1", true, 90), hop("b:1", true, 100)]);
+        assert_eq!((r.active, r.standby), (vec!["b:1".to_owned()], vec!["a:1".to_owned()]));
+        assert!(r.weights.is_empty());
+    }
+
+    #[test]
+    fn held_copies_are_left_out_while_another_copy_serves() {
+        let held = |address| Upstream { held: true, ..hop(address, false, 100) };
+        let left = |hops| Resolved::of(without_held(hops)).active;
+
+        assert_eq!(left(vec![hop("a:1", false, 100), held("b:1")]), ["a:1"]);
+        assert_eq!(left(vec![hop("a:1", true, 100), held("b:1")]), ["a:1"], "a standby takes over");
+        assert_eq!(left(vec![held("a:1"), held("b:1")]), ["a:1", "b:1"], "never empty");
+    }
 
     /// Issue #18: an edge outside the targets' fabric gets their LAN address.
     #[test]

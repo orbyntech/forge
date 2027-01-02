@@ -12,6 +12,7 @@ import { Card, FEmpty, Kpi, Pill, StatusBadge } from "../ui/forge";
 import { ContainerCharts } from "./ContainerCharts";
 import { OwnerLink } from "./OwnerLink";
 import type { ContainerOwner } from "./owner";
+import { shortId } from "../../lib/shortId";
 
 /** A sample older than this is history, not the current value. */
 const FRESH_MS = 5 * 60_000;
@@ -49,15 +50,24 @@ export function ContainerOverview({ c, node, nodeId, place }: { c: ContainerInsp
   );
 }
 
-/** Hourly averages of one figure: a mini chart has no room for a point per minute. */
-function hourly(points: ContainerPoint[], pick: (p: ContainerPoint) => number) {
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+
+/**
+ * Averages of one figure: per hour, because a mini chart has no room for a
+ * point per minute, or per minute while there are not three hours to draw.
+ */
+function averages(points: ContainerPoint[], pick: (p: ContainerPoint) => number) {
+  const young = (points[points.length - 1]?.t ?? 0) - (points[0]?.t ?? 0) < 3 * HOUR;
+  const step = young ? MINUTE : HOUR;
+  const label = (t: number) => (young ? new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : hourLabel(t));
   const hours = new Map<number, { sum: number; n: number }>();
   for (const p of points) {
-    const t = Math.floor(p.t / 3_600_000) * 3_600_000;
+    const t = Math.floor(p.t / step) * step;
     const h = hours.get(t) ?? { sum: 0, n: 0 };
     hours.set(t, { sum: h.sum + pick(p), n: h.n + 1 });
   }
-  return [...hours].map(([t, h]) => ({ v: Math.round((h.sum / h.n) * 10) / 10, label: hourLabel(t) }));
+  return [...hours].map(([t, h]) => ({ v: Math.round((h.sum / h.n) * 10) / 10, label: label(t) }));
 }
 
 function LiveUse({ c, nodeId }: { c: ContainerInspect; nodeId: string }) {
@@ -67,7 +77,7 @@ function LiveUse({ c, nodeId }: { c: ContainerInspect; nodeId: string }) {
   const net = c.running && last && Date.now() - last.t < FRESH_MS ? last : undefined;
   const idle = c.running ? undefined : "not running";
   const art = (pick: (p: ContainerPoint) => number, caption: string, color: "acc" | "acc2" | "ok", unit: string) =>
-    day.length > 1 ? <MiniArea points={hourly(day, pick)} color={color} unit={unit} caption={`${caption} · 24h`} /> : undefined;
+    day.length > 1 ? <MiniArea points={averages(day, pick)} color={color} unit={unit} caption={`${caption} · 24h`} /> : undefined;
 
   return (
     <div className="grid g3">
@@ -169,7 +179,7 @@ function Details({ c, node, nodeId, place }: { c: ContainerInspect; node: Server
         )}
         <dt>Node</dt>
         <dd>
-          <Link to="/nodes/$nodeId" params={{ nodeId }}>{node ? nodeName(node) : nodeId.slice(0, 8)}</Link>
+          <Link to="/nodes/$nodeId" params={{ nodeId }}>{node ? nodeName(node) : shortId(nodeId)}</Link>
         </dd>
         <dt>Health</dt>
         <dd>{c.health && c.running ? <StatusBadge status={c.health} /> : <span className="muted">{c.running ? "No health check" : "—"}</span>}</dd>

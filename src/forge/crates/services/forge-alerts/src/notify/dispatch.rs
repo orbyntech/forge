@@ -9,6 +9,7 @@ use forge_core::notifications::{EmailSettings, SmtpTls};
 use forge_core::{AlarmId, ChannelId, DomainError, DomainResult, Timestamp};
 use futures::StreamExt;
 
+use self::background::Background;
 use self::target::{parse_smtp_host, parse_target};
 
 use super::*;
@@ -184,7 +185,10 @@ impl Notifier {
             ChannelKind::Webhook | ChannelKind::Slack if d.recipients.is_some() => {
                 Err(Refusal::fatal(FailureClass::Config))
             }
-            ChannelKind::Email => self.mail_request(d, channel, &doc).map(Message::Mail),
+            ChannelKind::Email => {
+                let background = self.background(d, alarm).await;
+                self.mail_request(d, channel, &doc, &background).map(Message::Mail)
+            }
             ChannelKind::Webhook | ChannelKind::Slack => self.http_request(d, channel, &doc).await.map(Message::Http),
         }
     }
@@ -231,6 +235,7 @@ impl Notifier {
         d: &Delivery,
         channel: &Channel,
         doc: &payload::Payload,
+        background: &Background,
     ) -> Result<OutboundMail, Refusal> {
         let Smtp { settings: e, host, password } = self.smtp(channel)?;
 
@@ -242,6 +247,11 @@ impl Notifier {
             None => (e.to.clone(), Vec::new()),
         };
 
+        let brand = self.brand.mail_brand();
+        let why =
+            email::Why { policy: &d.policy_name, channel: &d.channel_name, times: self.times.as_ref(), brand: &brand };
+        let written = email::write(doc, background, e.subject_prefix.as_deref(), why);
+
         Ok(OutboundMail {
             host,
             port: e.smtp_port,
@@ -251,9 +261,11 @@ impl Notifier {
             from: e.from.clone(),
             to,
             bcc,
-            subject: email::subject(doc, e.subject_prefix.as_deref()),
-            body: email::body(doc),
-            html: Some(email::html(doc, email::Why { policy: &d.policy_name, channel: &d.channel_name })),
+            subject: written.subject,
+            body: written.body,
+            html: Some(written.html),
+            icons: written.icons,
+            mark: brand.mark,
             delivery_id: d.id,
             at: self.clock.now(),
         })

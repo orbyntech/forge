@@ -65,20 +65,18 @@ impl CommandQueue {
     /// Queues a signed command and registers interest in its result.
     pub fn enqueue(&self, server: ServerId, operation_id: &str, cmd: SignedCommand) -> Result<(), QueueError> {
         let (tx, rx) = oneshot::channel();
-
-        {
-            let mut slots = self.slots.lock().map_err(|_| QueueError::Poisoned)?;
-            let slot = slots.entry(server).or_default();
-            if slot.pending.len() >= MAX_PENDING_PER_SERVER {
-                return Err(QueueError::Full);
-            }
-
-            slot.pending.push_back((operation_id.to_owned(), cmd));
-            slot.notify.notify_one();
+        let mut slots = self.slots.lock().map_err(|_| QueueError::Poisoned)?;
+        let slot = slots.entry(server).or_default();
+        if slot.pending.len() >= MAX_PENDING_PER_SERVER {
+            return Err(QueueError::Full);
         }
 
+        // The waiter first: a node may take the command and answer it before
+        // this function ends, and an answer nobody waits for is dropped.
         self.waiters.lock().map_err(|_| QueueError::Poisoned)?.insert(operation_id.to_owned(), (server, tx));
         self.receivers.lock().map_err(|_| QueueError::Poisoned)?.insert(operation_id.to_owned(), rx);
+        slot.pending.push_back((operation_id.to_owned(), cmd));
+        slot.notify.notify_one();
 
         Ok(())
     }
@@ -301,6 +299,25 @@ mod tests {
         // One command bigger than the budget still goes out on its own.
         q.enqueue(s, "big", SignedCommand { body: vec![0; MAX_TAKE_BYTES + 1], ..SignedCommand::default() }).unwrap();
         assert_eq!(q.take(s, 16).len(), 1);
+    }
+
+    /// The waiter is registered before the node can see the command. In the
+    /// other order, the answer of a quick node found no waiter and was lost.
+    #[test]
+    fn a_command_without_a_waiter_is_never_handed_out() {
+        let (q, s) = (CommandQueue::new(), ServerId::new());
+
+        // A panic while the lock is held: no waiter can be registered.
+        std::thread::scope(|scope| {
+            let broken = scope.spawn(|| {
+                let _held = q.waiters.lock().unwrap();
+                panic!("on purpose");
+            });
+            assert!(broken.join().is_err());
+        });
+
+        assert!(matches!(q.enqueue(s, "op1", SignedCommand::default()), Err(QueueError::Poisoned)));
+        assert!(q.take(s, 10).is_empty());
     }
 
     #[tokio::test]

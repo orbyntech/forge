@@ -4,12 +4,14 @@ import { PackageOpen, Server, Store } from "lucide-react";
 import { useInstallations, useServers } from "../api/hooks";
 import type { Installation } from "../api/types";
 import type { InstalledSearch } from "../app/router";
+import { versionLabel } from "../lib/packageVersion";
 import { one } from "../lib/search";
 import { FilterBar } from "../components/filters/FilterBar";
 import { PackageList } from "../components/PackageList";
 import { Button, Empty, ErrorNote, GroupedSections, type Section, Skeleton, VIEW_LIST, ViewToggle, groupedView, usePageView } from "../components/ui";
 import { useCrumbs } from "../app/crumbs";
 import { Card, PageHead } from "../components/ui/forge";
+import { shortId } from "../lib/shortId";
 
 const VIEWS = [VIEW_LIST, groupedView("nodes", "By node", Server)] as const;
 type State = NonNullable<InstalledSearch["status"]>;
@@ -26,9 +28,9 @@ export function Installed() {
   const { node, q = "" } = search;
   const status = search.status ?? "all";
   const nodes = useServers().data ?? [];
-  const hostname = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? id.slice(0, 8);
+  const hostname = (id: string) => nodes.find((n) => n.id === id)?.hostname ?? shortId(id);
   const all = inst.data ?? [];
-  const base = all.filter((i) => (!node || i.server_id === node) && `${i.package} ${i.version}`.toLowerCase().includes(q.toLowerCase()));
+  const base = all.filter((i) => (!node || i.server_id === node) && `${i.package} ${versionLabel(i)}`.toLowerCase().includes(q.toLowerCase()));
   const rows = base.filter((i) => matches(i, status));
   const groups = new Map<string, Installation[]>();
   for (const r of rows) groups.set(r.server_id, [...(groups.get(r.server_id) ?? []), r]);

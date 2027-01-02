@@ -22,6 +22,15 @@ pub struct PortDef {
     pub published: Option<u16>,
 }
 
+impl PortDef {
+    /// The port people and ingress endpoints name: the published port, else
+    /// the container's.
+    #[must_use]
+    pub fn service_port(&self) -> u16 {
+        self.published.unwrap_or(self.target)
+    }
+}
+
 /// A mount: a named Docker volume, or a host folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -38,6 +47,8 @@ pub struct HealthDef {
     pub timeout_secs: u32,
     pub retries: u32,
     pub start_period_secs: u32,
+    #[serde(default, skip_serializing_if = "crate::apps::is_zero")]
+    pub start_interval_secs: u32,
 }
 
 /// Everything a node needs to create or update one Swarm service. A closed
@@ -106,7 +117,14 @@ fn port(p: &str) -> Result<PortDef, String> {
     let parts: Vec<&str> = body.split(':').collect();
     let (published, target) = match parts.as_slice() {
         [t] => (None, *t),
-        [h, t] | [_, h, t] => (Some(*h), *t),
+        [h, t] => (Some(*h), *t),
+        [ip, h, t] if ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_unspecified()) => (Some(*h), *t),
+        [ip, h, t] => {
+            return Err(format!(
+                "port `{p}`: Docker Swarm cannot publish on one address, so {h} would open on every address of its \
+                 nodes; remove `{ip}:` to accept that, and use `{h}:{t}`"
+            ));
+        }
         _ => return Err(format!("port `{p}` is not `[ip:]host:container`")),
     };
 
@@ -185,6 +203,7 @@ pub fn service_def(
             timeout_secs: h.timeout_secs,
             retries: h.retries,
             start_period_secs: h.start_period_secs,
+            start_interval_secs: h.start_interval_secs,
         }),
         cpu_millis: app.cpu_millis,
         memory_mb: app.memory_mb,

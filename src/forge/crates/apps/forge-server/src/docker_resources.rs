@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use forge_catalog::docker_ops::DockerOp;
+use forge_core::model::Service;
 use forge_core::{Action, DomainError, DomainResult, ServerId};
 use forge_proto::Command;
 use forge_proto::messages::DockerAction;
@@ -61,6 +62,8 @@ pub fn command(op: &DockerOp) -> DomainResult<Command> {
 pub struct DockerResources {
     pub rpc: NodeRpc,
     pub servers: std::sync::Arc<dyn forge_core::ports::ServerRepository>,
+    /// The services on a node, to find a container by its service's name.
+    pub services: std::sync::Arc<dyn forge_core::ports::ServiceRepository>,
 }
 
 impl DockerResources {
@@ -69,10 +72,25 @@ impl DockerResources {
         Ok(self.servers.get_server(server).await?.workspace_id)
     }
 
+    /// The containers on `server` of the services called `service`.
+    pub async fn service_containers(&self, server: ServerId, service: &str) -> DomainResult<Vec<String>> {
+        let services = self.services.list_server_services(server).await?;
+
+        Ok(services.iter().filter(|s| s.name == service).flat_map(container_names).collect())
+    }
+
     /// Runs a quick operation on `server` for `principal`.
     pub async fn run(&self, server: ServerId, principal: &str, op: &DockerOp) -> DomainResult<Value> {
         Ok(self.rpc.call(server, principal, command(op)?, QUICK).await?)
     }
+}
+
+/// The names a service's container has on its nodes, without a slot: the
+/// one Forge gives it and, until its first deploy, the adopted one.
+fn container_names(s: &Service) -> Vec<String> {
+    let own = s.spec["environment"].as_str().map(|env| format!("forge-app-{env}-{}", s.name));
+
+    own.into_iter().chain(s.adopted_from.clone()).collect()
 }
 
 #[cfg(test)]

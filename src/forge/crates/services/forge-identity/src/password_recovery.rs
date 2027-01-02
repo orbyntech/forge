@@ -9,8 +9,9 @@
 //!   URL fragment, which browsers do not send to the server, so it stays out
 //!   of request logs. Only the token's hash is stored; it lives
 //!   [`RESET_TTL`] and is used up by a reset or any password change.
-//! * An account with an authenticator app gives a current code as well:
-//!   access to the mailbox alone does not reset the password.
+//! * An account with a passkey verifies it as well, and one with an
+//!   authenticator app gives a current code: access to the mailbox alone
+//!   does not reset the password.
 //! * A reset signs every session of the account out and sends a notice to
 //!   its email address.
 //!
@@ -21,8 +22,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{IdentityError, IdentityService};
-use forge_core::mail::{DirectMail, SendOutcome, accepted, mail_plain};
+use crate::{FactorProof, IdentityError, IdentityService};
+use forge_core::mail::{DirectMail, MailAction, SendOutcome, accepted, mail_plain};
+use forge_core::mail_brand::MailBrand;
 use forge_core::model::{AuditEvent, AuditOutcome, User};
 use forge_core::ports::AuditRecorder;
 use forge_core::public_address::PublicAddress;
@@ -49,6 +51,8 @@ pub struct ResetLinkInfo {
     pub login: String,
     /// Whether a code from the authenticator app is needed too.
     pub mfa: bool,
+    /// Whether the account's passkey is needed too (then no code is).
+    pub passkey: bool,
 }
 
 /// Forgot-password requests and resets.
@@ -127,33 +131,45 @@ impl PasswordRecovery {
         };
 
         let link = format!("{base}{RESET_PAGE}#token={token}");
-        let mail = reset_mail(&user, &base, &link);
+        let mail = reset_mail(&user, &base, &link, &self.email.brand());
         let outcome = self.send(&mail).await;
         let details = json!({ "sent": accepted(outcome), "result": outcome_text(outcome) });
         let result = if accepted(outcome) { AuditOutcome::Success } else { AuditOutcome::Failure };
         self.record(&actor, AUDIT_RESET_REQUESTED, Some(user.id), result, details).await;
     }
 
-    /// The account a reset link is for and whether it needs a code.
+    /// The account a reset link is for and which factor it needs.
     pub async fn inspect(&self, token: &str) -> Result<ResetLinkInfo, IdentityError> {
         let user = self.identity.password_reset_user(token).await?;
 
-        Ok(ResetLinkInfo { login: user.login().to_owned(), mfa: user.mfa_enabled() })
+        let passkey = self.identity.has_passkey(user.id).await?;
+
+        Ok(ResetLinkInfo { login: user.login().to_owned(), mfa: user.mfa_enabled() && !passkey, passkey })
+    }
+
+    /// Audits that the reset with link `token` was refused.
+    pub async fn refused(&self, token: &str, reason: &str) {
+        let user = self.identity.password_reset_user(token).await.ok().map(|u| u.id);
+        let actor = user.map_or_else(|| "anonymous".to_owned(), |u| format!("user:{u}"));
+        self.record(&actor, AUDIT_RESET, user, AuditOutcome::Denied, json!({ "via": "email", "reason": reason })).await;
     }
 
     /// Sets the new password with a reset link (see
     /// [`IdentityService::complete_password_reset`]), signs the account out
     /// everywhere and emails a notice. Refusals are audited.
-    pub async fn complete(&self, token: &str, new: &str, totp: Option<&str>) -> Result<User, IdentityError> {
-        let user = match self.identity.complete_password_reset(token, new, totp).await {
+    pub async fn complete(&self, token: &str, new: &str, proof: FactorProof<'_>) -> Result<User, IdentityError> {
+        let offered = matches!(proof, FactorProof::Passkey(_));
+
+        let user = match self.identity.complete_password_reset(token, new, proof).await {
             Ok(u) => u,
             Err(e) => {
-                // A missing code is a step of the form, not a refusal.
-                if !matches!(e, IdentityError::MfaRequired | IdentityError::InvalidRequest(_)) {
-                    let user = self.identity.password_reset_user(token).await.ok().map(|u| u.id);
-                    let actor = user.map_or_else(|| "anonymous".to_owned(), |u| format!("user:{u}"));
-                    let details = json!({ "via": "email", "reason": e.to_string() });
-                    self.record(&actor, AUDIT_RESET, user, AuditOutcome::Denied, details).await;
+                // A missing factor is a step of the form, not a refusal;
+                // another account's passkey is one.
+                let step = matches!(e, IdentityError::MfaRequired | IdentityError::InvalidRequest(_))
+                    || (matches!(e, IdentityError::PasskeyRequired) && !offered);
+
+                if !step {
+                    self.refused(token, &e.to_string()).await;
                 }
 
                 return Err(e);
@@ -165,7 +181,7 @@ impl PasswordRecovery {
         self.record(&actor, AUDIT_RESET, Some(user.id), AuditOutcome::Success, json!({ "via": "email" })).await;
 
         let this = self.clone();
-        let notice = changed_mail(&user, &self.public_address.get());
+        let notice = changed_mail(&user, &self.public_address.get(), &self.email.brand());
         tokio::spawn(async move {
             let outcome = this.send(&notice).await;
 
@@ -207,33 +223,42 @@ fn outcome_text(o: SendOutcome) -> String {
     }
 }
 
-fn reset_mail(user: &User, base: &str, link: &str) -> DirectMail {
+fn reset_mail(user: &User, base: &str, link: &str, brand: &MailBrand) -> DirectMail {
     let mins = RESET_TTL.as_secs() / 60;
     let body = format!(
-        "Someone asked to reset the password of the Orbyn Forge account {login} on {base}.\n\n\
+        "Someone asked to reset the password of the {name} account {login} on {base}.\n\n\
          To choose a new password, open this link within {mins} minutes. It works once:\n\n\
          {link}\n\n\
          If you did not ask for this, ignore this email. Your password stays as it is.\n",
-        login = mail_plain(user.login()),
-        base = mail_plain(base),
-    );
-
-    DirectMail { to: user.email.clone().unwrap_or_default(), subject: "Reset your Orbyn Forge password".into(), body }
-}
-
-fn changed_mail(user: &User, base: &str) -> DirectMail {
-    let body = format!(
-        "The password of the Orbyn Forge account {login} on {base} was just changed with a reset link, \
-         and every session of the account was signed out.\n\n\
-         If this was not you, contact your Forge administrator now.\n",
+        name = mail_plain(&brand.name),
         login = mail_plain(user.login()),
         base = mail_plain(base),
     );
 
     DirectMail {
         to: user.email.clone().unwrap_or_default(),
-        subject: "Your Orbyn Forge password was changed".into(),
+        subject: format!("Reset your {} password", mail_plain(&brand.name)),
         body,
+        action: Some(MailAction { label: "Choose a new password", url: link.to_owned() }),
+    }
+}
+
+fn changed_mail(user: &User, base: &str, brand: &MailBrand) -> DirectMail {
+    let body = format!(
+        "The password of the {name} account {login} on {base} was just changed with a reset link, \
+         and every session of the account was signed out.\n\n\
+         If this was not you, contact your {short} administrator now.\n",
+        name = mail_plain(&brand.name),
+        short = mail_plain(brand.short()),
+        login = mail_plain(user.login()),
+        base = mail_plain(base),
+    );
+
+    DirectMail {
+        to: user.email.clone().unwrap_or_default(),
+        subject: format!("Your {} password was changed", mail_plain(&brand.name)),
+        body,
+        action: None,
     }
 }
 
@@ -259,12 +284,18 @@ mod tests {
 
     #[test]
     fn the_reset_mail_carries_the_link_and_the_lifetime() {
-        let m = reset_mail(&user(), "https://forge.example.com", "https://forge.example.com/reset-password#token=abc");
+        let link = "https://forge.example.com/reset-password#token=abc";
+        let m = reset_mail(&user(), "https://forge.example.com", link, &MailBrand::FORGE);
+        assert_eq!(m.subject, "Reset your Orbyn Forge password");
+        assert_eq!(m.action.as_ref().map(|a| a.url.as_str()), Some(link));
         assert_eq!(m.to, "ada@example.com");
         assert!(m.body.contains("https://forge.example.com/reset-password#token=abc"), "{}", m.body);
         assert!(m.body.contains("within 30 minutes"), "{}", m.body);
         assert!(m.body.contains("account ada on"), "{}", m.body);
-        let n = changed_mail(&user(), "https://forge.example.com");
+        let n =
+            changed_mail(&user(), "https://forge.example.com", &MailBrand { name: "Acme".into(), ..MailBrand::FORGE });
+        assert_eq!(n.subject, "Your Acme password was changed");
+        assert!(n.body.contains("your Acme administrator") && !n.body.contains("Forge"), "{}", n.body);
         assert!(!n.body.contains("token"), "{}", n.body);
         assert_eq!(outcome_text(SendOutcome::Smtp(250)), "smtp:250");
     }

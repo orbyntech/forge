@@ -240,7 +240,7 @@ fn the_summary_reads_like_the_issue_example() {
     c.success_threshold = 2;
     assert_eq!(
         summary(Purpose::Readiness, &c),
-        "Check GET http://the workload:8080/health/ready every 10 s (timeout 2 s). \
+        "Check GET /health/ready on the node's port 8080 (http) every 10 s (timeout 2 s). \
          Mark unready after 3 consecutive failures; ready again after 2 successes."
     );
     assert!(summary(Purpose::Liveness, &c).ends_with("Do not restart."));
@@ -319,4 +319,13 @@ fn revisions_follow_the_policy_content() {
     assert_ne!(r, revision(Some(8081), &p), "the port is part of it");
     let off = HealthPolicy { default_checks: false, ..HealthPolicy::default() };
     assert!(revision(None, &off) > 0, "turning the defaults off is a policy");
+}
+
+#[test]
+fn new_checks_have_the_defaults_a_policy_file_gets() {
+    let yaml = "readiness:\n  - name: a\n    probe: { type: http, port: 80 }\n  - name: b\n    probe: { type: tcp, port: 81 }\n";
+    let p: HealthPolicy = serde_json::from_value(crate::yaml::parse_document(yaml).unwrap()).unwrap();
+    let new =
+        [Check::new("a", Probe::Http(HttpProbe::get(80, "/".into()))), Check::new("b", Probe::Tcp(TcpProbe::new(81)))];
+    assert_eq!(p.readiness, new);
 }
