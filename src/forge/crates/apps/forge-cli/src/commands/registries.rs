@@ -105,7 +105,7 @@ pub enum RegistriesCmd {
         #[command(flatten)]
         changes: RegistryChanges,
     },
-    /// Sign in to a registry from the server with its stored credentials (the secret never leaves the server).
+    /// Check from the server that the stored credentials sign in and may pull images in use (the secret never leaves the server).
     Test {
         /// The registry (id or name).
         registry: String,

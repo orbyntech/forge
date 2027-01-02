@@ -1,0 +1,15 @@
+{
+  "name": "orbyntech",
+  "description": "Plugins for Orbyn Forge, the self-hosted orchestration layer for Windows and Linux fleets",
+  "owner": {
+    "name": "Orbyn Technologies",
+    "url": "https://orbyntech.com"
+  },
+  "plugins": [
+    {
+      "name": "orbyn-forge",
+      "source": "./scripts/packaging/claude-plugin",
+      "description": "Look at and operate your own Forge: nodes, services, stacks, releases, logs and alarms. Changes wait for your approval."
+    }
+  ]
+}

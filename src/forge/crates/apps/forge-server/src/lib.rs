@@ -22,6 +22,7 @@ pub mod app_state;
 pub mod auth;
 pub mod bootstrap;
 mod client_addr;
+pub mod client_metadata;
 mod command_log;
 pub mod config;
 pub mod container_runtime;

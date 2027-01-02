@@ -20,6 +20,8 @@ pub(crate) struct Node {
     pub(crate) ready: Arc<AtomicBool>,
     /// Deploys fail, as for an image that cannot be pulled.
     pub(crate) broken: Arc<AtomicBool>,
+    /// Every action but a probe and a deploy fails.
+    pub(crate) stuck: Arc<AtomicBool>,
     /// What `status` answers; `running` at first.
     pub(crate) state: Arc<Mutex<&'static str>>,
     /// What its program does, as an agent from 0.1.10 says; null at first.
@@ -43,6 +45,8 @@ impl Node {
         let program = Arc::new(Mutex::new(Value::Null));
         let (is_ready, is_broken, log, now) = (ready.clone(), broken.clone(), seen.clone(), state.clone());
         let does = program.clone();
+        let stuck = Arc::new(AtomicBool::new(false));
+        let is_stuck = stuck.clone();
 
         assert!(hub.take(server, 1).is_empty());
         let task = tokio::spawn(async move {
@@ -66,6 +70,9 @@ impl Node {
                                     json!({ "ready": is_ready.load(Ordering::SeqCst), "checks": [], "program": program }),
                                 ),
                                 "deploy" if is_broken.load(Ordering::SeqCst) => Err("cannot pull the image".into()),
+                                action if action != "deploy" && is_stuck.load(Ordering::SeqCst) => {
+                                    Err("cannot stop https://bot:s3cret@registry.example/x".into())
+                                }
                                 _ => Ok(json!({ "state": *now.lock().unwrap(), "logs": null, "program": program })),
                             }
                         }
@@ -86,7 +93,7 @@ impl Node {
             }
         });
 
-        Self { ready, broken, state, program, seen, task }
+        Self { ready, broken, stuck, state, program, seen, task }
     }
 }
 

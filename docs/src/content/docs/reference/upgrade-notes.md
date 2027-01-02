@@ -11,6 +11,32 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## AI agents wait in protected environments
+
+This applies when `[mcp] enabled` is on.
+
+- **An agent in auto mode no longer changes a protected environment directly.**
+  The change waits on the **Approvals** page. So does a change whose
+  environment Forge does not know, and every `forge_cancel_job`. Mark your
+  production environments as protected. See
+  [Modes](/docs/reference/mcp/#modes).
+- **Existing connections keep their reach.** To limit one to projects or
+  environments, revoke it and connect the agent again.
+- **Before you go back to an earlier version, revoke the limited connections.**
+  An earlier version ignores the limit, so they would reach everything their
+  person can.
+
+## Failed releases raise an alarm
+
+A rule on `app.deploy.status`, such as **Deployment failed**, did not fire when
+a release failed while the version before it kept serving. Now it does.
+
+- **You may get alarms right after the update**, one for each service whose
+  last release failed and was never followed by one that worked. Deploy the
+  service again, or acknowledge the alarm.
+- The alarm of a failed release is about the service and names no node. One
+  that is open for a node during the update resolves with the next deployment.
+
 ## Each endpoint decides about HSTS
 
 A cluster whose ingress settings turn HSTS on used to send the header for

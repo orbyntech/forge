@@ -10,7 +10,7 @@ use crate::{ImageRef, RegistryError};
 
 /// Media types a tag may resolve to; the digest is the one Docker records
 /// for a pull by tag.
-const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, \
+pub const MANIFEST_TYPES: &str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, \
      application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
 
 /// A registry's user name and secret.
@@ -67,7 +67,7 @@ pub async fn remote_digest(
 ) -> Result<String, RegistryError> {
     let url = format!("{}/manifests/{}", r.base(), r.tag);
     let resp = send(http, r, creds, |token| {
-        let req = http.head(&url).header(reqwest::header::ACCEPT, ACCEPT);
+        let req = http.head(&url).header(reqwest::header::ACCEPT, MANIFEST_TYPES);
 
         match token {
             Some(t) => req.bearer_auth(t),

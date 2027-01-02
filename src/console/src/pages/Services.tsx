@@ -10,7 +10,7 @@ import { useCrumbs } from "../app/crumbs";
 import { MiniBars, hourLabel, type MiniPoint } from "../components/charts/Mini";
 import { FEmpty, Kpi, PageHead } from "../components/ui/forge";
 import { ServicesTable } from "../components/workloads/bits";
-import { svcStatus } from "../components/workloads/status";
+import { isFine, svcStatus } from "../components/workloads/status";
 import { serviceState } from "../lib/overview";
 import { shortId } from "../lib/shortId";
 
@@ -80,7 +80,7 @@ export function Services() {
       <div className="grid g3 mb">
         {KPIS.map((k) => {
           const of = w.rows.filter((r) => r.s.runtime === k.runtime);
-          const down = of.filter((r) => svcStatus(r.s) !== "running").length;
+          const down = of.filter((r) => !isFine(svcStatus(r.s))).length;
           const bars = feed.data && now ? deployBars(feed.data, new Set(of.map((r) => r.s.id)), now) : [];
           return (
             <Kpi

@@ -11,6 +11,7 @@
 mod activity;
 mod alerts;
 mod analytics_queries;
+mod approvals;
 mod audit;
 mod command_log;
 mod connectors;

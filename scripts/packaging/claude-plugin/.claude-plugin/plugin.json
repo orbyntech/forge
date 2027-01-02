@@ -1,0 +1,31 @@
+{
+  "name": "orbyn-forge",
+  "displayName": "Orbyn Forge",
+  "version": "0.1.0",
+  "description": "Look at and operate your own self-hosted Orbyn Forge: nodes, services, stacks, releases, logs and alarms. Changes wait for your approval in the Forge console.",
+  "author": {
+    "name": "Orbyn Technologies",
+    "url": "https://orbyntech.com"
+  },
+  "homepage": "https://orbyntech.com/docs/forge/guides/connect-ai-agents/",
+  "repository": "https://github.com/orbyntech/forge",
+  "license": "Apache-2.0",
+  "keywords": ["devops", "servers", "docker", "deployment", "monitoring", "self-hosted"],
+  "icon": "./logo.svg",
+  "documentationUrl": "https://orbyntech.com/docs/forge/guides/connect-ai-agents/",
+  "supportUrl": "https://github.com/orbyntech/forge/issues",
+  "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Forge MCP address",
+      "description": "The full address of your own Forge's MCP endpoint, such as https://forge.example.com/mcp. Copy it from Profile > Tokens & API keys > AI integrations in the Forge console.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "forge": {
+      "type": "http",
+      "url": "${user_config.mcp_url}"
+    }
+  }
+}

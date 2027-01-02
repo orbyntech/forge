@@ -170,8 +170,10 @@ async fn the_baseline_and_later_migrations_apply_on_a_fresh_database() {
     // access windows); 0032 adds 4 tables and 5 indexes (command rules,
     // requests, decisions and break-glass, D-336); 0033 adds 1 table and 1
     // index (terminal recordings, D-337); 0034 only deletes rows;
-    // 0035 adds columns only (report times, D-353).
-    assert_eq!(objects, 200, "tables and indexes after all migrations");
+    // 0035 adds columns only (report times, D-353); 0036 adds a column only
+    // (connection scopes, D-365); 0037 adds 1 index (one operation key per
+    // connection, D-366).
+    assert_eq!(objects, 201, "tables and indexes after all migrations");
 }
 
 /// Migration 0034 removes the log keys whose service is gone, and no other.

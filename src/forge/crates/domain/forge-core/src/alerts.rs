@@ -10,6 +10,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::deploy::DeploymentState;
 use crate::{
     AlarmId, AlertRuleId, DomainResult, EntityKind, EntityRef, Principal, ServerId, ServiceId, Timestamp, WorkspaceId,
 };
@@ -324,6 +325,28 @@ pub trait AlertStateRepository: Send + Sync + std::fmt::Debug {
 pub trait TagWatchFailures: Send + Sync + std::fmt::Debug {
     /// Every watched service and its current failure count.
     async fn tag_watch_failures(&self) -> DomainResult<Vec<(ServiceId, u32)>>;
+}
+
+/// How the newest release rollout of a service stands. A rollback Forge
+/// started by itself belongs to the rollout that failed and is not one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewestRollout {
+    pub service: ServiceId,
+    pub state: DeploymentState,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
+    /// The service was deployed in place after it, so it says nothing about
+    /// the last deploy any more.
+    pub replaced: bool,
+}
+
+/// Evidence for the subject `app.deploy.status`: the newest release rollout
+/// of each service. An instance does not tell that a rollout failed while the
+/// release before it goes on serving.
+#[async_trait]
+pub trait NewestRollouts: Send + Sync + std::fmt::Debug {
+    /// The newest rollout of every service that had one.
+    async fn newest_rollouts(&self) -> DomainResult<Vec<NewestRollout>>;
 }
 
 /// The fingerprint of a series: rule, resource, node and subject.
