@@ -1,6 +1,6 @@
 //! Per-tool field allowlists: what of a REST result an agent may see
-//! (D-299, D-300). Tools not named here return the handler's own view,
-//! which redaction then passes (D-297).
+//! (D-369, D-370). Tools not named here return the handler's own view,
+//! which redaction then passes (D-367).
 
 use serde_json::Value;
 

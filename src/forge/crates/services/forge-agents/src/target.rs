@@ -1,4 +1,4 @@
-//! Where a change lands, as far as Forge can tell (D-294).
+//! Where a change lands, as far as Forge can tell (D-364).
 //!
 //! A change an agent asks for in `auto` mode runs directly only when Forge
 //! can show that it touches no protected environment. The answer comes from

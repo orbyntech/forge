@@ -1,4 +1,4 @@
-//! MCP approvals and connections on both store engines (D-294, D-296).
+//! MCP approvals and connections on both store engines (D-364, D-366).
 //! The PostgreSQL runs need `FORGE_TEST_POSTGRES_URL`; CI's PostgreSQL job
 //! sets it to a disposable database.
 
@@ -7,8 +7,8 @@ use forge_core::ports::{ApprovalRepository, ConnectorRepository, Queued};
 use forge_core::{Timestamp, UserId};
 use forge_store::Store;
 
-/// The last migration before connection scopes (0023) and operation keys (0024).
-const BEFORE_SCOPES: i64 = 22;
+/// The last migration before connection scopes (0036) and operation keys (0037).
+const BEFORE_SCOPES: i64 = 35;
 
 async fn user(store: &Store) -> UserId {
     let id = UserId::new();

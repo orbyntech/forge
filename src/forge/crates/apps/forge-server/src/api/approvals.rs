@@ -65,7 +65,7 @@ pub async fn list(
     };
 
     // Settle claims that never finished, so the list never shows a stopped
-    // run as still running (D-296).
+    // run as still running (D-366).
     state.agents.sweep().await?;
 
     let now = state.clock.now().0;
@@ -177,7 +177,7 @@ async fn still_permitted(state: &AdminState, a: &Approval) -> ApiResult<()> {
         return Err(ApiError::conflict("the connector's mode no longer allows this change"));
     }
 
-    // The target is read again from Forge's records (D-294, D-295).
+    // The target is read again from Forge's records (D-364, D-365).
     let (kind, target_id) = target_ref(&a.action, &a.request["arguments"]);
 
     if let Some(scope) = &c.scope {
@@ -256,7 +256,7 @@ pub async fn approve(
         .await;
 
     // The stored outcome is what the agent reads back, so it passes the same
-    // redaction as a direct call's result (D-297).
+    // redaction as a direct call's result (D-367).
     let (status, result, error) = match run(&router, &headers, &a).await {
         Ok(v) => (ApprovalStatus::Executed, Some(agent_view(&a.action, v)), None),
         Err(e) => (ApprovalStatus::Failed, None, Some(forge_agents::redact::redact_text(&e))),

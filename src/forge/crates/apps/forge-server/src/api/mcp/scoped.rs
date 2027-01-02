@@ -1,5 +1,5 @@
 //! Cuts a list result to a scoped connection's projects and environments
-//! (D-295). The list's REST handler has already left out what Cedar does
+//! (D-365). The list's REST handler has already left out what Cedar does
 //! not let the owner see; this keeps only what the scope also covers.
 
 use std::str::FromStr;

@@ -254,7 +254,7 @@ export const useConsentRequest = (id: string) =>
     },
   });
 
-/** Projects and environments a connection is limited to (D-295). */
+/** Projects and environments a connection is limited to (D-365). */
 export interface ConnectionScope {
   projects: string[];
   environments: string[];

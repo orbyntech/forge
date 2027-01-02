@@ -3,14 +3,14 @@
 //! The MCP endpoint in `forge-server` parses requests and dispatches tools;
 //! the rules that decide what an agent's change may do live here:
 //!
-//! - [`target`]: where a change lands, from Forge's own records (D-294).
+//! - [`target`]: where a change lands, from Forge's own records (D-364).
 //! - [`scope`]: the projects and environments a connection is limited to
-//!   (D-295).
-//! - [`operation_key`]: the agent's own id for one change (D-296).
-//! - [`redact`]: what an agent may read back (D-297).
+//!   (D-365).
+//! - [`operation_key`]: the agent's own id for one change (D-366).
+//! - [`redact`]: what an agent may read back (D-367).
 //! - [`AgentPolicy`]: the use cases over the stores: resolving targets,
 //!   checking scopes, recording queued and direct changes, settling the ones
-//!   that never finished (D-294, D-296, D-298).
+//!   that never finished (D-364, D-366, D-368).
 
 pub mod operation_key;
 pub mod redact;
@@ -33,5 +33,5 @@ pub const APPROVAL_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 pub const APPROVAL_RUN_LIMIT_MS: i64 = 10 * 60 * 1000;
 /// The kind of a change queued for a person's approval.
 pub const QUEUED_KIND: &str = "mcp.tool";
-/// The kind of a change that ran directly in auto mode (D-298).
+/// The kind of a change that ran directly in auto mode (D-368).
 pub const DIRECT_KIND: &str = "mcp.auto";
