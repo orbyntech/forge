@@ -173,21 +173,28 @@ async fn discovery_registration_and_consent_bind_tokens_to_mcp() {
     let client_id = reg["client_id"].as_str().unwrap().to_owned();
     assert_eq!(reg["token_endpoint_auth_method"], "none");
 
-    // A redirect URI that was not registered (other port) is refused, not followed.
-    let r = web
-        .http
-        .get(format!("{}/oauth/authorize", h.base))
-        .query(&[
-            ("response_type", "code"),
-            ("client_id", client_id.as_str()),
-            ("redirect_uri", "http://127.0.0.1:47124/callback"),
-            ("code_challenge", challenge().as_str()),
-            ("code_challenge_method", "S256"),
-        ])
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    // A redirect URI that was not registered is refused, not followed. Only
+    // the port of a loopback one is free (RFC 8252 section 7.3, D-363).
+    for (redirect, status) in [
+        ("http://127.0.0.1:47124/callback", StatusCode::SEE_OTHER),
+        ("http://127.0.0.1:47124/other", StatusCode::BAD_REQUEST),
+        ("http://192.0.2.1:47124/callback", StatusCode::BAD_REQUEST),
+    ] {
+        let r = web
+            .http
+            .get(format!("{}/oauth/authorize", h.base))
+            .query(&[
+                ("response_type", "code"),
+                ("client_id", client_id.as_str()),
+                ("redirect_uri", redirect),
+                ("code_challenge", challenge().as_str()),
+                ("code_challenge_method", "S256"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), status, "{redirect}");
+    }
 
     // Consent: only the browser session (with CSRF) of the person who started it.
     let r = web
@@ -1406,7 +1413,6 @@ async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
     // Unknown: a stack Forge has no record of, or a job, never runs directly.
     for call in [
         refresh(STACK),
-        refresh("not-a-uuid"),
         json!({ "name": "forge_cancel_job", "arguments": { "job": "01a1d3c8-8cd8-7489-8be5-e69b2042ef24" } }),
     ] {
         let r = rpc_ok(&h, &access, "tools/call", call.clone()).await;
@@ -1416,7 +1422,12 @@ async fn auto_mode_runs_changes_directly_only_outside_protected_environments() {
         assert!(a["summary"].as_str().unwrap().contains("environment not known"), "{a}");
     }
 
-    assert_eq!(pending(&web).await, 4);
+    // An id Forge could never have given out is refused: nobody is asked.
+    let r = rpc_ok(&h, &access, "tools/call", refresh("not-a-uuid")).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("malformed"), "{r}");
+
+    assert_eq!(pending(&web).await, 3);
 }
 
 #[tokio::test]

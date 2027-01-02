@@ -132,14 +132,17 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
 
     // The owner must be able to see the target before Forge looks up its
     // environment or queues anything for it.
-    if t.effect != Effect::Read
-        && verdict != Decision::Refuse
-        && !guard::owner_sees_target(router, token, c, t, &args).await
-    {
-        let why = "you may not see the target";
-        denied(state, c, name, why).await;
+    if t.effect != Effect::Read && verdict != Decision::Refuse {
+        match guard::owner_sees_target(router, token, c, t, &args).await {
+            guard::Sight::Visible => {}
+            guard::Sight::Malformed => return Ok(tool_error(format!("{name}: the target's id is malformed"))),
+            guard::Sight::Hidden => {
+                let why = "you may not see the target";
+                denied(state, c, name, why).await;
 
-        return Ok(tool_error(format!("{name}: {why}")));
+                return Ok(tool_error(format!("{name}: {why}")));
+            }
+        }
     }
 
     let target = match changes::gate(state, c, t, &args, verdict).await? {

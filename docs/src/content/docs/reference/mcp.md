@@ -371,7 +371,8 @@ the API). Otherwise the call waits for approval, as in `ask`:
 | --- | --- |
 | A stack in an unprotected environment | Run |
 | A stack in a protected environment | Wait for approval; the summary ends `(protected environment)` |
-| A stack Forge has no record of, a malformed id, or a job (`forge_cancel_job`) | Wait for approval; the summary ends `(environment not known)` |
+| A stack Forge has no record of, or a job (`forge_cancel_job`) | Wait for approval; the summary ends `(environment not known)` |
+| A malformed id | Refused, nothing is queued |
 
 Forge never reads the target from the agent's text or from a name. The
 target is recorded with the approval. Approving checks it again: if the

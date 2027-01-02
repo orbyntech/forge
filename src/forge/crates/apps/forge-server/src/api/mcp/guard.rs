@@ -4,6 +4,7 @@
 //! dispatched, its target must still be as safe as when the call was
 //! decided.
 
+use axum::http::StatusCode;
 use forge_agents::{Target, TargetKind};
 use forge_core::DomainResult;
 use forge_core::model::AgentConnection;
@@ -23,6 +24,17 @@ const fn read_tool(kind: TargetKind) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// What the target's own read route says about a change's target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sight {
+    /// The owner may see it, or there is nothing to look at.
+    Visible,
+    /// The owner may not see it, or Forge could not tell.
+    Hidden,
+    /// The id is not one Forge could ever have given out.
+    Malformed,
+}
+
 /// Whether the connection's owner may read the change's target. Asked of
 /// the target's own read route with the agent's token, so the same Cedar
 /// check as the console decides, before Forge resolves the target's
@@ -32,33 +44,39 @@ const fn read_tool(kind: TargetKind) -> Option<(&'static str, &'static str)> {
 /// runs. A tool with no target, a call without the id (which its handler
 /// refuses) and a target that does not exist (`404`, which the REST API
 /// already tells this person) pass: the last is queued as an unknown
-/// target, which names no environment.
+/// target, which names no environment. An id the route cannot even read
+/// (`400`) is refused as such: nobody should be asked to approve it.
 pub(crate) async fn owner_sees_target(
     router: &McpRouter,
     token: &str,
     c: &AgentConnection,
     t: &Tool,
     args: &Value,
-) -> bool {
+) -> Sight {
     let (kind, id) = target_ref(t.name, args);
 
     let (Some((read, arg)), Some(id)) = (read_tool(kind), id) else {
-        return true;
+        return Sight::Visible;
     };
 
     let Some(read) = tool(read) else {
-        return false;
+        return Sight::Hidden;
     };
 
     let mut probe = Map::new();
     probe.insert(arg.to_owned(), Value::from(id));
 
     let Ok(req) = build_request(read, &Value::Object(probe), token, c) else {
-        return false;
+        return Sight::Hidden;
     };
 
     match router.0.clone().oneshot(req).await {
-        Ok(resp) => resp.status().is_success() || resp.status() == axum::http::StatusCode::NOT_FOUND,
+        Ok(resp) => match resp.status() {
+            StatusCode::NOT_FOUND => Sight::Visible,
+            StatusCode::BAD_REQUEST => Sight::Malformed,
+            s if s.is_success() => Sight::Visible,
+            _ => Sight::Hidden,
+        },
         Err(e) => match e {},
     }
 }
