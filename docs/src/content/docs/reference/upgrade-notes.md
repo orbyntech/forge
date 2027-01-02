@@ -11,6 +11,21 @@ that can refuse settings you saved before, so you know what to check after
 you update. Forge runs migrations automatically on start, on SQLite and
 PostgreSQL alike.
 
+## AI agents wait in protected environments
+
+This applies when `[mcp] enabled` is on.
+
+- **An agent in auto mode no longer changes a protected environment directly.**
+  The change waits on the **Approvals** page. So does a change whose
+  environment Forge does not know, and every `forge_cancel_job`. Mark your
+  production environments as protected. See
+  [Modes](/docs/reference/mcp/#modes).
+- **Existing connections keep their reach.** To limit one to projects or
+  environments, revoke it and connect the agent again.
+- **Before you go back to an earlier version, revoke the limited connections.**
+  An earlier version ignores the limit, so they would reach everything their
+  person can.
+
 ## Failed releases raise an alarm
 
 A rule on `app.deploy.status`, such as **Deployment failed**, did not fire when
