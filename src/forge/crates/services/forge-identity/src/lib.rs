@@ -44,8 +44,8 @@ pub mod webauthn;
 pub mod webhook_run_as;
 
 pub use connectors::{
-    Grant, MAX_REDIRECT_URIS, check_metadata_url, is_metadata_client_id, parse_metadata_document, redirect_host,
-    validate_redirect_uri,
+    Grant, MAX_REDIRECT_URIS, MetadataClient, check_metadata_url, is_metadata_client_id, parse_metadata_document,
+    redirect_host, validate_redirect_uri,
 };
 pub use device::device_code_hash;
 pub use password_login::FactorProof;

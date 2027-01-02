@@ -227,8 +227,9 @@ pub trait ConnectorRepository: Send + Sync + std::fmt::Debug {
     async fn create_client(&self, client: &OAuthClientRecord) -> DomainResult<()>;
     async fn get_client(&self, client_id: &str) -> DomainResult<Option<OAuthClientRecord>>;
     async fn list_clients(&self) -> DomainResult<Vec<OAuthClientRecord>>;
-    /// Clients registered at or after `since` (registration rate limit).
-    async fn count_clients_since(&self, since: Timestamp) -> DomainResult<u64>;
+    /// Clients recorded at or after `since` (rate limit): those known by a
+    /// metadata document, or those that registered.
+    async fn count_clients_since(&self, since: Timestamp, metadata: bool) -> DomainResult<u64>;
     /// Marks the client revoked and revokes every connection made with it.
     async fn revoke_client(&self, client_id: &str, at: Timestamp) -> DomainResult<()>;
     /// Records a client known by its metadata document (CIMD): inserts it,
@@ -284,10 +285,10 @@ pub trait ApprovalRepository: Send + Sync + std::fmt::Debug {
     async fn create_approval_capped(&self, approval: &Approval, cap: u64) -> DomainResult<Queued>;
     async fn get_approval(&self, id: &str) -> DomainResult<Option<Approval>>;
     /// One person's approvals, or everyone's with `None`, filtered by stored
-    /// `status` in the query. `Pending` and `Expired` both select stored
-    /// `pending` rows (expiry is derived when shown). Unfiltered, pending
-    /// rows come first, then newest first, so a waiting request is never
-    /// pushed out of the page by settled ones.
+    /// `status` in the query. [`Self::sweep_approvals`] first, so overdue
+    /// requests are stored as `expired`. Unfiltered, pending rows come
+    /// first, then newest first, so a waiting request is never pushed out of
+    /// the page by settled ones.
     async fn list_approvals(
         &self,
         user: Option<UserId>,

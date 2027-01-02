@@ -102,12 +102,17 @@ impl ConnectorRepository for Store {
         rows.iter().map(client_row).collect()
     }
 
-    async fn count_clients_since(&self, since: Timestamp) -> DomainResult<u64> {
-        let r = sqlx::query("SELECT COUNT(*) AS n FROM oauth_clients WHERE created_at >= $1")
-            .bind(since.0)
-            .fetch_one(self.pool())
-            .await
-            .map_err(db_err)?;
+    async fn count_clients_since(&self, since: Timestamp, metadata: bool) -> DomainResult<u64> {
+        // A metadata client's id is its document's URL; registered ones get
+        // an id from Forge (`mcp_…`).
+        let sql = if metadata {
+            "SELECT COUNT(*) AS n FROM oauth_clients WHERE created_at >= $1 AND client_id LIKE 'http%'"
+        } else {
+            "SELECT COUNT(*) AS n FROM oauth_clients WHERE created_at >= $1 AND client_id NOT LIKE 'http%'"
+        };
+
+        let r = sqlx::query(sql).bind(since.0).fetch_one(self.pool()).await.map_err(db_err)?;
+
         Ok(u64::try_from(int(&r, "n")?).unwrap_or(0))
     }
 

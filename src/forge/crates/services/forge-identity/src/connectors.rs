@@ -23,6 +23,14 @@ const MAX_NAME_LEN: usize = 80;
 const EDITOR_SCHEMES: &[&str] = &["cursor", "vscode", "vscode-insiders", "windsurf", "zed"];
 const FORBIDDEN_SCHEMES: &[&str] = &["javascript", "data", "file", "vbscript", "about", "blob", "ftp", "ws", "wss"];
 
+/// A client read from its metadata document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MetadataClient {
+    pub client: OAuthClientRecord,
+    /// It is new here, or its document changed its name or redirect URIs.
+    pub changed: bool,
+}
+
 /// What a person grants a connector on the consent page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
@@ -65,12 +73,13 @@ impl IdentityService {
     /// the client, so the rest of the flow treats it like a registered one.
     /// The document is read again on every authorization request: there is
     /// no stale copy to fall back to, and a fetch that fails refuses the
-    /// sign-in. `hourly_cap` limits new clients as for registration.
+    /// sign-in. `hourly_cap` limits new clients of this kind, apart from
+    /// registered ones, and is checked before anything is fetched.
     pub async fn resolve_metadata_client(
         &self,
         client_id: &str,
         hourly_cap: u64,
-    ) -> Result<OAuthClientRecord, IdentityError> {
+    ) -> Result<MetadataClient, IdentityError> {
         let repo = self.connector_repo()?;
         let source = self
             .client_metadata
@@ -84,14 +93,20 @@ impl IdentityService {
             return Err(IdentityError::InvalidRequest("unknown client_id".into()));
         }
 
+        let now = self.clock.now();
+
+        if known.is_none() && repo.count_clients_since(Timestamp(now.0 - 3_600_000), true).await? >= hourly_cap {
+            return Err(IdentityError::Throttled);
+        }
+
         let doc = source.fetch(client_id).await.map_err(|e| {
             IdentityError::InvalidRequest(format!("could not read the client's metadata document: {e}"))
         })?;
         let (name, redirect_uris) = parse_metadata_document(client_id, &doc)?;
-        let now = self.clock.now();
 
-        if known.is_none() && repo.count_clients_since(Timestamp(now.0 - 3_600_000)).await? >= hourly_cap {
-            return Err(IdentityError::Throttled);
+        // Nothing to store or to record when the document says what it said.
+        if let Some(client) = known.as_ref().filter(|c| c.name == name && c.redirect_uris == redirect_uris) {
+            return Ok(MetadataClient { client: client.clone(), changed: false });
         }
 
         let record = OAuthClientRecord {
@@ -106,7 +121,9 @@ impl IdentityService {
         repo.save_metadata_client(&record).await?;
 
         // Read back: a revocation that raced with this request still holds.
-        self.connector_client(client_id).await
+        let client = self.connector_client(client_id).await?;
+
+        Ok(MetadataClient { client, changed: true })
     }
 
     /// RFC 7591 registration of a public client. `hourly_cap` limits how
@@ -131,7 +148,7 @@ impl IdentityService {
 
         let now = self.clock.now();
         let since = Timestamp(now.0 - 3_600_000);
-        if repo.count_clients_since(since).await? >= hourly_cap {
+        if repo.count_clients_since(since, false).await? >= hourly_cap {
             return Err(IdentityError::Throttled);
         }
 
@@ -164,6 +181,16 @@ impl IdentityService {
         self.config.clients.iter().any(|c| c.client_id == client_id)
     }
 
+    /// Checks the PKCE half of an authorization request. It needs no client,
+    /// so it runs before a metadata document is fetched.
+    pub fn check_pkce(code_challenge: &str, method: &str) -> Result<(), IdentityError> {
+        if method != "S256" || code_challenge.len() != 43 {
+            return Err(IdentityError::InvalidRequest("PKCE S256 code_challenge required".into()));
+        }
+
+        Ok(())
+    }
+
     /// Checks an authorization request from a registered connector before
     /// anyone is asked for consent. Redirect URIs compare exactly.
     pub async fn check_connector_request(
@@ -178,9 +205,7 @@ impl IdentityService {
             return Err(IdentityError::InvalidRequest("redirect_uri not registered".into()));
         }
 
-        if code_challenge_method != "S256" || code_challenge.len() != 43 {
-            return Err(IdentityError::InvalidRequest("PKCE S256 code_challenge required".into()));
-        }
+        Self::check_pkce(code_challenge, code_challenge_method)?;
 
         Ok(client)
     }

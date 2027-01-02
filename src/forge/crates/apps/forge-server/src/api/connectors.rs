@@ -211,17 +211,7 @@ pub async fn register(State(state): State<ConnectorsState>, Json(req): Json<Regi
         Err(e) => return Err(e.into()),
     };
 
-    let hosts: Vec<String> = client.redirect_uris.iter().map(|u| forge_identity::redirect_host(u)).collect();
-    audit(
-        &state,
-        "connector:anonymous",
-        "oauth.client.register",
-        AuditOutcome::Success,
-        json!({
-            "client_id": client.client_id, "client_name": client.name, "redirect_hosts": hosts,
-        }),
-    )
-    .await;
+    audit_client(&state, "connector:anonymous", &client, false).await;
 
     Ok((
         StatusCode::CREATED,
@@ -244,6 +234,45 @@ fn login_redirect(next: &str) -> Response {
     let login = format!("/login?next={}", url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>());
 
     Redirect::to(&login).into_response()
+}
+
+/// Records a connector that became known or changed. `from_document`: its
+/// details were read from its metadata document, not sent by the client.
+async fn audit_client(
+    state: &ConnectorsState,
+    actor: &str,
+    client: &forge_core::model::OAuthClientRecord,
+    from_document: bool,
+) {
+    let hosts: Vec<String> = client.redirect_uris.iter().map(|u| forge_identity::redirect_host(u)).collect();
+    let details = json!({
+        "client_id": client.client_id, "client_name": client.name, "redirect_hosts": hosts,
+        "metadata_document": from_document,
+    });
+    audit(state, actor, forge_core::audit_actions::OAUTH_CLIENT_REGISTER, AuditOutcome::Success, details).await;
+}
+
+/// Reads the metadata document of the connector `user` is signing in to, and
+/// records in the audit log a client that is new or that changed.
+async fn read_metadata_client(
+    state: &ConnectorsState,
+    user: UserId,
+    q: &super::session::AuthorizeQuery,
+) -> ApiResult<()> {
+    // What can be refused without an outbound request is refused first.
+    forge_identity::IdentityService::check_pkce(&q.code_challenge, &q.code_challenge_method)?;
+    let _slot = state
+        .metadata_fetches
+        .acquire(&user.to_string())
+        .map_err(|_| ApiError::from(forge_identity::IdentityError::Throttled))?;
+
+    let read = state.identity.resolve_metadata_client(&q.client_id, state.config.mcp.registrations_per_hour).await?;
+
+    if read.changed {
+        audit_client(state, &forge_core::Principal::User(user).to_string(), &read.client, true).await;
+    }
+
+    Ok(())
 }
 
 /// `GET /oauth/authorize` for a connector: checks the request, then sends
@@ -277,11 +306,11 @@ pub async fn connector_authorize(
     };
 
     if forge_identity::is_metadata_client_id(&q.client_id) {
-        if session.is_none() {
+        let Some(s) = &session else {
             return Ok(login_redirect(&login_next));
-        }
+        };
 
-        state.identity.resolve_metadata_client(&q.client_id, state.config.mcp.registrations_per_hour).await?;
+        read_metadata_client(state, s.user.id, q).await?;
     }
 
     let client = state

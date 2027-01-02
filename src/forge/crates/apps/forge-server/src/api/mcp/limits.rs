@@ -38,12 +38,29 @@ const IDLE_SECS: u64 = 300;
 /// between Forge servers.
 pub(crate) const MAX_TOTAL_IN_FLIGHT: usize = 256;
 
+/// How often one caller may start a call, and how many it may run at once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rate {
+    pub per_minute: f64,
+    pub burst: f64,
+    pub in_flight: u32,
+}
+
+/// Tool calls of one connection.
+const CALLS: Rate = Rate { per_minute: CALLS_PER_MINUTE, burst: BURST, in_flight: MAX_IN_FLIGHT };
+/// Reads of connectors' metadata documents for one person: each is an
+/// outbound request that can take seconds, and a sign-in needs one or two.
+const METADATA_FETCHES: Rate = Rate { per_minute: 10.0, burst: 10.0, in_flight: 2 };
+/// Metadata documents read at once in this process.
+const MAX_METADATA_FETCHES: usize = 16;
+
 /// Per-connection rate and concurrency limits for `tools/call`. Elapsed
 /// time is monotonic (`Instant`): refill rates are not domain time, so the
 /// `Clock` port does not apply.
 #[derive(Debug)]
 pub struct McpLimits {
     table: Mutex<Table>,
+    rate: Rate,
     cap: usize,
     /// Tool calls running at once across every connection.
     total_cap: usize,
@@ -63,7 +80,12 @@ impl Default for McpLimits {
 
 impl McpLimits {
     pub(crate) fn with_caps(cap: usize, total_cap: usize) -> Self {
-        Self { table: Mutex::new(Table::default()), cap, total_cap }
+        Self { table: Mutex::new(Table::default()), rate: CALLS, cap, total_cap }
+    }
+
+    /// Limits on reading metadata documents, per person (D-363).
+    pub(crate) fn for_metadata_fetches() -> Self {
+        Self { rate: METADATA_FETCHES, ..Self::with_caps(MAX_BUCKETS, MAX_METADATA_FETCHES) }
     }
 
     /// Takes a slot; it is given back when the guard drops, also when the
@@ -92,12 +114,17 @@ impl McpLimits {
             }
         }
 
-        let b = m.entry(connection.to_owned()).or_insert(Bucket { tokens: BURST, at: Instant::now(), in_flight: 0 });
+        let b = m.entry(connection.to_owned()).or_insert(Bucket {
+            tokens: self.rate.burst,
+            at: Instant::now(),
+            in_flight: 0,
+        });
         let now = Instant::now();
-        b.tokens = (b.tokens + now.duration_since(b.at).as_secs_f64() * CALLS_PER_MINUTE / 60.0).min(BURST);
+        b.tokens =
+            (b.tokens + now.duration_since(b.at).as_secs_f64() * self.rate.per_minute / 60.0).min(self.rate.burst);
         b.at = now;
 
-        if b.in_flight >= MAX_IN_FLIGHT {
+        if b.in_flight >= self.rate.in_flight {
             return Err("too many tool calls at once for this connection");
         }
 

@@ -1336,6 +1336,7 @@ impl Services {
             consents: crate::api::connectors::ConsentRequests::default(),
             device_requests: crate::api::device::DeviceRequests::default(),
             mcp_limits: crate::api::mcp::McpLimits::default(),
+            metadata_fetches: crate::api::mcp::McpLimits::for_metadata_fetches(),
             agents: agents.clone(),
             sign_in: sign_in.clone(),
         });

@@ -214,6 +214,8 @@ pub const IDEMPOTENCY_REPLAY: &str = "idempotency.replay";
 pub const INGRESS_DNS_FAILOVER: &str = "ingress.dns.failover";
 /// `job.retry`.
 pub const JOB_RETRY: &str = "job.retry";
+/// An AI connector became known, or its metadata document changed.
+pub const OAUTH_CLIENT_REGISTER: &str = "oauth.client.register";
 /// `mcp.approval.cancel`.
 pub const MCP_APPROVAL_CANCEL: &str = "mcp.approval.cancel";
 /// `mcp.approval.decide`.
