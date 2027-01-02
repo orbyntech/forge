@@ -264,6 +264,9 @@ You have 15 minutes to decide.
    pending requests; **Recent** lists decided and expired ones.
 2. Select a request. Check:
    - **Requester**: the connector that asked.
+   - **Service** or **Stack**, **Node**, **Environment**, **Rolls out** and
+     **Serving now**: what the change is about, by name, from Forge's own
+     records. Rows Forge has no record for are left out.
    - **Tool** and the **Request**: the method, the URI and the
      **Arguments** that will run.
    - **Expires in**: the time left.
@@ -297,7 +300,8 @@ argument before you approve.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| **This request was already decided or has expired.** (`409 conflict`) | More than 15 minutes passed, or the request was already approved or denied, for example in another tab | Nothing ran for an expired request. Ask the agent to ask again |
+| `this request was already decided or expired` (`409 conflict`) | More than 15 minutes passed, or the request was already approved or denied, for example in another tab | Nothing ran for an expired request. Ask the agent to ask again |
+| Another `409` message, such as `the connector's mode no longer allows this change` | The connection, its scope, the server's settings or the target changed after the agent asked | Nothing ran. Fix what the message names, or deny the request and have the agent ask again |
 | The agent reports `too many requests are waiting for approval` | 10 requests from this connection are pending | Approve or deny the waiting requests on the **Approvals** page, or let them expire, then have the agent try again |
 | Approving fails with `403` `step_up_required` | The change is under the MFA guardrail, the server requires MFA, and your session is not MFA-verified | Verify with your authenticator code or passkey and approve again. Set up MFA first if your account has none |
 | **Approve and run** and **Deny** are greyed out with **Only the person whose connector asked can decide.** | You are an administrator viewing someone else's request | Ask the person who connected the agent to decide |

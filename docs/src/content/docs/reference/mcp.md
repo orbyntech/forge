@@ -203,7 +203,7 @@ reads.
 | `forge_list_projects`, `forge_get_project` | `GET /projects`, `GET /projects/{id}` | everything |
 | `forge_list_alarms`, `forge_get_alarm` | `GET /alarms`, `GET /alarms/{id}` | everything |
 | `forge_list_alert_rules` | `GET /alert-rules` | every field but `spec` |
-| `forge_search_logs`, `forge_log_counts` | `GET /logs`, `GET /logs/histogram` | everything; log lines are untrusted data and are not redacted |
+| `forge_search_logs`, `forge_log_counts` | `GET /logs`, `GET /logs/histogram` | everything; log lines are untrusted data, and [redaction](#tool-results) finds only what looks like a secret in them |
 | `forge_get_deployment`, `forge_deployment_events` | `GET /deployments/{id}`, `GET /deployments/{id}/events` | every field but `plan` and `request` |
 | `forge_list_releases`, `forge_get_release` | `GET /services/{id}/releases`, `…/releases/{number}` | `id`, `service_id`, `workspace_id`, `number`, `description`, `created_by`, `created_at` |
 | `forge_list_sites`, `forge_get_site` | `GET /sites`, `GET /sites/{id}` | every field but `config` |
@@ -395,7 +395,7 @@ A scoped connection:
 | | |
 | --- | --- |
 | Lists | Only tools whose target Forge places in one environment (`forge_get_stack`, `forge_stack_revisions`, `forge_refresh_stack`, `forge_stack_service_action`, `forge_deploy_stack`, `forge_get_service`, with `preview_tools` `forge_list_releases` and `forge_get_release`, and with `lifecycle_tools` `forge_service_instance_action`, `forge_deploy_release`, `forge_rollback_release`), `forge_approval_status`, and the lists `forge_list_environments`, `forge_list_stacks`, `forge_list_services` and (with `preview_tools`) `forge_list_projects` |
-| List results | Cut to the scope after the person's permissions: environments, stacks and services in a covered environment; projects named by the scope or holding a named environment |
+| List results | Cut to the scope after the person's permissions: environments, stacks and services in a covered environment; projects named by the scope or holding a named environment. A project the scope does not name itself shows only its covered environments, without `service_count` |
 | Calls another tool | Tool error `<tool>: this tool is outside this connection's scope`; audited as `mcp.tool.denied` |
 | Calls a stack or service outside its scope, or one Forge has no record of | Tool error `<tool>: the target is outside this connection's scope`; nothing is queued |
 | Changes a stack or service its person may not see (its read route answers `403`) | Tool error `<tool>: you may not see the target`, before Forge looks up its environment; nothing is queued (any connection, scoped or not) |
@@ -434,14 +434,15 @@ connection, and the call returns a normal result, not an error:
 The agent reads the outcome with `forge_approval_status`, which returns the
 [approval object](/docs/reference/rest-api/#approvals) of `GET /api/v1/approvals/{id}`.
 A connector can read only approvals its own connection asked for; any
-other id gives `not found`.
+other id gives `not found`. The agent's copy leaves out `request.facts`, the
+names Forge looked up for the person who decides.
 
 | `status` | Meaning | `result` / `error` |
 | --- | --- | --- |
 | `pending` | Waiting for the person | `null` |
 | `approved` | Approved; running now | `null` |
 | `executed` | Ran and succeeded | `result`: the REST response |
-| `failed` | Ran and the handler failed or refused | `error`: the reason, as in [Tool errors](#tool-errors) |
+| `failed` | Ran and the handler failed or refused, or the node reported that the instance action failed | `error`: the reason, as in [Tool errors](#tool-errors) |
 | `denied` | The person denied it; nothing ran | `null` |
 | `expired` | Nobody decided within 15 minutes; nothing ran | `null` |
 | `cancelled` | The connection or its connector was revoked first; nothing ran | `null` |
@@ -490,7 +491,7 @@ approved it. Nobody can approve or deny it either; both return `409`.
 | Case | Record |
 | --- | --- |
 | The request succeeds | `executed`, `result` set |
-| The request fails | `failed`, `error` set |
+| The request fails, or an instance action's job fails | `failed`, `error` set; the agent gets a tool error |
 | The response is too large to read but the request succeeded | `executed`, `error` set, no `result` |
 | Forge stops mid-run | `unknown` after 10 minutes, as for approvals; the key never runs it again |
 
@@ -521,12 +522,17 @@ Before a result reaches the agent, Forge:
    `password`, `passwd`, `secret`, `token`, `private_key`, `api_key`,
    `authorization`, `credential`, `cookie`, `dsn` or `sealed` (any case)
    becomes `"[redacted]"`, unless the name ends in `_id`, `_ids`, `_at`,
-   `_count`, `_keys` or `_name`. Passwords in URLs become `***`.
+   `_count`, `_keys` or `_name`. Passwords in URLs become `***`, and so
+   does a name without a password in an `http` or `https` URL.
+4. Searches free text, line by line, for `NAME=secret` pairs, authorization
+   headers and well-known key formats. Free text is every error message and
+   the fields `error`, `errors`, `last_error`, `message`, `messages`,
+   `exception`, `reason`, `detail`, `output`, `stdout`, `stderr` and `logs`.
 
-The same steps apply to an approved request's stored `result`, which the
-agent reads with `forge_approval_status`, and URL passwords are masked in
-error messages. Redaction cannot find a secret written into free text,
-such as a file or a log line: treat those as sensitive.
+The same steps apply to an approved request's stored `result` and `error`,
+which the agent reads with `forge_approval_status`. Redaction cannot find
+every secret in free text, and file contents get only the URL check: treat
+files and logs as sensitive.
 
 Fields ending in `_b64` whose value decodes to UTF-8 text are replaced by
 `_text` fields (for example `content_b64` becomes `content_text`). Results
@@ -547,6 +553,9 @@ over 64 KiB are cut and end with
 | `forge_read_file` length | 256 KiB | Limited by the files API |
 | Pending consent requests | 1,000, each valid 10 minutes, kept in memory | `429 throttled`; a restart drops them |
 | Dynamic client registrations | `registrations_per_hour` (default 30), across all callers | `429 throttled` |
+| Metadata document reads per person | 10 per minute, burst 10; 2 at once | `429 throttled` |
+| Metadata document reads at once, everyone | 16 per server process | `429 throttled` |
+| Connectors first seen through a metadata document | `registrations_per_hour`, counted apart from dynamic registrations | `429 throttled`, before the document is read |
 | Pending approvals per connection | 10, checked and written in one transaction | Tool error `too many requests are waiting for approval; ask the person to decide them first` |
 | Approval lifetime | 15 minutes | Status `expired`; approving gives `409` |
 | Approved request's result | 1 MiB | Status `failed`, `error`: `the result is too large` |
@@ -628,11 +637,11 @@ item, so the agent can read and act on them:
 | --- | --- | --- | --- | --- |
 | `mcp.enabled` | boolean | `false` | `FORGE_MCP_ENABLED` (`1` or `true`) | Serve `/mcp`, the protected resource metadata, registration and consent. Listing and revoking connections work either way |
 | `mcp.max_mode` | string | `"auto"` | `FORGE_MCP_MAX_MODE` | Highest mode a person may give: `read_only`, `ask` or `auto`. Also caps the consent page's default (`ask`). Other values stop Forge from starting |
-| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Also caps clients first seen through a metadata document |
+| `mcp.registrations_per_hour` | integer | `30` | none | Dynamic client registrations accepted per rolling hour, across all callers. Clients first seen through a metadata document have a separate count with the same cap |
 | `mcp.metadata_allow_local` | boolean | `false` | none | Labs and tests only: read client metadata documents over `http` and from private and loopback addresses |
 | `mcp.preview_tools` | boolean | `false` | none | Offer the [preview read tools](#preview-read-tools) |
 | `mcp.lifecycle_tools` | boolean | `false` | none | Offer the [release and service tools](#release-and-service-tools). Turn on only after the threat model sign-off |
-| `mcp.audit_reads` | boolean | `true` | none | Record `mcp.tool.read` for each call to `forge_read_file`, `forge_search_files`, `forge_search_logs` and `forge_audit_log`: tool, node, HTTP status and size, never the path, query or contents |
+| `mcp.audit_reads` | boolean | `true` | none | Record `mcp.tool.read` for each call to `forge_read_file`, `forge_search_files`, `forge_search_logs`, `forge_log_counts` and `forge_audit_log`: tool, node, services, HTTP status and size, never the path, query or contents |
 
 `public_url` sets the issuer, the resource identifier `<public_url>/mcp`
 and the allowed `Origin`.
@@ -718,7 +727,9 @@ A connector may skip registration and use the URL of its own metadata
 document as `client_id`, such as `https://chatgpt.com/oauth/client.json`.
 Forge reads the document when a signed-in person starts an authorization
 request, and again on every later request. Without a web session, the
-browser is sent to `/login` first and nothing is fetched.
+browser is sent to `/login` first and nothing is fetched. A request with an
+invalid PKCE challenge is refused before the fetch, and reads are
+[limited per person](#limits).
 
 | Item | Rule |
 | --- | --- |
@@ -800,7 +811,8 @@ send `resource`; it gets `400 invalid_target`.
 
 | Action | Actor | Details | When |
 | --- | --- | --- | --- |
-| `oauth.client.register` | `connector:anonymous` | `client_id`, `client_name`, `redirect_hosts` | A client registers |
+| `oauth.client.register` | `connector:anonymous` | `client_id`, `client_name`, `redirect_hosts`, `metadata_document: false` | A client registers |
+| `oauth.client.register` | The person signing in | The same, with `metadata_document: true` | A client is first seen through its metadata document, or the document's name or redirect URIs changed |
 | `connector.approve` | The person | `connection`, `client_id`, `client_name`, `redirect_host`, `mode`, `scope` (`null` when not limited) | **Approve** on the consent page |
 | `connector.approve` (denied) | The person | `reason: "<name> was not approved"` | **Deny** on the consent page |
 | `connector.revoke` | The person who revoked | `connection`, `client_name`, `owner` | A connection is revoked |
@@ -811,7 +823,7 @@ send `resource`; it gets `400 invalid_target`.
 | `mcp.approval.decide` (denied) | The person who tried | `reason: "<approval id> (<tool>): <why>"` | An approve or deny was refused: wrong person or session, `step_up_required`, connection or connector revoked, MCP turned off, mode no longer allows it, target moved or became protected, target outside the connection's scope, or already decided or expired |
 | `mcp.approval.cancel` | The person who revoked | `approval`, `connection`, `client_name`, `reason: "connection revoked"` | A pending approval is cancelled because its connection or connector was revoked |
 | `mcp.tool.denied` (denied) | The person who owns the connection | `tool`, `reason`, `via` | Forge refused a call before it reached a handler: a read-only connection, a scope, a target its person cannot see, or too many pending approvals (rate and concurrency refusals are logged, not audited) |
-| `mcp.tool.read` | The person who owns the connection | `tool`, `node`, `http_status`, `bytes`, `via` | An agent read file contents, logs or the audit log, with `[mcp] audit_reads` on |
+| `mcp.tool.read` | The person who owns the connection | `tool`, `node`, `services`, `http_status`, `bytes`, `via` | An agent read file contents, logs, log counts or the audit log, with `[mcp] audit_reads` on |
 
 Every event the API records during a connector's tool call, including
 denials, keeps the person as the actor and adds:

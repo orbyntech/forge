@@ -595,7 +595,7 @@ consent and `/mcp` answer `409` with code `no_public_address`. See
 | --- | --- | --- |
 | GET | `/.well-known/oauth-authorization-server` | public — RFC 8414 metadata; `registration_endpoint` only when MCP is enabled |
 | GET | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | public — RFC 9728 metadata for `<public_url>/mcp` |
-| POST | `/oauth/register` | public, capped by `[mcp] registrations_per_hour` — RFC 7591 registration of a public client. Audited (`oauth.client.register`, actor `connector:anonymous`) |
+| POST | `/oauth/register` | public, capped by `[mcp] registrations_per_hour` — RFC 7591 registration of a public client. Audited (`oauth.client.register`, actor `connector:anonymous`; a client named by a metadata document is audited at sign-in, with the person as actor) |
 | GET | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — what the consent page shows |
 | POST | `/api/v1/oauth/consent/{id}` | web session of the person who started the sign-in — `{approve, mode?, scope?}`. Audited (`connector.approve`, also when denied) |
 | GET | `/api/v1/connected-apps` | authenticated — your connections; `?all=true` lists everyone's and needs `user.manage` on the workspace |
@@ -733,8 +733,8 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | `connection_id` | string \| null | `ac_…`: the connection that asked |
 | `requester` | string | The connector's registered name |
 | `action` | string | The tool, such as `forge_deploy_stack` |
-| `request` | object | What runs: `method`, `uri` (under `/api/v1`), `body` (JSON or `null`) and `arguments` (the tool's arguments as the agent sent them). Data from an AI agent |
-| `summary` | string | `<tool title>: <method> <uri>` |
+| `request` | object | What runs: `method`, `uri` (under `/api/v1`), `body` (JSON or `null`) and `arguments` (the tool's arguments as the agent sent them), all data from an AI agent; and `facts`, from Forge's own records (below) |
+| `summary` | string | `<tool title>: <names>`, such as `service web, release 3, environment staging`, or `<tool title>: <method> <uri>` when Forge has no names for the target. Ends with `(protected environment)` or `(environment not known)` when that is why it waits |
 | `mfa_required` | boolean | The tool is destructive, or its route's Cedar action is under the MFA guardrail. Approving then needs an MFA-verified session when the server requires MFA |
 | `created_at` | integer | Epoch ms |
 | `expires_at` | integer | Epoch ms; 15 minutes after `created_at` |
@@ -742,6 +742,18 @@ a handler error is recorded in `error`, not returned as the HTTP status.
 | `decided_at` | integer \| null | Epoch ms |
 | `result` | any \| null | What the agent may read of the REST response (secrets redacted), once `executed` |
 | `error` | string \| null | Why it failed, once `failed`; for `unknown`, `Forge stopped before it recorded the outcome: check the target before asking again` |
+
+`request.facts` names what the change is about, read from Forge's records
+when the agent asked. Every field is optional; a name Forge does not have is
+left out. Connector tokens do not get `facts`.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `service`, `stack` | string | The target's name |
+| `environment`, `project` | string | Where it runs |
+| `node` | string | The node of an instance action, when the service is placed there |
+| `release` | object | The release to roll out: `number`, `description`, `artifact` (such as an image, or `null` when unreadable) |
+| `serving` | object | The release that served when the agent asked, with the same fields |
 
 `GET /approvals` returns `{"approvals": [...]}`.
 

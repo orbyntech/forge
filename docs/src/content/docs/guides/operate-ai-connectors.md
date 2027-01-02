@@ -49,6 +49,8 @@ emergency, and upgrading or restoring Forge with connections in place.
 - The audit log records `connector.approve`, `connector.revoke`,
   `mcp.tool.denied`, `mcp.approval.request`, `mcp.approval.decide`,
   `mcp.approval.cancel` and, with `audit_reads` on, `mcp.tool.read`.
+  `oauth.client.register` shows each new connector, with the person who
+  signed in when it named itself by a metadata document.
   Changes an agent makes carry a `via` field naming the connection.
 - An approval in the `unknown` state means Forge stopped while the change
   ran. Check the stack or service before anyone asks again; Forge never
