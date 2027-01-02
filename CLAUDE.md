@@ -58,6 +58,7 @@ anywhere else, and don't add new top-level folders for code.
 | `src/console` | Web console: React, TypeScript, Vite |
 | `docs/` | Astro Starlight docs, served at `/docs/` |
 | `design/` | Product plans (`plans/`), the full text of older decisions (`decisions/`) and brand assets (`branding/`) |
+| `.claude-plugin/` | Marketplace file that offers the Claude plugin in `scripts/packaging/claude-plugin/` (D-372) |
 | `scripts/` | Packaging (`packaging/`), CI helpers (`ci/`), developer tools (`dev/`), test labs (`lab/`, `setup_testing/`) |
 | `.claude/agents/` | Subagent definitions for this repo |
 

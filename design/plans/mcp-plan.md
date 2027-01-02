@@ -56,5 +56,6 @@ recorded in step 6, and nothing is published without the owner's approval.
 ## Not in scope
 
 - An Orbyn-hosted relay, OAuth broker or tenant registry.
-- Listings in vendor directories (direct setup only).
+- A vendor listing that needs one central Forge address. The Claude plugin takes
+  each user's own address; see [`mcp-distribution.md`](mcp-distribution.md).
 - SSE streams, resources and prompts.

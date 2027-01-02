@@ -4,7 +4,7 @@
   "title": "Orbyn Forge",
   "description": "Self-hosted fleet orchestration. Each Forge serves its own MCP endpoint; connect to your own server's address.",
   "repository": { "url": "https://github.com/orbyntech/forge", "source": "github" },
-  "version": "0.0.3",
+  "version": "0.1.14",
   "remotes": [
     {
       "type": "streamable-http",

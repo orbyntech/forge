@@ -122,6 +122,15 @@ claude mcp add --transport http forge https://<forge-host>/mcp
 
 In Claude Code, run `/mcp`, select `forge` and sign in. Claude Code opens
 the Forge sign-in page in your browser.
+
+Or install the Forge plugin, which also teaches Claude how to look at and
+change a fleet through Forge. It asks for your MCP URL when it is enabled:
+
+```
+/plugin install orbyn-forge --marketplace orbyntech/forge
+```
+
+Use one of the two, not both: each adds its own connection.
 </TabItem>
 <TabItem label="ChatGPT">
 In ChatGPT, turn on developer mode in the connector settings if your plan

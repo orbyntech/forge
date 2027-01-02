@@ -2576,7 +2576,7 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 ## D-369 More MCP read tools are a preview behind a setting
 
 **Status.** In force.
-**Decision.** Thirteen read-only MCP tools (projects, alarms, alert rules, logs, deployments, releases, sites) wrap existing `GET` endpoints, so each handler's Cedar check and audit apply unchanged. They are listed and callable only with `[mcp] preview_tools = true` (default off), and a scoped connection (D-365) never gets them. Each result passes a per-tool field allowlist before redaction (D-367): sites lose `config`, alert rules lose `spec`, deployments lose `plan` and `request`, releases keep only identity and description fields. `forge_search_logs` is a sensitive read (D-367). Approvals never hold preview tools.
+**Decision.** Thirteen read-only MCP tools (projects, alarms, alert rules, logs, deployments, releases, sites) wrap existing `GET` endpoints, so each handler's Cedar check and audit apply unchanged. They are listed and callable only with `[mcp] preview_tools = true` (default off), and a scoped connection (D-365) gets only the project list and the releases of its own services. Each result passes a per-tool field allowlist before redaction (D-367): sites lose `config`, alert rules lose `spec`, deployments lose `plan` and `request`, releases keep only identity and description fields. `forge_search_logs` is a sensitive read (D-367). Approvals never hold preview tools.
 **Why.** Agents need more than nodes to diagnose a fleet, but these payloads can carry environment values and credentials. A default-off setting lets labs try them without widening what every connection reads.
 **Trade-offs.** Log lines are untrusted data and are not redacted. Allowlists must be updated when an endpoint adds a field an agent should see.
 
@@ -2594,12 +2594,12 @@ Amended in S9: the bottom tier also holds `forge-identity` and `forge-ingress` (
 **Why.** People need the exact address and a plain reason when an app cannot connect. Forge makes no outbound call to test reachability.
 **Trade-offs.** A passing check does not prove a cloud AI provider reaches Forge. Per-app steps can go stale between app versions.
 
-## D-372 Forge's MCP endpoint is set up directly, not listed in vendor directories
+## D-372 Forge is listed as a plugin that asks for the user's own address
 
 **Status.** In force.
-**Decision.** Forge supports AI apps by direct setup only: a person adds their own Forge's `/mcp` address. Orbyn submits to no vendor directory and runs no relay, hosted OAuth broker or tenant registry. An MCP Registry entry with a templated host (`design/mcp/server.json.draft`) may be published after the P0 provider tests pass and the owner approves. Public claims follow `design/plans/mcp-qualification.md`.
-**Why.** The Claude and ChatGPT directories list one live endpoint the publisher runs. Each Forge lives at its owner's address, and a central endpoint would route their credentials and data through Orbyn.
-**Trade-offs.** Forge is not in in-app directories, so people need the setup guide. A central broker would need its own architecture and security decision.
+**Decision.** Forge is offered free in AI app directories only in forms that take each user's own `/mcp` address. The Claude plugin (`scripts/packaging/claude-plugin`) holds that one setting and two skills: no hooks, scripts or credentials. This repository is its marketplace, and the same folder is what Orbyn submits to Anthropic's directory. Orbyn runs no relay, hosted OAuth broker or tenant registry. The owner submits each listing.
+**Why.** Every Forge lives at its owner's address. A central endpoint would route their credentials and data through Orbyn.
+**Notes.** Claude on the web ignores a server whose address the user supplies, so people add a custom connector there. ChatGPT allows per-customer addresses only to developers it already works with. Routes and steps: `design/plans/mcp-distribution.md`.
 
 ## D-373 Agent calls are limited, checked and placed before Forge does work for them
 
