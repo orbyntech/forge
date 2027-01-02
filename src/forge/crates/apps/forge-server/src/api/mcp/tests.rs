@@ -42,7 +42,7 @@ fn every_tool_wraps_a_real_route_with_its_method() {
 /// opens a terminal, or touches the rules and approvals for them.
 #[test]
 fn no_tool_reaches_commands_or_their_rules() {
-    for t in TOOLS {
+    for t in TOOLS.iter().chain(PREVIEW_TOOLS).chain(LIFECYCLE_TOOLS) {
         let closed = ["/exec", "/terminal", "/shell", "/remote-access", "/docker/"];
         assert!(!closed.iter().any(|c| t.route.contains(c)), "{} wraps {}", t.name, t.route);
     }
@@ -197,6 +197,12 @@ fn the_connection_table_is_bounded_and_never_evicts_a_live_limit() {
 
 #[test]
 fn the_server_wide_bound_holds_across_connections_and_frees_on_drop() {
+    // One person reads two metadata documents at once at most.
+    let fetches = McpLimits::for_metadata_fetches();
+    let held = (fetches.acquire("user:a"), fetches.acquire("user:a"));
+    assert!(held.0.is_ok() && held.1.is_ok() && fetches.acquire("user:a").is_err());
+    assert!(fetches.acquire("user:b").is_ok(), "another person is not held up");
+
     let limits = McpLimits::with_caps(10_000, 2);
     let a = limits.acquire("ac_a");
     let b = limits.acquire("ac_b");

@@ -3,16 +3,19 @@
 use std::str::FromStr;
 use std::sync::Arc;
 
+use forge_core::deploy::{DeploymentRepository, ReleaseRepository};
 use forge_core::ids::{EnvironmentId, ProjectId, ServiceId, StackId};
 use forge_core::model::{AgentConnection, Approval, ApprovalStatus, ConnectionScope};
 use forge_core::ports::{
-    ApprovalRepository, ApprovalSweep, ProjectRepository, Queued, ServiceRepository, TenancyRepository,
+    ApprovalRepository, ApprovalSweep, ProjectRepository, Queued, ServerRepository, ServiceRepository,
+    TenancyRepository,
 };
 use forge_core::stacks::StackRepository;
 use forge_core::{Clock, DomainError, DomainResult, Timestamp, WorkspaceId};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::facts::{self, Facts};
 use crate::scope::{check_shape, unknown_entry};
 use crate::target::{Target, TargetKind};
 use crate::{
@@ -26,6 +29,9 @@ pub struct AgentPolicyPorts {
     pub services: Arc<dyn ServiceRepository>,
     pub tenancy: Arc<dyn TenancyRepository>,
     pub projects: Arc<dyn ProjectRepository>,
+    pub servers: Arc<dyn ServerRepository>,
+    pub releases: Arc<dyn ReleaseRepository>,
+    pub deployments: Arc<dyn DeploymentRepository>,
     pub approvals: Arc<dyn ApprovalRepository>,
     pub clock: Arc<dyn Clock>,
 }
@@ -46,6 +52,15 @@ impl std::fmt::Debug for AgentPolicyPorts {
 impl std::fmt::Debug for AgentPolicy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentPolicy").finish_non_exhaustive()
+    }
+}
+
+/// A record by id, with a missing one as `None`.
+pub(crate) fn found<T>(r: DomainResult<T>) -> DomainResult<Option<T>> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(DomainError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -75,6 +90,8 @@ pub struct Change<'a> {
     /// The tool's arguments, without the operation key.
     pub arguments: &'a Value,
     pub target: &'a Target,
+    /// The record the change names, for the names an approval shows.
+    pub subject: (TargetKind, Option<&'a str>),
     pub mfa_required: bool,
     pub operation_key: Option<&'a str>,
 }
@@ -261,7 +278,9 @@ impl AgentPolicy {
     pub async fn record(&self, change: &Change<'_>) -> DomainResult<Recorded> {
         self.sweep().await?;
 
-        let a = self.approval(change)?;
+        let (kind, id) = change.subject;
+        let facts = facts::gather(&self.ports, kind, id, change.arguments).await?;
+        let a = self.approval(change, &facts)?;
 
         let cap = match change.kind {
             ChangeKind::Queued => MAX_PENDING_APPROVALS,
@@ -295,12 +314,20 @@ impl AgentPolicy {
     }
 
     /// The record for a change.
-    fn approval(&self, c: &Change<'_>) -> DomainResult<Approval> {
+    fn approval(&self, c: &Change<'_>, facts: &Facts) -> DomainResult<Approval> {
         let now = self.ports.clock.now();
-        let request =
-            StoredRequest { method: c.method, uri: c.uri, body: c.body, arguments: c.arguments, target: c.target };
+        let request = StoredRequest {
+            method: c.method,
+            uri: c.uri,
+            body: c.body,
+            arguments: c.arguments,
+            target: c.target,
+            facts,
+        };
         let request = serde_json::to_value(request).map_err(DomainError::internal)?;
-        let summary = format!("{}: {} {}{}", c.title, c.method, c.uri, c.target.note());
+        let about = facts.line();
+        let about = if about.is_empty() { format!("{} {}", c.method, c.uri) } else { about };
+        let summary = format!("{}: {about}{}", c.title, c.target.note());
 
         let (kind, status, expires_at, decided_at, summary, mfa_required) = match c.kind {
             ChangeKind::Queued => (
@@ -344,7 +371,7 @@ impl AgentPolicy {
 }
 
 /// The request a record stores: what runs when it is approved, and the
-/// target Forge resolved when it was asked for.
+/// target and names Forge resolved when it was asked for.
 #[derive(Debug, Serialize)]
 struct StoredRequest<'a> {
     method: &'a str,
@@ -352,4 +379,5 @@ struct StoredRequest<'a> {
     body: Option<&'a Value>,
     arguments: &'a Value,
     target: &'a Target,
+    facts: &'a Facts,
 }

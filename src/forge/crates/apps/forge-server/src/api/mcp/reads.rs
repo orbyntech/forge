@@ -23,8 +23,9 @@ pub(crate) fn agent_view(tool: &str, mut v: Value) -> Value {
 
 /// Reads that return contents someone else wrote (files, logs, the audit
 /// log): each call is audited when `[mcp] audit_reads` is on.
-pub(crate) const SENSITIVE_READS: [&str; 4] =
-    ["forge_read_file", "forge_search_files", "forge_search_logs", "forge_audit_log"];
+/// Counting log events is one too: a count answers whether a value occurs.
+pub(crate) const SENSITIVE_READS: [&str; 5] =
+    ["forge_read_file", "forge_search_files", "forge_search_logs", "forge_log_counts", "forge_audit_log"];
 
 /// How a sensitive read ended, for its audit entry.
 pub(crate) struct ReadOutcome {
@@ -32,15 +33,18 @@ pub(crate) struct ReadOutcome {
     pub bytes: usize,
 }
 
-/// Records a sensitive read: which tool, which node, how it ended and how
-/// much it returned. Never the contents, the path or the query.
+/// Records a sensitive read: which tool, which node and services, how it
+/// ended and how much it returned. Never the contents, the path or the query.
 pub(crate) async fn read_audited(state: &ConnectorsState, c: &AgentConnection, t: &Tool, args: &Value, o: ReadOutcome) {
     let actor = forge_core::Principal::User(c.user_id).to_string();
     let outcome = if o.status.is_success() { AuditOutcome::Success } else { AuditOutcome::Failure };
-    let node = args.get("node").and_then(Value::as_str).map(|n| n.chars().take(64).collect::<String>());
+    let ids = |name: &str, max: usize| {
+        args.get(name).and_then(Value::as_str).map(|n| n.chars().take(max).collect::<String>())
+    };
     let ev = AuditEvent::new(&actor, forge_core::audit_actions::MCP_TOOL_READ, EntityRef::platform(), outcome)
         .with_details(json!({
-            "tool": t.name, "node": node, "http_status": o.status.as_u16(), "bytes": o.bytes, "via": via(c),
+            "tool": t.name, "node": ids("node", 64), "services": ids("services", 1024),
+            "http_status": o.status.as_u16(), "bytes": o.bytes, "via": via(c),
         }));
 
     if let Err(e) = state.audit.append(ev).await {

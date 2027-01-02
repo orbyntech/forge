@@ -130,7 +130,7 @@ async fn rpc(h: &Harness, bearer: Option<&str>, body: Value) -> reqwest::Respons
     r.send().await.unwrap()
 }
 
-async fn rpc_ok(h: &Harness, bearer: &str, method: &str, params: Value) -> Value {
+pub(crate) async fn rpc_ok(h: &Harness, bearer: &str, method: &str, params: Value) -> Value {
     let r = rpc(h, Some(bearer), json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })).await;
     assert_eq!(r.status(), StatusCode::OK);
 
@@ -510,7 +510,7 @@ async fn ask(h: &Harness, access: &str, tool: &str) -> String {
     r["result"]["structuredContent"]["approval_id"].as_str().unwrap_or_else(|| panic!("not queued: {r}")).to_owned()
 }
 
-async fn approval(web: &Client, id: &str) -> Value {
+pub(crate) async fn approval(web: &Client, id: &str) -> Value {
     let (s, a) = web.get(&format!("/api/v1/approvals/{id}")).await;
     assert_eq!(s, StatusCode::OK, "{a}");
 
@@ -675,6 +675,8 @@ async fn expired_requests_do_not_block_new_ones() {
         assert_eq!(store.get_approval(id).await.unwrap().unwrap().status.as_str(), "expired");
     }
 
+    let (_, list) = web.get("/api/v1/approvals?status=expired").await;
+    assert_eq!(list["approvals"].as_array().unwrap().len(), old.len(), "expired ones can be listed: {list}");
     assert!(store.get_approval("ap_stale").await.unwrap().is_none(), "old decided requests are dropped");
     assert_eq!(store.get_approval(&first).await.unwrap().unwrap().status.as_str(), "pending", "open requests stay");
 }
@@ -756,14 +758,14 @@ async fn modern(h: &Harness, bearer: &str, id: Value, method: &str, mut params: 
     (s, r.json().await.unwrap_or(Value::Null))
 }
 
-async fn pending(web: &Client) -> usize {
+pub(crate) async fn pending(web: &Client) -> usize {
     let (_, mine) = web.get("/api/v1/approvals?status=pending").await;
 
     mine["approvals"].as_array().map_or(0, Vec::len)
 }
 
 /// Connects a fresh client in `mode` and returns its access token.
-async fn connected(h: &Harness, web: &Client, mode: &str) -> String {
+pub(crate) async fn connected(h: &Harness, web: &Client, mode: &str) -> String {
     let (_, reg) = register(h, json!([REDIRECT])).await;
     let client_id = reg["client_id"].as_str().unwrap().to_owned();
     let (tokens, _) = connect(h, web, &client_id, mode).await;
@@ -1193,6 +1195,12 @@ async fn connectors_named_by_a_metadata_document_sign_in_without_registering() {
     assert_eq!(page["client"]["client_id"], id.as_str());
     assert_eq!(page["client"]["metadata_host"], base.trim_start_matches("http://"));
 
+    // Becoming known is on record, once, under the person who signed in.
+    let (_, log) = web.get("/api/v1/audit?action=oauth.client.register&limit=50").await;
+    let entries: Vec<&Value> = log.as_array().unwrap().iter().filter(|e| e["details"]["client_id"] == id).collect();
+    assert_eq!(entries.len(), 1, "{log}");
+    assert!(entries[0]["actor"].as_str().unwrap().starts_with("user:"), "{log}");
+
     // The full flow: consent, code, token, tools.
     let (tokens, _) = connect(&h, &web, &id, "read_only").await;
     let access = tokens["access_token"].as_str().unwrap().to_owned();
@@ -1206,6 +1214,17 @@ async fn connectors_named_by_a_metadata_document_sign_in_without_registering() {
     // Native clients pick a new loopback port each time (RFC 8252).
     let r = authorize(&web.http, &h, &id, "http://127.0.0.1:50999/callback", &res).await;
     assert!(location(&r).starts_with("/connect?request="), "any loopback port: {}", location(&r));
+
+    // A request that cannot pass is refused before anything is fetched, and
+    // reading the same document again records nothing new.
+    let fetched = hits.load(Ordering::SeqCst);
+    let query = [("response_type", "code"), ("client_id", id.as_str()), ("redirect_uri", REDIRECT)];
+    let weak = [("code_challenge", "short"), ("code_challenge_method", "S256")];
+    let r = web.http.get(format!("{}/oauth/authorize", h.base)).query(&query).query(&weak).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(hits.load(Ordering::SeqCst), fetched);
+    let (_, log) = web.get("/api/v1/audit?action=oauth.client.register&limit=50").await;
+    assert_eq!(log.as_array().unwrap().iter().filter(|e| e["details"]["client_id"] == id).count(), 1, "{log}");
 
     // Scheme and host of the resource compare without case.
     let shouting = res.replacen("http://", "HTTP://", 1);
@@ -1345,7 +1364,7 @@ async fn connected_as(h: &Harness, web: &Client, mode: &str) -> String {
 }
 
 /// A connection limited to `scope`, through the consent page.
-async fn scoped(h: &Harness, web: &Client, scope: Value) -> String {
+pub(crate) async fn scoped(h: &Harness, web: &Client, scope: Value) -> String {
     let (_, reg) = register(h, json!([REDIRECT])).await;
     let client_id = reg["client_id"].as_str().unwrap().to_owned();
     let answer = json!({ "approve": true, "mode": "auto", "scope": scope });
@@ -1355,7 +1374,7 @@ async fn scoped(h: &Harness, web: &Client, scope: Value) -> String {
 }
 
 /// A pinned, MCP-enabled Forge with `tweak` applied to its configuration.
-async fn start_mcp_with(tweak: impl FnOnce(&mut forge_server::config::ServerConfig)) -> Harness {
+pub(crate) async fn start_mcp_with(tweak: impl FnOnce(&mut forge_server::config::ServerConfig)) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_config(dir.path());
     let api = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -103,6 +103,7 @@ fn change<'a>(
         body: planned.2.as_ref(),
         arguments: ask.args,
         target: ask.target,
+        subject: target_ref(ask.tool.name, ask.args),
         mfa_required: needs_mfa(ask.tool),
         operation_key: ask.key,
     }

@@ -27,13 +27,43 @@ pub(crate) async fn keep_in_scope(
 
     let mut kept = Vec::with_capacity(items.len());
 
-    for item in items.drain(..) {
+    for mut item in items.drain(..) {
         if inside(state, scope, tool, &item).await? {
+            if tool == "forge_list_projects" {
+                cut_project(state, scope, &mut item).await?;
+            }
+
             kept.push(item);
         }
     }
 
     *items = kept;
+
+    Ok(())
+}
+
+/// Drops a project's environments outside the scope. The service count
+/// covers all of them, so it goes too once one was dropped.
+async fn cut_project(state: &ConnectorsState, scope: &ConnectionScope, project: &mut Value) -> DomainResult<()> {
+    let Some(Value::Array(environments)) = project.get_mut("environments") else {
+        return Ok(());
+    };
+
+    let all = environments.len();
+    let mut kept = Vec::with_capacity(all);
+
+    for e in environments.drain(..) {
+        if inside(state, scope, "forge_list_environments", &e).await? {
+            kept.push(e);
+        }
+    }
+
+    let cut = kept.len() < all;
+    *environments = kept;
+
+    if cut && let Some(p) = project.as_object_mut() {
+        p.remove("service_count");
+    }
 
     Ok(())
 }

@@ -237,6 +237,12 @@ pub(crate) async fn call(ctx: &Ctx<'_>, params: &Value, era: Era) -> Result<Valu
         return Ok(tool_error(m));
     }
 
+    if let Some(m) = failed_inside(t.name, &value) {
+        changes::finish_direct(state, record.as_deref(), Finish::Failed(&m)).await;
+
+        return Ok(tool_error(m));
+    }
+
     let mut value = value;
 
     if let Some(scope) = c.scope.as_ref().filter(|_| SCOPED_LISTS.contains(&t.name)) {

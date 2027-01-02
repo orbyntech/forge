@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-use super::mcp::{McpRouter, agent_view, explain, target_ref};
+use super::mcp::{McpRouter, agent_view, explain, failed_inside, target_ref};
 use crate::api::areas::AdminState;
 use crate::auth::{ApprovalExec, CSRF_HEADER, Caller};
 use crate::error::{ApiError, ApiResult};
@@ -104,7 +104,17 @@ async fn load(state: &AdminState, caller: &Caller, id: &str) -> ApiResult<Approv
 /// `forge_approval_status` reads for the agent that asked.
 pub async fn get(State(state): State<AdminState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let a = load(&state, &caller, &id).await?;
-    Ok(Json(view(&a, state.clock.now().0)))
+    let mut v = view(&a, state.clock.now().0);
+
+    // The names are for the person who decides. An agent gets what its own
+    // read tools show it, which can be less (D-369).
+    if caller.session.connection.is_some()
+        && let Some(request) = v["request"].as_object_mut()
+    {
+        request.remove("facts");
+    }
+
+    Ok(Json(v))
 }
 
 /// Only the owner, in their own console session, decides.
@@ -258,7 +268,10 @@ pub async fn approve(
     // The stored outcome is what the agent reads back, so it passes the same
     // redaction as a direct call's result (D-367).
     let (status, result, error) = match run(&router, &headers, &a).await {
-        Ok(v) => (ApprovalStatus::Executed, Some(agent_view(&a.action, v)), None),
+        Ok(v) => match failed_inside(&a.action, &v) {
+            Some(why) => (ApprovalStatus::Failed, None, Some(why)),
+            None => (ApprovalStatus::Executed, Some(agent_view(&a.action, v)), None),
+        },
         Err(e) => (ApprovalStatus::Failed, None, Some(forge_agents::redact::redact_text(&e))),
     };
 

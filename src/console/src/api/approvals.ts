@@ -23,6 +23,25 @@ export interface ApprovalRequest {
   arguments: unknown;
   /** Where Forge placed the change, from its own records (D-364). */
   target: ApprovalTarget | null;
+  /** The names behind the ids, from Forge's own records. Empty on an older server. */
+  facts: ApprovalFacts;
+}
+
+export interface ReleaseFact {
+  number: number;
+  description: string;
+  artifact: string | null;
+}
+
+export interface ApprovalFacts {
+  service: string | null;
+  stack: string | null;
+  environment: string | null;
+  project: string | null;
+  node: string | null;
+  /** The release the change rolls out, and the one serving when it was asked for. */
+  release: ReleaseFact | null;
+  serving: ReleaseFact | null;
 }
 
 /** `unknown`: Forge cannot name one environment; treated like production. */
@@ -82,7 +101,7 @@ export function toApproval(v: unknown): Approval | null {
     requester: s(o.requester) || "Unnamed connector",
     connection_id: opt(o.connection_id),
     action: s(o.action),
-    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null, target: toTarget(r.target) },
+    request: { method: s(r.method).toUpperCase() || "POST", uri: s(r.uri), body: r.body ?? null, arguments: r.arguments ?? null, target: toTarget(r.target), facts: toFacts(r.facts) },
     summary: s(o.summary),
     mfa_required: o.mfa_required === true,
     created_at: ms(o.created_at),
@@ -100,6 +119,24 @@ function toTarget(v: unknown): ApprovalTarget | null {
   const o = obj(v);
   const c = s(o.class);
   return c ? { class: c, environment: opt(o.environment) } : null;
+}
+
+function toRelease(v: unknown): ReleaseFact | null {
+  const o = obj(v);
+  return typeof o.number === "number" ? { number: o.number, description: s(o.description), artifact: opt(o.artifact) } : null;
+}
+
+function toFacts(v: unknown): ApprovalFacts {
+  const o = obj(v);
+  return {
+    service: opt(o.service),
+    stack: opt(o.stack),
+    environment: opt(o.environment),
+    project: opt(o.project),
+    node: opt(o.node),
+    release: toRelease(o.release),
+    serving: toRelease(o.serving),
+  };
 }
 
 /** The status as of `now`: a pending request past its expiry is expired, even before the next poll. */

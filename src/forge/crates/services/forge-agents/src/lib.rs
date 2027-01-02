@@ -4,6 +4,7 @@
 //! the rules that decide what an agent's change may do live here:
 //!
 //! - [`target`]: where a change lands, from Forge's own records (D-364).
+//! - [`facts`]: the names behind a change, for the person who approves it.
 //! - [`scope`]: the projects and environments a connection is limited to
 //!   (D-365).
 //! - [`operation_key`]: the agent's own id for one change (D-366).
@@ -12,12 +13,14 @@
 //!   checking scopes, recording queued and direct changes, settling the ones
 //!   that never finished (D-364, D-366, D-368).
 
+pub mod facts;
 pub mod operation_key;
 pub mod redact;
 pub mod scope;
 mod service;
 pub mod target;
 
+pub use facts::Facts;
 pub use service::{AgentPolicy, AgentPolicyPorts, Change, ChangeKind, Finish, Recorded};
 pub use target::{Target, TargetKind};
 

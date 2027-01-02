@@ -2219,12 +2219,13 @@ dependencies = [
 name = "forge-agents"
 version = "0.1.14"
 dependencies = [
+ "forge-catalog",
  "forge-core",
  "forge-secrets",
  "serde",
  "serde_json",
  "tokio",
- "url",
+ "tracing",
 ]
 
 [[package]]

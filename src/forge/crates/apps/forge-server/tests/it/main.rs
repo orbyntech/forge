@@ -75,6 +75,7 @@ mod log_signals;
 mod login_challenge;
 mod login_grants;
 mod mcp;
+mod mcp_lifecycle;
 mod names;
 mod native_login;
 mod notifications;

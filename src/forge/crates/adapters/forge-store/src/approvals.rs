@@ -147,12 +147,6 @@ impl ApprovalRepository for Store {
         status: Option<ApprovalStatus>,
         limit: u32,
     ) -> DomainResult<Vec<Approval>> {
-        // Expiry is derived from `expires_at`, so an expired one is stored as pending.
-        let stored = status.map(|s| match s {
-            ApprovalStatus::Expired => ApprovalStatus::Pending,
-            other => other,
-        });
-
         let mut sql = String::from("SELECT * FROM approvals WHERE 1 = 1");
         let mut n = 0;
 
@@ -161,7 +155,7 @@ impl ApprovalRepository for Store {
             sql.push_str(&format!(" AND user_id = ${n}"));
         }
 
-        if stored.is_some() {
+        if status.is_some() {
             n += 1;
             sql.push_str(&format!(" AND status = ${n}"));
         }
@@ -175,7 +169,7 @@ impl ApprovalRepository for Store {
             q = q.bind(u.to_string());
         }
 
-        if let Some(s) = &stored {
+        if let Some(s) = &status {
             q = q.bind(s.as_str().to_owned());
         }
 

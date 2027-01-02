@@ -45,6 +45,13 @@ describe("toApproval", () => {
     expect(a?.operation_key).toBe("k-1");
   });
 
+  it("reads the names Forge recorded, and none from an older server", () => {
+    const release = { number: 2, description: "fix", artifact: "shop/web:2" };
+    const facts = toApproval({ id: "a3", request: { facts: { service: "web", environment: "live", release, serving: { number: "x" } } } })?.request.facts;
+    expect(facts).toMatchObject({ service: "web", environment: "live", project: null, release, serving: null });
+    expect(toApproval({ id: "a4", request: {} })?.request.facts.service).toBeNull();
+  });
+
   it("has no target when none was recorded", () => {
     expect(toApproval({ id: "a2", status: "pending", request: {} })?.request.target).toBeNull();
   });

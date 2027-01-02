@@ -62,3 +62,16 @@ impl TextResult {
         Value::Object(m)
     }
 }
+
+/// Why a change failed although its REST call answered: an instance action
+/// waits for its job and says in the body how it ended.
+pub(crate) fn failed_inside(tool: &str, v: &Value) -> Option<String> {
+    if tool != "forge_service_instance_action" || v.get("status").and_then(Value::as_str) != Some("failed") {
+        return None;
+    }
+
+    let why = v.get("error").and_then(Value::as_str).unwrap_or("the job failed without an error message");
+    let job = v.get("job_id").and_then(Value::as_str).map(|j| format!(" (job {j})"));
+
+    Some(forge_agents::redact::redact_text(&format!("the action failed: {why}{}", job.as_deref().unwrap_or(""))))
+}

@@ -2,10 +2,9 @@
 // ones people make for nodes.
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Bot, ChevronRight, ClipboardCheck, Loader2, ShieldAlert, ShieldCheck, Timer, TriangleAlert } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
-import { ApiError } from "../../api/client";
-import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval, type ApprovalTarget } from "../../api/approvals";
+import { actionTitle, effectiveStatus, useApproval, useApprovals, useDecideApproval, type Approval, type ApprovalFacts, type ApprovalTarget, type ReleaseFact } from "../../api/approvals";
 import { useMe } from "../../api/hooks";
 import { errorText, useToast } from "../../app/toast";
 import { useNow } from "../jobMeta";
@@ -169,7 +168,7 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
           else toast(`${title} ran`);
         },
         onError: (e) => {
-          const msg = e instanceof ApiError && e.status === 409 ? "This request was already decided or has expired." : errorText(e);
+          const msg = errorText(e);
           setError(msg);
           toast(msg, "error");
         },
@@ -228,7 +227,8 @@ function ApprovalDetail({ id, fallback, onClose }: { id: string; fallback?: Appr
                 <dd title={time(a.expires_at)}>{a.expires_at ? ago(a.expires_at) : "—"}</dd>
               </>
             ) : null}
-            <dt className="text-muted">Target</dt>
+            <FactRows facts={a.request.facts} />
+            <dt className="text-muted">Where</dt>
             <dd className="flex min-w-0 items-center gap-1.5">
               <TargetBadge target={a.request.target} />
               {a.request.target?.environment && (
@@ -371,6 +371,28 @@ function JsonBlock({ label, value, className = "" }: { label: string; value: unk
       )}
     </div>
   );
+}
+
+const releaseText = (r: ReleaseFact) => [`Release ${r.number}`, r.artifact, r.description].filter(Boolean).join(" · ");
+
+/** What the change is about, by name, from Forge's own records: never the agent's words. */
+function FactRows({ facts }: { facts: ApprovalFacts }) {
+  const rows: [string, string | null][] = [
+    ["Service", facts.service],
+    ["Stack", facts.stack],
+    ["Node", facts.node],
+    ["Environment", [facts.project, facts.environment].filter(Boolean).join(" / ") || null],
+    ["Rolls out", facts.release && releaseText(facts.release)],
+    ["Serving now", facts.serving && releaseText(facts.serving)],
+  ];
+  return rows
+    .filter(([, v]) => v)
+    .map(([label, v]) => (
+      <Fragment key={label}>
+        <dt className="text-muted">{label}</dt>
+        <dd className="min-w-0 font-medium break-words">{v}</dd>
+      </Fragment>
+    ));
 }
 
 /** Where the change lands, in words as well as colour. */

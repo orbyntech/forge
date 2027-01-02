@@ -1326,6 +1326,9 @@ impl Services {
             services: Arc::new(platform.store.clone()),
             tenancy: Arc::new(platform.store.clone()),
             projects: Arc::new(platform.store.clone()),
+            servers: Arc::new(platform.store.clone()),
+            releases: Arc::new(platform.store.clone()),
+            deployments: Arc::new(platform.store.clone()),
             approvals: Arc::new(platform.store.clone()),
             clock: platform.clock.clone(),
         });
